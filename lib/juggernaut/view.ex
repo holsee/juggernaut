@@ -297,6 +297,22 @@ defmodule Juggernaut.View do
     "#{div(seconds, 60)} min #{seconds |> rem(60) |> Integer.to_string() |> String.pad_leading(2, "0")} s"
   end
 
+  @doc "Rows of cells as left-aligned text columns, each padded to its widest cell."
+  @spec columns([[String.t()]]) :: [String.t()]
+  def columns(rows) do
+    widths =
+      rows
+      |> Enum.zip_with(& &1)
+      |> Enum.map(fn column -> column |> Enum.map(&String.length/1) |> Enum.max() end)
+
+    Enum.map(rows, fn cells ->
+      cells
+      |> Enum.zip(widths)
+      |> Enum.map_join("  ", fn {cell, width} -> String.pad_trailing(cell, width) end)
+      |> String.trim_trailing()
+    end)
+  end
+
   @doc "A mutant's family for people: `relational:>=`, or the operator alone."
   @spec family(Mutant.t()) :: String.t()
   def family(%Mutant{operator: operator, variant: nil}), do: "#{operator}"

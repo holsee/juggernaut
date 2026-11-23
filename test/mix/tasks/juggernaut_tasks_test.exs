@@ -13,7 +13,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     {Mix.Tasks.Juggernaut.Check, ["4be1c09"], "E6"},
     {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], nil},
     {Mix.Tasks.Juggernaut.Survivors, [], nil},
-    {Mix.Tasks.Juggernaut.History, [], "V2"},
+    {Mix.Tasks.Juggernaut.History, [], nil},
     {Mix.Tasks.Juggernaut.Profile, [], "V2"},
     {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], "V2"},
     {Mix.Tasks.Juggernaut.Report, [], "V3"},
@@ -93,8 +93,9 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert [json] = infos()
       assert Jason.decode!(json)["error"]["message"] == "no runs recorded yet"
 
-      assert CLI.run(Mix.Tasks.Juggernaut.History, [], ctx) == 2
-      assert errors() == ["error: mix juggernaut.history is not yet available (slice V2)"]
+      assert CLI.run(Mix.Tasks.Juggernaut.History, [], ctx) == 0
+      assert errors() == []
+      assert infos() == ["No runs recorded that match."]
     end
 
     test "a parse error ignores a JUGGERNAUT_FORMAT the task does not offer", %{ctx: ctx} do

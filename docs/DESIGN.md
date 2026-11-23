@@ -176,6 +176,16 @@ One row per run, newest first: id, date, actor, lane, scope, commit (+dirty), mu
 score, verdict, wall time, reused results and their recorded time. Flags: `--limit N`
 (default 20), `--format human|json`, `--lane`, `--since DATE`. Exit 0.
 
+V2 (`Juggernaut.View.History`): the wall time is the record's `finished_at` minus
+`started_at` (the history record has no `wall_ms`). After the rows, trends over the runs
+shown, oldest to newest, as sparklines (`▁`..`█`, scaled from the smallest to the largest
+value; equal values at mid height; a missing value is a space) of the run score, mutants,
+wall time and reused results, each with its first and last value. When `--limit` hides
+runs the output says how many and gives the command that shows them. Lines the reader
+skipped are listed with their reason. `--since` that is not `YYYY-MM-DD` is exit 2. JSON:
+`{"format":1,"kind":"history","total","shown","more","next","runs","trends","skipped"}`,
+each run its record (keys sorted) plus `wall_ms`.
+
 ### `mix juggernaut.profile [RUN]`
 
 Where a run's time went: phase clocks; per-mutant duration p50/p90/p99/max by selection

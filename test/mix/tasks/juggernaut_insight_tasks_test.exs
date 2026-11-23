@@ -104,4 +104,21 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
       assert error() =~ "error: .juggernaut.exs: "
     end
   end
+
+  describe "history" do
+    test "lists recorded runs and checks --since", %{ctx: ctx} do
+      assert CLI.run(Tasks.History, [], ctx) == 0
+      text = output()
+      assert text =~ "Runs (2 of 2, newest first"
+      assert text =~ "Trends, oldest to newest (2 runs)"
+
+      assert CLI.run(Tasks.History, ~w(--format json --since 2026-11-24), ctx) == 0
+
+      assert %{"shown" => 1, "runs" => [%{"run_id" => "20261124T090000Z-0b0b"}]} =
+               Jason.decode!(output())
+
+      assert CLI.run(Tasks.History, ~w(--since yesterday), ctx) == 2
+      assert error() == "error: invalid value for --since: expected YYYY-MM-DD, got: yesterday"
+    end
+  end
 end
