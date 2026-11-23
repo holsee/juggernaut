@@ -7,7 +7,37 @@ runs only the tests that cover each mutant on a warm pool of test nodes. It is b
 used by people and by agents: stable ids, compact machine-readable output, and a history of
 runs, timings and the time saved.
 
-Status: early development; nothing is released yet.
+Status: early development; nothing is released yet. The configuration file, the installer,
+the run history store and the command-line surface exist; the mutation engine and the views
+are being built (see the slice plan in [docs/DESIGN.md](docs/DESIGN.md)). Until then the
+tasks check their arguments and say which slice they are waiting for.
+
+## Installation
+
+```sh
+mix igniter.install juggernaut            # add the dependency, .juggernaut.exs, a .gitignore entry
+mix juggernaut.install --agents           # also write an AGENTS.md section for coding agents
+mix juggernaut.install --from-mutare      # convert the call routes of an existing .mutare.exs
+```
+
+`.juggernaut.exs` is optional and every key has a default; `mix help juggernaut` lists the
+flags, and an invalid file is reported with the key and its path (exit 2).
+
+## Tasks and exit codes
+
+`mix juggernaut` (run and gate), `juggernaut.check`, `juggernaut.explain`,
+`juggernaut.survivors`, `juggernaut.history`, `juggernaut.profile`, `juggernaut.compare`,
+`juggernaut.report`, `juggernaut.triage`, `juggernaut.server`. Each takes `--help`.
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Gate passed, or a read-only task succeeded |
+| 1 | Gate failed or incomplete |
+| 2 | Usage or configuration error; nothing was scored |
+| 3 | Infrastructure or harness error; never a verdict |
+
+`--format agent` (or `JUGGERNAUT_FORMAT=agent`) makes errors one JSON document on stdout.
+`JUGGERNAUT_ACTOR` is recorded with each run.
 
 ## Licence
 
@@ -22,6 +52,7 @@ docker build -t juggernaut-dev -f .devcontainer/Dockerfile .   # once, and after
 bin/dev mix deps.get
 bin/dev mix precommit   # format check, compile --warnings-as-errors, credo --strict, tests with coverage, CRAP gate
 bin/dev mix docs
+bin/dev bin/check-without-igniter   # release check: builds without igniter; the installer exits 2
 ```
 
 `bin/dev` gives each checkout its own `_build` and `deps` volumes and its own
