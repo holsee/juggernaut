@@ -127,7 +127,8 @@ write.(
   "terminal.html",
   page.("Juggernaut terminal views", [
     {"$ mix juggernaut   (on a terminal, at the end of the run)", ["$ mix juggernaut" | finished]},
-    {"$ mix juggernaut --format agent --per-page 1   (first lines)", Enum.take(agent_lines, 60)}
+    {"$ mix juggernaut --format agent --per-page 1   (one compact JSON line; pretty-printed here for reading, first lines)",
+     Enum.take(agent_lines, 60)}
   ])
 )
 
