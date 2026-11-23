@@ -674,9 +674,11 @@ defmodule Juggernaut.Mutator.Walk do
   defp keyword({:__block__, _meta, [key]}) when is_atom(key), do: key
   defp keyword(_key), do: nil
 
-  # A bare two-element tuple whose first element is an atom is a keyword pair (`a: 1`,
-  # `do: x`, a `do ... end` block); its key is never a site.
-  defp keyword_key?({:__block__, _meta, [key]}), do: is_atom(key)
+  # A keyword key (`a: 1`, `do: x`) or a `do ... end` block key; its key is never walked
+  # as a value. An atom key written with `=>` (`nil => x`, `:a => x`) is an ordinary value.
+  defp keyword_key?({:__block__, meta, [key]}) when is_atom(key),
+    do: meta[:format] == :keyword or key in @block_keys
+
   defp keyword_key?(_node), do: false
 
   @doc "Variable names bound more than once across `patterns` (pins and `_` names excluded)."

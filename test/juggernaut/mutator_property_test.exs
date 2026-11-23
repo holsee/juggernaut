@@ -12,10 +12,36 @@ defmodule Juggernaut.MutatorPropertyTest do
 
   @seeds 1..60
 
+  # Forms found in notbot whose mutants once did not parse: a multi-line string, charlist,
+  # sigil or heredoc as an operator's last operand inside a list or tuple, a literal under
+  # a unary minus, and an atom key written with `=>`.
+  @hard_forms ~S'''
+  defmodule Hard do
+    def a(x), do: [x == "a
+  b", 2]
+    def b(x), do: {x == ~c"ab
+  cd", 1}
+    def c, do: -0
+    def d(t \\ -0.05), do: t
+    def e(x), do: [x == ~w(client_composed
+      uuid), 3]
+    def f(x), do: x - -1.5 + (-2) - +3
+    def g(x), do: [x <> """
+    heredoc
+    """, 4]
+    def h(x), do: {x and "a\"
+  b", 5}
+    def i(x), do: [x == y() <> "c
+  d", 6]
+    def j(v), do: %{nil => v, :a => 1, b: 2}
+  end
+  '''
+
   defp corpus do
     files = Path.wildcard("lib/**/*.ex") ++ Path.wildcard("test/fixtures/*/lib/**/*.ex")
 
     Enum.map(files, &{&1, File.read!(&1)}) ++
+      [{"hard_forms.ex", @hard_forms}] ++
       Enum.map(@seeds, &{"generated/#{&1}.ex", program(&1)})
   end
 

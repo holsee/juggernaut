@@ -15,8 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Mutare does (the few differences are listed in
   `docs/research/mutare-operators.md`). Each mutant has a stable key that an edit
   outside its function does not change, a short id (`Cart.total/1:integer:4be1c09`), its
-  place in the file, and a diff patched over the file's own text. Code in a module body
-  runs at compile time and is counted, never mutated.
+  place in the file, and a diff patched over the file's own text. Every patched file
+  parses, including a multi-line string, charlist or sigil ending an operator inside a
+  list or tuple, a number under a unary minus (`-0.05` becomes `-(-0.95)`) and an atom
+  key written with `=>`. Code in a module body runs at compile time and is counted,
+  never mutated.
 - Ignore comments: `# juggernaut:ignore` and `# mutare:ignore` (both configurable in
   `ignore_prefixes`) with Mutare's line, `-start`/`-end` region and `-file` forms and
   `[family, family:label]` filters, so existing `mutare:ignore` comments keep working. A

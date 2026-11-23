@@ -99,6 +99,38 @@ defmodule Juggernaut.DiffTest do
     end
   end
 
+  describe "an operator ending in a multi-line literal" do
+    test "ends with the literal, not over the text after it" do
+      for {code, original} <- [
+            {~s|def f(x), do: [x == "a\nb", 2]|, ~s|x == "a\nb"|},
+            {~s|def f(x), do: {x == ~c"ab\ncd", 1}|, ~s|x == ~c"ab\ncd"|},
+            {~s|def f(x), do: [x == ~w(a\n  b), 3]|, ~s|x == ~w(a\n  b)|},
+            {~s|def f(x), do: [x == y() <> "c\nd", 6]|, ~s|x == y() <> "c\nd"|}
+          ] do
+        mutants = code |> module() |> mutate(families: [:relational]) |> Map.fetch!(:mutants)
+        assert [%{original: ^original, replacement: replacement}] = mutants
+        assert replacement == String.replace(original, "==", "!=")
+      end
+    end
+  end
+
+  describe "separate_sign/3" do
+    test "a signed replacement right after a sign is parenthesised" do
+      lines = ["x = -0.05 + +1 - y"]
+      assert Diff.separate_sign("-0.95", lines, %{start: {1, 6}, end: {1, 10}}) == "(-0.95)"
+      assert Diff.separate_sign("-1", lines, %{start: {1, 14}, end: {1, 15}}) == "(-1)"
+      assert Diff.separate_sign("0.95", lines, %{start: {1, 6}, end: {1, 10}}) == "0.95"
+      assert Diff.separate_sign("-y", lines, %{start: {1, 18}, end: {1, 19}}) == "-y"
+      assert Diff.separate_sign("-1", ["1"], %{start: {1, 1}, end: {1, 2}}) == "-1"
+    end
+
+    test "the literal under a unary minus mutates to a parsing mutant" do
+      assert changes("def f, do: -0", :integer) == [{"0", "1", "succ"}, {"0", "(-1)", "pred"}]
+
+      assert {"0.05", "(-0.95)", "pred"} in changes(~S"def f(t \\ -0.05), do: t", :float)
+    end
+  end
+
   test "a mutant's diff patches only its site, keeping the file's own spelling" do
     source = module("def f(a),   do: a + 0x10")
     [mutant | _rest] = mutate(source, families: [:arithmetic]).mutants

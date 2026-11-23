@@ -319,7 +319,10 @@ defmodule Juggernaut.Mutator do
        %{
          range: range,
          original: original,
-         text: Diff.replacement_text(node, original, render(replacement)),
+         text:
+           node
+           |> Diff.replacement_text(original, render(replacement))
+           |> Diff.separate_sign(lines, range),
          path: []
        }}
     end

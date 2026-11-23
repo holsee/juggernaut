@@ -7,14 +7,19 @@ defmodule Juggernaut.Diff do
   patched over the site's range with the rendered replacement, so everything outside the
   site keeps its spelling.
 
-  Two of Sourceror's range defects are corrected here:
+  Three of Sourceror's range defects are corrected here:
 
     * a node written in parentheses is ranged over them; its replacement is wrapped in
       parentheses too, so the patch keeps them;
     * a string or sigil with an escaped delimiter is ranged one column short per escape;
-      its end is found by scanning the original text.
+      its end is found by scanning the original text;
+    * an operator whose last operand is a multi-line string, charlist or sigil is ranged
+      past that operand; it ends where the operand ends.
 
-  The third (an anonymous call such as `(fn x -> x end).(1)` ranged from inside the
+  A replacement starting with a sign that would follow a sign in the text (the literal
+  under a unary minus) is written in parentheses (`separate_sign/3`).
+
+  The fourth defect (an anonymous call such as `(fn x -> x end).(1)` ranged from inside the
   callee's parentheses) is not corrected: such sites keep Sourceror's range.
   """
 
@@ -119,8 +124,17 @@ defmodule Juggernaut.Diff do
 
   defp outer_start(start, _node, _lines), do: start
 
+  # An operator ends where its last operand ends. Sourceror ranges an operator whose last
+  # operand is a multi-line string, charlist or sigil past that operand's end (over the
+  # `, 2]` that follows `x == "a\nb"`), so the operand's corrected end is taken as is.
   defp outer_end(stop, {form, _meta, [_ | _] = args}, lines) when is_atom(form) do
-    if operator?(form), do: max(stop, edge(List.last(args), :end, stop, lines)), else: stop
+    last = List.last(args)
+
+    cond do
+      not operator?(form) -> stop
+      delimited?(last) -> edge(last, :end, stop, lines)
+      true -> max(stop, edge(last, :end, stop, lines))
+    end
   end
 
   defp outer_end(stop, _node, _lines), do: stop
@@ -174,6 +188,22 @@ defmodule Juggernaut.Diff do
   end
 
   def replacement_text(_node, _original, rendered), do: rendered
+
+  @doc """
+  `text` in parentheses when it starts with a sign and the character just before
+  `range` is one: the literal under `-0.05` is `0.05`, and its replacement `-0.95`
+  written there would read `--0.95`, which does not parse. `-(-0.95)` is the mutant.
+  """
+  @spec separate_sign(String.t(), [String.t()], range()) :: String.t()
+  def separate_sign(text, lines, %{start: {line, column}}) when column > 1 do
+    before = lines |> Enum.at(line - 1, "") |> String.codepoints() |> Enum.at(column - 2)
+
+    if before in ["-", "+"] and String.starts_with?(text, ["-", "+"]),
+      do: "(" <> text <> ")",
+      else: text
+  end
+
+  def separate_sign(text, _lines, _range), do: text
 
   @doc "`lines` with `range` replaced by `text` (later lines re-indented as the first)."
   @spec patch([String.t()], range(), String.t()) :: [String.t()]
@@ -235,6 +265,23 @@ defmodule Juggernaut.Diff do
   end
 
   defp literal_end(_node, _lines, _start), do: nil
+
+  # A string, charlist or sigil, whose end `literal_end/3` finds in the text, or an
+  # operator ending in one (`a <> "b\nc"`).
+  defp delimited?({form, meta, args} = node) when is_list(meta) do
+    cond do
+      is_binary(Keyword.get(meta, :delimiter)) ->
+        string_like?(form, node)
+
+      is_atom(form) and is_list(args) and args != [] and operator?(form) ->
+        delimited?(List.last(args))
+
+      true ->
+        false
+    end
+  end
+
+  defp delimited?(_node), do: false
 
   defp scanned_end(lines, line, column, delimiter, sigil?) do
     lines

@@ -155,6 +155,15 @@ Sources: <https://hexdocs.pm/sourceror/1.13.0/Sourceror.html>,
   `Juggernaut.Diff` finds them there.
 - `a not in b` is `{:not, _, [{:in, _, [a, b]}]}`, ranged from the `not`.
 - A **heredoc**'s range does not reach its closing delimiter; it is found in the text.
+- An **operator whose last operand is a multi-line string, charlist or sigil**
+  (`x == "a\nb"`, `x == ~w(a\n b)`) is ranged past that operand's end, over the text that
+  follows it on the last line (`, 2]`). `Juggernaut.Diff` ends such an operator where the
+  operand's own (scanned) end is.
+- A **number under a unary minus** (`-0.05`) is `{:-, _, [0.05]}`; the literal's range
+  starts after the minus. A negative replacement written there reads `--0.95`, which
+  does not parse, so `Juggernaut.Diff.separate_sign/3` writes `-(-0.95)`.
+- An **atom key written with `=>`** (`nil => x`, `:a => x`) is a plain literal with no
+  `format: :keyword`; only a key with that format is rendered as `key:`.
 - A **keyword key** (`open?:`, `"a b":`) is `{:__block__, [format: :keyword], [atom]}`
   and its range includes the colon. Rendering such a node alone gives `:atom`, so a key
   replacement is rendered with `Macro.inspect_atom(:key, atom)`. A `do ... end` block's

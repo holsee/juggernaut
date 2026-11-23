@@ -220,6 +220,13 @@ defmodule Juggernaut.OperatorsTest do
              ]
     end
 
+    test "atom: a key written with `=>` is a value, not a keyword key" do
+      assert changes("def f(v), do: %{nil => v, :a => 1, b: 2}", :atom) == [
+               {":a", ":juggernaut", nil},
+               {"b:", "juggernaut:", nil}
+             ]
+    end
+
     test "convention, in values and patterns" do
       code = "def f({:ok, a}), do: {:error, a, :lt}"
 
