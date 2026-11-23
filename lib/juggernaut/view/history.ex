@@ -7,8 +7,10 @@ defmodule Juggernaut.View.History do
   It reads the records of `Juggernaut.Store.History.read/1` (string-keyed maps). A run's
   wall time is its `finished_at` minus its `started_at`, as recorded. Reused results are
   shown with the run time recorded for them, labelled as recorded. Lines the history
-  reader skipped are listed with their reason. Nothing is cut silently: when the limit
-  hides older runs the output says how many and how to see them.
+  reader skipped are listed with their reason, and a field of a readable line that is
+  missing or not of the expected type is shown as "-" (and `null` in trends): one odd
+  line never stops the listing. Nothing is cut silently: when the limit hides older runs
+  the output says how many and how to see them.
 
   The JSON document is `{"format": 1, "kind": "history", "total", "shown", "more",
   "next", "runs", "trends", "skipped"}`; each run is its history record (keys sorted)
@@ -48,7 +50,7 @@ defmodule Juggernaut.View.History do
     %{runs: runs, total: length(matched), more: length(matched) - length(runs)}
   end
 
-  defp date(record), do: String.slice(record["started_at"] || "", 0, 10)
+  defp date(record), do: String.slice(text(record, "started_at") || "", 0, 10)
 
   @doc "The history in `format` (`:human` or `:json`)."
   @spec render(:human | :json, history(), keyword()) :: iodata()
@@ -99,18 +101,34 @@ defmodule Juggernaut.View.History do
   @doc "A run's recorded wall time in milliseconds (`finished_at` - `started_at`), or `nil`."
   @spec wall_ms(map()) :: non_neg_integer() | nil
   def wall_ms(record) do
-    with {:ok, started, _} <- DateTime.from_iso8601(record["started_at"] || ""),
-         {:ok, finished, _} <- DateTime.from_iso8601(record["finished_at"] || "") do
+    with {:ok, started, _} <- DateTime.from_iso8601(text(record, "started_at") || ""),
+         {:ok, finished, _} <- DateTime.from_iso8601(text(record, "finished_at") || "") do
       max(DateTime.diff(finished, started, :millisecond), 0)
     else
       _ -> nil
     end
   end
 
-  defp metric(record, "score"), do: get_in(record, ["score", "run"])
-  defp metric(record, "mutants"), do: get_in(record, ["counts", "mutants"])
+  defp metric(record, "score"), do: number(dig(record, ["score", "run"]))
+  defp metric(record, "mutants"), do: number(dig(record, ["counts", "mutants"]))
   defp metric(record, "wall"), do: wall_ms(record)
-  defp metric(record, "reused"), do: get_in(record, ["reused", "results"])
+  defp metric(record, "reused"), do: number(dig(record, ["reused", "results"]))
+
+  # A record field that is not of the expected type reads as missing (shown as "-"), so
+  # a line the reader accepted never stops the listing.
+  defp dig(value, []), do: value
+  defp dig(%{} = map, [key | rest]), do: dig(Map.get(map, key), rest)
+  defp dig(_value, _keys), do: nil
+
+  defp number(value) when is_number(value), do: value
+  defp number(_value), do: nil
+
+  defp text(record, key) do
+    case record[key] do
+      value when is_binary(value) -> value
+      _ -> nil
+    end
+  end
 
   @headings ~w(RUN STARTED ACTOR LANE SCOPE COMMIT MUTANTS SCORE VERDICT WALL REUSED)
 
@@ -128,22 +146,27 @@ defmodule Juggernaut.View.History do
   defp row(record) do
     [
       record["run_id"],
-      record["started_at"] |> to_string() |> String.slice(0, 16) |> String.replace("T", " "),
-      record["actor"] || "-",
-      record["lane"] || "-",
-      record["scope"] || "-",
+      started(text(record, "started_at")),
+      dash(text(record, "actor")),
+      dash(text(record, "lane")),
+      dash(text(record, "scope")),
       commit(record),
       record |> metric("mutants") |> dash(),
       View.percent(metric(record, "score")),
-      record["verdict"] || "-",
+      dash(text(record, "verdict")),
       wall(wall_ms(record)),
       reused(record["reused"])
     ]
   end
 
-  defp commit(%{"commit" => nil}), do: "-"
-  defp commit(%{"commit" => commit, "dirty" => true}), do: String.slice(commit, 0, 7) <> "*"
-  defp commit(%{"commit" => commit}), do: String.slice(commit, 0, 7)
+  defp started(nil), do: "-"
+  defp started(at), do: at |> String.slice(0, 16) |> String.replace("T", " ")
+
+  defp commit(%{"commit" => commit, "dirty" => true}) when is_binary(commit),
+    do: String.slice(commit, 0, 7) <> "*"
+
+  defp commit(%{"commit" => commit}) when is_binary(commit), do: String.slice(commit, 0, 7)
+  defp commit(_record), do: "-"
 
   defp dash(nil), do: "-"
   defp dash(value), do: to_string(value)
@@ -151,8 +174,9 @@ defmodule Juggernaut.View.History do
   defp wall(nil), do: "-"
   defp wall(ms), do: View.duration(ms)
 
-  defp reused(%{"results" => n, "recorded_ms" => ms}) when n > 0,
-    do: "#{n} (#{View.duration(ms)} recorded)"
+  defp reused(%{"results" => n, "recorded_ms" => ms})
+       when is_integer(n) and n > 0 and is_integer(ms) and ms >= 0,
+       do: "#{n} (#{View.duration(ms)} recorded)"
 
   defp reused(_reused), do: "-"
 

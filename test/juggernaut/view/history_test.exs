@@ -97,6 +97,41 @@ defmodule Juggernaut.View.HistoryTest do
     end
   end
 
+  describe "a readable line with missing or odd fields" do
+    @odd %{
+      records: [
+        %{"format" => 1, "run_id" => "bare"},
+        %{
+          "format" => 1,
+          "run_id" => "odd",
+          "started_at" => 7,
+          "actor" => %{},
+          "commit" => 42,
+          "dirty" => true,
+          "score" => 5,
+          "counts" => [1],
+          "reused" => %{"results" => "many", "recorded_ms" => 3}
+        }
+      ],
+      skipped: []
+    }
+
+    test "is shown with dashes, never stopping the listing" do
+      output = :human |> History.render(@odd, []) |> IO.iodata_to_binary()
+      assert output =~ "Runs (2 of 2, newest first"
+      assert output =~ ~r/^odd( +-){10}$/m
+      assert output =~ ~r/^bare( +-){10}$/m
+      assert output =~ "  score        -\n"
+    end
+
+    test "has null trends in json" do
+      doc = :json |> History.render(@odd, []) |> IO.iodata_to_binary() |> Jason.decode!()
+      assert Enum.map(doc["runs"], & &1["run_id"]) == ["odd", "bare"]
+      assert doc["trends"]["score"] == [nil, nil]
+      assert Enum.map(doc["runs"], & &1["wall_ms"]) == [nil, nil]
+    end
+  end
+
   test "sparkline/1 scales to the range, draws equal values at mid height and gaps as spaces" do
     assert History.sparkline([0, 7, 3.5]) == "▁█▅"
     assert History.sparkline([5, 5]) == "▄▄"
@@ -106,6 +141,7 @@ defmodule Juggernaut.View.HistoryTest do
 
   test "wall_ms/1 is nil without both timestamps" do
     assert History.wall_ms(%{"started_at" => "2026-11-20T09:00:00Z", "finished_at" => nil}) == nil
+    assert History.wall_ms(%{"started_at" => 5, "finished_at" => %{}}) == nil
 
     assert History.wall_ms(%{
              "started_at" => "2026-11-20T09:00:00Z",
