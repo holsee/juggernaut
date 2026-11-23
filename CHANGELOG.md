@@ -33,7 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   running anything: counts by file and by operator, ignored mutants, module-body sites
   that are never mutated, and every ignore or routing warning; `--format agent` (or
   `json`) prints them as one JSON document. It takes every scope: `--full`, `--files`
-  (globs allowed), the default `--changed` (files changed since the merge base of `base`
+  (globs allowed, read as `Path.wildcard/1` reads them, `[ab]` and `[a-z]` classes
+  included; `exclude`, `core` and `paths` read globs the same way), the default `--changed` (files changed since the merge base of `base`
   and `HEAD`, committed or not, plus untracked files) and `--since REF` (only the function
   clauses whose lines changed). Both read git the same whatever the user's diff settings
   (`diff.noprefix`, `diff.mnemonicPrefix`, `core.quotePath`) and whatever characters the

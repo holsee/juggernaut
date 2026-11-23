@@ -27,4 +27,19 @@ defmodule Juggernaut.Plan.GlobTest do
     assert Glob.match?("lib/a,b.ex", "lib/a,b.ex")
     refute Glob.match?("lib/a.ex", "lib/aXex")
   end
+
+  @tag :tmp_dir
+  test "[...] classes match as Path.wildcard/1 matches them", %{tmp_dir: dir} do
+    names = ~w(a b c , - x ab) |> Enum.map(&"#{&1}.ex")
+    for name <- names, do: File.write!(Path.join(dir, name), "")
+
+    for glob <- ~w([ab].ex [a,b].ex [a-c].ex [,].ex [a-].ex [-x].ex [!a].ex [ab.ex) do
+      expected = dir |> Path.join(glob) |> Path.wildcard() |> Enum.map(&Path.basename/1)
+      matched = Enum.filter(names, &Glob.match?(glob, &1))
+      assert Enum.sort(matched) == Enum.sort(expected), glob
+    end
+
+    assert Glob.match?("lib/[ab].ex", "lib/a.ex")
+    refute Glob.match?("lib/[ab].ex", "lib/c.ex")
+  end
 end
