@@ -945,7 +945,7 @@ internals.
      kind, selection, tests with outcomes and times, killer, nearest miss and re-check
      command. `#inspector/<hash>` opens one mutant.
   4. `tests`: from this run's jobs (reused results apart): tests that ran but never
-     killed, sole killers (the only failing test among those a job ran), slow killers
+     killed (passed or failed in a job; excluded and skipped tests did not run), slow killers
      (mean recorded time where they killed), every test.
   5. `performance`: phase clocks, per-mutant percentiles by selection
      (`View.Profile`), fallbacks, worker busy share, recycles, selection misses, phase

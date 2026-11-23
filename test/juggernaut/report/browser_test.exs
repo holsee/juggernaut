@@ -95,6 +95,8 @@ defmodule Juggernaut.Report.BrowserTest do
     tests = path |> dom("#tests") |> section("tests")
     assert tests =~ "Tests that never kill"
     assert tests =~ "test/demo/client_test.exs:88"
+    assert tests =~ "Slow killers"
+    refute tests =~ "Sole killers"
 
     perf = path |> dom("#performance") |> section("performance")
     assert perf =~ "Phase clocks over runs"

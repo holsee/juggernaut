@@ -29,7 +29,7 @@ defmodule Mix.Tasks.Juggernaut.Report do
     * Code map - files and their functions coloured by the share of survivors, core marked;
     * Mutants - filter by status, operator, file or function; the source with a margin
       marker per mutant; click one for its diff, status, kill kind, tests and killer;
-    * Tests - tests that never kill, sole killers and slow killers;
+    * Tests - tests that ran but never kill, and slow killers;
     * Performance - phase clocks (this run and over the history), per-mutant percentiles by
       test selection, fallbacks, workers, recycles and reuse.
 
