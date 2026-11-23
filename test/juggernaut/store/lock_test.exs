@@ -183,6 +183,44 @@ defmodule Juggernaut.Store.LockTest do
     assert (path |> File.read!() |> Jason.decode!())["run_id"] == "run-3"
   end
 
+  defp mtime(path), do: File.stat!(path, time: :posix).mtime
+
+  defp age(path) do
+    File.touch!(path, System.os_time(:second) - 600)
+    mtime(path)
+  end
+
+  describe "refresh/1" do
+    test "updates the modification time of a lock this holder owns", %{tmp_dir: dir} do
+      {:ok, lock} = Lock.acquire(dir, "run-1", opts([]))
+      old = age(lock.path)
+
+      assert Lock.refresh(lock) == :ok
+      assert mtime(lock.path) > old
+      assert (lock.path |> File.read!() |> Jason.decode!())["run_id"] == "run-1"
+    end
+
+    test "never creates the lock after it was released or deleted", %{tmp_dir: dir} do
+      {:ok, lock} = Lock.acquire(dir, "run-1", opts([]))
+      :ok = Lock.release(lock)
+
+      assert Lock.refresh(lock) == :ok
+      refute File.exists?(lock.path)
+      assert {:ok, %{replaced: nil}} = Lock.acquire(dir, "run-2", opts(os_pid: "200"))
+    end
+
+    test "leaves a lock that another run now holds untouched", %{tmp_dir: dir} do
+      {:ok, mine} = Lock.acquire(dir, "run-1", opts([]))
+      File.rm!(mine.path)
+      {:ok, _theirs} = Lock.acquire(dir, "run-2", opts(os_pid: "200"))
+      old = age(mine.path)
+
+      assert Lock.refresh(mine) == :ok
+      assert mtime(mine.path) == old
+      assert (mine.path |> File.read!() |> Jason.decode!())["run_id"] == "run-2"
+    end
+  end
+
   test "release leaves a lock that someone else now holds", %{tmp_dir: dir} do
     {:ok, mine} = Lock.acquire(dir, "run-1", opts([]))
     File.rm!(Layout.lock_file(dir))

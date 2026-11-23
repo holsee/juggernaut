@@ -274,16 +274,26 @@ defmodule Juggernaut.Store.Lock do
       else: match?({_, 0}, System.cmd("kill", ["-0", os_pid], stderr_to_stdout: true))
   end
 
-  @doc "Marks the lock as still in use (updates its modification time)."
-  @spec refresh(t()) :: :ok | {:error, File.posix()}
-  def refresh(%{path: path}), do: File.touch(path)
+  @doc """
+  Marks the lock as still in use (updates its modification time) if this holder still
+  owns it. A lock that is gone or that another run now holds is left alone: `refresh/1`
+  never creates the file, so a refresh timer that races `release/1` cannot leave an
+  empty lock behind, nor keep another run's lock looking fresh.
+  """
+  @spec refresh(t()) :: :ok
+  def refresh(%{path: path} = lock) do
+    if_mine(lock, fn -> :file.change_time(path, :calendar.local_time()) end)
+  end
 
   @doc "Releases the lock if this holder still owns it; otherwise leaves it alone."
   @spec release(t()) :: :ok
-  def release(%{path: path} = lock) do
+  def release(%{path: path} = lock), do: if_mine(lock, fn -> File.rm(path) end)
+
+  # Runs `fun` only when the lock file holds this holder's record; always `:ok`.
+  defp if_mine(%{path: path} = lock, fun) do
     with {:ok, bytes} <- File.read(path),
          true <- mine?(decode(bytes), lock) do
-      File.rm(path)
+      fun.()
     end
 
     :ok

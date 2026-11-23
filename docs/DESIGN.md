@@ -487,7 +487,8 @@ replaced holder is returned so the caller warns about it. Stale means:
 - another host: the lock file has not been modified for 5 minutes. Decision (E1): each
   `bin/dev` run is a fresh container with its own pid namespace and host name, so a pid
   from another container cannot be checked. A holder that runs longer than that calls
-  `Store.Lock.refresh/1` (touches the file) at least once a minute (E6 runner, S1 server);
+  `Store.Lock.refresh/1` at least once a minute (E6 runner, S1 server), which touches the
+  file only while it still holds that run's record (it never creates it);
 - the file is unreadable and was last modified at least 2 seconds ago (so a lock being
   written by another tool is not taken for an abandoned one); `replaced` is then
   `%{"unreadable" => true}`.
