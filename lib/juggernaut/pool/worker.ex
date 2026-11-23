@@ -69,9 +69,28 @@ defmodule Juggernaut.Pool.Worker do
   def child_spec(opts),
     do: %{id: {__MODULE__, opts[:index]}, start: {__MODULE__, :start_link, [opts]}}
 
-  @doc "Waits for the boot: `{:ok, info}` (`Juggernaut.Peer.Boot`) or the boot's error."
+  @doc """
+  Waits for the boot: `{:ok, info}` (`Juggernaut.Peer.Boot`) or the boot's error. A boot
+  still running after `timeout`, or a worker that is not running, is an infrastructure
+  error too: the caller never exits.
+  """
   @spec ready(GenServer.server(), timeout()) :: {:ok, map()} | {:error, Error.t()}
-  def ready(worker, timeout \\ :infinity), do: GenServer.call(worker, :ready, timeout)
+  def ready(worker, timeout \\ :infinity) do
+    GenServer.call(worker, :ready, timeout)
+  catch
+    :exit, reason -> {:error, not_ready(reason, timeout)}
+  end
+
+  @doc false
+  @spec not_ready(term(), timeout()) :: Error.t()
+  def not_ready({:timeout, _call}, timeout),
+    do: Error.infrastructure("a worker did not boot within #{timeout} ms", %{phase: "pool"})
+
+  def not_ready(reason, _timeout) do
+    Error.infrastructure("a worker is not running: #{inspect(reason, limit: 20)}", %{
+      phase: "pool"
+    })
+  end
 
   @doc """
   Runs `job` (`Juggernaut.Peer.Runner`) with a deadline of `deadline_ms` plus the slack.

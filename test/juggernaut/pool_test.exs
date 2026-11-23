@@ -70,6 +70,39 @@ defmodule Juggernaut.PoolTest do
     end
   end
 
+  describe "await/2 and Worker.ready/2 never exit the caller" do
+    test "a boot that outlasts the timeout is an infrastructure error" do
+      child = %{
+        id: {Worker, 1},
+        start: {Task, :start_link, [fn -> receive do: (:never -> :ok) end]}
+      }
+
+      pool =
+        start_supervised!(%{
+          id: :silent_pool,
+          start: {Supervisor, :start_link, [[child], [strategy: :one_for_one]]},
+          type: :supervisor
+        })
+
+      assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+               Pool.await(pool, 50)
+
+      assert message == "a worker did not boot within 50 ms"
+    end
+
+    test "a worker that is not running is an infrastructure error" do
+      pid = spawn(fn -> :ok end)
+      ref = Process.monitor(pid)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _reason}
+
+      assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+               Worker.ready(pid, 50)
+
+      assert message =~ "a worker is not running: "
+      assert {:error, %Juggernaut.Error{type: :infrastructure}} = Worker.ready(:undefined)
+    end
+  end
+
   describe "Worker decisions" do
     test "canary_reason/1 lets only a clean, drift-free pass prove the worker" do
       ok = %{status: :ok, counts: %{failed: 0}, drift: []}
