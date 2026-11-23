@@ -74,6 +74,26 @@ defmodule Juggernaut.View.SurvivorsTest do
 
       assert page2 =~ "return_value  (3 survivors, 2 on this page)"
       refute page2 =~ "more, see"
+      refute page2 =~ "past the end"
+    end
+
+    test "a page past the end says so and names the last page, in human and markdown" do
+      opts = Keyword.merge(@opts, page: 9, per_page: 2)
+      output = text(Survivors.render(:human, many(3), opts))
+      assert output =~ "3 survived, 3 not covered, by file\n\n"
+
+      assert output =~
+               "\nPage 9 is past the end: 6 survivors fill 3 pages of 2, the last is --page 3\n"
+
+      refute output =~ "SURVIVED"
+
+      one = text(Survivors.render(:markdown, Fixtures.run(), opts))
+
+      assert one =~
+               "_Page 9 is past the end: 2 survivors fill 1 page of 2, the last is --page 1._\n"
+
+      last = text(Survivors.render(:human, many(3), Keyword.put(opts, :page, 3)))
+      refute last =~ "past the end"
     end
 
     test "core only keeps core survivors, and says when there are none" do

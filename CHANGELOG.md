@@ -91,7 +91,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mix juggernaut.survivors`: the survivors of a recorded run grouped by file, module or
   operator (`--group-by`), core groups first, each group with its total; `--core-only`;
   one page at a time with the number left and the command for the next page, keeping the
-  grouping. Formats: human, agent, markdown and GitHub annotations.
+  grouping; a page past the end says so and names the last page. Formats: human, agent,
+  markdown and GitHub annotations.
 - `mix juggernaut.history`: the recorded runs, newest first (id, start, actor, lane,
   scope, commit, mutants, score, verdict, wall time, reused results with their recorded
   time), then sparkline trends of the score, mutants, wall time and reuse, oldest to

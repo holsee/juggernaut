@@ -8,7 +8,8 @@ defmodule Juggernaut.View.Survivors do
   order is that of `View.survivors/2`. One page of the whole list is shown, and each group
   heading gives the group's total, so a group split across pages says so. When more
   survivors exist than the page, the output says how many and names the command for the
-  next page with the same grouping: nothing is cut silently.
+  next page with the same grouping, and a page past the end names the last page: nothing
+  is cut silently.
 
   The `github` format prints every survivor as an annotation, as `mix juggernaut
   --format github` does; grouping and paging do not apply to it.
@@ -155,6 +156,7 @@ defmodule Juggernaut.View.Survivors do
         opts.ansi
       ),
       Enum.map(listing.groups, &human_group(&1, opts)),
+      past_end(listing.page, "", "\n"),
       more(listing, "#{listing.page.more} more, see --page #{listing.page.page + 1} (", ")\n")
     ]
   end
@@ -184,6 +186,21 @@ defmodule Juggernaut.View.Survivors do
 
   defp split(_group), do: ""
 
+  # A page past the last one says so, with the number of pages, rather than show nothing.
+  defp past_end(%{page: page, per_page: per_page, total: total}, prefix, suffix)
+       when (page - 1) * per_page >= total do
+    pages = div(total + per_page - 1, per_page)
+
+    [
+      prefix,
+      "Page #{page} is past the end: #{View.count(total, "survivor", "survivors")} " <>
+        "fill #{View.count(pages, "page", "pages")} of #{per_page}, the last is --page #{pages}",
+      suffix
+    ]
+  end
+
+  defp past_end(_page, _prefix, _suffix), do: []
+
   defp more(%{next: nil}, _prefix, _suffix), do: []
   defp more(%{next: next}, prefix, suffix), do: [prefix, next, suffix]
 
@@ -202,6 +219,7 @@ defmodule Juggernaut.View.Survivors do
           Enum.map(group.survivors, &Markdown.survivor/1)
         ]
       end),
+      past_end(listing.page, "_", "._\n"),
       more(listing, "_#{listing.page.more} more, see `", "`._\n")
     ]
   end
