@@ -89,6 +89,9 @@ defmodule Juggernaut.Report.BrowserTest do
     assert inspector =~ ~s(<span class="del">-a &gt; b</span>)
     assert inspector =~ "mix juggernaut.check 4be1c09"
     assert inspector =~ ~s(data-id="91aa0e2")
+    # The survivor's only test passed with the mutant on.
+    assert inspector =~ ~s(<span class="chip killed"><i></i>passed</span>)
+    refute inspector =~ ~s(<i></i>failed</span>)
   end
 
   test "the code map links functions to the inspector, filtered", %{path: path} do
@@ -134,6 +137,7 @@ defmodule Juggernaut.Report.BrowserTest do
     assert tests =~ "Tests that never kill"
     assert tests =~ "test/demo/client_test.exs:88"
     assert tests =~ "Slow killers"
+    assert tests =~ ~s(href="#inspector/0a91c3e">Client.backoff/1:integer:0a91c3e</a>)
     refute tests =~ "Sole killers"
 
     perf = path |> dom("#performance") |> section("performance")

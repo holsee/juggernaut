@@ -56,8 +56,8 @@ defmodule Juggernaut.Fixtures do
 
   @doc """
   A later run of the same code as `run/0`, for comparisons: the core relational kill now
-  survives (the blocking class), the backoff survivor is killed, the pending mutant is
-  gone, a new mutant appears, every phase took half as long, a `sync` phase was added, and
+  survives (the blocking class; its test now passes), the backoff survivor is killed by an
+  exception in its client test (the recorded killer), the pending mutant is gone, a new mutant appears, every phase took half as long, a `sync` phase was added, and
   the wall time is 20 s.
   """
   @spec later_run() :: Run.t()
@@ -76,9 +76,29 @@ defmodule Juggernaut.Fixtures do
       a.results
       |> Map.update!(
         relational.id,
-        &%{&1 | status: :survived, kill_kind: nil, killed_by: nil, duration_ms: 25}
+        &%{
+          &1
+          | status: :survived,
+            kill_kind: nil,
+            killed_by: nil,
+            control: nil,
+            tests: Enum.map(&1.tests, fn t -> %{t | outcome: :passed} end),
+            duration_ms: 25
+        }
       )
-      |> Map.update!(backoff.id, &%{&1 | status: :killed, kill_kind: :exception, duration_ms: 12})
+      |> Map.update!(backoff.id, fn r ->
+        killer = %{hd(r.tests) | outcome: :failed, duration_ms: 9}
+
+        %{
+          r
+          | status: :killed,
+            kill_kind: :exception,
+            tests: [killer],
+            killed_by: killer,
+            nearest_miss: nil,
+            duration_ms: 12
+        }
+      end)
       |> Map.put(added.id, %Result{
         mutant_id: added.id,
         status: :survived,
