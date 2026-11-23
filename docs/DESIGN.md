@@ -1027,7 +1027,7 @@ All functions take the store root, `Juggernaut.Store.root(project_root)`
 | `Store.root(project_root \\ File.cwd!())` | the store root |
 | `Store.write_atomic(path, iodata)` | `:ok \| {:error, posix}`; temp file, then rename |
 | `Store.read_json(path)` | `{:ok, term} \| {:error, message}`; string keys |
-| `Store.Layout.ensure(root)` | `{:ok, :created \| :current \| {:moved, old_path}}`; and one path function per entry of §7 (`run_file/2`, `history_file/1`, `report_file/1`, ...) |
+| `Store.Layout.ensure(root)` | `{:ok, :created \| :current \| {:moved, old_path}} \| {:error, infrastructure}` (a store moved aside in the same second as an earlier one gets `-2`, ...); and one path function per entry of §7 (`run_file/2`, `history_file/1`, `report_file/1`, ...) |
 | `Store.Runs.write(root, run)` | `:ok \| {:error, infrastructure}`; `mutants.ndjson`, then `run.json` (the commit marker), each atomic |
 | `Store.Runs.list(root)` | run ids, newest first |
 | `Store.Runs.resolve(root, ref)` | `{:ok, run_id} \| {:error, usage}`; `ref` is `{:latest, n}`, `{:id, id}` or an id |

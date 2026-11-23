@@ -5,8 +5,11 @@ defmodule Juggernaut.Store.Layout do
   `ensure/1` creates the directory and its `LAYOUT` file. A directory with another
   layout version (or with content but no `LAYOUT`) is moved aside to a sibling
   `juggernaut-old-<UTC timestamp>` and a fresh one is started; old data is never read
-  with the wrong layout and never deleted.
+  with the wrong layout and never deleted. A store moved aside within the same second as an
+  earlier one gets a numbered name (`-2`, ...). Failures are infrastructure errors (exit 3).
   """
+
+  alias Juggernaut.Error
 
   @version "1"
 
@@ -19,13 +22,26 @@ defmodule Juggernaut.Store.Layout do
   `{:ok, {:moved, old_path}}` when an incompatible store was moved aside.
   """
   @spec ensure(Path.t(), DateTime.t()) ::
-          {:ok, :created | :current | {:moved, Path.t()}} | {:error, File.posix()}
+          {:ok, :created | :current | {:moved, Path.t()}} | {:error, Error.t()}
   def ensure(root, now \\ DateTime.utc_now()) do
+    root
+    |> prepare(now)
+    |> infrastructure(root)
+  end
+
+  defp prepare(root, now) do
     case current_version(root) do
       @version -> {:ok, :current}
       :absent -> create(root, :created)
       _other -> move_aside(root, now)
     end
+  end
+
+  defp infrastructure({:ok, _} = ok, _root), do: ok
+
+  defp infrastructure({:error, reason}, root) do
+    message = "cannot prepare #{root}: #{:file.format_error(reason)}"
+    {:error, Error.infrastructure(message, %{path: root})}
   end
 
   defp current_version(root) do
@@ -45,12 +61,18 @@ defmodule Juggernaut.Store.Layout do
   end
 
   defp move_aside(root, now) do
-    old = "#{root}-old-#{Calendar.strftime(now, "%Y%m%dT%H%M%SZ")}"
+    old = free_name("#{root}-old-#{Calendar.strftime(now, "%Y%m%dT%H%M%SZ")}", 1)
 
     with :ok <- File.rename(root, old),
          {:ok, _} <- create(root, :created) do
       {:ok, {:moved, old}}
     end
+  end
+
+  # A store moved aside earlier in the same second keeps its name; this one gets `-2`, ...
+  defp free_name(base, n) do
+    name = if n == 1, do: base, else: "#{base}-#{n}"
+    if File.exists?(name), do: free_name(base, n + 1), else: name
   end
 
   @doc "`LAYOUT`: the layout version."

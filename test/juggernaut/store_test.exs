@@ -1,6 +1,7 @@
 defmodule Juggernaut.StoreTest do
   use ExUnit.Case, async: true
 
+  alias Juggernaut.Error
   alias Juggernaut.Fixtures
   alias Juggernaut.Store
   alias Juggernaut.Store.History
@@ -61,6 +62,33 @@ defmodule Juggernaut.StoreTest do
       File.mkdir_p!(root)
       File.write!(Path.join(root, "stray"), "")
       assert {:ok, {:moved, _old}} = Layout.ensure(root, ~U[2026-11-23 15:00:00Z])
+    end
+
+    test "stores moved aside within one second get numbered names", %{tmp_dir: dir} do
+      root = Path.join(dir, "juggernaut")
+
+      moved =
+        for n <- 1..3 do
+          File.mkdir_p!(root)
+          File.write!(Layout.layout_file(root), "0\n")
+          File.write!(Path.join(root, "store.txt"), "store #{n}")
+          assert {:ok, {:moved, old}} = Layout.ensure(root, ~U[2026-11-23 15:00:00Z])
+          old
+        end
+
+      base = root <> "-old-20261123T150000Z"
+      assert moved == [base, base <> "-2", base <> "-3"]
+      contents = Enum.map(moved, &File.read!(Path.join(&1, "store.txt")))
+      assert contents == ["store 1", "store 2", "store 3"]
+    end
+
+    test "a store that cannot be created is an infrastructure error", %{tmp_dir: dir} do
+      File.write!(Path.join(dir, "afile"), "")
+      root = Path.join([dir, "afile", "juggernaut"])
+
+      assert {:error, %Error{type: :infrastructure} = error} = Layout.ensure(root)
+      assert error.message =~ "cannot prepare #{root}: "
+      assert error.details == %{path: root}
     end
 
     test "names every documented path", %{tmp_dir: _dir} do
