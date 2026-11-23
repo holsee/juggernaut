@@ -94,27 +94,32 @@ defmodule Juggernaut.CLI.Options do
     cond do
       opts[:keep] && Keyword.has_key?(parsed, name) -> {:ok, Keyword.get_values(parsed, name)}
       Keyword.has_key?(parsed, name) -> {:ok, Keyword.fetch!(parsed, name)}
-      true -> from_env(opts[:env], opts[:type], env)
+      true -> from_env(opts, env)
     end
   end
 
-  defp from_env(nil, _type, _env), do: :absent
+  defp from_env(opts, env) do
+    var = opts[:env]
+    value = if var, do: Map.get(env, var, ""), else: ""
 
-  defp from_env(var, type, env) do
-    case Map.get(env, var, "") do
+    case value do
       "" -> :absent
-      value -> env_cast(var, type, value)
+      value -> env_cast(var, opts, value)
     end
   end
 
-  defp env_cast(var, type, value) do
-    case do_cast(type, value) do
-      {:ok, _} = ok ->
-        ok
-
-      {:error, reason} ->
-        {:error, Error.usage("invalid value for #{var}: #{reason}", %{env: var})}
+  # A value listed in `env_ignore` that this option does not accept is ignored.
+  defp env_cast(var, opts, value) do
+    case do_cast(opts[:type], value) do
+      {:ok, _} = ok -> ok
+      {:error, reason} -> env_error(var, value, reason, Keyword.get(opts, :env_ignore, []))
     end
+  end
+
+  defp env_error(var, value, reason, ignore) do
+    if value in ignore,
+      do: :absent,
+      else: {:error, Error.usage("invalid value for #{var}: #{reason}", %{env: var})}
   end
 
   defp validate_options(given, options) do

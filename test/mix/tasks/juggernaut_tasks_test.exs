@@ -1,0 +1,223 @@
+defmodule Mix.Tasks.JuggernautTasksTest do
+  # Mix.shell/1 is global, so these tests run serially.
+  use ExUnit.Case, async: false
+
+  alias Juggernaut.CLI
+  alias Mix.Tasks.Juggernaut.Explain
+  alias Mix.Tasks.Juggernaut.Profile
+
+  @moduletag :tmp_dir
+
+  @tasks [
+    {Mix.Tasks.Juggernaut, [], "E6"},
+    {Mix.Tasks.Juggernaut.Check, ["4be1c09"], "E6"},
+    {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], "V2"},
+    {Mix.Tasks.Juggernaut.Survivors, [], "V2"},
+    {Mix.Tasks.Juggernaut.History, [], "V2"},
+    {Mix.Tasks.Juggernaut.Profile, [], "V2"},
+    {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], "V2"},
+    {Mix.Tasks.Juggernaut.Report, [], "V3"},
+    {Mix.Tasks.Juggernaut.Triage, ["--list"], "E7"},
+    {Mix.Tasks.Juggernaut.Server, [], "S1"}
+  ]
+
+  setup %{tmp_dir: dir} do
+    Mix.shell(Mix.Shell.Process)
+    on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+    File.mkdir_p!(Path.join(dir, "lib"))
+    %{ctx: %{env: %{}, root: dir}}
+  end
+
+  defp errors do
+    receive do
+      {:mix_shell, :error, [message]} -> [message | errors()]
+    after
+      0 -> []
+    end
+  end
+
+  defp infos do
+    receive do
+      {:mix_shell, :info, [message]} -> [message | infos()]
+    after
+      0 -> []
+    end
+  end
+
+  describe "every task" do
+    test "an unknown flag is exit 2 with the flag named on stderr", %{ctx: ctx} do
+      for {task, args, _slice} <- @tasks do
+        assert CLI.run(task, args ++ ["--bogus"], ctx) == 2, inspect(task)
+        assert errors() == ["error: unknown option --bogus"]
+      end
+    end
+
+    test "--help prints the task's documentation and exits 0", %{ctx: ctx} do
+      for {task, _args, _slice} <- @tasks do
+        assert CLI.run(task, ["--help"], ctx) == 0
+        assert [help] = infos()
+        assert help =~ "mix #{Mix.Task.task_name(task)}"
+        assert help =~ "## Options"
+        assert help =~ "## Exit codes"
+      end
+    end
+
+    test "has a short doc", %{ctx: _ctx} do
+      for {task, _args, _slice} <- @tasks do
+        assert is_binary(Mix.Task.shortdoc(task)), inspect(task)
+      end
+    end
+
+    test "valid arguments reach the task, which says which slice it waits for", %{ctx: ctx} do
+      for {task, args, slice} <- @tasks do
+        assert CLI.run(task, args, ctx) == 2
+
+        assert errors() == [
+                 "error: mix #{Mix.Task.task_name(task)} is not yet available (slice #{slice})"
+               ]
+      end
+    end
+
+    test "errors are one JSON document on stdout with --format agent", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut.Check, ["x", "--format", "agent", "--bogus"], ctx) == 2
+      assert errors() == []
+      assert [json] = infos()
+
+      assert json ==
+               ~s({"format":1,"kind":"error","exit_code":2,"error":{"type":"usage","message":"unknown option --bogus","option":"--bogus"}})
+    end
+
+    test "JUGGERNAUT_FORMAT selects the format, and is ignored where not offered", %{ctx: ctx} do
+      ctx = %{ctx | env: %{"JUGGERNAUT_FORMAT" => "agent"}}
+      assert CLI.run(Mix.Tasks.Juggernaut.Explain, ["x"], ctx) == 2
+      assert [json] = infos()
+      assert Jason.decode!(json)["error"]["slice"] == "V2"
+
+      assert CLI.run(Mix.Tasks.Juggernaut.History, [], ctx) == 2
+      assert errors() == ["error: mix juggernaut.history is not yet available (slice V2)"]
+    end
+
+    test "main/2 ends the Mix task with the exit code", %{ctx: _ctx} do
+      assert catch_exit(Explain.run(["--bogus"])) == {:shutdown, 2}
+      assert Explain.run(["--help"]) == :ok
+    end
+  end
+
+  describe "mix juggernaut" do
+    test "a bad configuration is exit 2 naming the file", %{ctx: ctx} do
+      File.write!(Path.join(ctx.root, ".juggernaut.exs"), "[workers: 0]")
+      assert CLI.run(Mix.Tasks.Juggernaut, [], ctx) == 2
+      assert [message] = errors()
+      assert message =~ "error: .juggernaut.exs: "
+      assert message =~ "expected positive integer, got: 0"
+    end
+
+    test "credential-like environment variables are refused by name only", %{ctx: ctx} do
+      ctx = %{ctx | env: %{"ANTHROPIC_API_KEY" => "sk-secret"}}
+      assert CLI.run(Mix.Tasks.Juggernaut, [], ctx) == 2
+      assert [message] = errors()
+      assert message =~ "ANTHROPIC_API_KEY"
+      refute message =~ "sk-secret"
+    end
+
+    test "scope flags cannot be combined, with each other or with files", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --since main), ctx) == 2
+      assert errors() == ["error: --since and --full cannot be combined"]
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(lib/a.ex --full), ctx) == 2
+      assert errors() == ["error: files cannot be combined with --full"]
+    end
+
+    test "--dry-run and --watch wait for their own slices", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--dry-run --full), ctx) == 2
+      assert errors() == ["error: mix juggernaut is not yet available (slice E2)"]
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--watch), ctx) == 2
+      assert errors() == ["error: mix juggernaut is not yet available (slice S1)"]
+    end
+
+    test "scope/2 reads the scope flags and positional files", %{ctx: _ctx} do
+      alias Mix.Tasks.Juggernaut, as: Task
+      assert Task.scope([], []) == {:ok, %{kind: :changed, ref: nil, files: []}}
+      assert Task.scope([changed: true], []) == {:ok, %{kind: :changed, ref: nil, files: []}}
+      assert Task.scope([since: "v1"], []) == {:ok, %{kind: :since, ref: "v1", files: []}}
+      assert Task.scope([full: true], []) == {:ok, %{kind: :full, ref: nil, files: []}}
+
+      assert Task.scope([files: ["a.ex"]], ["b.ex"]) ==
+               {:ok, %{kind: :files, ref: nil, files: ["a.ex", "b.ex"]}}
+
+      assert {:error, %{message: "files cannot be combined with --since"}} =
+               Task.scope([since: "v1"], ["b.ex"])
+    end
+  end
+
+  describe "argument rules" do
+    test "check needs at least one id; explain exactly one", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut.Check, [], ctx) == 2
+      assert errors() == ["error: expected at least 1 argument, got 0"]
+      assert CLI.run(Mix.Tasks.Juggernaut.Explain, ~w(a b), ctx) == 2
+      assert errors() == ["error: expected 1 argument, got 2"]
+    end
+
+    test "compare needs two runs, or one with --mutare", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut.Compare, ~w(latest), ctx) == 2
+      assert errors() == ["error: expected RUN_A RUN_B, got 1 runs"]
+      assert CLI.run(Mix.Tasks.Juggernaut.Compare, ~w(a b --mutare r.json), ctx) == 2
+      assert errors() == ["error: expected one RUN with --mutare, got 2"]
+      assert CLI.run(Mix.Tasks.Juggernaut.Compare, ~w(latest --mutare r.json), ctx) == 2
+      assert errors() == ["error: mix juggernaut.compare is not yet available (slice V2)"]
+    end
+
+    test "profile checks its RUN argument", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut.Profile, ~w(yesterday), ctx) == 2
+      assert [message] = errors()
+      assert message =~ "invalid RUN: expected latest, latest~N or a run id"
+      assert Profile.run_ref(["latest~2"]) == {:ok, {:latest, 2}}
+      assert Profile.run_ref([]) == {:ok, {:latest, 0}}
+    end
+
+    test "survivors and report validate their enums and run references", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut.Survivors, ~w(--group-by colour), ctx) == 2
+      assert [message] = errors()
+      assert message =~ "--group-by: expected one of module, file, operator"
+      assert CLI.run(Mix.Tasks.Juggernaut.Report, ~w(--run nope), ctx) == 2
+      assert [message] = errors()
+      assert message =~ "--run"
+    end
+
+    test "server flags are exclusive and its idle timeout is a duration", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut.Server, ~w(--stop --status), ctx) == 2
+      assert errors() == ["error: --stop and --status cannot be combined"]
+      assert CLI.run(Mix.Tasks.Juggernaut.Server, ~w(--idle-timeout forever), ctx) == 2
+      assert [message] = errors()
+      assert message =~ "--idle-timeout"
+    end
+
+    test "triage needs exactly one well-formed action", %{ctx: _ctx} do
+      alias Mix.Tasks.Juggernaut.Triage
+
+      assert Triage.action([equivalent: true, reason: " same "], ["abcd"]) ==
+               {:ok, {:equivalent, "abcd", "same"}}
+
+      assert Triage.action([revoke: "abcd"], []) == {:ok, {:revoke, "abcd"}}
+      assert Triage.action([ack: "abcd", as: "holsee"], []) == {:ok, {:ack, "abcd", "holsee"}}
+      assert Triage.action([list: true], []) == {:ok, :list}
+
+      assert {:error, %{message: "--reason is required and must not be empty"}} =
+               Triage.action([equivalent: true, reason: "  "], ["abcd"])
+
+      assert {:error, %{message: "--reason is required and must not be empty"}} =
+               Triage.action([equivalent: true], ["abcd"])
+
+      assert {:error, %{message: "say what the claim is: ID --equivalent --reason TEXT"}} =
+               Triage.action([reason: "x"], ["abcd"])
+
+      assert {:error, %{message: "--equivalent needs a mutant ID"}} =
+               Triage.action([equivalent: true, reason: "x"], [])
+
+      assert {:error, %{message: "--ack needs --as NAME"}} = Triage.action([ack: "abcd"], [])
+      assert {:error, %{message: "nothing to do: " <> _}} = Triage.action([], [])
+
+      assert {:error, %{message: "give only one of " <> _}} =
+               Triage.action([list: true, revoke: "a"], [])
+    end
+  end
+end

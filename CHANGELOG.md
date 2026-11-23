@@ -28,3 +28,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `:telemetry` events for runs and phases (spans), each mutant's outcome, worker
   lifecycle and result-cache lookups, under the `[:juggernaut, ...]` prefix, with
   `Juggernaut.Telemetry.attach_forwarder/2` to receive them as messages.
+- The `mix juggernaut`, `juggernaut.check`, `juggernaut.explain`, `juggernaut.survivors`,
+  `juggernaut.history`, `juggernaut.profile`, `juggernaut.compare`, `juggernaut.report`,
+  `juggernaut.triage` and `juggernaut.server` tasks, with documented flags (`--help`),
+  strict argument checking and shared exit codes: 0 pass, 1 gate failed, 2 usage or
+  configuration error, 3 infrastructure error. Errors are printed to stderr, or as one
+  JSON document on stdout with `--format agent|json`; `JUGGERNAUT_FORMAT` sets the
+  default format. In this release the tasks check their arguments (and `mix juggernaut`
+  its configuration and environment) and then report that they are not yet available.

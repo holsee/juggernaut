@@ -59,6 +59,16 @@ defmodule Juggernaut.CLI.OptionsTest do
       assert opts[:format] == :human
     end
 
+    test "an environment value listed in env_ignore that the option does not offer is ignored" do
+      spec =
+        put_in(@spec_, [:options, :format, :env_ignore], ["human", "agent", "markdown"])
+
+      assert {:ok, opts, []} = Options.parse([], spec, %{"JUGGERNAUT_FORMAT" => "markdown"})
+      assert opts[:format] == :human
+
+      assert {:error, %Error{}} = Options.parse([], spec, %{"JUGGERNAUT_FORMAT" => "xml"})
+    end
+
     test "an empty environment value is ignored" do
       assert {:ok, opts, []} = parse([], %{"JUGGERNAUT_FORMAT" => ""})
       assert opts[:format] == :human
