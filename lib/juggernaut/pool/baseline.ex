@@ -43,7 +43,8 @@ defmodule Juggernaut.Pool.Baseline do
     |> Enum.zip(shards)
     |> Task.async_stream(
       fn {{index, pid}, shard} -> {index, shard, run_shard(pid, shard, opts)} end,
-      timeout: :infinity
+      timeout: :infinity,
+      max_concurrency: max(length(workers), 1)
     )
     |> Enum.map(fn {:ok, shard_result} -> shard_result end)
     |> verdict()
