@@ -34,7 +34,7 @@ defmodule Juggernaut.MixProject do
   end
 
   # The gates are development tooling: compiled in dev and test, never shipped in the package.
-  defp elixirc_paths(:test), do: ["lib", "gates"]
+  defp elixirc_paths(:test), do: ["lib", "gates", "test/support"]
   defp elixirc_paths(:dev), do: ["lib", "gates"]
   defp elixirc_paths(_), do: ["lib"]
 

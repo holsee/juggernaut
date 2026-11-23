@@ -1,0 +1,247 @@
+defmodule Juggernaut.StoreTest do
+  use ExUnit.Case, async: true
+
+  alias Juggernaut.Fixtures
+  alias Juggernaut.Store
+  alias Juggernaut.Store.History
+  alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Runs
+
+  @moduletag :tmp_dir
+
+  test "root/1 is _build/juggernaut under the project" do
+    assert Store.root("/p") == "/p/_build/juggernaut"
+  end
+
+  describe "write_atomic/2 and read_json/1" do
+    test "writes through a temporary file and leaves none behind", %{tmp_dir: dir} do
+      path = Path.join([dir, "a", "b.json"])
+      assert Store.write_atomic(path, ~s({"format":1})) == :ok
+      assert Store.read_json(path) == {:ok, %{"format" => 1}}
+      assert File.ls!(Path.dirname(path)) == ["b.json"]
+    end
+
+    test "a failed rename removes the temporary file", %{tmp_dir: dir} do
+      target = Path.join(dir, "target")
+      File.mkdir_p!(Path.join(target, "occupied"))
+      assert {:error, _} = Store.write_atomic(target, "x")
+      assert File.ls!(dir) == ["target"]
+    end
+
+    test "read errors and invalid JSON are reported, not raised", %{tmp_dir: dir} do
+      assert {:error, "cannot read " <> _} = Store.read_json(Path.join(dir, "missing.json"))
+      path = Path.join(dir, "bad.json")
+      File.write!(path, "{nope")
+      assert {:error, "invalid JSON in " <> _} = Store.read_json(path)
+    end
+  end
+
+  describe "Layout.ensure/2" do
+    test "creates a store, then finds it current", %{tmp_dir: dir} do
+      root = Path.join(dir, "juggernaut")
+      assert Layout.ensure(root) == {:ok, :created}
+      assert File.read!(Layout.layout_file(root)) == "1\n"
+      assert Layout.ensure(root) == {:ok, :current}
+    end
+
+    test "moves a store of another layout aside and starts fresh", %{tmp_dir: dir} do
+      root = Path.join(dir, "juggernaut")
+      File.mkdir_p!(root)
+      File.write!(Layout.layout_file(root), "0\n")
+      File.write!(Path.join(root, "old.txt"), "keep me")
+
+      assert {:ok, {:moved, old}} = Layout.ensure(root, ~U[2026-11-23 15:00:00Z])
+      assert old == root <> "-old-20261123T150000Z"
+      assert File.read!(Path.join(old, "old.txt")) == "keep me"
+      assert File.ls!(root) == ["LAYOUT"]
+    end
+
+    test "a directory with content but no LAYOUT is moved aside", %{tmp_dir: dir} do
+      root = Path.join(dir, "juggernaut")
+      File.mkdir_p!(root)
+      File.write!(Path.join(root, "stray"), "")
+      assert {:ok, {:moved, _old}} = Layout.ensure(root, ~U[2026-11-23 15:00:00Z])
+    end
+
+    test "names every documented path", %{tmp_dir: _dir} do
+      root = "/r"
+      assert Layout.history_file(root) == "/r/history/runs.ndjson"
+      assert Layout.run_file(root, "id") == "/r/runs/id/run.json"
+      assert Layout.mutants_file(root, "id") == "/r/runs/id/mutants.ndjson"
+      assert Layout.events_file(root, "id") == "/r/runs/id/events.ndjson"
+      assert Layout.mte_file(root, "id") == "/r/runs/id/mutation.json"
+      assert Layout.harness_log(root, "id") == "/r/runs/id/harness.log"
+      assert Layout.report_file(root) == "/r/report/index.html"
+      assert Layout.cache_file(root) == "/r/cache/results.json"
+      assert Layout.sandbox_dir(root) == "/r/sandbox"
+      assert Layout.server_dir(root) == "/r/server"
+      assert Layout.lock_file(root) == "/r/lock"
+      assert Layout.version() == "1"
+    end
+  end
+
+  describe "Runs" do
+    test "a run round trips through the store, mutants and results included", %{tmp_dir: dir} do
+      run = Fixtures.run()
+      assert Runs.write(dir, run) == :ok
+      assert Runs.load(dir, {:id, run.id}) == {:ok, run}
+      assert Runs.load(dir, run.id) == {:ok, run}
+      assert Runs.load(dir, {:latest, 0}) == {:ok, run}
+    end
+
+    test "list/1 is newest first and resolve/2 handles latest~N", %{tmp_dir: dir} do
+      older = Fixtures.run(id: "20261122T000000Z-0001")
+      newer = Fixtures.run(id: "20261123T000000Z-0002")
+      :ok = Runs.write(dir, older)
+      :ok = Runs.write(dir, newer)
+      File.mkdir_p!(Path.join(Layout.runs_dir(dir), "not-a-run"))
+
+      assert Runs.list(dir) == [newer.id, older.id]
+      assert Runs.resolve(dir, {:latest, 1}) == {:ok, older.id}
+
+      assert {:error, %{type: :usage, message: "no run latest~2: fewer than 3 runs recorded"}} =
+               Runs.resolve(dir, {:latest, 2})
+    end
+
+    test "no runs, an unknown id and a missing directory are usage errors", %{tmp_dir: dir} do
+      assert Runs.list(dir) == []
+
+      assert {:error, %{type: :usage, message: "no runs recorded yet"}} =
+               Runs.load(dir, {:latest, 0})
+
+      assert {:error, %{type: :usage, message: "unknown run nope"}} = Runs.load(dir, "nope")
+    end
+
+    test "a run of another format is refused with both formats named", %{tmp_dir: dir} do
+      run = Fixtures.run()
+      :ok = Runs.write(dir, run)
+      path = Layout.run_file(dir, run.id)
+
+      File.write!(
+        path,
+        path |> File.read!() |> Jason.decode!() |> Map.put("format", 2) |> Jason.encode!()
+      )
+
+      assert {:error, %{message: message}} = Runs.load(dir, run.id)
+      assert message == "run #{run.id} has format 2; this Juggernaut reads format 1"
+    end
+
+    test "a corrupt mutants line names the line", %{tmp_dir: dir} do
+      run = Fixtures.run()
+      :ok = Runs.write(dir, run)
+      File.write!(Layout.mutants_file(dir, run.id), "{\"format\":9,\"mutant\":{}}\n", [:append])
+
+      assert {:error, %{type: :usage, message: message}} = Runs.load(dir, run.id)
+      assert message == "run #{run.id} mutants line 7: unknown format"
+    end
+
+    test "invalid JSON in run.json or in a mutants line is a usage error", %{tmp_dir: dir} do
+      run = Fixtures.run()
+      :ok = Runs.write(dir, run)
+      File.write!(Layout.mutants_file(dir, run.id), "{oops\n")
+      assert {:error, %{message: "run " <> _ = message}} = Runs.load(dir, run.id)
+      assert message =~ "mutants line 1"
+
+      File.write!(Layout.run_file(dir, run.id), "{oops")
+      assert {:error, %{message: "cannot read run " <> _}} = Runs.load(dir, run.id)
+    end
+
+    test "a run.json that does not decode is a usage error", %{tmp_dir: dir} do
+      run = Fixtures.run()
+      :ok = Runs.write(dir, run)
+      File.write!(Layout.run_file(dir, run.id), ~s({"format":1,"id":"x","lane":"warp"}))
+      assert {:error, %{message: message}} = Runs.load(dir, run.id)
+      assert message =~ "cannot decode run"
+    end
+
+    test "a run without mutants.ndjson loads with no mutants", %{tmp_dir: dir} do
+      run = Fixtures.run()
+      :ok = Runs.write(dir, run)
+      File.rm!(Layout.mutants_file(dir, run.id))
+      assert {:ok, loaded} = Runs.load(dir, run.id)
+      assert loaded.mutants == []
+      assert loaded.results == %{}
+    end
+
+    test "an unwritable store is an infrastructure error", %{tmp_dir: dir} do
+      File.write!(Path.join(dir, "runs"), "a file where a directory should be")
+      assert {:error, %{type: :infrastructure}} = Runs.write(dir, Fixtures.run())
+    end
+  end
+
+  describe "History" do
+    test "record/1 has every documented field", %{tmp_dir: _dir} do
+      record = History.record(Fixtures.run())
+
+      assert record["format"] == 1
+      assert record["run_id"] == "20261123T150102Z-7f3a"
+      assert record["actor"] == "agent:builder-3"
+      assert record["base"] == "main"
+      assert record["lane"] == "gate"
+      assert record["scope"] == "changed"
+      assert record["dirty"] == true
+      assert record["juggernaut"] == Juggernaut.version()
+      assert record["phases"] |> hd() == %{"name" => "config", "ms" => 12}
+      assert record["counts"]["killed"] == 2
+      assert record["verdict"] == "incomplete"
+      assert record["exit_code"] == 1
+      assert record["reused"] == %{"results" => 1, "recorded_ms" => 3020}
+      assert record["recycles"] == 2
+      assert record["selection"] == %{"tests" => 2, "file" => 1, "suite" => 0, "boot" => 0}
+
+      expected =
+        ~w(format run_id started_at finished_at actor commit dirty dirty_hash base lane scope argv
+           config_fingerprint juggernaut elixir otp seed workers phases counts kill_kinds score
+           verdict exit_code reused recycles selection)
+
+      assert Enum.sort(Map.keys(record)) == Enum.sort(expected)
+    end
+
+    test "a run without a summary records null summary fields", %{tmp_dir: _dir} do
+      record = History.record(Fixtures.run(summary: nil))
+      assert record["verdict"] == nil
+      assert record["counts"] == nil
+    end
+
+    test "append/2 adds one line per run and read/1 returns them oldest first", %{tmp_dir: dir} do
+      :ok = History.append(dir, Fixtures.run(id: "20261122T000000Z-0001"))
+      :ok = History.append(dir, Fixtures.run(id: "20261123T000000Z-0002"))
+
+      assert dir
+             |> Layout.history_file()
+             |> File.read!()
+             |> String.split("\n", trim: true)
+             |> length() == 2
+
+      assert %{records: [a, b], skipped: []} = History.read(dir)
+      assert a["run_id"] == "20261122T000000Z-0001"
+      assert b["run_id"] == "20261123T000000Z-0002"
+    end
+
+    test "read/1 skips unknown formats, foreign objects and invalid lines with reasons", %{
+      tmp_dir: dir
+    } do
+      :ok = History.append(dir, Fixtures.run())
+      path = Layout.history_file(dir)
+      File.write!(path, ~s({"format":2,"run_id":"x"}\n[1]\n{oops\n\n), [:append])
+
+      assert %{records: [record], skipped: skipped} = History.read(dir)
+      assert record["run_id"] == "20261123T150102Z-7f3a"
+
+      assert skipped == [
+               %{line: 2, reason: "unknown format 2"},
+               %{line: 3, reason: "not a history record"},
+               %{line: 4, reason: "invalid JSON"}
+             ]
+    end
+
+    test "a missing history is empty", %{tmp_dir: dir} do
+      assert History.read(dir) == %{records: [], skipped: []}
+    end
+
+    test "an unwritable history is an infrastructure error", %{tmp_dir: dir} do
+      File.write!(Path.join(dir, "history"), "not a directory")
+      assert {:error, %{type: :infrastructure}} = History.append(dir, Fixtures.run())
+    end
+  end
+end

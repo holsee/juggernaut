@@ -1,0 +1,276 @@
+defmodule Juggernaut.Fixtures do
+  @moduledoc """
+  Builds realistic `Juggernaut.Run` data without the engine, for view and store tests
+  (`DESIGN.md` §14.1).
+
+  `run/1` returns a finished gate run over two files with one mutant of each common
+  outcome: killed (assertion), killed (timeout), survived, no coverage, ignored and
+  pending. Any `Run` field can be overridden with `opts`.
+  """
+
+  alias Juggernaut.Mutant
+  alias Juggernaut.Phase
+  alias Juggernaut.Result
+  alias Juggernaut.Run
+  alias Juggernaut.Summary
+  alias Juggernaut.TestRef
+
+  @doc "A finished run; `opts` override `Run` fields."
+  @spec run(keyword()) :: Run.t()
+  def run(opts \\ []) do
+    mutants = mutants()
+
+    Run.new(
+      Keyword.merge(
+        [
+          id: "20261123T150102Z-7f3a",
+          started_at: ~U[2026-11-23 15:01:02.000Z],
+          finished_at: ~U[2026-11-23 15:01:43.230Z],
+          env: %{"JUGGERNAUT_ACTOR" => "agent:builder-3"},
+          lane: :gate,
+          scope: %{
+            kind: :changed,
+            ref: "main",
+            files: ["lib/demo/grant.ex", "lib/demo/client.ex"]
+          },
+          commit: "84d4297",
+          dirty?: true,
+          dirty_hash: String.duplicate("ab", 32),
+          config_fingerprint: String.duplicate("cd", 32),
+          seed: 1234,
+          workers: 4,
+          argv: ["--format", "agent"],
+          phases: phases(),
+          mutants: mutants,
+          results: Map.new(results(), &{&1.mutant_id, &1}),
+          summary: summary(),
+          recycles: [
+            %{worker: 2, reason: "registered names drifted"},
+            %{worker: :boot, reason: "boot lane"}
+          ]
+        ],
+        opts
+      )
+    )
+  end
+
+  @doc "A test reference in `test/demo/<name>_test.exs`."
+  @spec test_ref(String.t(), pos_integer(), keyword()) :: TestRef.t()
+  def test_ref(file_stem, line, opts \\ []) do
+    file = "test/demo/#{file_stem}_test.exs"
+
+    struct!(
+      TestRef,
+      Keyword.merge(
+        [
+          id: "#{file}:#{line}",
+          module: Module.concat([Demo, Macro.camelize(file_stem) <> "Test"]),
+          name: :"test case at line #{line}",
+          file: file,
+          line: line,
+          duration_ms: 14,
+          outcome: :passed
+        ],
+        opts
+      )
+    )
+  end
+
+  defp phases do
+    [
+      %Phase{name: :config, started_ms: 0, duration_ms: 12},
+      %Phase{name: :plan, started_ms: 12, duration_ms: 210},
+      %Phase{name: :compile, started_ms: 222, duration_ms: 3120},
+      %Phase{name: :pool_boot, started_ms: 3342, duration_ms: 2600},
+      %Phase{name: :probe, started_ms: 5942, duration_ms: 9800},
+      %Phase{name: :mutants, started_ms: 15_742, duration_ms: 24_900},
+      %Phase{name: :report, started_ms: 40_642, duration_ms: 60}
+    ]
+  end
+
+  defp mutants do
+    [
+      mutant("Grant.check/2:relational:4be1c09", "lib/demo/grant.ex", Demo.Grant, {:check, 2},
+        operator: :relational,
+        variant: ">=",
+        category: :operator,
+        line: 41,
+        original: "a > b",
+        replacement: "a >= b",
+        core?: true
+      ),
+      mutant("Grant.check/2:boolean:91aa0e2", "lib/demo/grant.ex", Demo.Grant, {:check, 2},
+        operator: :boolean,
+        variant: "negate",
+        category: :literal,
+        line: 44,
+        original: "true",
+        replacement: "false",
+        core?: true
+      ),
+      mutant("Client.backoff/1:integer:0a91c3e", "lib/demo/client.ex", Demo.Client, {:backoff, 1},
+        operator: :integer,
+        variant: "pred",
+        category: :literal,
+        line: 106,
+        original: "10",
+        replacement: "9"
+      ),
+      mutant(
+        "Client.retry/2:return_value:5c2d7e1",
+        "lib/demo/client.ex",
+        Demo.Client,
+        {:retry, 2},
+        operator: :return_value,
+        variant: "empty",
+        category: :function,
+        line: 120,
+        original: "{:ok, value}",
+        replacement: "nil"
+      ),
+      mutant("Client.log/1:string:e3f40b2", "lib/demo/client.ex", Demo.Client, {:log, 1},
+        operator: :string,
+        variant: "empty",
+        category: :literal,
+        line: 130,
+        original: ~s("retrying"),
+        replacement: ~s(""),
+        ignore: %{
+          prefix: "mutare:ignore",
+          scope: :line,
+          filter: ["string"],
+          reason: "log text",
+          line: 130
+        }
+      ),
+      mutant("Client.retry/2:integer:77ab012", "lib/demo/client.ex", Demo.Client, {:retry, 2},
+        operator: :integer,
+        variant: "zero",
+        category: :literal,
+        line: 122,
+        original: "3",
+        replacement: "0"
+      )
+    ]
+  end
+
+  defp mutant(id, file, module, {fun, arity} = function, opts) do
+    line = Keyword.fetch!(opts, :line)
+    hash = id |> String.split(":") |> List.last()
+
+    %Mutant{
+      id: id,
+      key:
+        "#{inspect(module)}|#{fun}/#{arity}|c0|p0.1|#{opts[:operator]}:#{opts[:variant]}|r#{hash}00000",
+      switch: nil,
+      file: file,
+      module: module,
+      function: function,
+      clause: 0,
+      path: [0, 1],
+      operator: opts[:operator],
+      variant: opts[:variant],
+      category: opts[:category],
+      position: :runtime,
+      location: %{start: {line, 5}, end: {line, 5 + String.length(opts[:original])}},
+      original: opts[:original],
+      replacement: opts[:replacement],
+      diff: "@@ -#{line} +#{line} @@\n-#{opts[:original]}\n+#{opts[:replacement]}\n",
+      core?: Keyword.get(opts, :core?, false),
+      ignore: opts[:ignore]
+    }
+  end
+
+  defp results do
+    grant = test_ref("grant", 12)
+    client = test_ref("client", 88)
+
+    [
+      %Result{
+        mutant_id: "Grant.check/2:relational:4be1c09",
+        status: :killed,
+        kill_kind: :assertion,
+        selection: :tests,
+        tests: [%{grant | outcome: :failed}],
+        killed_by: %{grant | outcome: :failed},
+        duration_ms: 31,
+        worker: 1,
+        control: :passed
+      },
+      %Result{
+        mutant_id: "Grant.check/2:boolean:91aa0e2",
+        status: :killed,
+        kill_kind: :timeout,
+        selection: :file,
+        tests: [%{grant | outcome: :failed, duration_ms: 1000}],
+        killed_by: %{grant | outcome: :failed, duration_ms: 1000},
+        duration_ms: 3020,
+        worker: 2,
+        reused_from: "20261122T090000Z-0001",
+        control: :passed
+      },
+      %Result{
+        mutant_id: "Client.backoff/1:integer:0a91c3e",
+        status: :survived,
+        selection: :tests,
+        tests: [client],
+        nearest_miss: %{test: client.id, site_hits: 3},
+        duration_ms: 18,
+        worker: 3
+      },
+      %Result{
+        mutant_id: "Client.retry/2:return_value:5c2d7e1",
+        status: :no_coverage,
+        selection: :none
+      },
+      %Result{
+        mutant_id: "Client.log/1:string:e3f40b2",
+        status: :ignored,
+        reason: "log text"
+      },
+      %Result{mutant_id: "Client.retry/2:integer:77ab012", status: :pending}
+    ]
+  end
+
+  defp summary do
+    %Summary{
+      verdict: :incomplete,
+      exit_code: 1,
+      counts: %{
+        mutants: 6,
+        killed: 2,
+        survived: 1,
+        no_coverage: 1,
+        timeout: 1,
+        ignored: 1,
+        equivalent: 0,
+        compile_error: 0,
+        harness_error: 0,
+        pending: 1,
+        reused: 1
+      },
+      kill_kinds: %{assertion: 1, exception: 0, timeout: 1, crash: 0, boot: 0},
+      score: %{
+        run: 50.0,
+        core: 100.0,
+        files: %{"lib/demo/grant.ex" => 100.0, "lib/demo/client.ex" => 0.0}
+      },
+      failures: [
+        %{rule: :changed, file: "lib/demo/client.ex", mutant_id: nil, score: 0.0, threshold: 80},
+        %{rule: :incomplete, file: nil, mutant_id: nil, score: nil, threshold: nil}
+      ],
+      new_ignores: [
+        %{
+          "file" => "lib/demo/client.ex",
+          "line" => 130,
+          "prefix" => "mutare:ignore",
+          "filter" => ["string"],
+          "reason" => "log text"
+        }
+      ],
+      triage_claims: [],
+      reused: %{results: 1, recorded_ms: 3020},
+      wall_ms: 41_230
+    }
+  end
+end

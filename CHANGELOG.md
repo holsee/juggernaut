@@ -19,3 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   are configuration errors (exit 2) naming the file. `JUGGERNAUT_BASE` overrides `base`.
   `refuse_env` (default: credential-like names) refuses to run when matching variables are
   set, naming them without their values.
+- A versioned store under `_build/juggernaut/`: whole runs (`runs/<id>/run.json` and
+  `mutants.ndjson`, written atomically), an append-only `history/runs.ndjson` whose
+  reader skips lines of unknown formats with a reason instead of failing, a layout
+  version that moves an incompatible store aside rather than misreading it, and a
+  checkout lock (a lock held by a live run is exit 3 naming the holder; a stale one is
+  replaced). Each run records who started it from `JUGGERNAUT_ACTOR`.
