@@ -156,6 +156,27 @@ defmodule Juggernaut.OperatorsTest do
              ]
     end
 
+    test "integer and float under a unary minus name the change to the written value" do
+      # `-3` → `-4` lowers the value: pred. `-0.05` → `-(-0.95)` raises it: succ.
+      assert changes("def f, do: -3", :integer) == [
+               {"3", "4", "pred"},
+               {"3", "2", "succ"},
+               {"3", "0", "zero"}
+             ]
+
+      assert changes("def f(t \\\\ -0.05), do: t", :float) == [
+               {"0.05", "1.05", "pred"},
+               {"0.05", "(-0.95)", "succ"},
+               {"0.05", "0.0", "zero"}
+             ]
+
+      assert changes("def f(x), do: x - 3", :integer) == [
+               {"3", "4", "succ"},
+               {"3", "2", "pred"},
+               {"3", "0", "zero"}
+             ]
+    end
+
     test "string: empty and sentinel at runtime, sentinel only in patterns" do
       assert changes(~S|def f, do: "a"|, :string) == [
                {~S|"a"|, ~S|""|, "empty"},

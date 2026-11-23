@@ -26,6 +26,7 @@ defmodule Juggernaut.Mutator.Context do
       is not marked `@impl`; `fun_clauses` - body-bearing clauses of the function;
     * `rescue?` - the node is a `rescue` clause or its pattern;
     * `capture?` - the node is the body of an `&` capture (`&(&1 + 1)`);
+    * `negated?` - the node is the operand of a unary minus (`-3`);
     * `key?` - the node is a keyword key (`open?:` in `%{open?: x}` or `f(x, timeout: 5)`);
       `struct?` - the node is a field of a struct literal, whose keys are never sites.
   """
@@ -52,6 +53,7 @@ defmodule Juggernaut.Mutator.Context do
     fun_clauses: 1,
     rescue?: false,
     capture?: false,
+    negated?: false,
     key?: false,
     struct?: false
   ]
@@ -78,6 +80,7 @@ defmodule Juggernaut.Mutator.Context do
           fun_clauses: pos_integer(),
           rescue?: boolean(),
           capture?: boolean(),
+          negated?: boolean(),
           key?: boolean(),
           struct?: boolean()
         }
@@ -97,6 +100,7 @@ defmodule Juggernaut.Mutator.Context do
         timeout?: false,
         rescue?: false,
         capture?: false,
+        negated?: false,
         key?: false,
         struct?: false
     }

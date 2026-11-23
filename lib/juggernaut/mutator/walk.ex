@@ -334,9 +334,13 @@ defmodule Juggernaut.Mutator.Walk do
       {raw, call, acc} ->
         acc = offer(node, rev, ctx, acc)
         opts = %{shift: shift(node), offset: 0, raw: raw, call: call || operator(node)}
-        args(call_args(node), rev, Context.child(ctx), env, acc, opts, ctx)
+        cctx = %{Context.child(ctx) | negated?: negation?(node)}
+        args(call_args(node), rev, cctx, env, acc, opts, ctx)
     end
   end
+
+  defp negation?({:-, _meta, [_operand]}), do: true
+  defp negation?(_node), do: false
 
   defp pipe({:|>, _meta, [left, right]} = node, rev, ctx, env, acc) do
     case route(node, ctx, env, acc) do

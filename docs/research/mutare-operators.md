@@ -234,6 +234,7 @@ with no ignore warning. A per-family count against a Mutare report is slice N1.
 | capture bodies | A replacement that drops a `&N` from a capture body is not made. | It would not compile. |
 | `call_removal` and call renames on a pipe | Reported at the stage (`|> Enum.sort()`), not the whole pipe. | Where Mutare reads the stage's ignore comment. |
 | `integer`, `float` | A step that lands on zero is labelled `zero`. | Mutare's labelling; `[integer:zero]` on a literal `1` must match. |
+| `integer`, `float` | Under a unary minus, `succ` and `pred` name the change to the written value: `-3` → `-4` is `pred`, `-0.05` → `-(-0.95)` is `succ`. | A label must say what the mutant does to the code as read; a `[integer:pred]` filter on a negative literal means the value going down. |
 
 Not built in E2 (any family): Mutare's `argument_marks:` and `call_option_keys:`
 options, `:lazy_expression`/`:interior`/`:pattern` call-route treatments (DESIGN keeps

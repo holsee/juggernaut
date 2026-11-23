@@ -15,9 +15,9 @@ defmodule Juggernaut.Operators.Integer do
   @impl Juggernaut.Operator
   def mutate(_node, %{timeout?: true}), do: []
 
-  def mutate(node, _ctx) do
+  def mutate(node, ctx) do
     case AST.literal_value(node) do
-      {:ok, value} when is_integer(value) -> Helpers.numeric(value, 1, 0)
+      {:ok, value} when is_integer(value) -> Helpers.numeric(value, 1, 0, ctx.negated?)
       _other -> []
     end
   end

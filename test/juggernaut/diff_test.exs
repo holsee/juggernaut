@@ -125,9 +125,10 @@ defmodule Juggernaut.DiffTest do
     end
 
     test "the literal under a unary minus mutates to a parsing mutant" do
-      assert changes("def f, do: -0", :integer) == [{"0", "1", "succ"}, {"0", "(-1)", "pred"}]
+      # `-0` → `-1` lowers the written value (pred); `-(-1)` raises it (succ).
+      assert changes("def f, do: -0", :integer) == [{"0", "1", "pred"}, {"0", "(-1)", "succ"}]
 
-      assert {"0.05", "(-0.95)", "pred"} in changes(~S"def f(t \\ -0.05), do: t", :float)
+      assert {"0.05", "(-0.95)", "succ"} in changes(~S"def f(t \\ -0.05), do: t", :float)
     end
   end
 

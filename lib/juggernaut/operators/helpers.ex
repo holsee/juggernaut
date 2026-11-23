@@ -62,13 +62,17 @@ defmodule Juggernaut.Operators.Helpers do
 
   @doc """
   The numeric literal replacements `value + step`, `value - step` and `zero`, without
-  duplicates or the value itself; variants `zero`, `succ`, `pred`.
+  duplicates or the value itself; variants `zero`, `succ`, `pred`. With `negated?` the
+  literal is the operand of a unary minus, so the variants name what happens to the
+  written value: `-3` → `-4` is `pred`.
   """
-  @spec numeric(number(), number(), number()) :: [{String.t(), Macro.t()}]
-  def numeric(value, step, zero) do
+  @spec numeric(number(), number(), number(), boolean()) :: [{String.t(), Macro.t()}]
+  def numeric(value, step, zero, negated?) do
     # A step that lands on zero is the `zero` mutant, as Mutare labels it (`1` → `0` is
     # `integer:zero`).
-    [{"succ", value + step}, {"pred", value - step}, {"zero", zero}]
+    {up, down} = if negated?, do: {"pred", "succ"}, else: {"succ", "pred"}
+
+    [{up, value + step}, {down, value - step}, {"zero", zero}]
     |> Enum.reject(fn {variant, new} -> new === value or (variant != "zero" and new === zero) end)
     |> Enum.map(fn {variant, new} -> {variant, AST.literal(new)} end)
   end

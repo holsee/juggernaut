@@ -131,8 +131,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   place in the file, and a diff patched over the file's own text. Every patched file
   parses, including a multi-line string, charlist or sigil ending an operator inside a
   list or tuple, a number under a unary minus (`-0.05` becomes `-(-0.95)`) and an atom
-  key written with `=>`. Code in a module body runs at compile time and is counted,
-  never mutated.
+  key written with `=>`. Under a unary minus the `succ` and `pred` labels name the change
+  to the written value (`-3` to `-4` is `pred`). Code in a module body runs at compile
+  time and is counted, never mutated.
 - Ignore comments: `# juggernaut:ignore` and `# mutare:ignore` (both configurable in
   `ignore_prefixes`) with Mutare's line, `-start`/`-end` region and `-file` forms and
   `[family, family:label]` filters, so existing `mutare:ignore` comments keep working. A

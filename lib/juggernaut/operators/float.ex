@@ -10,9 +10,9 @@ defmodule Juggernaut.Operators.Float do
   alias Juggernaut.Operators.Helpers
 
   @impl Juggernaut.Operator
-  def mutate(node, _ctx) do
+  def mutate(node, ctx) do
     case AST.literal_value(node) do
-      {:ok, value} when is_float(value) -> Helpers.numeric(value, 1.0, 0.0)
+      {:ok, value} when is_float(value) -> Helpers.numeric(value, 1.0, 0.0, ctx.negated?)
       _other -> []
     end
   end
