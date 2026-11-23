@@ -116,4 +116,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   refused unless `--allow-pending`, and Mutare kills it marks with a reason are flagged in
   doubt. Timeout kills on both sides are scored as `.juggernaut.exs` says (`timeouts`):
   with `:survived`, a core mutant A killed that B only times out on is blocking, and the
-  output says how timeouts were scored. Formats: human, JSON and markdown.
+  output says how timeouts were scored. Formats: human, JSON and markdown; the markdown
+  for pull requests holds the same lists and tables as the human output, including every
+  unpaired mutant and the largest per-mutant duration changes.

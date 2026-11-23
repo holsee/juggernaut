@@ -252,17 +252,16 @@ defmodule Juggernaut.View.Compare do
 
   defp largest(%{largest: []}), do: []
 
-  defp largest(%{largest: largest, changed: changed}) do
-    title = "largest changes (#{length(largest)} of #{changed} that changed):"
-
-    [
-      title
-      | Enum.map(
-          largest,
-          &"  #{ids(&1.a, &1.b)}  #{View.duration(&1.a.duration_ms)} → #{View.duration(&1.b.duration_ms)} (#{delta(&1.delta)})"
-        )
-    ]
+  defp largest(%{largest: largest} = d) do
+    [largest_title(d) | Enum.map(largest, &"  #{ids(&1.a, &1.b)}  #{duration_change(&1)}")]
   end
+
+  defp largest_title(%{largest: largest, changed: changed}),
+    do: "largest changes (#{length(largest)} of #{changed} that changed):"
+
+  defp duration_change(pair),
+    do:
+      "#{View.duration(pair.a.duration_ms)} → #{View.duration(pair.b.duration_ms)} (#{delta(pair.delta)})"
 
   defp maybe(nil), do: "-"
   defp maybe(ms), do: View.duration(ms)
@@ -283,13 +282,45 @@ defmodule Juggernaut.View.Compare do
       md_note(doubtful(c.doubtful)),
       md_changes("Blocking: killed in A, not killed in B, on core", blocking),
       md_changes("Other status changes", other),
-      "### Score\n\n",
+      "### Counts\n\n",
+      md_table(count_cells(c)),
+      "\n### Score\n\n",
       md_table(score_cells(c)),
       "\n### Time\n\n",
       md_table(time_cells(c)),
       "\n",
       c.durations |> per_mutant() |> hd(),
-      ".\n"
+      ".\n",
+      md_largest(c.durations),
+      md_unpaired("Only in A", c.only_a),
+      md_unpaired("Only in B", c.only_b)
+    ]
+  end
+
+  defp md_largest(%{largest: []}), do: []
+
+  defp md_largest(%{largest: largest} = d) do
+    [
+      ?\n,
+      String.capitalize(largest_title(d)),
+      "\n\n",
+      Enum.map(largest, &"- `#{ids(&1.a, &1.b)}` #{duration_change(&1)}\n")
+    ]
+  end
+
+  defp md_unpaired(title, []), do: "\n### #{title} (0)\n\nNone.\n"
+
+  defp md_unpaired(title, entries) do
+    rows =
+      Enum.map(
+        entries,
+        &"| `#{&1.id}` | `#{&1.file}:#{&1.line}:#{&1.column}` | #{String.replace(to_string(&1.operator), "|", "\\|")} | #{status(&1)} |\n"
+      )
+
+    [
+      "\n### #{title} (#{length(entries)})\n\n",
+      "| Mutant | Where | Operator | Status |\n| --- | --- | --- | --- |\n",
+      rows
     ]
   end
 

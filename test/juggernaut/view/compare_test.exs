@@ -169,8 +169,47 @@ defmodule Juggernaut.View.CompareTest do
     assert output =~ "per-mutant time recorded for the 2 pairs"
 
     run = Fixtures.run()
+    same = text(:markdown, Compare.compare(Compare.side(run), Compare.side(run)))
+    assert same =~ "### Other status changes (0)\n\nNone.\n"
+    assert same =~ "\n### Only in A (0)\n\nNone.\n"
+    assert same =~ "\n### Only in B (0)\n\nNone.\n"
+    refute same =~ "Largest changes"
+  end
 
-    assert text(:markdown, Compare.compare(Compare.side(run), Compare.side(run))) =~
-             "### Other status changes (0)\n\nNone.\n"
+  test "markdown lists the counts, the largest duration changes and every unpaired mutant" do
+    output = text(:markdown, comparison())
+
+    assert output =~
+             "### Counts\n\n|  | A | B | Δ |\n| --- | --- | --- | --- |\n| mutants | 6 | 6 | 0 |\n"
+
+    assert output =~ "| pending | 1 | 0 | -1 |\n"
+
+    assert output =~
+             "\nLargest changes (2 of 2 that changed):\n\n" <>
+               "- `Client.backoff/1:integer:0a91c3e` 18 ms → 12 ms (-6 ms)\n" <>
+               "- `Grant.check/2:relational:4be1c09` 31 ms → 25 ms (-6 ms)\n"
+
+    header = "| Mutant | Where | Operator | Status |\n| --- | --- | --- | --- |\n"
+
+    assert output =~
+             "\n### Only in A (1)\n\n" <>
+               header <>
+               "| `Client.retry/2:integer:77ab012` | `lib/demo/client.ex:122:5` | integer | pending |\n"
+
+    assert output =~
+             "\n### Only in B (1)\n\n" <>
+               header <>
+               "| `Client.backoff/1:integer:9999999` | `lib/demo/client.ex:106:5` | integer | survived |\n"
+  end
+
+  test "markdown lists every unpaired report mutant, escaping a pipe in its operator" do
+    {:ok, report} = MTE.read("test/fixtures/mte/notbot-mutare.json")
+    [first | rest] = report.entries
+    report = %{report | entries: [%{first | operator: "a|b"} | rest]}
+    output = text(:markdown, Compare.compare(report, Compare.side(Fixtures.run())))
+
+    [_, only_a] = Regex.run(~r/### Only in A \(205\)\n\n(.*?)\n### Only in B/s, output)
+    assert length(Regex.scan(~r/^\| `#\S+` \|/m, only_a)) == 205
+    assert only_a =~ "| a\\|b | "
   end
 end
