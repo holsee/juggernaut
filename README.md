@@ -31,4 +31,5 @@ fails any function above 12 and reports those above the ideal of 4.
 
 Dependencies and the behaviour we rely on are recorded in
 [docs/dependencies](docs/dependencies/README.md); the research that motivates the design is
-in [docs/research/mutation-plan.md](docs/research/mutation-plan.md).
+in [docs/research/mutation-plan.md](docs/research/mutation-plan.md), and the design every
+builder follows is [docs/DESIGN.md](docs/DESIGN.md).

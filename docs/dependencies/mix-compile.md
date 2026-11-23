@@ -1,0 +1,94 @@
+# Mix incremental compilation and compiler options (Elixir 1.20.5)
+
+Use: compiling the sandbox mirror under `_build/juggernaut/sandbox` incrementally, compiling
+metamutant schemata, and deciding which files a change makes stale. These are part of Mix
+and Elixir, not Hex dependencies.
+
+Sources:
+
+- `mix help compile.elixir` and `mix help compile` (Elixir 1.20.5).
+- <https://hexdocs.pm/mix/Mix.Tasks.Compile.Elixir.html>
+- <https://hexdocs.pm/mix/Mix.Tasks.Xref.html>
+- <https://hexdocs.pm/elixir/Code.html#put_compiler_option/2>
+- Experiments: run in `juggernaut-dev` on throwaway projects under `/tmp`. [M] marks a
+  measured value. Each timing comes from two runs.
+
+## Manifests
+
+- Per app: `_build/<env>/lib/<app>/.mix/` holds `compile.elixir` (the source, module and
+  dependency graph), `compile.elixir_scm` and `compile.app_cache` [M].
+- The manifest is internal and versioned. Do not parse it; ask `mix xref` instead.
+- A file counts as changed only if its mtime moved **and** its content differs [M]. A
+  `touch` alone recompiled nothing. Syncing the sandbox with copied mtimes is therefore safe,
+  but it must copy changed contents.
+- **Absolute paths:**
+  - Beams store absolute source paths, so moving the project root triggers a full build.
+    [M] Copying a compiled project to another directory recompiled every file.
+  - `--no-check-cwd` (since 1.19.2) skips that check.
+  - The sandbox mirror must therefore live at a **stable path** and be compiled in place.
+    Do not seed it by copying the user's `_build` into it unless `--no-check-cwd` is used.
+
+## Dependencies between files (what goes stale)
+
+[M] Project: `A` requires `B` and uses the macro `B.twice` (a compile-time dependency); `R`
+calls `B.helper/0` (a runtime dependency); `E` builds `%S{}` (an export dependency).
+
+- Changing the body of `B.helper` recompiled **b.ex and a.ex**. A compile-time dependency
+  recompiles its dependents whenever the file changes, even if the change does not touch the
+  macro. `r.ex` was not recompiled.
+- Changing the body of `S.f` (exports unchanged) recompiled only s.ex.
+- Adding `S.g` (exports changed) recompiled s.ex, then e.ex **in a second pass** ("Compiling
+  1 file" twice).
+- What this means:
+  - A mutant in a module that others depend on at compile time (macros, `require`,
+    `import`, module bodies that call it, `@behaviour`/`use` targets) makes those
+    dependents compile it in.
+  - The mutant source must also never change exports, or `use`/struct users go stale.
+  - Metamutant schemata keep exports unchanged by design.
+  - Poison isolation (mutants inside Ecto macros and the like) stays per module.
+- `mix xref graph --label compile-connected` lists files with transitive compile-time
+  dependencies. It printed nothing for the tiny project [M]. Use
+  `mix xref graph --sink FILE --label compile` to ask what recompiles when FILE changes.
+- `@external_resource` and `__mix_recompile__?/0` can force recompiles. Account for them, so
+  that a `priv` change counts as a cache invalidator.
+
+## Compiler options
+
+- `Code.compiler_options/0` defaults in 1.20.5 [M]:
+  - `infer_signatures: [:elixir]`
+  - `debug_info: true`
+  - `docs: true`
+  - `ignore_module_conflict: false`
+  - `on_undefined_variable: :raise`
+  - `relative_paths: true`
+  - `parser_options: [columns: true]`
+- Turning inference off: set `infer_signatures: false` through `elixirc_options` in the
+  project, or with `Code.put_compiler_option(:infer_signatures, false)` for `Code.compile_*`
+  calls in our own VM. The option name changed across 1.18-1.20, so validate it against
+  `Code.compiler_options/0` at start-up rather than hard-coding it blindly.
+- `mix compile --no-verification` skips verification: unused-function, deprecation and type
+  checks. The help text says it "must be used solely for debugging alongside `MIX_DEBUG=1`".
+  - Juggernaut may use it only on the **sandbox** compile, where warnings are not wanted.
+  - Never pass it through to the user's own compile.
+  - Treat it as unsupported behaviour, and keep a fallback (re-run without it) if it starts
+    erroring in a later Elixir.
+- [M] Full build of 400 small modules, whose functions call one another:
+
+  | Settings | Run 1 | Run 2 |
+  | --- | --- | --- |
+  | Default | 669 ms | 656 ms |
+  | `--no-verification` | 649 ms | 644 ms |
+  | `infer_signatures: false` | 675 ms | 662 ms |
+  | Both | 727 ms | 659 ms |
+
+  - Mix start-up on a no-op build is about 316-328 ms, so the real compile is about 330 ms.
+  - At this size the options make **no measurable difference**.
+  - The benefit on notbot is not measured here. The research plan already records that
+    Mutare compiles once with inference off, and that compile is not its bottleneck. Measure
+    it on the notbot sandbox before claiming any gain.
+- [M] An incremental compile after changing one function body took 342 ms in total, of which
+  about 320 ms is Mix start-up. For metamutants this argues for compiling inside a
+  long-lived VM (`Kernel.ParallelCompiler` or `Mix.Task.run("compile")` in the server)
+  rather than shelling out to `mix compile` every time.
+- `ignore_module_conflict: true` silences "redefining module" warnings when we compile a
+  module again in our own VM. Set it only around our own compiles.
