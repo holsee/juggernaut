@@ -8,20 +8,26 @@ defmodule Juggernaut.Coverage.IndexTest do
   @current %{
     globals: "g1",
     sources: %{"lib/a.ex" => "a1", "lib/b.ex" => "b1"},
-    tests: %{"test/a_test.exs" => "ta", "test/b_test.exs" => "tb"}
+    tests: %{"test/a_test.exs" => "ta", "test/b_test.exs" => "tb"},
+    keys: %{"lib/a.ex" => ["ka1", "ka2"], "lib/b.ex" => ["kb1"]}
   }
+
+  defp fps(keys), do: Map.new(keys, fn {source, list} -> {source, Index.fingerprint(list)} end)
+  defp sets(keys), do: Map.new(keys, fn {_source, list} -> {Index.fingerprint(list), list} end)
 
   defp record(hash, opts \\ []) do
     %{
       hash: hash,
       sources: Keyword.get(opts, :sources, @current.sources),
+      keys: opts |> Keyword.get(:keys, @current.keys) |> fps(),
       hit_sources: Keyword.get(opts, :hit_sources, ["lib/a.ex"]),
       hits: Keyword.get(opts, :hits, %{}),
       us: 10
     }
   end
 
-  defp index(files), do: %Index{globals: "g1", files: files}
+  defp index(files, key_sets \\ sets(@current.keys)),
+    do: %Index{globals: "g1", files: files, key_sets: key_sets}
 
   describe "stale/2" do
     test "no index, or changed globals, probes everything" do
@@ -65,6 +71,71 @@ defmodule Juggernaut.Coverage.IndexTest do
       assert Index.stale(index, @current) ==
                {:files, %{"test/a_test.exs" => "lib/b.ex was not mutated when probed"}}
     end
+
+    test "mutants the index was not probed for make every test file stale, " <>
+           "although sources and tests are unchanged" do
+      # Probed when lib/a.ex had one mutant; another operator now adds ka2 on that site.
+      probed = %{"lib/a.ex" => ["ka1"], "lib/b.ex" => ["kb1"]}
+
+      index =
+        index(
+          %{
+            "test/a_test.exs" => record("ta", keys: probed, hit_sources: ["lib/a.ex"]),
+            "test/b_test.exs" => record("tb", keys: probed, hit_sources: [])
+          },
+          sets(probed)
+        )
+
+      reason = "lib/a.ex has mutants it was not probed for"
+
+      assert Index.stale(index, @current) ==
+               {:files, %{"test/a_test.exs" => reason, "test/b_test.exs" => reason}}
+    end
+
+    test "a run over a subset of the mutants probed for is not stale" do
+      index = index(%{"test/a_test.exs" => record("ta"), "test/b_test.exs" => record("tb")})
+      subset = %{@current | keys: %{"lib/a.ex" => ["ka2"]}}
+
+      assert Index.stale(index, subset) == {:files, %{}}
+      assert Index.stale(index, Map.delete(@current, :keys)) == {:files, %{}}
+    end
+  end
+
+  test "the index probed once and then for new mutants gives the new mutants labels" do
+    one = {:test, {ATest, :"test one"}}
+    result = %{hits: [{1, one}], us: 5}
+    first = %{@current | keys: %{"lib/a.ex" => ["k-arith"]}, tests: %{"test/a_test.exs" => "ta"}}
+    arith = %{key: "k-arith", file: "lib/a.ex"}
+    rel = %{key: "k-rel", file: "lib/a.ex"}
+
+    index =
+      Index.update(nil, first, %{
+        "test/a_test.exs" => Index.record(result, "test/a_test.exs", first, %{1 => [arith]})
+      })
+
+    second = %{first | keys: %{"lib/a.ex" => ["k-arith", "k-rel"]}}
+
+    assert Index.stale(index, second) ==
+             {:files, %{"test/a_test.exs" => "lib/a.ex has mutants it was not probed for"}}
+
+    record = Index.record(result, "test/a_test.exs", second, %{1 => [arith, rel]})
+
+    labels =
+      second |> then(&Index.update(index, &1, %{"test/a_test.exs" => record})) |> Index.labels()
+
+    assert labels["k-rel"] == [{:test, {"Elixir.ATest", "test one"}}]
+  end
+
+  test "keys_by_source groups mutant keys by file, sorted and once each" do
+    mutants = [
+      %{key: "b", file: "lib/a.ex"},
+      %{key: "a", file: "lib/a.ex"},
+      %{key: "a", file: "lib/a.ex"},
+      %{key: "c", file: "lib/c.ex"}
+    ]
+
+    assert Index.keys_by_source(mutants) == %{"lib/a.ex" => ["a", "b"], "lib/c.ex" => ["c"]}
+    assert Index.fingerprint(["a"]) != Index.fingerprint(["a", "b"])
   end
 
   test "update keeps current records, drops deleted test files, and starts over on new globals" do
@@ -76,6 +147,23 @@ defmodule Juggernaut.Coverage.IndexTest do
 
     assert Index.update(%{old | globals: "g0"}, @current, probed) == index(probed)
     assert Index.update(nil, @current, probed) == index(probed)
+  end
+
+  test "update keeps the key sets records refer to and drops the others" do
+    old_keys = %{"lib/a.ex" => ["ka1"], "lib/b.ex" => ["kb1"]}
+    gone_keys = %{"lib/a.ex" => ["gone"], "lib/b.ex" => ["kb1"]}
+
+    old =
+      index(
+        %{
+          "test/a_test.exs" => record("ta", keys: old_keys),
+          "test/gone_test.exs" => record("tg", keys: gone_keys)
+        },
+        Map.merge(sets(old_keys), sets(gone_keys))
+      )
+
+    updated = Index.update(old, @current, %{"test/b_test.exs" => record("tb")})
+    assert updated.key_sets == Map.merge(sets(old_keys), sets(@current.keys))
   end
 
   test "a probed file's site hits become hits by mutant key, with string test ids" do
@@ -99,6 +187,7 @@ defmodule Juggernaut.Coverage.IndexTest do
     assert Index.record(result, "test/a_test.exs", @current, site_mutants) == %{
              hash: "ta",
              sources: @current.sources,
+             keys: fps(@current.keys),
              hit_sources: ["lib/a.ex", "lib/b.ex"],
              hits: %{
                "k4a" => [{:file, "test/a_test.exs"}, one],
@@ -134,7 +223,12 @@ defmodule Juggernaut.Coverage.IndexTest do
     File.write!(path, "not a term")
     assert Index.read(path) == nil
 
-    File.write!(path, :erlang.term_to_binary({:juggernaut_coverage_index, 2, %{}}))
+    File.write!(path, :erlang.term_to_binary({:juggernaut_coverage_index, 3, %{}}))
+    assert Index.read(path) == nil
+
+    # Format 1 had no key sets: its hits cannot say which mutants they were probed for.
+    v1 = {:juggernaut_coverage_index, 1, %{globals: "g1", files: index.files}}
+    File.write!(path, :erlang.term_to_binary(v1))
     assert Index.read(path) == nil
   end
 

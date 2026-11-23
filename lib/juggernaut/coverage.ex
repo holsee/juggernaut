@@ -29,14 +29,16 @@ defmodule Juggernaut.Coverage do
     * `:workers` (required) - `[{index, pid}]` of the booted pool;
     * `:info` (required) - a worker's boot info: the test inventory and the boot set;
     * `:sites` (required) - the build's sites, first switch → switches;
-    * `:current` (required) - the project's hashes (`Juggernaut.Coverage.Index.current/4`);
+    * `:current` (required) - the project's hashes (`Juggernaut.Coverage.Index.current/4`),
+      to which the keys of `mutants` are added (`Juggernaut.Coverage.Index.keys_by_source/1`);
     * `:index` - the index read from disk (`nil` when none);
     * `:durations`, `:seed`, `:timeout_ms` - as `Juggernaut.Coverage.Probe.run/3`.
   """
   @spec run([Mutant.t()], keyword()) :: {:ok, result()} | {:error, Error.t()}
   def run(mutants, opts) do
     info = Keyword.fetch!(opts, :info)
-    current = Keyword.fetch!(opts, :current)
+    # The index must know which mutants it was probed for, not only which sources.
+    current = opts |> Keyword.fetch!(:current) |> Map.put(:keys, Index.keys_by_source(mutants))
     inventory = inventory(info.tests)
     stale = Index.stale(Keyword.get(opts, :index), current)
     site_mutants = site_mutants(Keyword.fetch!(opts, :sites), mutants)

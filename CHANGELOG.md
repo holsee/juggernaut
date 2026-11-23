@@ -21,7 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The coverage index (`_build/juggernaut/coverage/index.etf`) keeps each test file's
   coverage between runs, so only new or changed test files, files covering changed
   source, or everything after a change to test helpers, test support, `config/` or
-  `mix.lock`, are probed again. Runs do not use it yet: the runner will.
+  `mix.lock`, are probed again. It also remembers which mutants it was probed for, so a
+  run with mutants it has not seen (another operator set, a Juggernaut upgrade) probes
+  again instead of reporting them as having no coverage. Runs do not use it yet: the
+  runner will.
 - The boot lane (`Juggernaut.Runner.BootLane`): a mutant in code that runs at boot is
   tested on a fresh worker with the mutant on before the app starts; an app that then
   fails to start is a kill of kind `boot`, otherwise the whole suite runs.

@@ -1057,13 +1057,20 @@ Baseline and probe:
   gone by tail call [M]).
 - Coverage index (`coverage/index.etf`, `Coverage.Index`, E5): one record per test file
   (its SHA-256, the SHA-256 of each mutated source file it was probed against, the
-  source files it hit, its hits by mutant key, its clock), plus `globals`, the SHA-256 of
-  `mix.lock`, `config/` and every file under the test paths that is not a test file
-  (helpers, support). Keys, not switches, because switches change with every build;
-  test ids as strings, so reading the index (`binary_to_term(_, [:safe])`) creates no
-  atoms. Re-probe (`stale/2`): everything without an index or when `globals` changed;
-  else new or changed test files, test files that hit a source file that changed, and
-  test files probed before a source file was mutated. Limit: a test file that never hit
+  fingerprint of each source file's mutant keys it was probed for, the source files it
+  hit, its hits by mutant key, its clock), plus `globals`, the SHA-256 of `mix.lock`,
+  `config/` and every file under the test paths that is not a test file (helpers,
+  support), and `key_sets` (the keys behind each fingerprint; format 2). Keys, not
+  switches, because switches change with every build; test ids as strings, so reading
+  the index (`binary_to_term(_, [:safe])`) creates no atoms. Re-probe (`stale/2`):
+  everything without an index or when `globals` changed; else new or changed test
+  files, test files that hit a source file that changed, test files probed before a
+  source file was mutated, and test files probed for fewer of a source file's mutants
+  than the run has (its keys not all among the probed ones: another operator set, a
+  Juggernaut upgrade, an earlier run over a subset). Hits are stored only under the keys
+  a probe ran for, so without that last rule a new mutant on a probed site would find no
+  labels and be reported `no_coverage`. A run over a subset of the probed keys reuses
+  the index. Limit: a test file that never hit
   a changed source file is kept, although the change could make it reach that file
   through code that had no sites.
 - Selection per mutant (`Coverage.Selection`, E5), from the labels of every hit on its
