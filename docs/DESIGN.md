@@ -1588,9 +1588,14 @@ E3 notes (slice status and measurements; [M] measured in `juggernaut-dev`, one r
   to `:juggernaut`) each fail the `stocked` test on a worker. Not re-measured:
   notbot's build with bisection (its 33 compile errors may now be fewer; one mutation
   job at a time on nbdev-db).
-- Not done in E3: "a mutant writing under cwd stays in the
-  sandbox" end to end (workers set cwd, E4; the sync side, restoring and deleting what
-  was written, is tested); `schemata/<Module>.etf` (S1); mutants in macro bodies (compile errors).
+- E3 follow-up: every mutant off passes the `genserver_app` and `kill_kinds` suites
+  too (`mix test` in their sandboxes; `plain_lib` and `ecto_app` above), and a job on a
+  worker that writes a relative path writes into the sandbox, never the project
+  (`pool_extras` `PoolWriteTest`; the sync side, restoring and deleting what was
+  written, was already tested). The writer is a test, not a mutant: a mutant's code
+  runs in the same job process with the same working directory.
+- Not done in E3: `schemata/<Module>.etf` (S1); mutants in macro bodies (compile
+  errors).
 - Juggernaut's own `lib` (113 files, `lib/juggernaut/peer` excluded) [M]: 12,226 live
   mutants, 12,208 switched, 18 compile errors (7 in macro bodies, 11 that do not compile
   on their own); build 16.1 s including 10 Mix compiles (about 0.43 s per failing round,

@@ -32,6 +32,7 @@ defmodule Juggernaut.Pool.FixtureTest do
   @leak {PlainLib.PoolLeakTest, :"test leaks a named process"}
   @changes {PlainLib.PoolStateTest, :"test changes the environment"}
   @pristine {PlainLib.PoolStateTest, :"test sees the environment as it was at boot"}
+  @writes {PlainLib.PoolWriteTest, :"test writes a file under its working directory"}
 
   setup_all do
     repo = Path.expand("../../..", __DIR__)
@@ -55,7 +56,7 @@ defmodule Juggernaut.Pool.FixtureTest do
       Schemata.build(root, inputs, sandbox: sandbox, deps_path: Mix.Project.deps_path())
 
     core = for %{file: "lib/plain_lib/core.ex", switch: switch} <- build.mutants, do: switch
-    %{sandbox: sandbox, core_switches: core, cover: cover}
+    %{root: root, sandbox: sandbox, core_switches: core, cover: cover}
   end
 
   defp pool(context, opts \\ []) do
@@ -105,7 +106,7 @@ defmodule Juggernaut.Pool.FixtureTest do
              infos[1].tests[hd(@core)]
 
     assert is_integer(line)
-    assert map_size(infos[1].tests) == 9
+    assert map_size(infos[1].tests) == 10
     assert beams(context.sandbox) == before
     assert [{1, _}, {2, _}] = Pool.workers(pool)
   end
@@ -336,5 +337,18 @@ defmodule Juggernaut.Pool.FixtureTest do
     assert Worker.set_canary(worker, job(@core)) == :ok
     for _n <- 1..2, do: assert(run!(worker, job(@core)).status == :ok)
     assert length(Worker.stats(worker).recycles) == 1
+  end
+
+  test "a job that writes under its working directory writes into the sandbox, never the project",
+       context do
+    written = "jg_written_by_job.txt"
+    File.rm(Path.join(context.sandbox, written))
+    {pool, {:ok, _infos}} = pool(context, size: 1)
+    [{_index, worker}] = Pool.workers(pool)
+
+    assert %{run: 1, failed: 0} = run!(worker, job([@writes])).counts
+    assert File.read!(Path.join(context.sandbox, written)) == Path.expand(context.sandbox)
+    refute File.exists?(Path.join(context.root, written))
+    refute File.exists?(Path.join(File.cwd!(), written))
   end
 end
