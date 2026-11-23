@@ -25,6 +25,13 @@ defmodule Juggernaut.Sandbox do
   @files ~w(mix.exs mix.lock .formatter.exs)
   @skip ~w(_build deps .git node_modules .elixir_ls)
 
+  @sync_opts NimbleOptions.new!(
+               sandbox: [type: :string],
+               paths: [type: {:list, :string}, default: []],
+               overrides: [type: {:map, :string, :string}, default: %{}],
+               git: [type: {:fun, 2}]
+             )
+
   @doc "The sandbox directory of the project at `root`."
   @spec dir(Path.t()) :: Path.t()
   def dir(root), do: root |> Store.root() |> Layout.sandbox_dir()
@@ -61,16 +68,18 @@ defmodule Juggernaut.Sandbox do
   @doc """
   Syncs the project at `root` into its sandbox. Options: `:sandbox` (default `dir/1`),
   `:paths` (configured source paths, mirrored too), `:overrides` (metamutant sources by
-  relative path) and `:git` (a `Juggernaut.Plan.Git` runner, for tests).
+  relative path) and `:git` (a `Juggernaut.Plan.Git` runner, for tests). Unknown options
+  raise.
   """
   @spec sync(Path.t(), keyword()) :: {:ok, Sync.report()} | {:error, Juggernaut.Error.t()}
   def sync(root, opts \\ []) do
+    opts = NimbleOptions.validate!(opts, @sync_opts)
     git = Keyword.get(opts, :git, &Git.run/2)
 
     Sync.run(root, Keyword.get(opts, :sandbox, dir(root)),
-      dirs: dirs(Keyword.get(opts, :paths, [])),
+      dirs: dirs(opts[:paths]),
       files: @files ++ project_files(git, root),
-      overrides: Keyword.get(opts, :overrides, %{})
+      overrides: opts[:overrides]
     )
   end
 

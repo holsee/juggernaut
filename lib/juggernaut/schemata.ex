@@ -23,6 +23,14 @@ defmodule Juggernaut.Schemata do
 
   @rounds 5
 
+  @build_opts NimbleOptions.new!(
+                sandbox: [type: :string],
+                paths: [type: {:list, :string}],
+                deps_path: [type: :string],
+                rounds: [type: :pos_integer, default: @rounds],
+                compile: [type: {:fun, 2}]
+              )
+
   @type input :: %{file: String.t(), source: String.t(), mutants: [Mutant.t()]}
   @type result :: %{
           mutants: [Mutant.t()],
@@ -55,10 +63,11 @@ defmodule Juggernaut.Schemata do
   (the project's dependencies, default `<root>/deps`, mirrored once per build into
   `Juggernaut.Sandbox.deps_dir/1`, which the compile uses, so the project's own are only
   read), `:rounds` (poison rounds per file, default 5) and `:compile`
-  (a `Compile.run/2`-shaped function, for tests).
+  (a `Compile.run/2`-shaped function, for tests). Unknown options raise.
   """
   @spec build(Path.t(), [input()], keyword()) :: {:ok, result()} | {:error, Error.t()}
   def build(root, inputs, opts \\ []) do
+    opts = NimbleOptions.validate!(opts, @build_opts)
     deps = Keyword.get_lazy(opts, :deps_path, fn -> Path.join(Path.expand(root), "deps") end)
     sandbox = Keyword.get(opts, :sandbox, Sandbox.dir(root))
 
@@ -96,7 +105,7 @@ defmodule Juggernaut.Schemata do
          )}
 
       errors ->
-        with {:ok, units} <- Poison.isolate(units, errors, Keyword.get(opts, :rounds, @rounds)) do
+        with {:ok, units} <- Poison.isolate(units, errors, opts[:rounds]) do
           units |> Enum.map(&render_stale/1) |> loop(root, opts, log)
         end
     end

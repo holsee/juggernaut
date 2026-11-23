@@ -4,6 +4,8 @@ defmodule Juggernaut.SandboxTest do
   alias Juggernaut.Sandbox
   alias Juggernaut.Sandbox.MixExs
   alias Juggernaut.Sandbox.Sync
+  alias Juggernaut.Schemata
+  alias Juggernaut.Schemata.Compile
 
   @moduletag :tmp_dir
 
@@ -220,6 +222,20 @@ defmodule Juggernaut.SandboxTest do
 
     assert {:ok, %{written: [], deleted: []}} =
              Sandbox.sync_deps(Path.join(root, "no_deps"), Path.join(root, "../other"))
+  end
+
+  test "unknown options are refused, not ignored", %{root: root, sandbox: sandbox} do
+    assert_raise NimbleOptions.ValidationError, ~r/unknown options \[:sandbx\]/, fn ->
+      Sandbox.sync(root, sandbx: sandbox)
+    end
+
+    assert_raise NimbleOptions.ValidationError, ~r/unknown options \[:dep_path\]/, fn ->
+      Schemata.build(root, [], dep_path: "/deps")
+    end
+
+    assert_raise NimbleOptions.ValidationError, ~r/unknown options \[:deps\]/, fn ->
+      Compile.run(sandbox, deps: "/deps")
+    end
   end
 
   test "dir/1, dirs/1 and files/0 name the default mirror" do

@@ -74,6 +74,12 @@ defmodule Juggernaut.Schemata.Compile do
           output: String.t(),
           ms: non_neg_integer()
         }
+  @run_opts NimbleOptions.new!(
+              deps_path: [type: :string],
+              preload: [type: {:list, :string}],
+              cmd: [type: {:fun, 3}]
+            )
+
   @type cmd :: (String.t(), [String.t()], keyword() -> {Collectable.t(), non_neg_integer()})
 
   @doc """
@@ -81,9 +87,11 @@ defmodule Juggernaut.Schemata.Compile do
   `Juggernaut.Sandbox.deps_dir(sandbox)`), `:preload` (beam paths without `.beam` loaded
   into the compiling VM unless their module already loads; default
   `Juggernaut.Peer.Switch`'s), `:cmd` (a `System.cmd/3`-shaped function, for tests).
+  Unknown options raise.
   """
   @spec run(Path.t(), keyword()) :: {:ok, result()} | {:error, Error.t()}
   def run(sandbox, opts \\ []) do
+    opts = NimbleOptions.validate!(opts, @run_opts)
     started = System.monotonic_time(:millisecond)
 
     with {:ok, result} <- attempt(sandbox, true, opts) do
