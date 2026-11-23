@@ -5,7 +5,7 @@ defmodule Juggernaut.Pool do
           size: [
             type: :pos_integer,
             required: true,
-            doc: "The number of workers (a run sizes it with `Juggernaut.Pool.Env.size/2`)."
+            doc: "The number of workers (a run takes it from `options/2`, within the budget)."
           ],
           templates: [
             type: {:list, {:tuple, [:string, :string]}},
@@ -40,6 +40,7 @@ defmodule Juggernaut.Pool do
 
   use Supervisor
 
+  alias Juggernaut.Config
   alias Juggernaut.Error
   alias Juggernaut.Pool.Env
   alias Juggernaut.Pool.Worker
@@ -62,6 +63,19 @@ defmodule Juggernaut.Pool do
       end
 
     Supervisor.init(children, strategy: :one_for_one, max_restarts: size, max_seconds: 60)
+  end
+
+  @doc """
+  The pool options a run's config gives: `size` within the connection budget
+  (`Juggernaut.Pool.Env.size/2`, a budget below one worker is a config error), the `env`
+  templates and each peer's `schedulers`. Merge the sandbox and worker options in and
+  pass the result to `start_link/1`.
+  """
+  @spec options(Config.t(), pos_integer()) :: {:ok, keyword()} | {:error, Error.t()}
+  def options(%Config{} = config, schedulers) do
+    with {:ok, size} <- Env.size(config, schedulers) do
+      {:ok, [size: size, templates: config.env, schedulers: config.worker_schedulers]}
+    end
   end
 
   @doc "The workers, by index."

@@ -70,6 +70,32 @@ defmodule Juggernaut.PoolTest do
     end
   end
 
+  describe "options/2" do
+    defp config(opts) do
+      defaults = [
+        workers: 8,
+        worker_schedulers: 3,
+        env: [{"MIX_TEST_PARTITION", "_x{worker}"}],
+        connections: [budget: :none, per_worker: :auto]
+      ]
+
+      struct(Juggernaut.Config, Keyword.merge(defaults, opts))
+    end
+
+    test "sizes the pool within the connection budget and passes templates and schedulers" do
+      assert Pool.options(config([]), 32) ==
+               {:ok, [size: 8, templates: [{"MIX_TEST_PARTITION", "_x{worker}"}], schedulers: 3]}
+
+      assert {:ok, [size: 2] ++ _rest} =
+               Pool.options(config(connections: [budget: 13, per_worker: 6]), 32)
+    end
+
+    test "a budget below one worker is a config error" do
+      assert {:error, %Juggernaut.Error{type: :config}} =
+               Pool.options(config(connections: [budget: 5, per_worker: 6]), 32)
+    end
+  end
+
   describe "await/2 and Worker.ready/2 never exit the caller" do
     test "a boot that outlasts the timeout is an infrastructure error" do
       child = %{

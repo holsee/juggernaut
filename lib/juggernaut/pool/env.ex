@@ -12,7 +12,7 @@ defmodule Juggernaut.Pool.Env do
     * `args/2` - `erl` arguments: `+S` schedulers and a `-pa` for each code path the
       peer needs before Mix loads the project (Elixir's own applications and
       Juggernaut's ebin; Mix adds the project's paths);
-    * `size/3` - the pool size within the connection budget.
+    * `size/2` - the pool size within the connection budget.
   """
 
   alias Juggernaut.Config
