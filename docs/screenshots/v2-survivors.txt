@@ -1,0 +1,25 @@
+$ mix juggernaut.survivors --group-by operator --per-page 2   (exit 0)
+Survivors of run 20261124T090000Z-0b0b: 2 survived, 1 not covered, by operator
+
+relational  core  (1 survivor)
+
+SURVIVED  Grant.check/2:relational:4be1c09  core
+  lib/demo/grant.ex:41:5 in Demo.Grant.check/2 (relational:>=)
+    @@ -41 +41 @@
+    -a > b
+    +a >= b
+  tests ran: 1, 0 passed
+    test/demo/grant_test.exs:12  test case at line 12  14 ms
+  verify: mix juggernaut.check 4be1c09
+
+integer  (1 survivor)
+
+SURVIVED  Client.backoff/1:integer:9999999
+  lib/demo/client.ex:106:5 in Demo.Client.backoff/1 (integer:pred)
+    @@ -106 +106 @@
+    -10
+    +9
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check 9999999
+
+1 more, see --page 2 (mix juggernaut.survivors --run 20261124T090000Z-0b0b --page 2 --per-page 2 --group-by operator)

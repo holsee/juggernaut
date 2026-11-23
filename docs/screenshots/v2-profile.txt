@@ -1,0 +1,38 @@
+$ mix juggernaut.profile latest~1   (exit 0)
+Profile of run 20261123T150102Z-7f3a: wall 41.2 s (measured)
+
+Phases (measured)
+  config     12 ms   0.0%
+  plan       210 ms  0.5%
+  compile    3.1 s   7.6%
+  pool_boot  2.6 s   6.3%
+  probe      9.8 s   23.8%
+  mutants    24.9 s  60.4%
+  report     60 ms   0.1%
+
+Mutant jobs by test selection (measured; reused results excluded)
+  selection  jobs  p50    p90    p99    max    total
+  tests      2     18 ms  31 ms  31 ms  31 ms  49 ms
+
+Fallbacks
+  none: every job ran only the tests that reached its mutant
+
+Tests by cost across mutant jobs (measured)
+  test/demo/client_test.exs:88  14 ms  1 job  0 kills  test case at line 88
+  test/demo/grant_test.exs:12   14 ms  1 job  1 kill   test case at line 12
+
+Workers (busy time in mutant jobs, share of the mutants phase)
+  worker 1  1 job   31 ms  0.1%
+  worker 2  0 jobs  0 ms   0.0%
+  worker 3  1 job   18 ms  0.1%
+  worker 4  0 jobs  0 ms   0.0%
+
+Recycles
+  1 × boot lane (workers boot)
+  1 × registered names drifted (workers 2)
+
+Reused
+  Reused 1 result (recorded run time 3.0 s; from the recorded durations of the reused results, not measured in this run)
+
+Selection misses
+  none found by reconfirmation

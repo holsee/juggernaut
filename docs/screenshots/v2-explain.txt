@@ -1,0 +1,21 @@
+$ mix juggernaut.explain 4be1c09 --run latest~1   (exit 0)
+Grant.check/2:relational:4be1c09  KILLED (assertion)  core  (run 20261123T150102Z-7f3a)
+where      lib/demo/grant.ex:41:5 in Demo.Grant.check/2
+operator   relational:>= (operator, runtime)
+key        Demo.Grant|check/2|c0|p0.1|relational:>=|r4be1c0900000
+diff       
+    @@ -41 +41 @@
+    -a > b
+    +a >= b
+source     lib/demo/grant.ex:39 (as the file reads now)
+      39 |   def check(a, b) do
+      40 |     # a must strictly exceed b
+  >   41 |     a > b and
+      42 |       b >= 0 and
+      43 |       a < 1_000 and
+      44 |     true
+killed by  test/demo/grant_test.exs:12  test case at line 12
+duration   31 ms (measured)
+selection  tests: the tests that ran the mutated code in the coverage probe
+control    passed (killing tests rerun without the mutant)
+verify     mix juggernaut.check 4be1c09

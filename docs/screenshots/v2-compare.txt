@@ -1,0 +1,45 @@
+$ mix juggernaut.compare latest~1 latest   (exit 0)
+Compare A run 20261123T150102Z-7f3a (6 mutants) with B run 20261124T090000Z-0b0b (6 mutants)
+Paired 5 mutants by stable key; only in A: 1, only in B: 1
+
+BLOCKING: killed in A, not killed in B, on core (1)
+  Grant.check/2:relational:4be1c09  lib/demo/grant.ex:41  killed (assertion) → survived  core
+
+Other status changes (1)
+  Client.backoff/1:integer:0a91c3e  lib/demo/client.ex:106  survived → killed (exception)
+
+Counts
+               A  B  Δ
+  mutants      6  6  0
+  killed       2  2  0
+  survived     1  2  +1
+  no_coverage  1  1  0
+  ignored      1  1  0
+  pending      1  0  -1
+
+Score
+           A      B      Δ
+  stryker  50.0%  40.0%  -10.0  Stryker: killed / (killed + survived + no coverage); Juggernaut's formula
+  mutare   66.7%  50.0%  -16.7  Mutare: killed / (killed + survived); no coverage left out
+
+Time
+  measured   A       B       Δ
+  wall       41.2 s  20.0 s  -21.2 s
+  config     12 ms   6 ms    -6 ms
+  plan       210 ms  105 ms  -105 ms
+  compile    3.1 s   1.6 s   -1.6 s
+  pool_boot  2.6 s   1.3 s   -1.3 s
+  probe      9.8 s   4.9 s   -4.9 s
+  mutants    24.9 s  12.4 s  -12.4 s
+  report     60 ms   30 ms   -30 ms
+  sync       -       7 ms    -
+  per-mutant time recorded for the 2 pairs both sides ran (reused excluded): 49 ms → 37 ms (-12 ms)
+  largest changes (2 of 2 that changed):
+    Client.backoff/1:integer:0a91c3e  18 ms → 12 ms (-6 ms)
+    Grant.check/2:relational:4be1c09  31 ms → 25 ms (-6 ms)
+
+Only in A (1)
+  Client.retry/2:integer:77ab012  lib/demo/client.ex:122:5  integer  pending
+
+Only in B (1)
+  Client.backoff/1:integer:9999999  lib/demo/client.ex:106:5  integer  survived
