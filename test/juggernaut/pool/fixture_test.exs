@@ -78,6 +78,12 @@ defmodule Juggernaut.Pool.FixtureTest do
 
   defp states(result), do: Map.new(result.outcomes, &{&1.id, &1.state})
 
+  defp failures(result) do
+    for %{state: :failed, id: id, failure: failure} <- result.outcomes,
+        into: %{},
+        do: {id, {failure.kind, failure.exception}}
+  end
+
   defp beams(sandbox) do
     for beam <- Path.wildcard(Path.join(sandbox, "_build/test/lib/plain_lib/ebin/*.beam")),
         into: %{},
@@ -140,8 +146,13 @@ defmodule Juggernaut.Pool.FixtureTest do
         if result.counts.failed > 0, do: {switch, result}
       end)
 
+    # What the killer kills, cold: every selected test run, none stopped at max_failures.
+    killed = failures(run!(first, job(selection, switch: killer, max_failures: :infinity)))
+
     assert cold_pass.counts == %{selected: 5, run: 5, failed: 0, excluded: 0, skipped: 0}
     assert cold_kill.max_failures?
+    assert [cold_failure] = Map.to_list(failures(cold_kill))
+    assert cold_failure in killed
     assert run!(second, job(selection, switch: 0)).counts.failed == 0
 
     results =
@@ -169,6 +180,13 @@ defmodule Juggernaut.Pool.FixtureTest do
         assert result.counts.failed == 1
         assert result.max_failures?
         assert Enum.all?(result.outcomes, &(&1.state in [:passed, :failed]))
+        # The same kill as cold: a test the killer kills, failing the same way, and no
+        # test it kills passing.
+        assert [failure] = Map.to_list(failures(result))
+        assert failure in killed
+
+        for %{id: id, state: :passed} <- result.outcomes,
+            do: refute(Map.has_key?(killed, id))
       end
     end
 
