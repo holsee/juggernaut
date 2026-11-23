@@ -1303,10 +1303,28 @@ E3 notes (slice status and measurements; [M] measured in `juggernaut-dev`, one r
   guard, clause and pipe-stage mutants; default arguments; a second build writes and
   compiles nothing, and a one-file edit writes and compiles only that file (`Compiling 1
   file`); an injected poisoned mutant (inline and lifted) is isolated, the rest compile.
+- E3 review fixes, each with a test: a lifted function at switch 0 runs under its own
+  name (`__ENV__.function`, `FunctionClauseError`); a lifted copy reads a module
+  attribute as its clause does; a lifted body with `rescue`/`else` runs the copy outside
+  the original's `try`; a sandbox file changed under an unchanged input is restored; a
+  sandbox file with no input is deleted with or without the manifest; links to files
+  are mirrored, links to directories are not; dependencies are mirrored and the
+  project's `deps/` is only read; a project that aliases `compile` compiles and returns
+  its diagnostics (the compile runs `Mix.Tasks.Compile.run/1`, not the alias); a changed
+  macro recompiles its compile-time dependents (`Compiling 2 files`); unknown options of
+  `Schemata.build/3`, `Sandbox.sync/2` and `Compile.run/2` raise.
+- notbot after the E3 review fixes [M] (notbot and its deps volume mounted read-only, a
+  write into `/notbot/deps` refused first): `Schemata.build` succeeded with 30,916 live
+  mutants, 30,883 switched and 33 compile errors (the same counts as before the fixes);
+  51 dependencies mirrored into `notbot_sandbox_deps`; 22 Mix compiles (21 failing
+  rounds of 0.7 to 4.6 s, last 10.1 s); build 263.2 s on the run that first mirrored and
+  compiled the dependencies (a cold-deps figure, not comparable with the warm 43.0 s
+  above). Not measured: a warm rebuild after the fixes, and why the rounds went from 9
+  or 10 to 22.
 - Not done in E3: `ecto_app` fixture (binding-drop and `^(case ...)`), so those cases
-  are covered only by the notbot build below; compile-time dependents recompiling (Mix
-  decides; not asserted); "a mutant writing under cwd stays in the sandbox" (workers set
-  cwd, E4); `schemata/<Module>.etf` (S1); mutants in macro bodies (compile errors).
+  are covered only by the notbot build below; "a mutant writing under cwd stays in the
+  sandbox" end to end (workers set cwd, E4; the sync side, restoring and deleting what
+  was written, is tested); `schemata/<Module>.etf` (S1); mutants in macro bodies (compile errors).
 - Juggernaut's own `lib` (113 files, `lib/juggernaut/peer` excluded) [M]: 12,226 live
   mutants, 12,208 switched, 18 compile errors (7 in macro bodies, 11 that do not compile
   on their own); build 16.1 s including 10 Mix compiles (about 0.43 s per failing round,
