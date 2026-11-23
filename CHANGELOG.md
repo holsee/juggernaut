@@ -104,3 +104,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tests that cost the most across mutant jobs; each worker's busy time and share;
   recycles by reason; reused results with their recorded time (kept out of every measured
   figure); and survivors only caught by reconfirmation. `--format json` for scripts.
+- `mix juggernaut.compare RUN_A RUN_B`: pairs the two runs' mutants by stable key and
+  lists, first, every mutant killed in A that B no longer kills on core code, then every
+  other status change and the mutants only one side has; counts; the score under
+  Stryker's formula (Juggernaut's) and Mutare's (no coverage left out); and the time each
+  run took per phase and per mutant. `mix juggernaut.compare RUN --mutare REPORT.json`
+  uses a Mutare (or other mutation-testing-elements) report as the baseline, pairing by
+  file, location, operator family and replacement; a report with Pending mutants is
+  refused unless `--allow-pending`, and Mutare kills it marks with a reason are flagged in
+  doubt. Formats: human, JSON and markdown.

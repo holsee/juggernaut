@@ -9,8 +9,9 @@ runs, timings and the time saved.
 
 Status: early development; nothing is released yet. The configuration file, the installer,
 the run history store and the command-line surface exist; the mutation engine and the views
-are being built (see the slice plan in [docs/DESIGN.md](docs/DESIGN.md)). Until then the
-tasks check their arguments and say which slice they are waiting for.
+are being built (see the slice plan in [docs/DESIGN.md](docs/DESIGN.md)). The analysis tasks
+(`explain`, `survivors`, `history`, `profile`, `compare`) read recorded runs; the others check
+their arguments and say which slice they are waiting for.
 
 ## Installation
 

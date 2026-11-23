@@ -4,7 +4,12 @@ defmodule Mix.Tasks.Juggernaut.Compare do
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.CLI.Inputs
+  alias Juggernaut.Compare
   alias Juggernaut.Error
+  alias Juggernaut.Import.MTE
+  alias Juggernaut.View
+  alias Mix.Tasks.Juggernaut.Profile
 
   @behaviour Juggernaut.CLI.Task
 
@@ -29,9 +34,12 @@ defmodule Mix.Tasks.Juggernaut.Compare do
       mix juggernaut.compare RUN_A RUN_B [--format human|json|markdown]
       mix juggernaut.compare RUN --mutare REPORT.json [--allow-pending]
 
-  With `--mutare`, the second side is an imported mutation-testing-elements report, paired
-  by file, location, operator family and variant; unpaired mutants are listed and scores
-  are shown under both formulas.
+  With `--mutare`, the baseline (A) is an imported mutation-testing-elements report (Mutare
+  or Stryker) and B is the run. Report ids are run-local, so mutants pair by file,
+  location, operator family and replacement; unpaired mutants are listed and scores are
+  shown under both formulas (Stryker, which Juggernaut uses, and Mutare, which leaves
+  NoCoverage out). A report with Pending mutants is refused unless `--allow-pending`. A
+  Mutare kill with a `statusReason` is counted as killed and flagged in doubt.
 
   ## Options
 
@@ -50,10 +58,30 @@ defmodule Mix.Tasks.Juggernaut.Compare do
   def cli, do: @cli
 
   @impl Juggernaut.CLI.Task
-  def execute(opts, args, _ctx) do
-    with :ok <- check_arity(opts[:mutare], length(args)) do
-      CLI.unavailable(__MODULE__, "V2")
+  def execute(opts, args, ctx) do
+    with :ok <- check_arity(opts[:mutare], length(args)),
+         {:ok, a, b} <- sides(opts[:mutare], opts, args, ctx) do
+      Inputs.print(View.Compare.render(opts[:format], Compare.compare(a, b)))
     end
+  end
+
+  # A is the baseline: the first run, or the imported report.
+  defp sides(nil, _opts, [ref_a, ref_b], ctx) do
+    with {:ok, a} <- run_side(ref_a, ctx), {:ok, b} <- run_side(ref_b, ctx), do: {:ok, a, b}
+  end
+
+  defp sides(report, opts, [ref], ctx) do
+    path = Path.expand(report, ctx.root)
+
+    with {:ok, a} <- MTE.read(path, allow_pending: opts[:allow_pending] == true),
+         {:ok, b} <- run_side(ref, ctx),
+         do: {:ok, %{a | label: report}, b}
+  end
+
+  defp run_side(text, ctx) do
+    with {:ok, ref} <- Profile.run_ref([text]),
+         {:ok, run} <- Inputs.load_run(ctx, ref),
+         do: {:ok, Compare.side(run)}
   end
 
   defp check_arity(nil, 2), do: :ok

@@ -207,13 +207,32 @@ Tests are ranked by their summed duration across jobs, with their job and kill c
 
 Pairs mutants by stable key and reports status changes (with the blocking class
 "killed in A, survived in B" on core listed first), counts, scores, phase clock deltas and
-per-mutant duration deltas. With `--mutare REPORT.json` (B is the imported report) pairing
-is by file, location, `mutatorName` and variant label (deps:mutation-testing-elements);
-unpaired mutants are listed; scores are shown under both formulas (Stryker, which
-Juggernaut uses, and Mutare's, which leaves NoCoverage out); an input with `Pending` is
-refused (exit 2) unless `--allow-pending`. Mutare `statusReason` kills are imported as
-killed, flagged in doubt. Flags: `--format human|json|markdown`. Exit 0 (no gating), 2 on
-unreadable input.
+per-mutant duration deltas. With `--mutare REPORT.json` the imported report is the
+baseline A and the run is B, so the blocking class reads "Mutare killed, Juggernaut
+survived" (N1). Pairing is by file, location, `mutatorName` and replacement
+(deps:mutation-testing-elements); unpaired mutants are listed; scores are shown under both
+formulas (Stryker, which Juggernaut uses, and Mutare's, which leaves NoCoverage out); an
+input with `Pending` is refused (exit 2) unless `--allow-pending`. Mutare `statusReason`
+kills are imported as killed, flagged in doubt. Flags: `--format human|json|markdown`.
+Exit 0 (no gating), 2 on unreadable input.
+
+V2 decisions (`Juggernaut.Compare`, `Juggernaut.Import.MTE`, `Juggernaut.View.Compare`):
+
+- The report is A, not B as first written here: the report is the baseline the run is
+  checked against, and the blocking class must name a baseline kill the run lost.
+- Pairing uses the replacement, not the variant label: mutation-testing-elements has no
+  variant field and Mutare writes none. First pass: file, start, end, family and
+  replacement with whitespace removed; second pass, for what is left: file, start, end and
+  family when exactly one mutant remains on each side. Several left at one place stay
+  unpaired rather than being guessed.
+- Blocking: killed in A and `survived` or `no_coverage` in B, core on either side (a
+  report knows no core, so the run's flag decides).
+- Durations: wall and phases as each run measured them (a report has neither); per-mutant
+  time summed over the pairs both sides ran (killed or survived, not reused), as recorded;
+  the ten largest per-mutant changes are listed with "N of M that changed". Every status
+  change and unpaired mutant is listed.
+- Report ids are shown as `#<id>` (run-local). A report entry with an unknown status,
+  no `mutatorName` or no location is exit 2 naming the file.
 
 ### `mix juggernaut.report`
 
@@ -997,7 +1016,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Job`, `.Runner.Classify`, `.Runner.Control`, `.Runner.BootLane`, `.Verdict` | Jobs and verdict. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage` | Reuse and triage. | E7 |
 | `Juggernaut.View` (options, survivor listing, paging, excerpts, shared text), `.View.JSON` (ordered objects, UTF-8 scrub), `.View.Human`, `.View.Live` (the live terminal view, a reducer over run events), `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
-| `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.Compare`, `.Import.MTE`, `.CLI.Inputs` | Analysis views; `CLI.Inputs` loads a run and the view options (config, sources, test files) for the tasks. | V2 |
+| `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.View.Compare`, `.Compare`, `.Import.MTE`, `.CLI.Inputs` | Analysis views; `Compare` pairs and scores two sides; `Import.MTE` reads a report as a side; `CLI.Inputs` loads a run and the view options (config, sources, test files) for the tasks. | V2 |
 | `Juggernaut.Report.Html` (+ inline asset modules) | Dashboard. | V3 |
 | `Juggernaut.Server`, `.Server.Queue`, `.Server.Protocol`, `.Server.Client`, `.Watch` | Daemon. | S1 |
 
@@ -1205,7 +1224,7 @@ user-facing changes). A slice is done when its acceptance tests pass in `mix pre
 | **E6** runner, ordering, statuses, kill kinds, control, timeouts, fail-fast, budget, check | §10.6-§10.8, §3 `check` | Kill-kind table (assertion, exception, throw, timeout, linked exit, `System.halt` crash); previous killer runs first; LPT order; per-test and job deadlines produce `timeout` and recycle; control failure recovers on a fresh worker, double failure → harness_error and exit 3; core survivor reconfirmed; `--fail-fast`, `--max-mutants`, `--budget` → `pending` and exit 1 with "N not run"; `check ID` on a killed and a surviving mutant; gate rules incl. `no_coverage: :fail`, `timeouts: :survived`, `per: :run`; exit precedence. |
 | **E7** cache, triage, weakening | §7.3, §7.4 | Property tests of plan S7: edit outside a function keeps entries; edit in a footprint function invalidates that kill only; killer test change invalidates; weakening patch, `priv/`, config, `mix.lock` or fingerprint invalidates all; deleted test removes its kills; inner lane never writes; dirty tree never writes; triage entry lapses on function change; unacked core claim does not change status and is surfaced; reuse counts and recorded time reported. |
 | **V1** human live view, agent JSON, NDJSON, markdown, github, MTE | §5 | Agent JSON key order and paging (`more`/`next`, never a silent cap); invalid UTF-8 replaced; NDJSON one compact object per line, `v`/`event`/`run_id`/`t_ms` on every line; github annotation lines; MTE export passes the schema checks; non-TTY output has no control sequences. All against `Juggernaut.Fixtures.run/1`. |
-| **V2** explain, survivors, history, profile, compare (+ Mutare import) | §3 analysis tasks | Explain shows killing test file:line or nearest miss; survivors grouping and paging; history from a fixture `runs.ndjson` incl. an unknown-version line skipped; profile percentiles by selection; compare pairs by key and flags the blocking class; `--mutare` on a copy of notbot's `cover/mutation.json` pairs by location/family/variant, shows both score formulas, refuses `Pending`. |
+| **V2** explain, survivors, history, profile, compare (+ Mutare import) | §3 analysis tasks | Explain shows killing test file:line or nearest miss; survivors grouping and paging; history from a fixture `runs.ndjson` incl. an unknown-version line skipped; profile percentiles by selection; compare pairs by key and flags the blocking class; `--mutare` on a copy of notbot's `cover/mutation.json` pairs by location, family and replacement, shows both score formulas, refuses `Pending`. |
 | **V3** HTML dashboard | §11 | One file, no `http(s)://` references in output (asserted), embedded JSON parses, six views present by id, works with one run and with 50; screenshot at 360 px and 1280 px in light and dark (chromium in the image) attached to the slice. |
 | **S1** server and watch | §12 | One pool only (a second server exits 2); an attached run equals a standalone run on `plain_lib`; token required; `refuse_env` re-checked per request; FIFO queue; idle timeout releases the pool; watch runs the inner lane on a saved change. |
 | **N1** notbot parity (verification, no notbot commits) | run in notbot's `bin/dev` with Juggernaut as a path dependency in a scratch copy | `--dry-run --full` inventory per family against Mutare on notbot's 10 core files (differences explained); all 35 ignores resolve; a gate run on the core at a recorded commit: no "Mutare killed, Juggernaut survived" on core; `compare --mutare` against a same-commit Mutare report; phase clocks recorded in history. One mutation job at a time. |

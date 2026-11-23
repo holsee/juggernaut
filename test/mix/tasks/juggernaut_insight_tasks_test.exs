@@ -134,4 +134,47 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
       assert error() == "error: no run latest~5: fewer than 6 runs recorded"
     end
   end
+
+  describe "compare" do
+    test "two runs: the blocking class first", %{ctx: ctx} do
+      assert CLI.run(Tasks.Compare, ~w(latest~1 latest), ctx) == 0
+
+      assert output() =~
+               "BLOCKING: killed in A, not killed in B, on core (1)\n  Grant.check/2:relational:4be1c09"
+    end
+
+    test "a Mutare report against a run, and a report with Pending refused", %{ctx: ctx} do
+      File.cp!("test/fixtures/mte/notbot-mutare.json", Path.join(ctx.root, "mutation.json"))
+      assert CLI.run(Tasks.Compare, ~w(latest --mutare mutation.json --format json), ctx) == 0
+      doc = Jason.decode!(output())
+      assert doc["a"]["label"] == "mutation.json"
+      assert doc["a"]["score"] == %{"stryker" => 99.0, "mutare" => 99.5}
+      assert doc["pairing"] == "location"
+
+      report = Jason.decode!(File.read!("test/fixtures/mte/notbot-mutare.json"))
+
+      report =
+        update_in(report, ["files", "lib/notbot/brain/reviews.ex", "mutants"], fn [m | rest] ->
+          [%{m | "status" => "Pending"} | rest]
+        end)
+
+      write(ctx.root, "partial.json", Jason.encode!(report))
+
+      assert CLI.run(Tasks.Compare, ~w(latest --mutare partial.json), ctx) == 2
+      assert error() =~ "has 1 Pending mutants"
+
+      assert CLI.run(
+               Tasks.Compare,
+               ~w(latest --mutare partial.json --allow-pending --format markdown),
+               ctx
+             ) == 0
+
+      assert output() =~ "## Juggernaut comparison"
+    end
+
+    test "an invalid run reference is exit 2", %{ctx: ctx} do
+      assert CLI.run(Tasks.Compare, ~w(latest yesterday), ctx) == 2
+      assert error() =~ "invalid RUN: expected latest, latest~N or a run id"
+    end
+  end
 end

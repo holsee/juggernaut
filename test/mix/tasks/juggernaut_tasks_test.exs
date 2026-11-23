@@ -15,7 +15,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     {Mix.Tasks.Juggernaut.Survivors, [], nil},
     {Mix.Tasks.Juggernaut.History, [], nil},
     {Mix.Tasks.Juggernaut.Profile, [], nil},
-    {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], "V2"},
+    {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], nil},
     {Mix.Tasks.Juggernaut.Report, [], "V3"},
     {Mix.Tasks.Juggernaut.Triage, ["--list"], "E7"},
     {Mix.Tasks.Juggernaut.Server, [], "S1"}
@@ -171,7 +171,8 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert CLI.run(Mix.Tasks.Juggernaut.Compare, ~w(a b --mutare r.json), ctx) == 2
       assert errors() == ["error: expected one RUN with --mutare, got 2"]
       assert CLI.run(Mix.Tasks.Juggernaut.Compare, ~w(latest --mutare r.json), ctx) == 2
-      assert errors() == ["error: mix juggernaut.compare is not yet available (slice V2)"]
+      assert [message] = errors()
+      assert message =~ ~r{\Aerror: cannot read .*/r.json: no such file}
     end
 
     test "profile checks its RUN argument", %{ctx: ctx} do
