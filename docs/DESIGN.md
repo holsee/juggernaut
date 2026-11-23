@@ -1018,10 +1018,10 @@ All functions take the store root, `Juggernaut.Store.root(project_root)`
 | `Store.write_atomic(path, iodata)` | `:ok \| {:error, posix}`; temp file, then rename |
 | `Store.read_json(path)` | `{:ok, term} \| {:error, message}`; string keys |
 | `Store.Layout.ensure(root)` | `{:ok, :created \| :current \| {:moved, old_path}}`; and one path function per entry of §7 (`run_file/2`, `history_file/1`, `report_file/1`, ...) |
-| `Store.Runs.write(root, run)` | `:ok \| {:error, infrastructure}`; `run.json` and `mutants.ndjson`, each atomic |
+| `Store.Runs.write(root, run)` | `:ok \| {:error, infrastructure}`; `mutants.ndjson`, then `run.json` (the commit marker), each atomic |
 | `Store.Runs.list(root)` | run ids, newest first |
 | `Store.Runs.resolve(root, ref)` | `{:ok, run_id} \| {:error, usage}`; `ref` is `{:latest, n}`, `{:id, id}` or an id |
-| `Store.Runs.load(root, ref)` | `{:ok, Run.t()}` with mutants and results, or `{:error, usage}` (unknown run, other format, unreadable line named by number) |
+| `Store.Runs.load(root, ref)` | `{:ok, Run.t()}` with mutants and results, or `{:error, usage}` (unknown run, other format, missing `mutants.ndjson`, unreadable line named by number) |
 | `Store.History.record(run)` | the §7.2 map |
 | `Store.History.append(root, run)` | `:ok \| {:error, infrastructure}` |
 | `Store.History.read(root)` | `%{records: [map], skipped: [%{line, reason}]}`, records oldest first |

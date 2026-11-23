@@ -154,13 +154,32 @@ defmodule Juggernaut.StoreTest do
       assert message =~ "cannot decode run"
     end
 
-    test "a run without mutants.ndjson loads with no mutants", %{tmp_dir: dir} do
+    test "a run whose mutants.ndjson is missing is an error, not an empty run", %{
+      tmp_dir: dir
+    } do
       run = Fixtures.run()
       :ok = Runs.write(dir, run)
       File.rm!(Layout.mutants_file(dir, run.id))
-      assert {:ok, loaded} = Runs.load(dir, run.id)
-      assert loaded.mutants == []
-      assert loaded.results == %{}
+
+      assert {:error, %{type: :usage, message: message}} = Runs.load(dir, run.id)
+      assert message == "run #{run.id} has no mutants.ndjson; its files are incomplete"
+    end
+
+    test "a write that fails on the mutants leaves no run behind", %{tmp_dir: dir} do
+      run = Fixtures.run()
+      File.mkdir_p!(Path.join(Layout.mutants_file(dir, run.id), "occupied"))
+
+      assert {:error, %{type: :infrastructure}} = Runs.write(dir, run)
+      refute File.exists?(Layout.run_file(dir, run.id))
+      assert Runs.list(dir) == []
+    end
+
+    test "a run with no mutants writes an empty mutants file and loads", %{tmp_dir: dir} do
+      run = Fixtures.run(mutants: [], results: %{})
+      :ok = Runs.write(dir, run)
+      assert File.read!(Layout.mutants_file(dir, run.id)) == ""
+      assert {:ok, %{mutants: [], results: results}} = Runs.load(dir, run.id)
+      assert results == %{}
     end
 
     test "an unwritable store is an infrastructure error", %{tmp_dir: dir} do

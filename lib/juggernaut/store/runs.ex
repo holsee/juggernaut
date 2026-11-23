@@ -5,7 +5,10 @@ defmodule Juggernaut.Store.Runs do
 
   `run.json` is the `Juggernaut.Run` without mutants and results. Each line of
   `mutants.ndjson` is `{"format": 1, "mutant": ..., "result": ...}` in mutant order
-  (`result` is `null` for a mutant without one). Both files are written atomically.
+  (`result` is `null` for a mutant without one). Both files are written atomically, and
+  `mutants.ndjson` first: `run.json` is the commit marker. A run is listed only once its
+  `run.json` exists, so an interrupted write never shows as a run, and a listed run whose
+  `mutants.ndjson` is missing is an error rather than a run without mutants.
   """
 
   alias Juggernaut.Error
@@ -25,8 +28,8 @@ defmodule Juggernaut.Store.Runs do
     run_json = Jason.encode_to_iodata!(Codec.encode(run), pretty: true)
     lines = Enum.map(run.mutants, &[mutant_line(&1, run.results), ?\n])
 
-    with :ok <- Store.write_atomic(Layout.run_file(root, id), run_json),
-         :ok <- Store.write_atomic(Layout.mutants_file(root, id), lines) do
+    with :ok <- Store.write_atomic(Layout.mutants_file(root, id), lines),
+         :ok <- Store.write_atomic(Layout.run_file(root, id), run_json) do
       :ok
     else
       {:error, reason} ->
@@ -123,7 +126,7 @@ defmodule Juggernaut.Store.Runs do
       |> Enum.reduce_while({:ok, []}, &line(&1, &2, id))
       |> reverse()
     else
-      {:ok, []}
+      {:error, Error.usage("run #{id} has no mutants.ndjson; its files are incomplete")}
     end
   end
 
