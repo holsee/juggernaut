@@ -5,6 +5,17 @@ defmodule Juggernaut.Peer.BootTest do
 
   @moduletag :tmp_dir
 
+  test "mark_switched/1 marks the progress file, and tolerates none or an unwritable one",
+       %{tmp_dir: dir} do
+    progress = Path.join(dir, "progress")
+    assert Boot.mark_switched(progress) == :ok
+    assert File.read!(progress) == "switched"
+
+    assert Boot.mark_switched(nil) == :ok
+    assert Boot.mark_switched(Path.join([dir, "progress", "below a file"])) == :ok
+    refute File.exists?(Path.join([dir, "progress", "below a file"]))
+  end
+
   describe "setup_steps/2" do
     test ":test_alias takes the alias's string steps that are not test itself" do
       aliases = [

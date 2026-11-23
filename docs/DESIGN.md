@@ -1130,8 +1130,12 @@ Baseline and probe:
   with the switch set before app start. App fails to start: killed `boot`. Otherwise the
   whole suite runs with `max_failures: 1`. Boot workers count toward `workers`.
   `Juggernaut.Runner.BootLane.run/2` (E5): a boot that fails in the `start` or `tests`
-  stage (switch on) is `{:killed, :boot, message}`; one that fails in `project` or
-  `setup` (switch not yet on) is an infrastructure error; otherwise `{:ran, result}`,
+  stage (switch on) is `{:killed, :boot, message}`; a peer lost once the switch is on
+  (the boot marks a progress file just before setting it, `Boot.mark_switched/1`) is
+  `{:killed, :crash, message}` when it died (`System.halt`, VM abort, exit 137) and
+  `{:killed, :timeout, message}` when it hung past `boot_timeout_ms` (the worker's boot
+  error says which: `details.lost`); one that fails in `project` or `setup`, or a peer
+  lost before the mark (switch not yet on), is an infrastructure error; otherwise `{:ran, result}`,
   the suite's job result for E6 to classify. The worker is stopped (unlinked first, so
   only its peer takes the shutdown). Scheduling boot-lane jobs, and counting them toward
   `workers`, is E6.

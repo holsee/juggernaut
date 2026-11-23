@@ -12,7 +12,8 @@ defmodule Juggernaut.Peer.Boot do
     2. `:setup` - the `worker_setup` tasks (by default the steps of the project's `test`
        alias other than `test`, such as `ecto.create` and `ecto.migrate`), each retried
        `retries` times, `backoff_ms` apart and doubling, before the boot fails;
-    3. `:start` - on a boot-lane worker, set its switch; on any other, start recording
+    3. `:start` - on a boot-lane worker, mark the `progress` file (`mark_switched/1`)
+       and set its switch; on any other, start recording
        the boot set (`Juggernaut.Peer.Recorder.arm_boot/0`, the switch in probe mode);
        then `app.start`;
     4. `:tests` - `ExUnit.start(autorun: false)`, each test path's `test_helper.exs`, and
@@ -49,6 +50,7 @@ defmodule Juggernaut.Peer.Boot do
           optional(:retries) => non_neg_integer(),
           optional(:backoff_ms) => non_neg_integer(),
           optional(:switch) => integer(),
+          optional(:progress) => Path.t(),
           optional(:env_names) => [String.t()]
         }
 
@@ -215,11 +217,26 @@ defmodule Juggernaut.Peer.Boot do
       Recorder.arm_boot()
       Switch.set(Switch.probe())
     else
+      mark_switched(acc.opts[:progress])
       Switch.set(acc.opts.switch)
     end
 
     Mix.Task.run("app.start")
     {:ok, acc}
+  end
+
+  @doc """
+  Marks, in the file `progress` (when given), that the boot-lane switch is about to go
+  on, so that the controller can tell a peer lost from then on (dead or hung) from one
+  lost before. A file that cannot be written is left unmarked: the loss then counts as
+  an infrastructure error, the conservative answer.
+  """
+  @spec mark_switched(Path.t() | nil) :: :ok
+  def mark_switched(nil), do: :ok
+
+  def mark_switched(progress) do
+    _ignored = File.write(progress, "switched")
+    :ok
   end
 
   defp tests(acc) do

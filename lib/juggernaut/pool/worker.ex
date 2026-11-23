@@ -227,11 +227,16 @@ defmodule Juggernaut.Pool.Worker do
   def boot_error(index, reason, output) do
     {stage, message} = boot_reason(reason)
     tail = output |> String.split("\n") |> Enum.take(-30) |> Enum.join("\n")
+    details = %{worker: index, stage: stage, output: tail}
 
-    Error.infrastructure(
-      "worker #{index} failed to boot (#{stage}): #{message}",
-      %{worker: index, stage: stage, output: tail}
-    )
+    # A boot call lost to a deadline or a dead peer says which (`lost/1`).
+    details =
+      case reason do
+        {:call, lost} -> Map.put(details, :lost, lost(lost).status)
+        _other -> details
+      end
+
+    Error.infrastructure("worker #{index} failed to boot (#{stage}): #{message}", details)
   end
 
   defp boot_reason(%{stage: stage, message: message}), do: {stage, message}

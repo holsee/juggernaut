@@ -185,7 +185,13 @@ defmodule Juggernaut.PoolTest do
                Worker.boot_error(1, {:start, :enoent}, "")
 
       assert %{message: "worker 1 failed to boot (peer): the boot call failed: " <> _} =
-               Worker.boot_error(1, {:call, {:exit, :noconnection}}, "")
+               lost = Worker.boot_error(1, {:call, {:exit, :noconnection}}, "")
+
+      assert lost.details.lost == :down
+      refute Map.has_key?(error.details, :lost)
+
+      hung = Worker.boot_error(1, {:call, {:exit, {:timeout, {:peer, :call, []}}}}, "")
+      assert hung.details.lost == :timeout
     end
   end
 end

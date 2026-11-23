@@ -27,7 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   runner will.
 - The boot lane (`Juggernaut.Runner.BootLane`): a mutant in code that runs at boot is
   tested on a fresh worker with the mutant on before the app starts; an app that then
-  fails to start is a kill of kind `boot`, otherwise the whole suite runs.
+  fails to start is a kill of kind `boot`, a worker that dies or hangs while starting
+  with the mutant on is a kill of kind `crash` or `timeout` (not an infrastructure
+  error), otherwise the whole suite runs.
 - A warm pool of test workers (`Juggernaut.Pool`): each worker is a `:peer` node booted
   once in the sandbox with its own environment (by default its own
   `MIX_TEST_PARTITION`, so its own test database), its `worker_setup` steps (such as

@@ -5,12 +5,20 @@ defmodule Juggernaut.Runner.BootLane do
   job on a warm worker runs that code again.
 
   `run/2` starts a `Juggernaut.Pool.Worker` (index `:boot`) whose boot sets the switch
-  before `app.start`. A boot that fails once the switch is on (the `start` or `tests`
-  stage: the app does not start, or the test helpers or files do not load) is a kill of
-  kind `:boot`. A boot that fails before (the `project` or `setup` stage) has nothing to
-  do with the mutant: an infrastructure error. Otherwise the whole suite runs with the
-  mutant on and `max_failures: 1`, and the job's result is returned for the runner to
-  classify. The worker is stopped either way.
+  before `app.start`, after marking a progress file (`Juggernaut.Peer.Boot.mark_switched/1`).
+  How a failed boot counts (`boot_failure/2`):
+
+    * it fails in the `start` or `tests` stage (the switch is on: the app does not
+      start, or the test helpers or files do not load): a kill of kind `:boot`;
+    * the peer is lost once the progress file is marked (the switch is on): it died
+      (`System.halt/1`, a VM abort, exit 137) - a kill of kind `:crash` - or hung past
+      the boot timeout - a kill of kind `:timeout` (`DESIGN.md` §10.7);
+    * anything else fails before the switch is on (the `project` or `setup` stage, or a
+      peer lost before the mark): nothing to do with the mutant, an infrastructure error.
+
+  Otherwise the whole suite runs with the mutant on and `max_failures: 1`, and the job's
+  result is returned for the runner to classify. The worker is stopped and the progress
+  file removed either way.
   """
 
   alias Juggernaut.Error
@@ -19,7 +27,7 @@ defmodule Juggernaut.Runner.BootLane do
   @mutant_stages [:start, :tests]
 
   @type outcome ::
-          {:killed, :boot, String.t()}
+          {:killed, :boot | :crash | :timeout, String.t()}
           | {:ran, map()}
           | {:error, Error.t()}
 
@@ -34,26 +42,34 @@ defmodule Juggernaut.Runner.BootLane do
   """
   @spec run(pos_integer(), keyword()) :: outcome()
   def run(switch, opts) do
+    progress = progress_path()
     worker_opts = Keyword.fetch!(opts, :worker)
-    boot = worker_opts |> Keyword.get(:boot, %{}) |> Map.put(:switch, switch)
+
+    boot =
+      worker_opts
+      |> Keyword.get(:boot, %{})
+      |> Map.merge(%{switch: switch, progress: progress})
+
     {:ok, worker} = Worker.start_link(Keyword.merge(worker_opts, index: :boot, boot: boot))
 
     try do
-      worker |> Worker.ready() |> outcome(worker, switch, opts)
+      worker |> Worker.ready() |> outcome(worker, switch, opts, progress)
     after
       # Unlinked first: the caller must not take the shutdown exit, the peer must.
       Process.unlink(worker)
       GenServer.stop(worker, :shutdown)
+      File.rm(progress)
     end
   end
 
-  defp outcome({:error, %Error{details: %{stage: stage}} = error}, _worker, _switch, _opts)
-       when stage in @mutant_stages,
-       do: {:killed, :boot, error.message}
+  defp progress_path do
+    Path.join(System.tmp_dir!(), "juggernaut-boot-#{System.unique_integer([:positive])}")
+  end
 
-  defp outcome({:error, error}, _worker, _switch, _opts), do: {:error, error}
+  defp outcome({:error, error}, _worker, _switch, _opts, progress),
+    do: boot_failure(error, File.exists?(progress))
 
-  defp outcome({:ok, _info}, worker, switch, opts) do
+  defp outcome({:ok, _info}, worker, switch, opts, _progress) do
     tests = Keyword.fetch!(opts, :tests)
     timeout_ms = Keyword.get(opts, :timeout_ms, 60_000)
 
@@ -72,4 +88,21 @@ defmodule Juggernaut.Runner.BootLane do
       {:error, error} -> {:error, error}
     end
   end
+
+  @doc """
+  How the boot-lane worker's boot `error` counts (see the module doc), given whether the
+  switch was on (`switched?`: the progress file was marked) when the peer was lost.
+  """
+  @spec boot_failure(Error.t(), boolean()) :: outcome()
+  def boot_failure(%Error{details: %{stage: stage}} = error, _switched?)
+      when stage in @mutant_stages,
+      do: {:killed, :boot, error.message}
+
+  def boot_failure(%Error{details: %{stage: :peer, lost: :down}} = error, true),
+    do: {:killed, :crash, error.message}
+
+  def boot_failure(%Error{details: %{stage: :peer, lost: :timeout}} = error, true),
+    do: {:killed, :timeout, error.message}
+
+  def boot_failure(error, _switched?), do: {:error, error}
 end
