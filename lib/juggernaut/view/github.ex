@@ -50,7 +50,7 @@ defmodule Juggernaut.View.Github do
         do: "error",
         else: "warning"
 
-    message = "#{family(mutant)}: #{mutant.diff}" <> tests(result)
+    message = "#{family(mutant)}: #{String.trim_trailing(mutant.diff)}\n" <> tests(result)
 
     command(
       level,

@@ -64,6 +64,19 @@ defmodule Juggernaut.View.GithubTest do
     assert Github.escape_property(41) == "41"
   end
 
+  test "a diff without a trailing newline is still separated from the tests" do
+    run = run()
+
+    mutants =
+      Enum.map(run.mutants, fn
+        %{id: "Client.backoff/1:integer:0a91c3e"} = m -> %{m | diff: "@@ -1 +1 @@\n-a\n+b"}
+        m -> m
+      end)
+
+    assert hd(lines(%{run | mutants: mutants})) =~
+             "::integer:pred: @@ -1 +1 @@%0A-a%0A+b%0Atests ran: test/demo/client_test.exs:88"
+  end
+
   test "a family without a variant" do
     run = run()
 
