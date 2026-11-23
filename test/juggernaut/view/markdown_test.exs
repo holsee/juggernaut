@@ -45,7 +45,7 @@ defmodule Juggernaut.View.MarkdownTest do
     assert output =~ "### Survivors (1-1 of 2)"
 
     assert output =~
-             "_1 more, see `mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2 --format markdown`._"
+             "_1 more, see `mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2 --per-page 1 --format markdown`._"
 
     assert text(run(), page: 3, per_page: 1) =~ "### Survivors (none on page 3 of 2)"
   end

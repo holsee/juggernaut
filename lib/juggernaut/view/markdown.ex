@@ -173,7 +173,7 @@ defmodule Juggernaut.View.Markdown do
   defp more(_run, %{more: 0}), do: []
 
   defp more(run, page) do
-    "_#{page.more} more, see `mix juggernaut.survivors --run #{run.id} --page #{page.page + 1} --format markdown`._\n\n"
+    "_#{page.more} more, see `#{View.next_page_command(run.id, page, :markdown)}`._\n\n"
   end
 
   defp timings(run, summary) do

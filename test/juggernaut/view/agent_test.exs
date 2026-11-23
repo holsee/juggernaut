@@ -112,7 +112,7 @@ defmodule Juggernaut.View.AgentTest do
              "total" => 2,
              "more" => 1,
              "next" =>
-               "mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2 --format agent"
+               "mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2 --per-page 1 --format agent"
            }
 
     last = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), page: 2, per_page: 1)))

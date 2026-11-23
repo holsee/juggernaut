@@ -157,6 +157,20 @@ defmodule Juggernaut.View do
     {shown, %{page: page, per_page: per_page, total: total, more: more}}
   end
 
+  @doc """
+  The command that shows the page after `page` of `run_id`'s survivors, in `format` (`nil`
+  for human output). It always names `--per-page`, so following it shows the next items
+  whatever page size the current output used.
+  """
+  @spec next_page_command(String.t(), page(), atom() | nil) :: String.t()
+  def next_page_command(run_id, page, format) do
+    "mix juggernaut.survivors --run #{run_id} --page #{page.page + 1} " <>
+      "--per-page #{page.per_page}" <> format_flag(format)
+  end
+
+  defp format_flag(nil), do: ""
+  defp format_flag(format), do: " --format #{format}"
+
   @doc "The hash part of a short id (`Grant.check/2:relational:4be1c09` → `4be1c09`)."
   @spec hash(String.t()) :: String.t()
   def hash(mutant_id), do: mutant_id |> String.split(":") |> List.last()
@@ -165,8 +179,7 @@ defmodule Juggernaut.View do
   @spec verify_command(String.t(), atom() | nil) :: String.t()
   def verify_command(mutant_id, nil), do: "mix juggernaut.check " <> hash(mutant_id)
 
-  def verify_command(mutant_id, format),
-    do: verify_command(mutant_id, nil) <> " --format #{format}"
+  def verify_command(mutant_id, format), do: verify_command(mutant_id, nil) <> format_flag(format)
 
   @doc """
   Where a test that kills the mutant belongs: the nearest miss's test file, else the

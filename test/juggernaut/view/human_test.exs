@@ -60,7 +60,7 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~ "Survivors (2)"
 
     assert output =~
-             "1 more, see --page 2 (mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2)"
+             "1 more, see --page 2 (mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2 --per-page 1)"
 
     refute output =~ "NO COVERAGE"
   end

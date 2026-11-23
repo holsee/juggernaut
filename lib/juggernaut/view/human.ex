@@ -47,9 +47,7 @@ defmodule Juggernaut.View.Human do
   defp more(_run, %{more: 0}), do: []
 
   defp more(run, page) do
-    next = page.page + 1
-
-    "#{page.more} more, see --page #{next} (mix juggernaut.survivors --run #{run.id} --page #{next})\n\n"
+    "#{page.more} more, see --page #{page.page + 1} (#{View.next_page_command(run.id, page, nil)})\n\n"
   end
 
   @doc "One survivor: what changed, where, the tests that ran and how to re-check it."

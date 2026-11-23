@@ -24,6 +24,37 @@ defmodule Juggernaut.ViewTest do
     end
   end
 
+  describe "next_page_command/3" do
+    test "names the page size, so following it shows every survivor once" do
+      items = Enum.to_list(1..7)
+
+      seen =
+        {1, 3}
+        |> Stream.unfold(fn
+          nil ->
+            nil
+
+          {page, per_page} ->
+            {shown, info} = View.page(items, page, per_page)
+            next = if info.more > 0, do: next_args(View.next_page_command("r1", info, :agent))
+            {shown, next}
+        end)
+        |> Enum.concat()
+
+      assert seen == items
+
+      assert View.next_page_command("r1", %{page: 1, per_page: 20, total: 21, more: 1}, nil) ==
+               "mix juggernaut.survivors --run r1 --page 2 --per-page 20"
+    end
+
+    defp next_args(command) do
+      [_, page] = Regex.run(~r/--page (\d+)/, command)
+      [_, per_page] = Regex.run(~r/--per-page (\d+)/, command)
+      assert command =~ ~r/ --format agent\z/
+      {String.to_integer(page), String.to_integer(per_page)}
+    end
+  end
+
   test "render/3 dispatches on the --format name" do
     run = Fixtures.run()
 

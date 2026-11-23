@@ -169,9 +169,7 @@ defmodule Juggernaut.View.Agent do
     do: JSON.object([{"test", test}, {"site_hits", hits}])
 
   defp page(run, page) do
-    next =
-      if page.more > 0,
-        do: "mix juggernaut.survivors --run #{run.id} --page #{page.page + 1} --format agent"
+    next = if page.more > 0, do: View.next_page_command(run.id, page, :agent)
 
     JSON.object([
       {"page", page.page},
