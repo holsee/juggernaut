@@ -45,6 +45,7 @@ defmodule Juggernaut.Report.OverviewTest do
                  subject: "core (1 file)",
                  score: 100.0,
                  threshold: 100,
+                 threshold_basis: :configured,
                  passed: true
                },
                %{
@@ -52,6 +53,7 @@ defmodule Juggernaut.Report.OverviewTest do
                  subject: "lib/demo/client.ex",
                  score: +0.0,
                  threshold: 80,
+                 threshold_basis: :recorded,
                  passed: false
                },
                %{rule: :incomplete, subject: "1 mutant not run", passed: false}
@@ -79,8 +81,17 @@ defmodule Juggernaut.Report.OverviewTest do
       rules = Overview.rules(run, View.options!(thresholds: [per: :run]).thresholds)
 
       assert [core, changed, no_cov] = rules
-      assert %{rule: :core, passed: false} = core
-      assert %{rule: :changed, subject: "the run", score: 50.0, passed: true} = changed
+      assert %{rule: :core, passed: false, threshold: 100, threshold_basis: :recorded} = core
+
+      assert %{
+               rule: :changed,
+               subject: "the run",
+               score: 50.0,
+               threshold: 80,
+               threshold_basis: :configured,
+               passed: true
+             } = changed
+
       assert no_cov.subject == "Client.retry/2:x:1 has no covering test"
       refute no_cov.passed
     end
@@ -98,6 +109,63 @@ defmodule Juggernaut.Report.OverviewTest do
 
       assert [_core, %{subject: "the run", passed: false}] =
                Overview.rules(run, View.options!(thresholds: [per: :run]).thresholds)
+    end
+
+    test "follows what the run recorded when the configuration has changed since" do
+      # Configured now: judged per run with thresholds of 10; the run judged per file at 80.
+      now = View.options!(thresholds: [core: 10, changed: 10, per: :run]).thresholds
+      rules = Overview.rules(Fixtures.run(), now)
+
+      assert [
+               %{rule: :core, threshold: 10, threshold_basis: :configured, passed: true},
+               %{
+                 rule: :changed,
+                 subject: "lib/demo/client.ex",
+                 score: +0.0,
+                 threshold: 80,
+                 threshold_basis: :recorded,
+                 passed: false
+               },
+               %{rule: :incomplete, passed: false}
+             ] = rules
+
+      refute Enum.any?(rules, &(&1.subject == "the run"))
+    end
+
+    test "a passing file takes the threshold its sibling's failure recorded" do
+      run = Fixtures.run()
+      run = %{run | mutants: Enum.map(run.mutants, &%{&1 | core?: false})}
+      now = View.options!(thresholds: [changed: 10]).thresholds
+
+      assert [
+               %{subject: "lib/demo/client.ex", passed: false, threshold: 80},
+               %{
+                 subject: "lib/demo/grant.ex",
+                 passed: true,
+                 threshold: 80,
+                 threshold_basis: :recorded
+               },
+               %{rule: :incomplete}
+             ] = Overview.rules(run, now)
+    end
+
+    test "a recorded failure for a file without a recorded score still shows" do
+      run = Fixtures.run()
+
+      failure = %{
+        rule: :changed,
+        file: "lib/demo/new.ex",
+        mutant_id: nil,
+        score: 20.0,
+        threshold: 80
+      }
+
+      run = %{run | summary: %{run.summary | failures: [failure]}}
+
+      assert [_core, %{subject: "lib/demo/client.ex", passed: true}, new] =
+               Overview.rules(run, options().thresholds)
+
+      assert %{subject: "lib/demo/new.ex", score: 20.0, passed: false} = new
     end
 
     test "no core rule without core mutants, and nothing without a summary" do
@@ -133,7 +201,12 @@ defmodule Juggernaut.Report.OverviewTest do
                %{kind: :boot, count: 0}
              ]
 
-      assert overview.thresholds == %{core: 100, changed: 80, per: :file}
+      assert overview.thresholds == %{
+               core: %{value: 100, basis: :configured},
+               changed: %{value: 80, basis: :recorded},
+               per: %{value: :file, basis: :recorded}
+             }
+
       assert overview.compared == false
 
       assert [%{line: 130, prefix: "mutare:ignore"} | _] =
@@ -167,6 +240,13 @@ defmodule Juggernaut.Report.OverviewTest do
       assert overview.verdict == nil
       assert overview.counts == %{}
       assert overview.rules == []
+
+      assert overview.thresholds == %{
+               core: %{value: 100, basis: :configured},
+               changed: %{value: 80, basis: :configured},
+               per: %{value: :file, basis: :configured}
+             }
+
       assert overview.reused == %{results: 0, recorded_ms: 0}
     end
   end

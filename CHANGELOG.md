@@ -125,7 +125,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   default the latest; `--output`, default `_build/juggernaut/report/index.html`), with its
   styles, script and data inline and a Content Security Policy that forbids network
   requests, in light and dark themes (following the system, or a toggle) and usable on a
-  phone. Pages: an overview (the verdict against each gate rule as the run judged it,
+  phone. Pages: an overview (the verdict against each gate rule as the run judged it, with
+  the thresholds its failures recorded; a threshold the run did not record is labelled as
+  taken from the configuration now,
   counts, survivors with the ones new since the run before first, kill kinds, new
   ignores, triage claims, and trends of score, mutants, wall time and reuse over the last
   `--limit` history records); a code map of files and functions coloured by their share

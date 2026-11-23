@@ -6,7 +6,8 @@ defmodule Juggernaut.Report.Overview do
   claims, reuse and the wall time.
 
   A rule is shown as failed exactly when the run's summary lists a failure for it; the
-  page never re-judges the gate.
+  page never re-judges the gate. The run records thresholds only with its failures, so a
+  threshold taken from today's configuration instead is marked `:configured`.
   """
 
   alias Juggernaut.Mutant
@@ -32,7 +33,7 @@ defmodule Juggernaut.Report.Overview do
   @spec build(Run.t(), MapSet.t() | nil, View.options()) :: map()
   def build(%Run{summary: summary} = run, new_keys, options) do
     Map.merge(summary_fields(summary), %{
-      thresholds: Map.new(options.thresholds),
+      thresholds: thresholds(run, options.thresholds),
       timeouts: options.timeouts,
       rules: rules(run, options.thresholds),
       survivors: survivors(run, new_keys, options),
@@ -79,71 +80,124 @@ defmodule Juggernaut.Report.Overview do
   end
 
   @doc """
-  The gate rules of `run`: the core rule (when the run has core mutants), the changed
-  rule per file (non-core files) or for the run, and every `no_coverage` and `incomplete`
-  failure. Each has the recorded score and threshold and `passed`.
+  The thresholds the overview shows: for `:core` and `:changed` the one a recorded
+  failure of that rule names, else the one in `configured`; for `:per` how the recorded
+  changed failures were judged, else `configured[:per]`. Each is `%{value, basis}` with
+  `basis` `:recorded` or `:configured`.
+  """
+  @spec thresholds(Run.t(), keyword()) :: %{atom() => %{value: term(), basis: atom()}}
+  def thresholds(%Run{summary: summary}, configured) do
+    failures = if summary, do: summary.failures, else: []
+    changed = of_rule(failures, :changed)
+
+    %{
+      core: value(threshold(of_rule(failures, :core), configured[:core])),
+      changed: value(threshold(changed, configured[:changed])),
+      per: %{
+        value: per(changed, configured[:per]),
+        basis: if(changed == [], do: :configured, else: :recorded)
+      }
+    }
+  end
+
+  defp value({value, basis}), do: %{value: value, basis: basis}
+
+  @doc """
+  The gate rules of `run`, in order: the core rule (when the run has core mutants or a
+  core failure), the changed rule per non-core file or for the whole run, then every
+  `no_coverage` and `incomplete` failure. Each has the recorded score, a threshold, its
+  `threshold_basis` and `passed`.
+
+  A rule is failed exactly when the run's summary lists a failure for it, and the page
+  never re-judges. The run records thresholds only with its failures, so a failed rule
+  shows the threshold it was judged against (`threshold_basis: :recorded`). A passing
+  rule takes the threshold a failure of the same rule recorded when there is one, and
+  otherwise the one in `configured` (today's `.juggernaut.exs`), with
+  `threshold_basis: :configured`. Whether the changed rule is per file or per run
+  follows the recorded changed failures, and `configured[:per]` only when there are none.
   """
   @spec rules(Run.t(), keyword()) :: [map()]
-  def rules(%Run{summary: nil}, _thresholds), do: []
+  def rules(%Run{summary: nil}, _configured), do: []
 
-  def rules(%Run{summary: summary} = run, thresholds) do
+  def rules(%Run{summary: summary} = run, configured) do
     core_files = View.core_files(run)
     failures = summary.failures
 
-    core_rule(core_files, summary, thresholds, failures) ++
-      changed_rules(thresholds[:per], core_files, summary, thresholds, failures) ++
+    core_rule(core_files, summary, configured, failures) ++
+      changed_rules(core_files, summary, configured, failures) ++
       other_failures(failures, summary.counts)
   end
 
-  defp core_rule(core_files, summary, thresholds, failures) do
-    if Enum.empty?(core_files) do
+  defp core_rule(core_files, summary, configured, failures) do
+    core_failures = of_rule(failures, :core)
+
+    if Enum.empty?(core_files) and core_failures == [] do
       []
     else
-      [
-        %{
-          rule: :core,
-          subject: "core (" <> View.count(MapSet.size(core_files), "file", "files") <> ")",
-          score: summary.score[:core],
-          threshold: thresholds[:core],
-          passed: not Enum.any?(failures, &(&1.rule == :core))
-        }
-      ]
+      subject = "core (" <> View.count(MapSet.size(core_files), "file", "files") <> ")"
+      threshold = threshold(core_failures, configured[:core])
+      [rule(:core, subject, summary.score[:core], threshold, core_failures == [])]
     end
   end
 
-  defp changed_rules(:run, _core_files, summary, thresholds, failures) do
-    [changed_rule("the run", summary.score[:run], thresholds, failed?(failures, nil))]
-  end
+  defp changed_rules(core_files, summary, configured, failures) do
+    changed = of_rule(failures, :changed)
+    threshold = threshold(changed, configured[:changed])
 
-  defp changed_rules(_per_file, core_files, summary, thresholds, failures) do
-    for {file, score} <- Enum.sort(summary.score[:files] || %{}),
-        not MapSet.member?(core_files, file) do
-      changed_rule(file, score, thresholds, failed?(failures, file))
+    case per(changed, configured[:per]) do
+      :run ->
+        [rule(:changed, "the run", summary.score[:run], threshold, not failed?(changed, nil))]
+
+      :file ->
+        for {file, score} <- changed_files(core_files, summary, changed),
+            do: file_rule(file, score, Enum.find(changed, &(&1.file == file)), threshold)
     end
   end
 
-  defp failed?(failures, file),
-    do: Enum.any?(failures, &(&1.rule == :changed and &1[:file] == file))
+  defp file_rule(file, score, nil, threshold), do: rule(:changed, file, score, threshold, true)
 
-  defp changed_rule(subject, score, thresholds, failed) do
+  defp file_rule(file, _score, failure, _threshold),
+    do: rule(:changed, file, failure.score, recorded(failure), false)
+
+  # The run's own failures say how it judged; the configuration only fills the gap.
+  defp per([], configured_per), do: configured_per
+  defp per(changed, _configured_per), do: if(failed?(changed, nil), do: :run, else: :file)
+
+  defp changed_files(core_files, summary, changed) do
+    recorded = Map.merge(summary.score[:files] || %{}, Map.new(changed, &{&1.file, &1.score}))
+
+    recorded
+    |> Enum.reject(fn {file, _score} -> MapSet.member?(core_files, file) end)
+    |> Enum.sort()
+  end
+
+  defp of_rule(failures, rule), do: Enum.filter(failures, &(&1.rule == rule))
+
+  defp failed?(failures, file), do: Enum.any?(failures, &(&1.file == file))
+
+  defp threshold(failures, configured) do
+    case Enum.find(failures, &(not is_nil(&1.threshold))) do
+      nil -> {configured, :configured}
+      failure -> recorded(failure)
+    end
+  end
+
+  defp recorded(failure), do: {failure.threshold, :recorded}
+
+  defp rule(rule, subject, score, {threshold, basis}, passed) do
     %{
-      rule: :changed,
+      rule: rule,
       subject: subject,
       score: score,
-      threshold: thresholds[:changed],
-      passed: not failed
+      threshold: threshold,
+      threshold_basis: basis,
+      passed: passed
     }
   end
 
   defp other_failures(failures, counts) do
     for %{rule: rule} = failure <- failures, rule in [:no_coverage, :incomplete] do
-      %{
-        rule: rule,
-        subject: other_subject(failure, counts),
-        score: nil,
-        threshold: nil,
-        passed: false
-      }
+      rule(rule, other_subject(failure, counts), nil, {nil, :recorded}, false)
     end
   end
 
@@ -151,7 +205,7 @@ defmodule Juggernaut.Report.Overview do
     do: View.count(Map.get(counts, :pending, 0), "mutant", "mutants") <> " not run"
 
   defp other_subject(failure, _counts),
-    do: (failure[:mutant_id] || failure[:file] || "the run") <> " has no covering test"
+    do: (failure.mutant_id || failure.file || "the run") <> " has no covering test"
 
   @doc """
   The survivors of `run` (`Juggernaut.View.survivors/2`), new ones first (core first

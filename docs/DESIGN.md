@@ -933,7 +933,10 @@ internals.
   with `default-src 'none'` forbids them), light and dark themes, usable at 360 px wide.
   Five pages, each a `<section>` by id:
   1. `overview`: the recorded verdict against each gate rule (a rule shows failed exactly
-     when the summary lists a failure for it; the page never re-judges), counts, scores,
+     when the summary lists a failure for it; the page never re-judges; a failed rule shows
+     the score and threshold its failure recorded, and since a run records thresholds only
+     with failures, a threshold or per-file/per-run split taken from today's configuration
+     is labelled "configured now"), counts, scores,
      survivors with the new ones (not survivors of the run recorded before, paired by key)
      first, kill kinds, new ignores, triage claims, reuse, wall time, and trends of score,
      mutants, wall and reuse over the history, labelled with commit and lane.

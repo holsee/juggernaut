@@ -70,6 +70,9 @@ defmodule Juggernaut.Report.BrowserTest do
     assert overview =~ "2 new since run 20261123T150102Z-7f3a"
     assert overview =~ ~s(<span class="chip fail"><i></i>failed</span>)
     assert overview =~ "20.0 s"
+    # The run recorded the changed threshold; the core one comes from the configuration.
+    assert overview =~ ~s(<div class="sub">configured now</div>)
+    assert overview =~ "threshold 100 (configured now)"
 
     survivors =
       Regex.scan(~r{data-go="#inspector/([0-9a-f]+)"}, overview, capture: :all_but_first)
