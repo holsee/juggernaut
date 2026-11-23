@@ -59,8 +59,11 @@ defmodule Juggernaut.TelemetryTest do
   end
 
   test "span_run/2 needs run_id, lane and scope", %{run_id: id} do
+    # Read back through the process dictionary so the type checker does not reject the call.
+    meta = Process.get(:no_such_key, %{run_id: id})
+
     assert_raise FunctionClauseError, fn ->
-      Telemetry.span_run(%{run_id: id}, fn -> {:ok, %{}} end)
+      Telemetry.span_run(meta, fn -> {:ok, %{}} end)
     end
   end
 
@@ -76,7 +79,9 @@ defmodule Juggernaut.TelemetryTest do
   end
 
   test "span_phase/3 refuses an unknown phase", %{run_id: id} do
-    assert_raise FunctionClauseError, fn -> Telemetry.span_phase(id, :lunch, fn -> :ok end) end
+    assert_raise FunctionClauseError, fn ->
+      Telemetry.span_phase(id, String.to_atom("lunch"), fn -> :ok end)
+    end
   end
 
   test "mutant_stop/2 emits the outcome of one mutant", %{run_id: id} do
@@ -115,7 +120,9 @@ defmodule Juggernaut.TelemetryTest do
     assert_receive {:juggernaut_telemetry, [:juggernaut, :cache, :lookup],
                     %{hits: 5, misses: 2, recorded_ms: 900}, %{run_id: ^id}}
 
-    assert_raise FunctionClauseError, fn -> Telemetry.worker(:exploded, id, 1, "x", 0) end
+    assert_raise FunctionClauseError, fn ->
+      Telemetry.worker(String.to_atom("exploded"), id, 1, "x", 0)
+    end
   end
 
   test "detach/1 stops forwarding", %{run_id: id} do
