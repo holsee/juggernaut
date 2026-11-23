@@ -29,8 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that is not a positive integer, or a malformed `env` template, is reported as a
   clear option error.
 - `connections` in `.juggernaut.exs` (`budget`, `per_worker`): the number of database
-  connections all workers may hold together; the pool is sized to fit, and a budget
-  below one worker is a configuration error (exit 2).
+  connections all workers may hold together, validated (a budget below one worker is a
+  configuration error, exit 2), with `Juggernaut.Pool.Env.size/2` giving the pool size
+  that fits. Runs do not use the pool yet, so nothing applies the budget until they do.
 - The sandbox is compiled by Mix in a subprocess, with type inference and verification
   off, and a mutant whose code does not compile is isolated: it first gets its own copy
   of its function, then, if it still fails, it is reported as a compile error naming
