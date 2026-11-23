@@ -460,7 +460,7 @@ _build/juggernaut/
                               and a fresh one started; nothing is deleted)
   lock                        checkout lock (§7.1)
   sandbox/                    persistent mirror, compiled in place (§10.2)
-  sandbox.json                per-file {hash, override, size, mtime} of synced files (§10.2)
+  sandbox.json                per-file {hash, override, size, mtime, target} of synced files (§10.2)
   schemata/<Module>.etf       switch ↔ key map and span map (poison map); written from S1 (§10.4)
   coverage/index.etf          coverage index (§10.5)
   cache/results.json          per-mutant result cache (§7.3)
@@ -715,11 +715,18 @@ events (§15).
   another depth otherwise). A computed path is left alone.
 - Sync writes a file only when its wanted content (the metamutant override, or the
   input) differs from what the sandbox holds, decided by content hash (a new mtime
-  alone is no change), and deletes sandbox files whose input is gone. The manifest,
-  `_build/juggernaut/sandbox.json` (format 1), records per file the hash written and the
-  input's size and mtime, so an input with the same size and mtime and no override is not
-  read again. With no manifest (first sync, lost manifest), the sandbox file is read and
-  compared, so a lost manifest does not recompile the project.
+  alone is no change), and deletes every sandbox file with no input, found by walking
+  the sandbox with the same skips as the inputs (E3 review: deletions taken from the
+  manifest alone left stale files after a lost manifest). The manifest,
+  `_build/juggernaut/sandbox.json` (format 2), records per file the hash written, the
+  input's size and mtime, and the sandbox file's size and mtime after the sync. An input
+  with the same size and mtime and no override, whose sandbox file still has its
+  recorded size and mtime, is not read again; a sandbox file changed since (a test or a
+  mutant writing under cwd = sandbox) is read, compared and restored, and a file a test
+  wrote is deleted, so one bad write never carries into later runs. Known limit: a
+  same-size change within the second of the sync is not seen (mtimes are in seconds).
+  With no manifest (first sync, lost manifest), the sandbox file is read and compared,
+  so a lost manifest does not recompile the project.
 - Written files get the time of writing, and when that equals the file's previous mtime
   (a rewrite within the same second) the mtime is set one second earlier. Reason [M]:
   Mix looks at a file again only when its mtime or size differs from what it recorded;

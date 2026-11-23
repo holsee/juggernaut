@@ -150,6 +150,50 @@ defmodule Juggernaut.SandboxTest do
     assert deleted == ["docs/notes.md", "personas/chief.md"]
   end
 
+  test "a sandbox file changed while its input stayed the same is restored",
+       %{root: root, sandbox: sandbox} do
+    {:ok, _first} = Sandbox.sync(root, sandbox: sandbox)
+    target = Path.join(sandbox, "test/a_test.exs")
+    {:ok, %{mtime: synced}} = File.stat(target, time: :posix)
+    # Same size, a different mtime: as a test writing its own fixture would leave it.
+    File.write!(target, "# b test\n")
+    File.touch!(target, synced + 7)
+
+    assert {:ok, %{written: ["test/a_test.exs"], kept: 3}} = Sandbox.sync(root, sandbox: sandbox)
+    assert File.read!(target) == "# a test\n"
+    assert {:ok, %{written: [], kept: 4}} = Sandbox.sync(root, sandbox: sandbox)
+  end
+
+  test "sandbox files with no input are deleted, with or without the manifest",
+       %{root: root, sandbox: sandbox} do
+    {:ok, _first} = Sandbox.sync(root, sandbox: sandbox)
+    File.rm!(Sync.manifest(sandbox))
+    File.rm!(Path.join(root, "test/a_test.exs"))
+    # A file a test or a mutant wrote under the sandbox; the build directory is left alone.
+    write(sandbox, "tmp/written_by_a_test.txt", "x")
+    write(sandbox, "_build/test/kept.beam", "beam")
+
+    assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox)
+    assert report.deleted == ["test/a_test.exs", "tmp/written_by_a_test.txt"]
+    assert report.written == []
+    refute File.exists?(Path.join(sandbox, "test/a_test.exs"))
+    assert File.exists?(Path.join(sandbox, "_build/test/kept.beam"))
+  end
+
+  test "a link to a file is mirrored as the file, a link to a directory is not",
+       %{root: root, sandbox: sandbox} do
+    :ok = File.ln_s(Path.join(root, "lib/a.ex"), Path.join(root, "lib/linked.ex"))
+    :ok = File.ln_s(Path.join(root, "lib/b"), Path.join(root, "lib/linked_dir"))
+    :ok = File.ln_s(Path.join(root, "lib/missing.ex"), Path.join(root, "lib/dangling.ex"))
+
+    assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox)
+    assert "lib/linked.ex" in report.written
+    refute Enum.any?(report.written, &String.starts_with?(&1, "lib/linked_dir"))
+    refute "lib/dangling.ex" in report.written
+    assert File.read!(Path.join(sandbox, "lib/linked.ex")) == "defmodule A do\nend\n"
+    assert {:ok, %{type: :regular}} = File.lstat(Path.join(sandbox, "lib/linked.ex"))
+  end
+
   test "dir/1, dirs/1 and files/0 name the default mirror" do
     assert Sandbox.dir("/p") == "/p/_build/juggernaut/sandbox"
     assert Sandbox.dirs(["lib", "gates"]) == ~w(lib test config priv gates)
