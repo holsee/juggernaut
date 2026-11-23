@@ -1,0 +1,183 @@
+defmodule Juggernaut.VerdictTest do
+  use ExUnit.Case, async: true
+
+  alias Juggernaut.Config
+  alias Juggernaut.Mutant
+  alias Juggernaut.Result
+  alias Juggernaut.Verdict
+
+  @moduletag :tmp_dir
+
+  defp config(dir, opts \\ []) do
+    File.mkdir_p!(Path.join(dir, "lib"))
+    File.write!(Path.join(dir, ".juggernaut.exs"), inspect(opts))
+    {:ok, config} = Config.load(dir, %{})
+    config
+  end
+
+  defp mutant(id, file, core? \\ false), do: %Mutant{id: id, key: id, file: file, core?: core?}
+
+  defp result(id, status, opts \\ []),
+    do: struct!(Result, [mutant_id: id, status: status] ++ opts)
+
+  defp summarize(mutants, results, config, opts \\ []) do
+    Verdict.summarize(mutants, Map.new(results, &{&1.mutant_id, &1}), config, opts)
+  end
+
+  test "a run with every scored mutant killed passes", %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/b.ex"), mutant("c", "lib/b.ex")]
+
+    results = [
+      result("a", :killed, kill_kind: :assertion),
+      result("b", :killed, kill_kind: :exception, reused_from: "run-1", duration_ms: 40),
+      result("c", :ignored)
+    ]
+
+    summary = summarize(mutants, results, config(dir), wall_ms: 9)
+
+    assert summary.verdict == :pass and summary.exit_code == 0
+    assert summary.failures == [] and summary.advisory? == false
+
+    assert summary.score == %{
+             run: 100.0,
+             core: 100.0,
+             files: %{"lib/a.ex" => 100.0, "lib/b.ex" => 100.0}
+           }
+
+    assert summary.counts.mutants == 3 and summary.counts.killed == 2
+    assert summary.counts.ignored == 1 and summary.counts.reused == 1
+    assert summary.kill_kinds == %{assertion: 1, exception: 1, timeout: 0, crash: 0, boot: 0}
+    assert summary.reused == %{results: 1, recorded_ms: 40}
+    assert summary.wall_ms == 9
+  end
+
+  test "one core survivor fails the core rule; a file at the threshold passes",
+       %{tmp_dir: dir} do
+    core = [mutant("c1", "lib/core.ex", true), mutant("c2", "lib/core.ex", true)]
+    other = for i <- 1..5, do: mutant("o#{i}", "lib/other.ex")
+
+    results =
+      [result("c1", :killed, kill_kind: :assertion), result("c2", :survived)] ++
+        for(i <- 1..4, do: result("o#{i}", :killed, kill_kind: :assertion)) ++
+        [result("o5", :survived)]
+
+    summary = summarize(core ++ other, results, config(dir))
+
+    assert summary.verdict == :fail and summary.exit_code == 1
+    assert summary.score.core == 50.0 and summary.score.files["lib/other.ex"] == 80.0
+
+    assert summary.failures == [
+             %{rule: :core, file: "lib/core.ex", mutant_id: nil, score: 50.0, threshold: 100}
+           ]
+  end
+
+  test "per: :file fails each file below the threshold; per: :run only the whole",
+       %{tmp_dir: dir} do
+    mutants = [mutant("a1", "lib/a.ex"), mutant("a2", "lib/a.ex"), mutant("b1", "lib/b.ex")]
+    killed = &result(&1, :killed, kill_kind: :assertion)
+    results = [killed.("a1"), result("a2", :no_coverage), killed.("b1")]
+
+    by_file = summarize(mutants, results, config(dir))
+
+    assert by_file.failures == [
+             %{rule: :changed, file: "lib/a.ex", mutant_id: nil, score: 50.0, threshold: 80}
+           ]
+
+    by_run = summarize(mutants, results, config(dir, thresholds: [per: :run, changed: 60]))
+    assert by_run.verdict == :pass and by_run.score.run == 66.6
+
+    by_run = summarize(mutants, results, config(dir, thresholds: [per: :run]))
+
+    assert by_run.failures == [
+             %{rule: :changed, file: nil, mutant_id: nil, score: 66.6, threshold: 80}
+           ]
+  end
+
+  test "no_coverage: :fail fails on every uncovered mutant", %{tmp_dir: dir} do
+    mutants = for i <- 1..10, do: mutant("m#{i}", "lib/a.ex")
+
+    results =
+      [result("m1", :no_coverage)] ++
+        for(i <- 2..10, do: result("m#{i}", :killed, kill_kind: :assertion))
+
+    assert summarize(mutants, results, config(dir)).verdict == :pass
+
+    summary = summarize(mutants, results, config(dir, no_coverage: :fail))
+
+    assert summary.failures == [
+             %{rule: :no_coverage, file: "lib/a.ex", mutant_id: "m1", score: nil, threshold: nil}
+           ]
+  end
+
+  test "timeouts: :survived counts a timeout kill as a survivor", %{tmp_dir: dir} do
+    mutants = [mutant("t", "lib/a.ex", true)]
+    results = [result("t", :killed, kill_kind: :timeout)]
+
+    assert summarize(mutants, results, config(dir)).verdict == :pass
+
+    summary = summarize(mutants, results, config(dir, timeouts: :survived))
+    assert summary.verdict == :fail and summary.score.core == 0.0
+    assert summary.counts.timeout == 1 and summary.kill_kinds.timeout == 1
+  end
+
+  test "pending mutants make the run incomplete; a missing result is pending",
+       %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex"), mutant("b", "lib/a.ex")]
+    summary = summarize(mutants, [result("a", :pending)], config(dir))
+
+    assert summary.verdict == :incomplete and summary.exit_code == 1
+    assert summary.counts.pending == 2 and summary.score.run == nil
+
+    assert summary.failures == [
+             %{rule: :incomplete, file: nil, mutant_id: nil, score: nil, threshold: nil}
+           ]
+  end
+
+  test "a harness error is exit 3 whatever else failed", %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex"), mutant("c", "lib/a.ex")]
+    results = [result("a", :survived), result("b", :harness_error), result("c", :pending)]
+
+    summary = summarize(mutants, results, config(dir))
+    assert summary.verdict == :error and summary.exit_code == 3
+    assert Enum.map(summary.failures, & &1.rule) == [:core, :incomplete]
+  end
+
+  test "the inner lane is advisory with the same exit codes", %{tmp_dir: dir} do
+    summary =
+      summarize([mutant("a", "lib/a.ex", true)], [result("a", :survived)], config(dir),
+        lane: :inner
+      )
+
+    assert summary.advisory? and summary.exit_code == 1
+  end
+
+  test "scores round down so a score never looks better than it is", %{tmp_dir: dir} do
+    mutants = for i <- 1..3, do: mutant("m#{i}", "lib/a.ex")
+    killed = &result(&1, :killed, kill_kind: :assertion)
+    results = [killed.("m1"), killed.("m2"), result("m3", :survived)]
+
+    assert summarize(mutants, results, config(dir)).score.run == 66.6
+  end
+
+  describe "failed_already?/3" do
+    test "a core survivor has failed the gate whatever comes next", %{tmp_dir: dir} do
+      config = config(dir)
+      mutants = [mutant("a", "lib/core.ex", true), mutant("b", "lib/core.ex", true)]
+
+      refute Verdict.failed_already?(mutants, %{}, config)
+      assert Verdict.failed_already?(mutants, %{"a" => result("a", :survived)}, config)
+    end
+
+    test "a file fails once its survivors exceed what the threshold allows", %{tmp_dir: dir} do
+      config = config(dir)
+      mutants = for i <- 1..10, do: mutant("m#{i}", "lib/a.ex")
+      survived = fn ids -> Map.new(ids, &{&1, result(&1, :survived)}) end
+
+      refute Verdict.failed_already?(mutants, survived.(~w(m1 m2)), config)
+      assert Verdict.failed_already?(mutants, survived.(~w(m1 m2 m3)), config)
+
+      pending = Map.put(survived.(~w(m1 m2)), "m3", result("m3", :pending))
+      refute Verdict.failed_already?(mutants, pending, config)
+    end
+  end
+end
