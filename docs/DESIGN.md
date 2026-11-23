@@ -389,10 +389,10 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `plan` | `mutants`, `by_file` (`{path: n}`), `ignored`, `reused` |
 | `worker` | `worker`, `state` (`up`, `recycled`, `down`), `reason`, `duration_ms` |
 | `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `selection`, `tests`, `duration_ms`, `worker`, `reused` |
-| `survivor` | the full agent survivor object (§5.2) |
+| `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `warning` | `code`, `message`, `file`, `line` |
 | `run_finished` | `verdict`, `exit_code`, `counts`, `durations_ms` |
-| `report` | with `--format agent`: the agent document as `document` |
+| `report` | with `--format agent`: the agent document as `document` (after `run_finished`) |
 
 ```
 {"v":1,"event":"mutant","run_id":"20261123T150102Z-7f3a","t_ms":18342,"id":"Grant.check/2:relational:4be1c09","file":"lib/notbot/approvals/grant.ex","line":41,"operator":"relational","status":"killed","kill_kind":"assertion","selection":"tests","tests":2,"duration_ms":31,"worker":3,"reused":false}

@@ -117,6 +117,62 @@ defmodule Juggernaut.Fixtures do
     }
   end
 
+  @doc """
+  The events of `run` as the runner would report them, `{t_ms, event}` in order
+  (`Juggernaut.View.Stream`): start, phases, plan, workers, every mutant, a recycle, a
+  warning and the finish. Pending mutants never ran, so they have no event.
+  """
+  @spec events(Run.t()) :: [{non_neg_integer(), Juggernaut.View.Stream.event()}]
+  def events(run \\ run()) do
+    phase_events =
+      Enum.flat_map(run.phases, fn phase ->
+        [
+          {phase.started_ms, {:phase_started, phase.name}},
+          {phase.started_ms + phase.duration_ms, {:phase_finished, phase}}
+        ]
+      end)
+
+    workers =
+      for worker <- 1..run.workers,
+          do: {5_942, {:worker, %{worker: worker, state: :up, reason: nil, duration_ms: 2_600}}}
+
+    mutants =
+      run.mutants
+      |> Enum.reject(&(run.results[&1.id].status == :pending))
+      |> Enum.with_index()
+      |> Enum.map(fn {mutant, index} ->
+        {16_000 + index * 4_000, {:mutant, mutant, run.results[mutant.id]}}
+      end)
+
+    others = [
+      {222,
+       {:plan,
+        %{
+          mutants: length(run.mutants),
+          by_file: run.mutants |> Enum.frequencies_by(& &1.file),
+          ignored: 1,
+          reused: 1
+        }}},
+      {30_100,
+       {:worker,
+        %{worker: 2, state: :recycled, reason: "registered names drifted", duration_ms: nil}}},
+      {30_200,
+       {:warning,
+        %{
+          code: :ignore_unused,
+          message: "mutare:ignore[integer] suppresses nothing",
+          file: "lib/demo/client.ex",
+          line: 140
+        }}}
+    ]
+
+    started = [{0, {:run_started, run}}]
+    finished = [{run.summary.wall_ms, {:run_finished, run}}]
+
+    started ++
+      Enum.sort_by(phase_events ++ workers ++ mutants ++ others, &elem(&1, 0)) ++ finished
+  end
+
   @doc "The test files that exist next to `sources/0`."
   @spec test_files() :: [String.t()]
   def test_files, do: ["test/demo/client_test.exs", "test/demo/grant_test.exs"]

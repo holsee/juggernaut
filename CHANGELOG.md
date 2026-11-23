@@ -57,3 +57,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passed, the nearest miss, a suggested test file and the command that re-checks it.
   Pages say how many survivors are left and how to see them; invalid UTF-8 is replaced
   rather than failing the document.
+- The event stream (`--stream`): one compact JSON object per line as the run goes (run
+  start and finish, phases with their measured duration, the plan, worker start and
+  recycle, each mutant, each survivor with the same detail as the agent format,
+  warnings), each stamped with the run id and the milliseconds since the run started.
+  With `--format agent` the last line holds the agent document.
