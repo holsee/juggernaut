@@ -1,0 +1,20 @@
+{
+  "name": "juggernaut",
+  "build": {
+    "dockerfile": "Dockerfile",
+    "context": ".."
+  },
+  "workspaceFolder": "/workspace",
+  "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind",
+  "runArgs": ["--network", "nbdev"],
+  "containerEnv": {
+    "DB_HOST": "nbdev-db",
+    "SHELL": "/bin/sh",
+    "MIX_TEST_PARTITION": "_devcontainer"
+  },
+  "mounts": [
+    "source=jg-devcontainer-build,target=/workspace/_build,type=volume",
+    "source=jg-devcontainer-deps,target=/workspace/deps,type=volume",
+    "source=nb-hex,target=/root/.hex,type=volume"
+  ]
+}
