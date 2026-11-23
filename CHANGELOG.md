@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   set, naming them without their values.
 - A versioned store under `_build/juggernaut/`: whole runs (`runs/<id>/run.json` and
   `mutants.ndjson`, written atomically so that an interrupted write never shows as a run,
-  and a run missing its mutants is reported rather than shown empty), an append-only
+  and a run missing its mutants, or holding a field of the wrong type, is reported rather
+  than shown), an append-only
   `history/runs.ndjson` whose reader skips lines of unknown formats with a reason instead
   of failing (a record appended after an interrupted append still gets its own line), a
   layout version that moves an incompatible store aside rather than

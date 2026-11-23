@@ -10,7 +10,9 @@ defmodule Juggernaut.Store.Codec do
 
   `decode/2` returns `{:error, reason}` instead of raising, for a missing field, an unknown
   value or a value of the wrong type alike, so a reader can skip or rebuild what it cannot
-  read (§7: never crash on old data).
+  read (§7: never crash on old data). Every field is checked against its §14.1 type (a
+  string, a non-negative or positive integer, a number, a list or map of those), so a
+  decoded struct always matches the typespecs the views code against.
   """
 
   alias Juggernaut.Mutant
@@ -142,23 +144,23 @@ defmodule Juggernaut.Store.Codec do
 
   defp decode!(:run, m) do
     %Run{
-      format: fetch!(m, "format"),
-      id: fetch!(m, "id"),
-      version: m["version"],
-      elixir: m["elixir"],
-      otp: m["otp"],
+      format: req(m, "format", :positive),
+      id: req(m, "id", :string),
+      version: opt(m, "version", :string),
+      elixir: opt(m, "elixir", :string),
+      otp: opt(m, "otp", :string),
       lane: atom!(fetch!(m, "lane"), Run.lanes()),
       scope: scope!(fetch!(m, "scope")),
       started_at: datetime!(fetch!(m, "started_at")),
       finished_at: datetime!(m["finished_at"]),
-      actor: m["actor"],
-      commit: m["commit"],
+      actor: opt(m, "actor", :string),
+      commit: opt(m, "commit", :string),
       dirty?: m["dirty"] == true,
-      dirty_hash: m["dirty_hash"],
-      config_fingerprint: m["config_fingerprint"],
-      seed: m["seed"],
-      workers: m["workers"],
-      argv: get(m, "argv", []),
+      dirty_hash: opt(m, "dirty_hash", :string),
+      config_fingerprint: opt(m, "config_fingerprint", :string),
+      seed: opt(m, "seed", :count),
+      workers: opt(m, "workers", :positive),
+      argv: get(m, "argv", [], :strings),
       phases: Enum.map(list(m, "phases"), &decode!(:phase, &1)),
       summary: maybe(m["summary"], &decode!(:summary, &1)),
       recycles: Enum.map(list(m, "recycles"), &recycle!/1)
@@ -167,22 +169,22 @@ defmodule Juggernaut.Store.Codec do
 
   defp decode!(:mutant, m) do
     %Mutant{
-      id: fetch!(m, "id"),
-      key: fetch!(m, "key"),
-      switch: m["switch"],
-      file: m["file"],
+      id: req(m, "id", :string),
+      key: req(m, "key", :string),
+      switch: opt(m, "switch", :positive),
+      file: opt(m, "file", :string),
       module: module!(m["module"]),
       function: function!(m["function"]),
-      clause: m["clause"],
-      path: get(m, "path", []),
+      clause: opt(m, "clause", :count),
+      path: get(m, "path", [], :counts),
       operator: atom!(m["operator"], Catalog.families()),
-      variant: m["variant"],
+      variant: opt(m, "variant", :string),
       category: atom!(m["category"], Catalog.categories()),
       position: atom!(fetch!(m, "position"), Mutant.positions()),
       location: location!(m["location"]),
-      original: get(m, "original", ""),
-      replacement: get(m, "replacement", ""),
-      diff: get(m, "diff", ""),
+      original: get(m, "original", "", :string),
+      replacement: get(m, "replacement", "", :string),
+      diff: get(m, "diff", "", :string),
       core?: m["core"] == true,
       ignore: maybe(m["ignore"], &ignore!/1)
     }
@@ -190,29 +192,29 @@ defmodule Juggernaut.Store.Codec do
 
   defp decode!(:result, m) do
     %Result{
-      mutant_id: fetch!(m, "mutant_id"),
+      mutant_id: req(m, "mutant_id", :string),
       status: atom!(fetch!(m, "status"), Result.statuses()),
       kill_kind: atom!(m["kill_kind"], Result.kill_kinds()),
       selection: atom!(fetch!(m, "selection"), Result.selections()),
       tests: Enum.map(list(m, "tests"), &decode!(:test_ref, &1)),
       killed_by: maybe(m["killed_by"], &decode!(:test_ref, &1)),
       nearest_miss: maybe(m["nearest_miss"], &nearest_miss!/1),
-      duration_ms: get(m, "duration_ms", 0),
+      duration_ms: get(m, "duration_ms", 0, :count),
       worker: worker!(m["worker"]),
-      reused_from: m["reused_from"],
+      reused_from: opt(m, "reused_from", :string),
       control: atom!(m["control"], Result.controls()),
-      reason: m["reason"]
+      reason: opt(m, "reason", :string)
     }
   end
 
   defp decode!(:test_ref, m) do
     %TestRef{
-      id: fetch!(m, "id"),
+      id: req(m, "id", :string),
       module: module!(fetch!(m, "module")),
-      name: String.to_atom(fetch!(m, "name")),
-      file: fetch!(m, "file"),
-      line: fetch!(m, "line"),
-      duration_ms: m["duration_ms"],
+      name: String.to_atom(req(m, "name", :string)),
+      file: req(m, "file", :string),
+      line: req(m, "line", :positive),
+      duration_ms: opt(m, "duration_ms", :count),
       outcome: atom!(m["outcome"], TestRef.outcomes())
     }
   end
@@ -220,27 +222,34 @@ defmodule Juggernaut.Store.Codec do
   defp decode!(:phase, m) do
     %Phase{
       name: atom!(fetch!(m, "name"), Phase.names()),
-      started_ms: fetch!(m, "started_ms"),
-      duration_ms: fetch!(m, "duration_ms")
+      started_ms: req(m, "started_ms", :count),
+      duration_ms: req(m, "duration_ms", :count)
     }
   end
 
   defp decode!(:summary, m) do
-    score = get(m, "score", %{})
-    reused = get(m, "reused", %{})
+    score = get(m, "score", %{}, :map)
+    reused = get(m, "reused", %{}, :map)
 
     %Summary{
       verdict: atom!(fetch!(m, "verdict"), Summary.verdicts()),
-      exit_code: fetch!(m, "exit_code"),
+      exit_code: req(m, "exit_code", :exit_code),
       advisory?: m["advisory"] == true,
-      counts: known_keys(get(m, "counts", %{}), Summary.count_keys()),
-      kill_kinds: known_keys(get(m, "kill_kinds", %{}), Result.kill_kinds()),
-      score: %{run: score["run"], core: score["core"], files: get(score, "files", %{})},
+      counts: known_keys(get(m, "counts", %{}, :count_map), Summary.count_keys()),
+      kill_kinds: known_keys(get(m, "kill_kinds", %{}, :count_map), Result.kill_kinds()),
+      score: %{
+        run: opt(score, "run", :number),
+        core: opt(score, "core", :number),
+        files: get(score, "files", %{}, :number_map)
+      },
       failures: Enum.map(list(m, "failures"), &failure!/1),
-      new_ignores: get(m, "new_ignores", []),
-      triage_claims: get(m, "triage_claims", []),
-      reused: %{results: get(reused, "results", 0), recorded_ms: get(reused, "recorded_ms", 0)},
-      wall_ms: get(m, "wall_ms", 0)
+      new_ignores: get(m, "new_ignores", [], :maps),
+      triage_claims: get(m, "triage_claims", [], :maps),
+      reused: %{
+        results: get(reused, "results", 0, :count),
+        recorded_ms: get(reused, "recorded_ms", 0, :count)
+      },
+      wall_ms: get(m, "wall_ms", 0, :count)
     }
   end
 
@@ -251,14 +260,53 @@ defmodule Juggernaut.Store.Codec do
 
   defp fetch!(map, key), do: Map.fetch!(map, key)
 
-  defp get(map, key, default) do
+  # A required field of `type`.
+  defp req(map, key, type), do: check!(fetch!(map, key), key, type)
+
+  # An optional field of `type`: nil when absent or null.
+  defp opt(map, key, type), do: get(map, key, nil, type)
+
+  # A field of `type`, or `default` when absent or null.
+  defp get(map, key, default, type) do
     case Map.get(map, key) do
       nil -> default
-      value -> value
+      value -> check!(value, key, type)
     end
   end
 
-  defp list(map, key), do: get(map, key, [])
+  defp list(map, key), do: get(map, key, [], :list)
+
+  # `value` when it is of `type`; otherwise raises, naming the field.
+  defp check!(value, key, type) do
+    if valid?(type, value),
+      do: value,
+      else: raise(ArgumentError, "#{key}: expected #{type}, got: #{inspect(value)}")
+  end
+
+  defp valid?(type, value), do: Map.fetch!(types(), type).(value)
+
+  # The field types: scalars, then lists and maps of them.
+  defp types do
+    %{
+      string: &is_binary/1,
+      count: &count?/1,
+      positive: &(count?(&1) and &1 > 0),
+      number: &is_number/1,
+      exit_code: &(&1 in 0..3),
+      map: &is_map/1,
+      list: &is_list/1,
+      strings: &all?(&1, :string),
+      counts: &all?(&1, :count),
+      positives: &all?(&1, :positive),
+      maps: &all?(&1, :map),
+      count_map: &values?(&1, :count),
+      number_map: &values?(&1, :number)
+    }
+  end
+
+  defp count?(v), do: is_integer(v) and v >= 0
+  defp all?(v, type), do: is_list(v) and Enum.all?(v, &valid?(type, &1))
+  defp values?(v, type), do: is_map(v) and all?(Map.values(v), type)
 
   defp maybe(nil, _fun), do: nil
   defp maybe(value, fun), do: fun.(value)
@@ -310,8 +358,10 @@ defmodule Juggernaut.Store.Codec do
 
   defp location!(nil), do: nil
 
-  defp location!(%{"start" => [sl, sc], "end" => [el, ec]}),
-    do: %{start: {sl, sc}, end: {el, ec}}
+  defp location!(%{"start" => [sl, sc] = start, "end" => [el, ec] = finish}) do
+    check!(start ++ finish, "location", :positives)
+    %{start: {sl, sc}, end: {el, ec}}
+  end
 
   defp ignore(i) do
     %{
@@ -325,16 +375,18 @@ defmodule Juggernaut.Store.Codec do
 
   defp ignore!(m) do
     %{
-      prefix: fetch!(m, "prefix"),
+      prefix: req(m, "prefix", :string),
       scope: atom!(fetch!(m, "scope"), [:line, :region, :file]),
-      filter: get(m, "filter", []),
-      reason: m["reason"],
-      line: m["line"]
+      filter: get(m, "filter", [], :strings),
+      reason: opt(m, "reason", :string),
+      line: opt(m, "line", :positive)
     }
   end
 
   defp nearest_miss(%{test: test, site_hits: hits}), do: %{"test" => test, "site_hits" => hits}
-  defp nearest_miss!(m), do: %{test: fetch!(m, "test"), site_hits: fetch!(m, "site_hits")}
+
+  defp nearest_miss!(m),
+    do: %{test: req(m, "test", :string), site_hits: req(m, "site_hits", :positive)}
 
   defp worker(:boot), do: "boot"
   defp worker(other), do: other
@@ -343,13 +395,13 @@ defmodule Juggernaut.Store.Codec do
   defp worker!(other) when is_integer(other) or is_nil(other), do: other
 
   defp recycle(%{worker: w, reason: reason}), do: %{"worker" => worker(w), "reason" => reason}
-  defp recycle!(m), do: %{worker: worker!(m["worker"]), reason: fetch!(m, "reason")}
+  defp recycle!(m), do: %{worker: worker!(m["worker"]), reason: req(m, "reason", :string)}
 
   defp scope!(m) do
     %{
       kind: atom!(fetch!(m, "kind"), Run.scope_kinds()),
-      ref: m["ref"],
-      files: get(m, "files", [])
+      ref: opt(m, "ref", :string),
+      files: get(m, "files", [], :strings)
     }
   end
 
@@ -366,10 +418,10 @@ defmodule Juggernaut.Store.Codec do
   defp failure!(m) do
     %{
       rule: atom!(fetch!(m, "rule"), Summary.rules()),
-      file: m["file"],
-      mutant_id: m["mutant_id"],
-      score: m["score"],
-      threshold: m["threshold"]
+      file: opt(m, "file", :string),
+      mutant_id: opt(m, "mutant_id", :string),
+      score: opt(m, "score", :number),
+      threshold: opt(m, "threshold", :number)
     }
   end
 end

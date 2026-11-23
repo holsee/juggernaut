@@ -86,6 +86,52 @@ defmodule Juggernaut.Store.CodecTest do
                Codec.decode(:result, %{result | "tests" => 1})
     end
 
+    test "a scalar of the wrong type names the field and the expected type", %{
+      run: run,
+      mutant: mutant
+    } do
+      result = Codec.encode(Fixtures.run().results["Grant.check/2:relational:4be1c09"])
+      test_ref = Codec.encode(Fixtures.test_ref("a", 1, []))
+      summary = run["summary"]
+
+      cases = [
+        {:result, result, "duration_ms", "slow", "duration_ms: expected count"},
+        {:result, result, "reason", 3, "reason: expected string"},
+        {:mutant, mutant, "id", 42, "id: expected string"},
+        {:mutant, mutant, "path", "x", "path: expected counts"},
+        {:mutant, mutant, "path", [1, -1], "path: expected counts"},
+        {:mutant, mutant, "clause", 1.5, "clause: expected count"},
+        {:mutant, mutant, "location", %{"start" => ["a", 1], "end" => [1, 2]},
+         "location: expected positives"},
+        {:run, run, "seed", "x", "seed: expected count"},
+        {:run, run, "workers", 0, "workers: expected positive"},
+        {:run, run, "argv", ["ok", 1], "argv: expected strings"},
+        {:test_ref, test_ref, "line", 0, "line: expected positive"},
+        {:phase, %{"name" => "plan", "started_ms" => -1, "duration_ms" => 1}, "started_ms", -1,
+         "started_ms: expected count"},
+        {:summary, summary, "exit_code", 7, "exit_code: expected exit_code"},
+        {:summary, summary, "wall_ms", "1s", "wall_ms: expected count"},
+        {:summary, summary, "counts", %{"killed" => "2"}, "counts: expected count_map"}
+      ]
+
+      assert {:error, "cannot decode result: duration_ms: expected count, got: \"slow\""} =
+               Codec.decode(:result, %{result | "duration_ms" => "slow"})
+
+      for {kind, map, key, value, expected} <- cases do
+        assert {:error, message} = Codec.decode(kind, Map.put(map, key, value)),
+               "#{kind} #{key} => #{inspect(value)}"
+
+        assert message =~ "cannot decode #{kind}: #{expected}, got: "
+      end
+    end
+
+    test "absent or null optional scalars still decode to their defaults", %{mutant: mutant} do
+      assert {:ok, decoded} =
+               Codec.decode(:mutant, %{mutant | "path" => nil, "variant" => nil, "diff" => nil})
+
+      assert {decoded.path, decoded.variant, decoded.diff} == {[], nil, ""}
+    end
+
     @tag :tmp_dir
     test "and a run.json holding one is a usage error from Runs.load/2", %{run: run, tmp_dir: dir} do
       {:ok, :created} = Layout.ensure(dir)
