@@ -12,14 +12,17 @@ defmodule Juggernaut.Peer.Switch do
   mutants it holds, and branches on the answer: `0` runs the original code, `i` runs the
   site's `i`th mutant. Switches of one site are consecutive, so the call needs no map.
 
-  Hits go to a public ETS table created by `arm_hits/0`, counted per site (the site's
-  first switch). Without the table a probe hit is dropped, so a metamutant never fails
-  because recording is off. Updating the key costs well under a millisecond at notbot's
+  Hits are counted per site (the site's first switch) in a public ETS table created by
+  `arm_hits/0`, and handed to `Juggernaut.Peer.Recorder.hit/1`, which records which test
+  each hit is owed to. Without the tables a probe hit is dropped, so a metamutant never
+  fails because recording is off. Updating the key costs well under a millisecond at notbot's
   process counts (`docs/dependencies/code-loading.md`): set it once per job, never per
   test.
 
   This module runs inside workers and is never mutated.
   """
+
+  alias Juggernaut.Peer.Recorder
 
   @key :juggernaut_active
   @hits :juggernaut_site_hits
@@ -57,8 +60,13 @@ defmodule Juggernaut.Peer.Switch do
   end
 
   defp record(first) do
-    :ets.update_counter(@hits, first, 1, {first, 0})
+    count(first)
+    Recorder.hit(first)
     0
+  end
+
+  defp count(first) do
+    :ets.update_counter(@hits, first, 1, {first, 0})
   rescue
     ArgumentError -> 0
   end

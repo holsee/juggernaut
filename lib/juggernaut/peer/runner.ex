@@ -16,7 +16,9 @@ defmodule Juggernaut.Peer.Runner do
     1. checks the selection against the boot inventory (every id known);
     2. configures every ExUnit key the job relies on (settings persist between runs),
        with `Juggernaut.Peer.Formatter` as the only formatter, sets the switch, runs
-       only the selected tests' modules, and sets the switch back to 0;
+       only the selected tests' modules, and sets the switch back to 0. A probe job
+       (switch `-1`) runs between `Juggernaut.Peer.Recorder.start_job/2` (this process as
+       the job's root, the app's GenServers watched) and `finish_job/0`;
     3. checks that ExUnit ran exactly the tests selected (fewer only once
        `max_failures` stopped it);
     4. puts back the state the job changed (`Juggernaut.Peer.Snapshot.restore/1`);
@@ -24,8 +26,9 @@ defmodule Juggernaut.Peer.Runner do
 
   The result has `status: :ok` or `:harness_error` (with a `message`; never a verdict),
   the outcome of each test that ran, the counts, what was restored, the drift reasons,
-  the job's clock in microseconds, and memory and atom counts after the job. Steps 4 and
-  5 run whatever steps 1 to 3 gave.
+  the job's clock in microseconds, memory and atom counts after the job, and `hits`: a
+  probe job's `{site, label}` pairs (`Juggernaut.Peer.Recorder`), `[]` for any other.
+  Steps 4 and 5 run whatever steps 1 to 3 gave.
 
   This module runs inside workers and is never mutated.
   """
@@ -33,6 +36,7 @@ defmodule Juggernaut.Peer.Runner do
   alias Juggernaut.Peer.Boot
   alias Juggernaut.Peer.Formatter
   alias Juggernaut.Peer.Health
+  alias Juggernaut.Peer.Recorder
   alias Juggernaut.Peer.Snapshot
   alias Juggernaut.Peer.Switch
 
@@ -53,7 +57,7 @@ defmodule Juggernaut.Peer.Runner do
   def run_job(job) do
     started = System.monotonic_time(:microsecond)
     state = Boot.state()
-    outcome = guarded(fn -> run_selected(Map.merge(@defaults, job), state.tests) end)
+    outcome = guarded(fn -> run_selected(Map.merge(@defaults, job), state) end)
     restored = Snapshot.restore(state.snapshot)
     drift = Health.check(state.fingerprint, state.apps)
 
@@ -74,10 +78,12 @@ defmodule Juggernaut.Peer.Runner do
     kind, reason -> harness("the job failed: " <> Exception.format(kind, reason, __STACKTRACE__))
   end
 
-  defp run_selected(job, tests) do
-    with {:ok, ids} <- selection(job.only_test_ids, tests) do
-      {outcomes, stopped?} = execute(ids, job)
-      counted(MapSet.size(ids), outcomes, stopped?)
+  defp run_selected(job, state) do
+    with {:ok, ids} <- selection(job.only_test_ids, state.tests) do
+      {outcomes, stopped?, hits} = execute(ids, job, state.apps)
+
+      with %{} = result <- counted(MapSet.size(ids), outcomes, stopped?),
+           do: Map.put(result, :hits, hits)
     end
     |> case do
       {:error, message} -> harness(message)
@@ -86,7 +92,14 @@ defmodule Juggernaut.Peer.Runner do
   end
 
   defp harness(message) do
-    %{status: :harness_error, message: message, outcomes: [], counts: nil, max_failures?: false}
+    %{
+      status: :harness_error,
+      message: message,
+      outcomes: [],
+      counts: nil,
+      max_failures?: false,
+      hits: []
+    }
   end
 
   @doc """
@@ -115,7 +128,7 @@ defmodule Juggernaut.Peer.Runner do
        "(ExUnit runs nothing for anything else), got: #{inspect(other, limit: 5)}"}
   end
 
-  defp execute(ids, job) do
+  defp execute(ids, job, apps) do
     ref = make_ref()
 
     ExUnit.configure(
@@ -130,6 +143,8 @@ defmodule Juggernaut.Peer.Runner do
     )
 
     modules = ids |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    probe? = job.switch == Switch.probe()
+    if probe?, do: Recorder.start_job(self(), apps)
     Switch.set(job.switch)
 
     try do
@@ -138,7 +153,10 @@ defmodule Juggernaut.Peer.Runner do
       Switch.set(0)
     end
 
-    collect(ref, [], false)
+    hits = if probe?, do: Recorder.finish_job(), else: []
+
+    {outcomes, stopped?} = collect(ref, [], false)
+    {outcomes, stopped?, hits}
   end
 
   defp collect(ref, outcomes, stopped?) do

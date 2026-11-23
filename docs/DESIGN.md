@@ -928,8 +928,13 @@ them):
   - `ready`: one run that selects nothing, which takes the modules that queued themselves
     in ExUnit's server as they loaded; the inventory (`{module, name}` → file, line, and
     whether the project's tag filters exclude it, from `__ex_unit__/0`); the snapshot and
-    the fingerprint, kept in one `persistent_term` key written once. Arming the recorder
-    for the probe lands with E5.
+    the fingerprint, kept in one `persistent_term` key written once.
+  - Boot set (E5): on a worker that is not a boot-lane worker, `start` arms the recorder
+    (`Recorder.arm_boot/0`) and puts the switch in probe mode before `app.start`; the
+    end of `tests` takes the sites hit (`boot_sites` in the boot info) and sets the
+    switch back to 0. So the boot set holds what the app start, `test_helper.exs` and the
+    test files' load ran: none of it runs again in a job. A boot-lane worker keeps its
+    mutant's switch on through both stages instead.
 - `worker_setup: :test_alias` takes the string steps of the project's `test` alias other
   than `test`. A function alias (notbot's `test: &test/1`) cannot be read, so it gives no
   steps; such a project lists its steps (§13).
@@ -985,8 +990,11 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
    A canary job (`Worker.set_canary/2`, a job that passed the baseline) every 200 jobs,
    with a deadline of its per-test timeout for each selected test; it proves the worker
    only when it passes with no drift, and recycles it otherwise.
-7. Return per-test outcomes, counts, what was restored, the drift, the job's clock, and
-   memory and atom counts after the job; the footprint when asked (E5).
+7. Return per-test outcomes, counts, what was restored, the drift, the job's clock,
+   memory and atom counts after the job, and `hits`: a probe job's `{site, label}`
+   pairs (`[]` for any other job). A probe job is one with switch `-1`: step 3 runs it
+   between `Recorder.start_job(self(), apps)` and `Recorder.finish_job/0`. The cache's
+   footprint (E7) is not recorded yet.
 
 A job past its deadline (`deadline_ms + slack_ms`, slack 2 s) returns `%{status:
 :timeout}`; a peer that dies during a job returns `%{status: :down, reason}`; both
@@ -999,7 +1007,9 @@ Baseline and probe:
 - Sharded across workers (`Pool.Baseline`), longest first by recorded duration (I14),
   each test to the least loaded shard. Every worker runs at least one shard (partition
   check, I19): with fewer tests than workers, tests are repeated. `max_failures:
-  :infinity`. The probe flag lands with E5.
+  :infinity`. E5 decision: the probe is a pass of its own (`Coverage.Probe`), not a
+  flag on the baseline, because file attribution needs one test file per job while the
+  baseline packs tests; the runner (E6) may fold the two together.
 - A failing test is re-run once on the same worker. Still failing: exit 3 "tests fail
   with every mutant off"; passing the second time: exit 3 "flaky baseline". E4 decision:
   both stop the run (the first design stopped only the first), because a mutant scored
@@ -1010,22 +1020,60 @@ Baseline and probe:
   that second run is the one that proves the worker and whose failures are re-run, so
   the re-run happens on the same VM. Drift again is exit 3 "the baseline drifts on a
   fresh worker".
-- Recorder (`Juggernaut.Peer.Recorder`): ETS tables created before app start, so boot
-  hits are recorded (boot set). A hit stores `{site, label}` where label is resolved in
-  this order: the process's own ExUnit label `{module, test_name}` (ExUnit sets it with
-  `Process.set_label/1` in `spawn_test_monitor`); the labels of `$callers`; for code
-  inside `handle_call/3` of a module using GenServer, the label of the caller pid stored
-  by instrumentation (`$juggernaut_from`, set at clause entry in probe mode only); none.
-  `setup_all` and `on_exit` labels map to the whole file.
-- Coverage index (`coverage/index.etf`): site → `{tests, files, :suite | nil, boot?}`;
-  per-test durations; keyed by SHA-256 of each lib module source and each test file.
-  Refresh: re-probe tests in changed test files and tests that covered changed modules;
-  any change to test support, `test_helper.exs`, `config/` or `mix.lock` re-probes all.
-- Selection per site: labelled hits → those tests (`tests`); unlabelled hits → whole
-  file when every unlabelled hit is provably confined to one file's module run, else the
-  whole suite (`suite`) (Mutare's rule; the proof method is chosen in E5 and pinned by
-  the timer, cast and PubSub fixtures); boot set → `boot` (§10.8); no hits →
-  `no_coverage`, no job.
+- Probe (`Juggernaut.Coverage.Probe`, E5): one job per test file (its runnable tests,
+  switch `-1`, `max_failures: :infinity`), files packed longest first by recorded
+  durations onto the workers, each worker running its files one after another. A failing
+  test, a job that does not complete or a worker error is exit 3: coverage from a broken
+  job would be wrong. A job that drifted has recycled its worker; its hits stand.
+- Recorder (`Juggernaut.Peer.Recorder`, E5): a public ETS set owned by a holder process
+  of its own (a `:peer` call's process exits when the call returns). `Switch.site/2` in
+  probe mode calls `Recorder.hit(first)`, which stores `{site, label}` once, in the
+  hitting process. Labels come from process provenance, never from time windows (I6):
+  1. the process's own label, when ExUnit set it (`{module, name}` with `module` a test
+     module; ExUnit 1.20 labels each test process, deps:exunit) → `{:test, id}`;
+  2. else a walk, depth first, each pid once, at most 64 pids, over the processes it acts
+     for: `$juggernaut_from` (the caller of the GenServer call it is serving), `$callers`,
+     `$ancestors`, then its spawning parent (`Process.info(pid, :parent)`); each pid is
+     resolved the same way through its own dictionary. A test label found → that test;
+     the job's own process (the one in `ExUnit.run/1`) reached → `:job`, which the
+     controller turns into `{:file, file}`;
+  3. else `{:none, {kind, who}}`: `kind` is the message the process was handling
+     (`:call`, `:cast`, `:info`) or `:process`, `who` its registered name or initial call.
+  The walk's answer is kept in the process dictionary until `$callers`, the served caller
+  or the message kind changes, or the process that gave the label dies; a dead pid ends
+  its branch (its links cannot be read), so a process outliving its test is unattributed.
+  E5 decision (replaces "instrument `handle_call/3` at clause entry"): the served caller
+  comes from a `:sys` debug function (`Recorder.debug/3`, ServerCalls generalised) that
+  `start_job/2` installs on every idle `gen_server`/`gen_statem` worker of the app's
+  supervision tree (named and anonymous children) and `finish_job/0` removes. It needs
+  no change to the schemata, and covers every hit in the server's process, whatever
+  module the hit is in and whether or not the callback module is mutated in this run
+  (in a `--changed` run it often is not). Limit: a server started during a probe job
+  (a `DynamicSupervisor` child started by a test's call) has no debug function until
+  the next job, so its calls in that job are unattributed (whole suite: conservative).
+  `setup_all` (its process's parent is the module's process, whose parent is the job's)
+  and `on_exit` (callbacks run in a runner spawned by the module's process) reach the job,
+  so they map to the whole file, with no stack inspection (an `on_exit` closure's frame is
+  gone by tail call [M]).
+- Coverage index (`coverage/index.etf`, `Coverage.Index`, E5): one record per test file
+  (its SHA-256, the SHA-256 of each mutated source file it was probed against, the
+  source files it hit, its hits by mutant key, its clock), plus `globals`, the SHA-256 of
+  `mix.lock`, `config/` and every file under the test paths that is not a test file
+  (helpers, support). Keys, not switches, because switches change with every build;
+  test ids as strings, so reading the index (`binary_to_term(_, [:safe])`) creates no
+  atoms. Re-probe (`stale/2`): everything without an index or when `globals` changed;
+  else new or changed test files, test files that hit a source file that changed, and
+  test files probed before a source file was mutated. Limit: a test file that never hit
+  a changed source file is kept, although the change could make it reach that file
+  through code that had no sites.
+- Selection per mutant (`Coverage.Selection`, E5), from the labels of every hit on its
+  site over every test file, first rule that applies: boot set → `boot` (§10.8); any
+  `{:none, _}` → `suite`, reason naming up to three hits ("a cast to
+  GenserverApp.Counter"); any `{:file, f}` → `file`, every test of those files plus the
+  tests that hit it; tests → `tests`; nothing → `none` (`no_coverage`, no job). A label
+  naming a test no longer in the inventory is dropped. The unattributed-to-file rule:
+  "provably confined to one file's run" is proven by provenance (the process descends
+  from that file's job), never by when the hit happened.
 
 ### 10.6 Scheduling (I14)
 
@@ -1171,8 +1219,8 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Sandbox`, `.Sandbox.Sync`, `.Sandbox.MixExs` | Mirror, and the sandbox `mix.exs` with path dependencies made absolute. | E3 |
 | `Juggernaut.Schemata`, `.Schemata.Unit`, `.Schemata.Site`, `.Schemata.Lift`, `.Schemata.Text`, `.Schemata.Compile`, `.Schemata.Poison` | Metamutants (one unit per file: classification inline or lifted, switch blocks, text splice with a span map), compile, poison. | E3 |
 | `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env`, `.Pool.Output` (IO device for the peer's output), `.Pool.Baseline` | Warm pool, partition check, sharded baseline. | E4 |
-| `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
-| `Juggernaut.Coverage`, `.Coverage.Index`, `.Coverage.Selection` | Index and selection rules. | E5 |
+| `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` (E5) | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
+| `Juggernaut.Coverage`, `.Coverage.Probe`, `.Coverage.Index`, `.Coverage.Selection` | The probe pass, index and selection rules. | E5 |
 | `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Job`, `.Runner.Classify`, `.Runner.Control`, `.Runner.BootLane`, `.Verdict` | Jobs and verdict. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage` | Reuse and triage. | E7 |
 | `Juggernaut.View.Human`, `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
@@ -1350,7 +1398,10 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
   - `genserver_app`: a supervised singleton GenServer (call, cast, `send_after` timer),
     a Registry/PubSub-style broadcast, a value read at boot and cached in
     `persistent_term`, `setup_all` and `on_exit` coverage, a module that writes files
-    under cwd, a test that leaks a named process.
+    under cwd, a test that leaks a named process. Built in E5: the singleton (call, delayed
+    cast, timer), the boot-cached value, `setup_all` and `on_exit` coverage, and a
+    function no test reaches. Not built yet: the broadcast and the cwd writer; the leaked
+    named process lives in `pool_extras` (E4).
   - `ecto_app`: Ecto SQL + Postgrex on `nbdev-db`, database
     `jg_fixture_ecto_test${MIX_TEST_PARTITION}`, `Sandbox` manual mode, async DataCase,
     `Ecto.Query.from` routed raw, a schema, a migration, a test that leaves a sandbox

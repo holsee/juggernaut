@@ -12,9 +12,13 @@ defmodule Juggernaut.Peer.Boot do
     2. `:setup` - the `worker_setup` tasks (by default the steps of the project's `test`
        alias other than `test`, such as `ecto.create` and `ecto.migrate`), each retried
        `retries` times, `backoff_ms` apart and doubling, before the boot fails;
-    3. `:start` - set the switch when this is a boot-lane worker, then `app.start`;
+    3. `:start` - on a boot-lane worker, set its switch; on any other, start recording
+       the boot set (`Juggernaut.Peer.Recorder.arm_boot/0`, the switch in probe mode);
+       then `app.start`;
     4. `:tests` - `ExUnit.start(autorun: false)`, each test path's `test_helper.exs`, and
        the test files (Mix's `test_load_filters`, default `*_test.exs`) required once;
+       then the boot set is taken and the switch set back to 0 (not on a boot-lane
+       worker, whose mutant stays on);
     5. `:ready` - one run with no test selected, which empties ExUnit's module queue (test
        modules register themselves when they load); the test inventory; the partition
        facts; the state snapshot (`Juggernaut.Peer.Snapshot`) and the health fingerprint
@@ -23,19 +27,21 @@ defmodule Juggernaut.Peer.Boot do
   It returns `{:ok, info}` or `{:error, %{stage: stage, message: message}}`; nothing it
   does raises past it. The info carries the inventory (each test's file, line and
   whether the project's tag filters exclude it), the databases of the project's Ecto
-  repos (the partition check), the stage clocks in milliseconds, and memory.
+  repos (the partition check), the boot set (`boot_sites`: the sites hit from app start to
+  the test files loaded), the stage clocks in milliseconds, and memory.
 
   This module runs inside workers and is never mutated.
   """
 
   alias Juggernaut.Peer.Formatter
   alias Juggernaut.Peer.Health
+  alias Juggernaut.Peer.Recorder
   alias Juggernaut.Peer.Runner
   alias Juggernaut.Peer.Snapshot
   alias Juggernaut.Peer.Switch
 
   @state_key {__MODULE__, :state}
-  @peer_modules [Formatter, Health, Runner, Snapshot, Switch]
+  @peer_modules [Formatter, Health, Recorder, Runner, Snapshot, Switch]
 
   @type opts :: %{
           required(:sandbox) => Path.t(),
@@ -51,6 +57,7 @@ defmodule Juggernaut.Peer.Boot do
   @type info :: %{
           tests: %{{module(), atom()} => test_info()},
           databases: [String.t()],
+          boot_sites: [pos_integer()],
           env: %{String.t() => String.t() | nil},
           clocks: %{atom() => non_neg_integer()},
           memory: non_neg_integer(),
@@ -200,8 +207,17 @@ defmodule Juggernaut.Peer.Boot do
     kind, reason -> {:error, Exception.format_banner(kind, reason)}
   end
 
+  # A boot-lane worker starts with its mutant on. Any other worker records the sites hit
+  # from here to the end of the `tests` stage (the app starting, the test helpers and the
+  # test files loading): the boot set, which no job can test, since none of it runs again.
   defp start(acc) do
-    if acc.opts.switch != 0, do: Switch.set(acc.opts.switch)
+    if acc.opts.switch == 0 do
+      Recorder.arm_boot()
+      Switch.set(Switch.probe())
+    else
+      Switch.set(acc.opts.switch)
+    end
+
     Mix.Task.run("app.start")
     {:ok, acc}
   end
@@ -219,12 +235,22 @@ defmodule Juggernaut.Peer.Boot do
 
     case Kernel.ParallelCompiler.require(files, return_diagnostics: true) do
       {:ok, modules, _warnings} ->
-        {:ok, Map.put(acc, :modules, Enum.filter(modules, &test_module?/1))}
+        {:ok,
+         acc
+         |> Map.put(:modules, Enum.filter(modules, &test_module?/1))
+         |> Map.put(:boot_sites, boot_sites(acc.opts.switch))}
 
       {:error, errors, _warnings} ->
         {:error, "test files failed to load: #{inspect(errors)}"}
     end
   end
+
+  defp boot_sites(0) do
+    Switch.set(0)
+    Recorder.take_boot()
+  end
+
+  defp boot_sites(_switch), do: []
 
   @doc """
   The test files under `paths`: `.exs` files kept by `filters` (Mix's
@@ -267,6 +293,7 @@ defmodule Juggernaut.Peer.Boot do
      Map.put(acc, :info, %{
        tests: tests,
        databases: databases(app),
+       boot_sites: acc.boot_sites,
        env: Map.new(Map.get(acc.opts, :env_names, []), &{&1, System.get_env(&1)}),
        memory: :erlang.memory(:total),
        schedulers: System.schedulers_online()

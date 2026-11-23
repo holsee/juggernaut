@@ -218,3 +218,29 @@ the `nb-notbot-deps` volume: `deps/ecto_sql/lib/ecto/adapters/sql/sandbox.ex` an
   the health check sees.
 - `Mix.Task.run("loadconfig")` is run by the `mix` command line before any task; a VM that
   drives Mix itself (a peer) must run it, or the project's `config/` is never read [M].
+
+## Which process runs what (coverage probe, E5)
+
+[M] One run of a test module with `setup_all`, `setup`, `on_exit` in all three, a `Task`, an
+`Agent` started by the test, a `start_supervised!` Agent and a bare `spawn`, printing each
+process's `$process_label`, `$callers`, `$ancestors`, `Process.info(pid, :parent)` chain and
+`current_stacktrace`:
+
+- The test process, and its `setup` callbacks, carry the label `{module, :"test name"}`.
+  No other process is labelled.
+- `setup_all` runs in a process of its own, unlabelled, whose parent is the module's process;
+  the module's process's parent is the process that called `ExUnit.run/1`. Its stack holds
+  `module.__ex_unit__/2` and `__ex_unit_setup_all_0/1` frames.
+- `on_exit` callbacks, of a test, of a `setup` and of `setup_all` alike, run in an
+  `ExUnit.OnExitHandler.on_exit_runner_loop/0` process spawned (plain `spawn_monitor`) by the
+  module's process: unlabelled, no `$callers`, no `$ancestors`. A closure that tail-calls
+  leaves no frame of the test module on the stack, so a stack cannot name its module.
+- A `Task` has `$callers` and `$ancestors` = `[test pid]`; an `Agent` started by the test
+  has `$ancestors` = `[test pid]` and no `$callers`; a `start_supervised!` child has
+  `$ancestors` = `[test supervisor, test pid]`; a bare `spawn` has neither, but its parent
+  is the test process.
+- So every process of a job descends, by `:parent` (or `$callers`/`$ancestors`), from the
+  process in `ExUnit.run/1`, and is either a test's or the module's: the recorder's
+  provenance walk (`Juggernaut.Peer.Recorder`) relies on this.
+- `:erlang.system_flag(:backtrace_depth, _)` is 20 in the image (not used: the walk needs
+  no stacks).

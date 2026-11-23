@@ -335,6 +335,7 @@ defmodule Juggernaut.Pool.Worker do
     Juggernaut.Peer.Formatter,
     Juggernaut.Peer.Snapshot,
     Juggernaut.Peer.Health,
+    Juggernaut.Peer.Recorder,
     Juggernaut.Peer.Switch
   ]
 
