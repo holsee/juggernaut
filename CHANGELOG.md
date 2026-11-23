@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Metamutant schemata (`Juggernaut.Schemata`): every mutant of a file is compiled
+  once, into one metamutant, and turned on at run time by its switch
+  (`Juggernaut.Peer.Switch`, one `:persistent_term` integer: `0` runs the code as
+  written, `-1` records which sites run). An expression site becomes a `case` on the
+  switch where it stands; a pattern, guard, dropped clause or pipe stage gets a private
+  copy of its function behind a dispatcher, so a module's exports never change. A
+  mutant in a macro body, which runs at compile time, is reported as a compile error
+  with the reason.
 - Mutant generation from source (`Juggernaut.Mutator`): every function clause of a file
   is walked once, and all 47 of Mutare 0.5.1's operator families make their mutants under
   Mutare's family names and variant labels, in runtime, guard and pattern positions as

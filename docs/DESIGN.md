@@ -713,31 +713,70 @@ events (§15).
 
 ### 10.3 Schemata (I9)
 
-- Runtime switch: `:persistent_term` key `:juggernaut_active`, a small integer (0 = off),
-  set at most once per job (deps:code-loading: well under 1 ms at notbot's process
-  counts). Probe flag `:juggernaut_probe` (boolean), set once per worker phase.
-- Expression sites: the enclosing clause body gets one hoisted read
-  `jg_active = :persistent_term.get(:juggernaut_active, 0)`, and each site becomes
-  `case jg_active do 17 -> <mutant 17>; 18 -> <mutant 18>; _ -> <probe hit>; <original> end`.
-  The probe hit is `Juggernaut.Peer.Recorder.hit(site_index)` guarded by the probe flag.
-- Pattern, guard and clause sites (lifted dispatch): `def f(a, b)` keeps its head and
-  calls `__jg_f_2__(:persistent_term.get(:juggernaut_active, 0), a, b)`; the private
-  helper holds each mutated clause guarded `when jg_active === 17`, placed before the
-  original, and `clause_drop` adds `when jg_active !== 23` to the dropped clause. Exports
-  never change (only private helpers are added), so `use`/struct dependents do not go
-  stale (deps:mix-compile). Default arguments, `defmacro` and multi-head defaults follow
-  Mutare's lifting rules; each case has a test.
+`Juggernaut.Schemata` (`units/1`, `build/3`), `.Schemata.Unit`, `.Schemata.Site`,
+`.Schemata.Lift`, `.Schemata.Text`, `.Schemata.Compile`, `Juggernaut.Peer.Switch` (E3).
+
+- Runtime switch: `:persistent_term` key `:juggernaut_active`, a small integer, set at
+  most once per job (deps:code-loading: well under 1 ms at notbot's process counts).
+  `0` (or unset) = every mutant off; a positive switch = that mutant on; `-1` = probe:
+  every mutant off and each site that runs records a hit. E3 decision: one key instead of
+  a separate probe flag, because the probe runs with no mutant on anyway, and one read
+  per site is cheaper than two.
+- Every site reads the switch through `Juggernaut.Peer.Switch.site(first, count)`, where
+  `first..first+count-1` are the site's switches (consecutive by construction). It
+  returns `0` for the original code or `i` for the site's `i`th mutant; in probe mode
+  it counts a hit for `first` in a public ETS table (`arm_hits/0`, `hits/0`) and
+  returns `0`. A hit without the table is dropped, never raised. E3 decision: a remote
+  call per site instead of the hoisted `jg_active` variable of the first design.
+  Reasons: no variable is introduced into user code (no capture, shadowing or
+  unused-variable hazards), the original stays the first branch with no catch-all (so
+  it is written once, never duplicated per branch), and the cost is one remote call
+  plus one `persistent_term` read (deps:code-loading [M]: 73 ns per read).
+- Switch numbering: each file has a fixed block of switches (in input order, from 1);
+  within it sites are numbered in source order. Taking mutants out of one file
+  renumbers only that file, so the others' metamutant text stays the same and Mix does
+  not recompile them.
+- Inline sites (`Schemata.Site`): a runtime-position mutant whose original and
+  replacement parse in parentheses, whose original binds no variable (bindings inside a
+  `case` branch would not reach later code), whose replacement is not empty, and whose
+  place accepts any expression becomes
+  `(case Juggernaut.Peer.Switch.site(17, 2) do 0 -> (<original>); 1 -> (<m17>); 2 -> (<m18>) end)`
+  on the original line, so the original code keeps its line. Mutants at the same range
+  share one `case`; nested sites nest; a site whose range crosses another's (rather
+  than nesting) is lifted. Places that do not accept a `case`: the right side of `|>`,
+  the operand of `&`, `.`, `@`, `::`, `^`, `when`, `unquote`, an alias, a
+  comprehension's `uniq:` value, and anything inside the pattern of `match?/2` or the
+  head of a `->` clause other than a `cond` condition (a `rescue` spec such as
+  `e in [A, B]` is walked as runtime but must stay a pattern). These were found by
+  building Juggernaut's own and notbot's metamutants (§17 E3 notes).
+- Lifted dispatch (`Schemata.Lift`), for every other mutant (patterns, guards, dropped
+  clauses, removed or narrowed pipe stages, keyword keys): the function keeps its name,
+  kind and arity in a dispatcher written where its first clause was (so `@doc`, `@spec`
+  and `@impl` stay with it):
+  `def f(jg_a1, jg_a2), do: (case Juggernaut.Peer.Switch.site(5, 2) do 0 -> __jg_0_f__(jg_a1, jg_a2); 1 -> __jg_5_f__(...); 2 -> __jg_6_f__(...) end); defp __jg_0_f__(a, b) ...`.
+  Its clauses become `defp __jg_0_f__` in place (inline sites inside them stay), and
+  each lifted mutant gets a copy of every clause with only that mutant applied, renamed
+  `__jg_<switch>_f__` and written after the last clause. E3 decision: one copy per
+  mutant instead of guarded clauses in one helper, because a guard cannot read the
+  switch and a copy needs no guard rewriting; the cost is code size (one function copy
+  per lifted mutant). Exports never change, only private functions are added. Default
+  arguments move to the dispatcher (the helpers always get every argument); inline sites
+  inside a default are rendered into the dispatcher's copy too; a lift-only mutant
+  inside a default would never be reached and is left out as a compile error with that
+  reason. A function named by an operator or `unquote` is not lifted (its lift-only
+  mutants are compile errors with the reason).
+- Macros: a mutant in a `defmacro`/`defmacrop` body runs at compile time and no run-time
+  switch can reach it; it is a compile error with that reason (E3 decision; Mutare
+  compiles such mutants one at a time, which Juggernaut does not do yet).
 - Module-body sites (module attributes, compile-time code) are not mutated: they run at
   compile time and cannot be switched. They are listed in `--dry-run` as `compile_time`.
-- Rendering: Sourceror AST normalised to plain AST, rendered to source with
-  `locals_without_parens: []`, comments stripped, with Mutare's formatter workarounds
-  each covered by a regression test (deps:sourceror).
-- Compile: `mix compile --no-verification` in the sandbox with `MIX_ENV=test`, type
-  inference off through the option name validated against `Code.compiler_options/0` at
-  start (deps:mix-compile). If `--no-verification` errors, retry once without it and warn.
-  The compile is a subprocess in a one-shot run, and in-VM in the server (later
-  optimisation, measured first).
-- Only files with unresolved mutants get a metamutant; others are copied verbatim.
+- Rendering is a text splice over the original source (`Schemata.Text`), not an AST
+  render: every byte outside a site keeps its spelling and comments, so there are no
+  formatter workarounds to maintain (the first design rendered the AST). Each output
+  chunk carries its owner (code as written, a site's or lifted function's wrapping, or
+  one mutant's branch), giving the span map that poison isolation reads.
+- Only files with switchable mutants get a metamutant; others are copied verbatim.
+  Ignored mutants are not compiled.
 
 ### 10.4 Poison isolation (I10)
 
@@ -953,7 +992,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Mutator`, `.Mutator.Context`, `.Mutator.Walk`, `.Mutator.ModuleScan`, `.Mutator.Tails`, `.Mutator.Calls`, `.Mutator.AST`, `.Operator`, `.Operators.<Family>` (47), `.Operators.Registry`, `.Operators.Helpers` | Sites and mutants: modules and clauses of a file, the walk with positions and flags, return paths, call resolution (aliases, imports, pipes), Sourceror literal helpers. | E2 |
 | `Juggernaut.MutantId`, `.Ignore`, `.Ignore.Directive`, `.Routing`, `.Diff`, `.View.DryRun` | Keys and short ids, ignore grammar, raw/skip/arid routing, corrected ranges and a one-hunk unified diff patched over the original lines, the `--dry-run` inventory. | E2 |
 | `Juggernaut.Sandbox`, `.Sandbox.Sync` | Mirror. | E3 |
-| `Juggernaut.Schemata`, `.Schemata.Render`, `.Schemata.Lift`, `.Schemata.Compile`, `.Schemata.Poison` | Metamutants, compile, poison. | E3 |
+| `Juggernaut.Schemata`, `.Schemata.Unit`, `.Schemata.Site`, `.Schemata.Lift`, `.Schemata.Text`, `.Schemata.Compile`, `.Schemata.Poison` | Metamutants (one unit per file: classification inline or lifted, switch blocks, text splice with a span map), compile, poison. | E3 |
 | `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env` | Warm pool. | E4 |
 | `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
 | `Juggernaut.Coverage`, `.Coverage.Index`, `.Coverage.Selection` | Index and selection rules. | E5 |
