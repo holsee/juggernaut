@@ -70,10 +70,20 @@ defmodule Juggernaut.View.LiveTest do
       assert stderr =~ "\r\e[2Kmutants · 3/6 mutants · 2 killed · 1 survived · 4 workers · 24.0 s"
       refute stderr =~ "phase compile"
 
+      # Counted as the summary counts them: not covered apart from survived.
+      assert stderr =~ " · 1 survived · 1 no coverage · "
+      refute stderr =~ "2 survived"
+
       {_event, survivor_writes} =
         Enum.find(writes, &match?({{:mutant, _, %{status: :survived}}, _}, &1))
 
       assert [{:stderr, "\r\e[2K"}, {:stdout, _block}, {:stderr, _progress}] = survivor_writes
+    end
+
+    test "a timeout listed with the survivors still counts as killed, as in the summary" do
+      stderr = @opts |> Keyword.merge(tty: true, timeouts: :survived) |> feed() |> to(:stderr)
+      assert stderr =~ " · 1 survived · 1 no coverage · "
+      refute stderr =~ "2 survived"
     end
 
     test "clears the line for the summary and draws no progress after it" do

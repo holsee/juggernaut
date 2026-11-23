@@ -9,7 +9,8 @@ defmodule Juggernaut.View.Live do
   `{:stderr, iodata}` in order.
 
   On a terminal (`tty: true`) the progress line (phase, mutants done of the planned total,
-  killed, survived, workers, elapsed) is redrawn in place on stderr and cleared before
+  killed, survived, no coverage when any, workers, elapsed; counted as the summary counts
+  them, so a timeout kill is killed even when listed with the survivors) is redrawn in place on stderr and cleared before
   anything else is written. Otherwise there are no redraws and no control sequences: one
   stderr line per phase, plan, worker recycle and warning. Survivors and the summary go to
   stdout either way.
@@ -35,6 +36,7 @@ defmodule Juggernaut.View.Live do
     done: 0,
     killed: 0,
     survived: 0,
+    no_coverage: 0,
     t_ms: 0
   ]
 
@@ -48,6 +50,7 @@ defmodule Juggernaut.View.Live do
           done: non_neg_integer(),
           killed: non_neg_integer(),
           survived: non_neg_integer(),
+          no_coverage: non_neg_integer(),
           t_ms: non_neg_integer()
         }
 
@@ -75,6 +78,7 @@ defmodule Juggernaut.View.Live do
       "#{live.done}/#{live.total || "?"} mutants",
       "#{live.killed} killed",
       "#{live.survived} survived",
+      if(live.no_coverage > 0, do: "#{live.no_coverage} no coverage"),
       live.workers && View.count(live.workers, "worker", "workers"),
       View.duration(live.t_ms)
     ]
@@ -91,18 +95,18 @@ defmodule Juggernaut.View.Live do
   defp step(event, live), do: {notice(event, live.tty?), track(event, live)}
 
   defp mutant(mutant, result, live) do
-    case View.survivor_status(result, live.opts.timeouts) do
-      nil ->
-        {[], %{live | killed: live.killed + killed(result)}}
+    live = tally(result.status, live)
 
-      status ->
-        block = [Human.survivor(mutant, result, status, live.opts), ?\n]
-        {[{:stdout, block}], %{live | survived: live.survived + 1}}
+    case View.survivor_status(result, live.opts.timeouts) do
+      nil -> {[], live}
+      status -> {[{:stdout, [Human.survivor(mutant, result, status, live.opts), ?\n]}], live}
     end
   end
 
-  defp killed(%Result{status: :killed}), do: 1
-  defp killed(_result), do: 0
+  defp tally(:killed, live), do: %{live | killed: live.killed + 1}
+  defp tally(:survived, live), do: %{live | survived: live.survived + 1}
+  defp tally(:no_coverage, live), do: %{live | no_coverage: live.no_coverage + 1}
+  defp tally(_status, live), do: live
 
   defp track({:run_started, %Run{} = run}, live), do: %{live | workers: run.workers}
   defp track({:phase_started, name}, live), do: %{live | phase: name}
