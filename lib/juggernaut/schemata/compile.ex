@@ -5,11 +5,12 @@ defmodule Juggernaut.Schemata.Compile do
 
   The subprocess is `elixir -e <script>` with the sandbox as its working directory,
   `MIX_ENV=test` and `MIX_DEPS_PATH` set to the sandbox's dependency mirror
-  (`Juggernaut.Sandbox.deps_dir/1`). The script turns type inference off
-  (`infer_signatures: false`, when `Code.compiler_options/0` has the option), loads the
-  sandbox's `mix.exs`, runs `loadpaths`, loads `Juggernaut.Peer.Switch` from Juggernaut's
-  own beam when the project does not provide it (code run at compile time can reach a
-  metamutant), and runs the compile task itself,
+  (`Juggernaut.Sandbox.deps_dir/1`). The script loads the sandbox's `mix.exs`, turns
+  type inference off in the project's `elixirc_options` (`infer_signatures: false`,
+  when `Code.compiler_options/0` has the option; Mix's compiler sets the option from
+  there, so `Code.put_compiler_option/2` is not enough), runs `loadpaths`, loads
+  `Juggernaut.Peer.Switch` from Juggernaut's own beam when the project does not provide
+  it (code run at compile time can reach a metamutant), and runs the compile task itself,
   `Mix.Tasks.Compile.run(["--no-verification", "--return-errors"])`, then writes
   `{status, diagnostics}` as an external term to a file. A project alias of `compile` is
   not run: `Mix.Task.run("compile")` would return the alias's result instead of the
@@ -29,13 +30,19 @@ defmodule Juggernaut.Schemata.Compile do
   out = System.fetch_env!("JUGGERNAUT_COMPILE_OUT")
   args = String.split(System.get_env("JUGGERNAUT_COMPILE_ARGS", ""), " ", trim: true)
 
-  if Map.has_key?(Map.new(Code.compiler_options()), :infer_signatures),
-    do: Code.put_compiler_option(:infer_signatures, false)
-
   Mix.start()
   Mix.Local.append_archives()
   Mix.Local.append_paths()
   Code.compile_file("mix.exs")
+
+  # Mix's Elixir compiler sets `infer_signatures` from the project's `elixirc_options`
+  # (default on), overriding `Code.put_compiler_option/2`, so it goes into the config of
+  # the project `mix.exs` just pushed.
+  with true <- Map.has_key?(Map.new(Code.compiler_options()), :infer_signatures),
+       %{name: name, file: file, config: config} <- Mix.ProjectStack.pop() do
+    options = Keyword.put(config[:elixirc_options] || [], :infer_signatures, false)
+    :ok = Mix.ProjectStack.push(name, Keyword.put(config, :elixirc_options, options), file)
+  end
 
   result =
     try do

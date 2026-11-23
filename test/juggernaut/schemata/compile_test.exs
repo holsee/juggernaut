@@ -51,7 +51,6 @@ defmodule Juggernaut.Schemata.CompileTest do
 
     assert_received {:cmd, _elixir, ["-e", script], opts}
     assert script =~ ~s|Mix.Tasks.Compile.run(args ++ ["--return-errors"])|
-    assert script =~ "Code.put_compiler_option(:infer_signatures, false)"
     assert opts[:cd] == sandbox
     env = Map.new(opts[:env])
     assert env["MIX_ENV"] == "test"
@@ -121,6 +120,34 @@ defmodule Juggernaut.Schemata.CompileTest do
              Compile.errors(result)
 
     assert message =~ "jg_undefined"
+  end
+
+  @tag timeout: 120_000
+  test "type inference is off while the project compiles, its own options kept",
+       %{tmp_dir: project} do
+    File.write!(Path.join(project, "mix.exs"), """
+    defmodule InferOff.MixProject do
+      use Mix.Project
+
+      def project do
+        [app: :infer_off, version: "0.1.0", elixirc_options: [docs: false]]
+      end
+    end
+    """)
+
+    File.mkdir_p!(Path.join(project, "lib"))
+
+    File.write!(Path.join(project, "lib/a.ex"), """
+    defmodule InferOff.A do
+      options = Map.take(Map.new(Code.compiler_options()), [:infer_signatures, :docs])
+      File.write!(Path.join(File.cwd!(), "seen.etf"), :erlang.term_to_binary(options))
+      def f, do: 1
+    end
+    """)
+
+    assert {:ok, %{status: :ok}} = Compile.run(project)
+    seen = project |> Path.join("seen.etf") |> File.read!() |> :erlang.binary_to_term()
+    assert seen == %{infer_signatures: false, docs: false}
   end
 
   test "position/1 keeps a line and column, a line, or nothing" do

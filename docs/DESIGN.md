@@ -828,10 +828,14 @@ events (§15).
   chunk carries its owner (code as written, a site's or lifted function's wrapping, or
   one mutant's branch), giving the span map that poison isolation reads.
 - Compile (`Schemata.Compile`): a subprocess `elixir -e <script>` in the sandbox with
-  `MIX_ENV=test` and `MIX_DEPS_PATH`; the script sets `infer_signatures: false` when
-  `Code.compiler_options/0` has it, loads `mix.exs`, runs `loadpaths`, loads
+  `MIX_ENV=test` and `MIX_DEPS_PATH`; the script loads `mix.exs`, puts
+  `infer_signatures: false` into the project's `elixirc_options` when
+  `Code.compiler_options/0` has the option (E3 review [M]: Mix's Elixir compiler sets the
+  option from `elixirc_options`, default on, so `Code.put_compiler_option/2` before the
+  compile was overridden; the project config is replaced on `Mix.ProjectStack`, a Mix
+  internal, and a test reads the option during a real compile), runs `loadpaths`, loads
   `Juggernaut.Peer.Switch` from Juggernaut's own beam unless the project provides it,
-  and runs `Mix.Task.run("compile", ["--no-verification", "--return-errors"])`, writing
+  and runs `Mix.Tasks.Compile.run(["--no-verification", "--return-errors"])`, writing
   `{status, diagnostics}` as an external term. If `--no-verification` raises, it runs
   once more without it. The switch is loaded because code run at compile time
   (a module attribute, a template, a macro calling a function) reaches metamutants:

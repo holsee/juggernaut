@@ -64,7 +64,13 @@ calls `B.helper/0` (a runtime dependency); `E` builds `%S{}` (an export dependen
   - `parser_options: [columns: true]`
 - Turning inference off: set `infer_signatures: false` through `elixirc_options` in the
   project, or with `Code.put_compiler_option(:infer_signatures, false)` for `Code.compile_*`
-  calls in our own VM. The option name changed across 1.18-1.20, so validate it against
+  calls in our own VM.
+  - [M] `Code.put_compiler_option/2` before `mix compile` does **not** work: the Elixir
+    compiler task takes `infer_signatures` from the project's `elixirc_options` (default
+    on) and writes it back with `Code.compiler_options/1`. A module body evaluated during
+    the compile read `[:elixir]`. Juggernaut's compile script replaces the pushed project
+    config (`Mix.ProjectStack.pop/0` then `push/3`, Mix internals, checked by a test
+    that reads the option during a real compile); with that, the module body read `false`. The option name changed across 1.18-1.20, so validate it against
   `Code.compiler_options/0` at start-up rather than hard-coding it blindly.
 - `mix compile --no-verification` skips verification: unused-function, deprecation and type
   checks. The help text says it "must be used solely for debugging alongside `MIX_DEBUG=1`".
