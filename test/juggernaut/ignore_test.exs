@@ -156,6 +156,25 @@ defmodule Juggernaut.IgnoreTest do
              ]
     end
 
+    test "an end marker of another prefix does not close a region" do
+      code = """
+      # juggernaut:ignore-start generated
+      def f, do: 1
+      # mutare:ignore-end
+      def g, do: 2
+      # juggernaut:ignore-end
+      def h, do: 3
+      """
+
+      result = ignored(code, [:integer])
+      assert result.errors == [unmatched_end: 4]
+
+      # The region runs to its own end marker: g is ignored too, h is not.
+      ignored_lines = for {line, _op, _v, ignore} <- result.mutants, ignore, uniq: true, do: line
+      assert ignored_lines == [3, 5]
+      assert Enum.any?(result.mutants, &match?({7, _op, _v, nil}, &1))
+    end
+
     test "an unknown label of a known family is an error" do
       assert ignored("def f, do: 1 # mutare:ignore[integer:nope]", [:integer]).errors == [
                unknown_label: 2

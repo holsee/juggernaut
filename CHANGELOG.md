@@ -23,8 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ignore comments: `# juggernaut:ignore` and `# mutare:ignore` (both configurable in
   `ignore_prefixes`) with Mutare's line, `-start`/`-end` region and `-file` forms and
   `[family, family:label]` filters, so existing `mutare:ignore` comments keep working. A
-  `juggernaut:ignore` directive needs a reason. Unpaired or nested regions and unknown
-  labels are errors; a directive that ignores nothing, an unknown family, a malformed
+  `juggernaut:ignore` directive needs a reason. Unpaired or nested regions, a region end of
+  another prefix than its start, and unknown labels are errors; a directive that ignores nothing, an unknown family, a malformed
   filter or a misspelt verb is a warning.
 - `raw_calls` and `skip_calls` take effect: the arguments of a raw call (such as the Ecto
   `from`, `schema` and `embedded_schema` macros) are never mutated, and a skipped call is

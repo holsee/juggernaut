@@ -16,7 +16,8 @@ defmodule Juggernaut.Ignore do
   several match, the most specific filter wins (label, then family, then none), then the
   narrowest scope (line, region, file), then the earliest comment.
 
-  Errors (exit 2): an unpaired or nested region marker, an unknown label for a known
+  Errors (exit 2): an unpaired or nested region marker, an end marker of
+  another prefix than the open start, an unknown label for a known
   family, and a `juggernaut:ignore` directive without a reason (Juggernaut's own prefix
   requires one; `mutare:ignore` keeps Mutare's rule). Warnings: a directive that ignores
   nothing, an unknown family, a malformed or empty filter, and a comment that claims a
@@ -118,8 +119,22 @@ defmodule Juggernaut.Ignore do
     {directives, nil, error(acc, :unmatched_end, message, token.comment.line)}
   end
 
-  defp pair_token(%{scope: :end} = token, {directives, open, acc}, _kinds) do
+  defp pair_token(
+         %{scope: :end, prefix: prefix} = token,
+         {directives, %{prefix: prefix} = open, acc},
+         _kinds
+       ) do
     build(open, %{first: open.comment.line, last: token.comment.line}, {directives, nil, acc})
+  end
+
+  # An end of another prefix does not close the region: the region stays open for its
+  # own end, and this end is reported where it is.
+  defp pair_token(%{scope: :end} = token, {directives, open, acc}, _kinds) do
+    message =
+      "#{label(token)} cannot close the #{open.prefix}-start region opened at line " <>
+        "#{open.comment.line}"
+
+    {directives, open, error(acc, :unmatched_end, message, token.comment.line)}
   end
 
   defp pair_token(%{scope: :file} = token, state, _kinds), do: build(token, %{}, state)
