@@ -76,6 +76,77 @@ defmodule Juggernaut.Schemata.UnitTest do
     assert run_switched(module, default, :f, [1, 5]) == {:ok, 6}
   end
 
+  test "at switch 0 a lifted function runs under its own name" do
+    source = """
+    defmodule T do
+      def fname(x) when x > 0, do: elem(__ENV__.function, 0)
+    end
+    """
+
+    unit = unit(source)
+    assert Enum.any?(unit.live, &match?({:lift, _}, &1.kind))
+    module = load(unit, T.Identity)
+
+    assert run_switched(module, 0, :fname, [1]) == {:ok, :fname}
+
+    error =
+      try do
+        Switch.set(0)
+        module.fname(0)
+      rescue
+        error in FunctionClauseError -> error
+      end
+
+    assert %FunctionClauseError{module: T.Identity, function: :fname, arity: 1} = error
+    assert Exception.message(error) =~ "no function clause matching in T.Identity.fname/1"
+
+    guard = switch_of(unit, &(&1.position == :guard and &1.replacement == "x >= 0"))
+    assert {:ok, _name} = run_switched(module, guard, :fname, [0])
+  end
+
+  test "a lifted copy reads a module attribute as its clause does" do
+    source = """
+    defmodule T do
+      @v 1
+      def tagged(:a), do: @v
+      @v 2
+      def tagged(:b), do: @v
+    end
+    """
+
+    unit = unit(source)
+    module = load(unit, T.Attributes)
+    drop_b = switch_of(unit, &(&1.operator == :clause_drop and &1.original =~ ":b"))
+
+    assert run_switched(module, 0, :tagged, [:a]) == {:ok, 1}
+    assert run_switched(module, 0, :tagged, [:b]) == {:ok, 2}
+    assert run_switched(module, drop_b, :tagged, [:a]) == {:ok, 1}
+    assert {:raise, FunctionClauseError} = run_switched(module, drop_b, :tagged, [:b])
+  end
+
+  test "a lifted body with rescue keeps it around the original only" do
+    source = """
+    defmodule T do
+      def r(f, x) when x > 0 do
+        f.(x)
+      rescue
+        ArgumentError -> :rescued
+      else
+        value -> {:ok, value}
+      end
+    end
+    """
+
+    unit = unit(source)
+    module = load(unit, T.Rescue)
+    guard = switch_of(unit, &(&1.position == :guard and &1.replacement == "x >= 0"))
+
+    assert run_switched(module, 0, :r, [fn x -> x end, 1]) == {:ok, {:ok, 1}}
+    assert run_switched(module, 0, :r, [fn _ -> raise ArgumentError end, 1]) == {:ok, :rescued}
+    # The copy's own `else` runs once: the original's `try` does not wrap the copy.
+    assert run_switched(module, guard, :r, [fn x -> x end, 0]) == {:ok, {:ok, 0}}
+  end
+
   test "a lift-only mutant inside a default argument is left out as never reached" do
     unit = unit("defmodule T do\n  def f(x, y \\\\ [a: 1]) when x > 0, do: {x, y}\nend\n")
 
@@ -220,11 +291,17 @@ defmodule Juggernaut.Schemata.UnitTest do
       assert Lift.helper(:save!, 12) == "__jg_12_save_bang__"
     end
 
-    test "rename/4 makes a clause private under its new name, and keeps an empty one empty" do
+    test "rename/5 makes a clause private under its new name, and keeps an empty one empty" do
       assert Lift.rename("def f(x) when x > 0, do: x", :def, :f, "__jg_3_f__") ==
-               {:ok, "defp __jg_3_f__(x) when x > 0, do: x"}
+               {:ok, "defp __jg_3_f__(x) when x > 0, do: x", []}
 
-      assert Lift.rename("  ", :def, :f, "__jg_3_f__") == {:ok, ""}
+      assert Lift.rename("def f(x, y \\\\ @d), do: x + @v + @v", :def, :f, "__jg_3_f__", "p_") ==
+               {:ok, "defp __jg_3_f__(x, y), do: x + @p_v + @p_v", [:v]}
+
+      assert Lift.rename("def f(x), do: quote(do: @v)", :def, :f, "h", "p_") ==
+               {:ok, "defp h(x), do: quote(do: @v)", []}
+
+      assert Lift.rename("  ", :def, :f, "__jg_3_f__") == {:ok, "", []}
       assert Lift.rename("def g(x), do: x", :def, :f, "__jg_3_f__") == :error
       assert Lift.rename("def f(x), do: (", :def, :f, "__jg_3_f__") == :error
     end

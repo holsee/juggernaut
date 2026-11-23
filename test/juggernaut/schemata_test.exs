@@ -134,15 +134,14 @@ defmodule Juggernaut.SchemataTest do
     end
   end
 
-  test "lifted functions are private helpers behind the original name", %{units: units} do
+  test "lifted functions keep their clauses and add private copies", %{units: units} do
     core = Enum.find(units, &(&1.file == "lib/plain_lib/core.ex"))
-    assert core.rendered =~ "def sign(jg_a1), do: (case Juggernaut.Peer.Switch.site("
-    assert core.rendered =~ "defp __jg_0_sign__(0), do: (case Juggernaut.Peer.Switch.site("
+    assert core.rendered =~ "def sign(0 = jg_a1), do: (case Juggernaut.Peer.Switch.site("
     assert core.rendered =~ "\ndefp __jg_9_sign__(n) when n > 0, do: :positive\n"
-    refute core.rendered =~ ~r/^\s*def sign\(0\)/m
+    refute core.rendered =~ "__jg_0_"
     exports = Module.concat(["PlainLib", "Core"]).__info__(:functions)
     assert {:sign, 1} in exports
-    refute {:__jg_0_sign__, 1} in exports
+    refute {:__jg_9_sign__, 1} in exports
   end
 
   test "in probe mode sites record their hits and run the code as written",
@@ -161,7 +160,7 @@ defmodule Juggernaut.SchemataTest do
     sign = Enum.find(units, &(&1.file == "lib/plain_lib/core.ex")).rendered
 
     [first] =
-      Regex.run(~r/def sign\(jg_a1\), do: \(case Juggernaut.Peer.Switch.site\((\d+),/, sign,
+      Regex.run(~r/def sign\(0 = jg_a1\), do: \(case Juggernaut.Peer.Switch.site\((\d+),/, sign,
         capture: :all_but_first
       )
 

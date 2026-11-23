@@ -774,20 +774,33 @@ events (§15).
   `e in [A, B]` is walked as runtime but must stay a pattern). These were found by
   building Juggernaut's own and notbot's metamutants (§17 E3 notes).
 - Lifted dispatch (`Schemata.Lift`), for every other mutant (patterns, guards, dropped
-  clauses, removed or narrowed pipe stages, keyword keys): the function keeps its name,
-  kind and arity in a dispatcher written where its first clause was (so `@doc`, `@spec`
-  and `@impl` stay with it):
-  `def f(jg_a1, jg_a2), do: (case Juggernaut.Peer.Switch.site(5, 2) do 0 -> __jg_0_f__(jg_a1, jg_a2); 1 -> __jg_5_f__(...); 2 -> __jg_6_f__(...) end); defp __jg_0_f__(a, b) ...`.
-  Its clauses become `defp __jg_0_f__` in place (inline sites inside them stay), and
-  each lifted mutant gets a copy of every clause with only that mutant applied, renamed
-  `__jg_<switch>_f__` and written after the last clause. E3 decision: one copy per
-  mutant instead of guarded clauses in one helper, because a guard cannot read the
+  clauses, removed or narrowed pipe stages, keyword keys): the function's clauses stay
+  in place under their own name, kind and arity; each binds its arguments and its body
+  becomes a dispatch on the site:
+  `def f(x = jg_a1) when x > 0, do: (case Juggernaut.Peer.Switch.site(5, 2) do 0 -> (x); 1 -> __jg_5_f__(jg_a1); 2 -> __jg_6_f__(jg_a1) end)`.
+  Arguments no clause matches reach a catch-all clause after the last one (left out
+  when the last clause matches anything) that dispatches the same way and at switch 0
+  raises `:erlang.error(:function_clause, args)`, which Elixir reports as the
+  function's own `FunctionClauseError`. A body with `rescue`/`catch`/`else`/`after`
+  keeps them in a `try` inside the `0` branch, so a copy never runs inside the
+  original's `try`. E3 review: the first design moved the clauses into a private
+  `__jg_0_f__` behind a dispatcher, so at switch 0 `__ENV__.function`, stack frames,
+  `FunctionClauseError` and Logger's `:mfa` named `__jg_0_f__`, and a test checking
+  any of them failed only in the sandbox. Each lifted mutant gets a copy of every
+  clause with only that mutant applied, renamed `__jg_<switch>_f__` and written after
+  the last clause; a module attribute a copy reads is snapshotted on its clause's line
+  (`@jg_<site>_<clause>_<name> @name;`), so the copy sees the value its clause sees even
+  when the attribute is set again between clauses (E3 review). E3 decision: one copy
+  per mutant instead of guarded clauses in one helper, because a guard cannot read the
   switch and a copy needs no guard rewriting; the cost is code size (one function copy
-  per lifted mutant). Exports never change, only private functions are added. Default
-  arguments move to the dispatcher (the helpers always get every argument); inline sites
-  inside a default are rendered into the dispatcher's copy too; a lift-only mutant
+  per lifted mutant). Known limit: while a lifted mutant is on, its code runs under the
+  copy's name, so a test checking the function's own name kills it. Exports never
+  change, only private functions are added. Copies always get every argument; default
+  arguments written on a clause with a body move to a header before the first clause
+  (inline sites inside a default are rendered into the header); a lift-only mutant
   inside a default would never be reached and is left out as a compile error with that
-  reason. A function named by an operator or `unquote` is not lifted (its lift-only
+  reason. A clause whose last argument is a keyword list without brackets cannot bind
+  it, so its function is not lifted. A function named by an operator or `unquote` is not lifted (its lift-only
   mutants are compile errors with the reason).
 - Macros: a mutant in a `defmacro`/`defmacrop` body runs at compile time and no run-time
   switch can reach it; it is a compile error with that reason (E3 decision; Mutare
