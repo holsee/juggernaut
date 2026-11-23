@@ -114,6 +114,11 @@ calls `B.helper/0` (a runtime dependency); `E` builds `%S{}` (an export dependen
   An undefined variable came back as its own error diagnostic plus a summary
   ("cannot compile module ... (errors have been logged)") with position 0; a syntax
   error came back as one diagnostic whose message holds the whole report.
+- [M] **Dependencies write into their own directory.** Compiling phoenix runs its
+  `compile` alias, which `File.cp!`s templates into `deps/phoenix/priv/templates`; with
+  the project's `deps/` mounted read-only that failed ("read-only file system", E3
+  review). So `MIX_DEPS_PATH` must point at a writable directory the project does not
+  own: the sandbox mirrors `deps/` into `_build/juggernaut/sandbox_deps`.
 - [M] A second `compile` with nothing stale returned `:ok` (not always `:noop`) while
   re-printing earlier warnings; "Compiling N files" in the output is what shows work.
 - [M] **Code path pruning.** A path added with `Code.append_path/1` or `elixir -pa`

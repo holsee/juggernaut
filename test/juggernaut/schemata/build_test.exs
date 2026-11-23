@@ -8,6 +8,7 @@ defmodule Juggernaut.Schemata.BuildTest do
   # One sandbox directory is shared by the tests of this module.
   use ExUnit.Case, async: false
 
+  alias Juggernaut.Sandbox
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
 
@@ -49,7 +50,7 @@ defmodule Juggernaut.Schemata.BuildTest do
     System.cmd("mix", ["test"],
       cd: sandbox,
       stderr_to_stdout: true,
-      env: [{"MIX_ENV", "test"}, {"MIX_DEPS_PATH", Mix.Project.deps_path()}]
+      env: [{"MIX_ENV", "test"}, {"MIX_DEPS_PATH", Sandbox.deps_dir(sandbox)}]
     )
   end
 
@@ -72,6 +73,23 @@ defmodule Juggernaut.Schemata.BuildTest do
     assert {output, 0} = sandbox_test(sandbox)
     assert output =~ "5 passed"
     assert snapshot(root) == before
+    # The compile read the dependencies from the mirror next to the sandbox.
+    assert File.regular?(Path.join(Sandbox.deps_dir(sandbox), "jason/mix.exs"))
+  end
+
+  test "a changed macro recompiles the modules that use it at compile time",
+       %{root: root, opts: opts} do
+    inputs = SchemataHelpers.inputs(root, @files, @config)
+    assert {:ok, _first} = Schemata.build(root, inputs, opts)
+
+    path = Path.join(root, "lib/plain_lib/query.ex")
+    File.write!(path, String.replace(File.read!(path), "unquote(value)}", "unquote(value), :v2}"))
+    inputs = SchemataHelpers.inputs(root, @files, @config)
+
+    assert {:ok, edited} = Schemata.build(root, inputs, opts)
+    assert edited.written == ["lib/plain_lib/query.ex"]
+    assert [%{status: :ok, output: output}] = edited.compiles
+    assert output =~ "Compiling 2 files (.ex)"
   end
 
   test "a poisoned mutant becomes a compile error and the rest still compile",

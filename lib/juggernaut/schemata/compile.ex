@@ -4,11 +4,12 @@ defmodule Juggernaut.Schemata.Compile do
   diagnostics as data (`DESIGN.md` §10.3, `docs/dependencies/mix-compile.md`).
 
   The subprocess is `elixir -e <script>` with the sandbox as its working directory,
-  `MIX_ENV=test` and `MIX_DEPS_PATH` set to the project's `deps/`. The script turns
-  type inference off (`infer_signatures: false`, when `Code.compiler_options/0` has the
-  option), loads the sandbox's `mix.exs`, runs `loadpaths`, loads `Juggernaut.Peer.Switch`
-  from Juggernaut's own beam when the project does not provide it (code run at compile
-  time can reach a metamutant), and runs
+  `MIX_ENV=test` and `MIX_DEPS_PATH` set to the sandbox's dependency mirror
+  (`Juggernaut.Sandbox.deps_dir/1`). The script turns type inference off
+  (`infer_signatures: false`, when `Code.compiler_options/0` has the option), loads the
+  sandbox's `mix.exs`, runs `loadpaths`, loads `Juggernaut.Peer.Switch` from Juggernaut's
+  own beam when the project does not provide it (code run at compile time can reach a
+  metamutant), and runs
   `Mix.Task.run("compile", ["--no-verification", "--return-errors"])`, then writes
   `{status, diagnostics}` as an external term to a file. A compile that raises with
   `--no-verification` is run once more without it, and the result says so. A
@@ -20,6 +21,7 @@ defmodule Juggernaut.Schemata.Compile do
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.Sandbox
 
   @script """
   out = System.fetch_env!("JUGGERNAUT_COMPILE_OUT")
@@ -71,10 +73,10 @@ defmodule Juggernaut.Schemata.Compile do
   @type cmd :: (String.t(), [String.t()], keyword() -> {Collectable.t(), non_neg_integer()})
 
   @doc """
-  Compiles `sandbox`. Options: `:deps_path` (default `<sandbox>/deps`), `:preload` (beam
-  paths without `.beam` loaded into the compiling VM unless their module already loads;
-  default `Juggernaut.Peer.Switch`'s), `:cmd` (a `System.cmd/3`-shaped function, for
-  tests).
+  Compiles `sandbox`. Options: `:deps_path` (default
+  `Juggernaut.Sandbox.deps_dir(sandbox)`), `:preload` (beam paths without `.beam` loaded
+  into the compiling VM unless their module already loads; default
+  `Juggernaut.Peer.Switch`'s), `:cmd` (a `System.cmd/3`-shaped function, for tests).
   """
   @spec run(Path.t(), keyword()) :: {:ok, result()} | {:error, Error.t()}
   def run(sandbox, opts \\ []) do
@@ -130,7 +132,7 @@ defmodule Juggernaut.Schemata.Compile do
   defp env(sandbox, out, args, opts) do
     [
       {"MIX_ENV", "test"},
-      {"MIX_DEPS_PATH", Keyword.get(opts, :deps_path, Path.join(sandbox, "deps"))},
+      {"MIX_DEPS_PATH", Keyword.get_lazy(opts, :deps_path, fn -> Sandbox.deps_dir(sandbox) end)},
       {"MIX_BUILD_PATH", nil},
       {"MIX_BUILD_ROOT", nil},
       {"MIX_EXS", nil},

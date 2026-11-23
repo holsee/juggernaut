@@ -19,8 +19,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   incrementally: only files whose content changed are written, so Mix recompiles only
   them; a sandbox file a test or a mutant changed is restored, and any sandbox file with
   no input in the project is deleted, even after the manifest is lost; relative path
-  dependencies in `mix.exs` are made absolute; and nothing is ever written to the
-  working tree.
+  dependencies in `mix.exs` are made absolute; dependencies are mirrored next to the
+  sandbox (`_build/juggernaut/sandbox_deps`) and compiled from there, so the project's
+  `deps/` is only read and may be read-only or shared; and nothing is ever written to
+  the working tree.
 - Metamutant schemata (`Juggernaut.Schemata`): every mutant of a file is compiled
   once, into one metamutant, and turned on at run time by its switch
   (`Juggernaut.Peer.Switch`, one `:persistent_term` integer: `0` runs the code as

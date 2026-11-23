@@ -9,8 +9,11 @@ defmodule Juggernaut.Sandbox do
   run time come along (notbot's `personas/`), plus everything under `lib`, `test`,
   `config`, `priv` and the configured `paths`, ignored files included, and `mix.exs`,
   `mix.lock` and `.formatter.exs`. Without git only the latter are mirrored.
-  Dependencies are not copied: the compile reads them from the project's `deps/`
-  through `MIX_DEPS_PATH`. Mutants never touch the working tree.
+  Dependencies are mirrored too, into `deps_dir/1` next to the sandbox (`sync_deps/2`),
+  and the compile reads them from there through `MIX_DEPS_PATH`: compiling a dependency
+  can write into its own directory (phoenix copies templates into `priv/`), so the
+  project's `deps/` is only ever read and may be read-only or shared. Mutants never
+  touch the working tree.
   """
 
   alias Juggernaut.Plan.Git
@@ -25,6 +28,27 @@ defmodule Juggernaut.Sandbox do
   @doc "The sandbox directory of the project at `root`."
   @spec dir(Path.t()) :: Path.t()
   def dir(root), do: root |> Store.root() |> Layout.sandbox_dir()
+
+  @doc "The dependency mirror of `sandbox`: `<sandbox>_deps`."
+  @spec deps_dir(Path.t()) :: Path.t()
+  def deps_dir(sandbox), do: Path.expand(sandbox) <> "_deps"
+
+  @doc """
+  Mirrors the project's dependencies (`deps`, a `deps/` directory) into `deps_dir(sandbox)`,
+  incrementally, as `Juggernaut.Sandbox.Sync` does. Everything a dependency holds is
+  mirrored (`.git`, `.hex`, `priv`) except `_build` directories, and files a dependency
+  writes into its own directory while it compiles are left in place.
+  """
+  @spec sync_deps(Path.t(), Path.t()) :: {:ok, Sync.report()} | {:error, Juggernaut.Error.t()}
+  def sync_deps(deps, sandbox) do
+    names =
+      case File.ls(deps) do
+        {:ok, names} -> Enum.filter(names, &File.dir?(Path.join(deps, &1)))
+        {:error, _reason} -> []
+      end
+
+    Sync.run(deps, deps_dir(sandbox), dirs: Enum.sort(names), skip: ["_build"], prune: false)
+  end
 
   @doc "The directories mirrored whole for a project whose configured source `paths` are given."
   @spec dirs([String.t()]) :: [String.t()]

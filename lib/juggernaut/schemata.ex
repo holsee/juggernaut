@@ -52,13 +52,20 @@ defmodule Juggernaut.Schemata do
   @doc """
   Builds and compiles the metamutants of `inputs` in the sandbox of the project at
   `root`. Options: `:sandbox`, `:paths` (as `Juggernaut.Sandbox.sync/2`), `:deps_path`
-  (default `<root>/deps`), `:rounds` (poison rounds per file, default 5) and `:compile`
+  (the project's dependencies, default `<root>/deps`, mirrored once per build into
+  `Juggernaut.Sandbox.deps_dir/1`, which the compile uses, so the project's own are only
+  read), `:rounds` (poison rounds per file, default 5) and `:compile`
   (a `Compile.run/2`-shaped function, for tests).
   """
   @spec build(Path.t(), [input()], keyword()) :: {:ok, result()} | {:error, Error.t()}
   def build(root, inputs, opts \\ []) do
-    opts = Keyword.put_new(opts, :deps_path, Path.join(Path.expand(root), "deps"))
-    loop(units(inputs), root, opts, %{compiles: [], written: []})
+    deps = Keyword.get_lazy(opts, :deps_path, fn -> Path.join(Path.expand(root), "deps") end)
+    sandbox = Keyword.get(opts, :sandbox, Sandbox.dir(root))
+
+    with {:ok, _report} <- Sandbox.sync_deps(deps, sandbox) do
+      opts = Keyword.put(opts, :deps_path, Sandbox.deps_dir(sandbox))
+      loop(units(inputs), root, opts, %{compiles: [], written: []})
+    end
   end
 
   defp loop(units, root, opts, log) do

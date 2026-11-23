@@ -461,6 +461,8 @@ _build/juggernaut/
   lock                        checkout lock (§7.1)
   sandbox/                    persistent mirror, compiled in place (§10.2)
   sandbox.json                per-file {hash, override, size, mtime, target} of synced files (§10.2)
+  sandbox_deps/               mirror of the project's deps/, MIX_DEPS_PATH of the compile (§10.2)
+  sandbox_deps.json           its manifest (§10.2)
   schemata/<Module>.etf       switch ↔ key map and span map (poison map); written from S1 (§10.4)
   coverage/index.etf          coverage index (§10.5)
   cache/results.json          per-mutant result cache (§7.3)
@@ -735,9 +737,15 @@ events (§15).
 - The sandbox may not be the project root, above it, or inside a mirrored directory
   (usage error); every write is under it. The fixture tests snapshot the project tree
   before and after a build, and the notbot verification mounted notbot read-only.
-- Deps: `MIX_DEPS_PATH` points at the project's `deps/` (read-only use); the sandbox
-  has its own `_build/test`, so deps compile once into it and again only when
-  `mix.lock` changes.
+- Deps: mirrored once per build into `<sandbox>_deps` (`_build/juggernaut/sandbox_deps`,
+  `Sandbox.sync_deps/2`: everything but `_build`, so `.git`, `.hex` and `priv` come
+  along; files a dependency writes into its own directory while it compiles are left in
+  place), and `MIX_DEPS_PATH` points at the mirror; the sandbox has its own
+  `_build/test`, so deps compile once into it and again only when `mix.lock` changes.
+  E3 review: the first design pointed `MIX_DEPS_PATH` at the project's `deps/`, but
+  compiling a dependency can write into its directory (phoenix's compile alias copies
+  templates into `deps/phoenix/priv`), which failed on a read-only `deps/` and wrote
+  into the project. The project's `deps/` is now only read.
 - Mutants never touch the working tree; workers run with cwd = sandbox. Paths in stack
   traces under `sandbox/` map back to the project for test files (verbatim copies); lib
   locations always come from the mutator, never from compiled code.

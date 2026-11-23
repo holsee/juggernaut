@@ -194,6 +194,34 @@ defmodule Juggernaut.SandboxTest do
     assert {:ok, %{type: :regular}} = File.lstat(Path.join(sandbox, "lib/linked.ex"))
   end
 
+  test "dependencies are mirrored next to the sandbox; the project's are only read",
+       %{root: root, sandbox: sandbox} do
+    deps = Path.join(root, "deps")
+    write(deps, "a/mix.exs", "# a\n")
+    write(deps, "a/.hex", "hex metadata")
+    write(deps, "a/.git/HEAD", "ref: main\n")
+    write(deps, "a/_build/junk", "junk")
+    write(deps, "b/lib/b.ex", "# b\n")
+    write(deps, "loose.txt", "not a dependency")
+    before = tree(deps)
+
+    mirror = Sandbox.deps_dir(sandbox)
+    assert mirror == Path.expand(sandbox) <> "_deps"
+    assert {:ok, report} = Sandbox.sync_deps(deps, sandbox)
+    assert report.written == ~w(a/.git/HEAD a/.hex a/mix.exs b/lib/b.ex)
+    assert tree(mirror) == Map.drop(before, ["a/_build/junk", "loose.txt"])
+
+    # A dependency's compile output in its own directory stays; a removed file goes.
+    write(mirror, "a/priv/templates/copied.eex", "copied while compiling")
+    File.rm!(Path.join(deps, "b/lib/b.ex"))
+    assert {:ok, %{deleted: ["b/lib/b.ex"], written: []}} = Sandbox.sync_deps(deps, sandbox)
+    assert File.exists?(Path.join(mirror, "a/priv/templates/copied.eex"))
+    assert tree(deps) == Map.delete(before, "b/lib/b.ex")
+
+    assert {:ok, %{written: [], deleted: []}} =
+             Sandbox.sync_deps(Path.join(root, "no_deps"), Path.join(root, "../other"))
+  end
+
   test "dir/1, dirs/1 and files/0 name the default mirror" do
     assert Sandbox.dir("/p") == "/p/_build/juggernaut/sandbox"
     assert Sandbox.dirs(["lib", "gates"]) == ~w(lib test config priv gates)
