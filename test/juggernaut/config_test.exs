@@ -129,6 +129,14 @@ defmodule Juggernaut.ConfigTest do
       assert message =~ "boom"
     end
 
+    test "a throw or an exit while evaluating", %{tmp_dir: dir} do
+      assert error_message(dir, "throw(:oops)") ==
+               ".juggernaut.exs: could not evaluate: throw :oops"
+
+      assert error_message(dir, "exit(:boom)") ==
+               ".juggernaut.exs: could not evaluate: exit :boom"
+    end
+
     test "a path that does not exist", %{tmp_dir: dir} do
       assert error_message(dir, ~s([paths: ["lib", "src"]])) ==
                ~s(.juggernaut.exs: :paths entry "src" does not exist)

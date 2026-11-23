@@ -277,8 +277,8 @@ sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
 `JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
 mutants run, not how one is judged, so it never invalidates cached results.
 
-Loading (E1): a file that does not evaluate (syntax error, raise) is also a config error;
-a `paths` entry that is not a directory is `:paths entry "src" does not exist`.
+Loading (E1): a file that does not evaluate (syntax error, raise, throw, exit) is also a
+config error; a `paths` entry that is not a directory is `:paths entry "src" does not exist`.
 `operators` names are checked against `Juggernaut.Operators.Catalog`. Nested groups are
 returned in schema order (`thresholds: [core:, changed:, per:]`, `timeout:
 [multiplier:, min_ms:]`). `Config.refused_env/2` and `check_env/2` apply `refuse_env`;

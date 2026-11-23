@@ -4,7 +4,8 @@ defmodule Juggernaut.Config.Loader do
 
   Checked in this order, each failure a config error naming the file:
 
-    1. the file evaluates (syntax errors and raises are reported, never crash the task);
+    1. the file evaluates (syntax errors, raises, throws and exits are reported, never
+       crash the task);
     2. the result is a keyword list;
     3. no key is given twice, at the top level or inside a nested group (checked before
        NimbleOptions, whose message for that case is `unknown options`);
@@ -48,6 +49,8 @@ defmodule Juggernaut.Config.Loader do
     {:ok, term}
   rescue
     exception -> {:error, error("could not evaluate: " <> Exception.message(exception))}
+  catch
+    kind, value -> {:error, error("could not evaluate: #{kind} #{inspect(value)}")}
   end
 
   @doc "Checks an evaluated config term and validates it against the schema."
