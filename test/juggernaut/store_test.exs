@@ -10,6 +10,11 @@ defmodule Juggernaut.StoreTest do
 
   @moduletag :tmp_dir
 
+  defp prepare(%{tmp_dir: dir}) do
+    {:ok, :created} = Layout.ensure(dir)
+    :ok
+  end
+
   test "root/1 is _build/juggernaut under the project" do
     assert Store.root("/p") == "/p/_build/juggernaut"
   end
@@ -108,7 +113,57 @@ defmodule Juggernaut.StoreTest do
     end
   end
 
+  describe "Layout.check/1 and the writers" do
+    test "a prepared store passes; a missing, empty, foreign or old one is refused", %{
+      tmp_dir: dir
+    } do
+      store = Path.join(dir, "store")
+      assert {:error, %Error{type: :infrastructure} = missing} = Layout.check(store)
+      assert missing.message =~ "#{store} is not a store of layout 1 (it is missing or empty)"
+      assert missing.details == %{path: store}
+
+      {:ok, :created} = Layout.ensure(store)
+      assert Layout.check(store) == :ok
+
+      File.write!(Layout.layout_file(store), "0\n")
+      assert {:error, old} = Layout.check(store)
+      assert old.message =~ ~s{(it has layout "0")}
+
+      File.rm!(Layout.layout_file(store))
+      File.write!(Path.join(store, "lock"), "")
+      assert {:error, foreign} = Layout.check(store)
+      assert foreign.message =~ "(it has no LAYOUT file)"
+    end
+
+    test "each writer refuses an unprepared store, so ensure/1 never moves fresh data aside",
+         %{tmp_dir: dir} do
+      run = Fixtures.run()
+
+      for write <- [&Runs.write(&1, run), &History.append(&1, run)] do
+        root = Path.join(dir, "store-#{System.unique_integer([:positive])}")
+        File.mkdir_p!(root)
+        assert {:error, %Error{type: :infrastructure} = error} = write.(root)
+        assert error.message =~ "Juggernaut.Store.Layout.ensure/1 prepares it"
+        assert File.ls!(root) == []
+      end
+    end
+
+    test "writes after ensure/1 stay in the store a later ensure/1 finds current", %{
+      tmp_dir: dir
+    } do
+      {:ok, :created} = Layout.ensure(dir)
+      :ok = History.append(dir, Fixtures.run())
+      :ok = Runs.write(dir, Fixtures.run())
+
+      assert Layout.ensure(dir) == {:ok, :current}
+      assert %{records: [_]} = History.read(dir)
+      assert Runs.list(dir) == [Fixtures.run().id]
+    end
+  end
+
   describe "Runs" do
+    setup :prepare
+
     test "a run round trips through the store, mutants and results included", %{tmp_dir: dir} do
       run = Fixtures.run()
       assert Runs.write(dir, run) == :ok
@@ -217,6 +272,8 @@ defmodule Juggernaut.StoreTest do
   end
 
   describe "History" do
+    setup :prepare
+
     test "record/1 has every documented field", %{tmp_dir: _dir} do
       record = History.record(Fixtures.run())
 

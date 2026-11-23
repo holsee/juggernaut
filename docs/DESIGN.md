@@ -1023,12 +1023,18 @@ Frozen in E1 (each module's `@type t` is the reference). Notes for builders:
 All functions take the store root, `Juggernaut.Store.root(project_root)`
 (`<project>/_build/juggernaut`). Errors are `Juggernaut.Error`s.
 
+`Layout.ensure/1` runs first, once per run (or server), before anything touches the store.
+The writers (`Lock.acquire/3`, `History.append/2`, `Runs.write/2`) return an
+infrastructure error for a root without the current `LAYOUT` (`Layout.check/1`), since a
+later `ensure/1` would move such a store aside with whatever was just written into it.
+
 | Function | Returns |
 | --- | --- |
 | `Store.root(project_root \\ File.cwd!())` | the store root |
 | `Store.write_atomic(path, iodata)` | `:ok \| {:error, posix}`; temp file, then rename |
 | `Store.read_json(path)` | `{:ok, term} \| {:error, message}`; string keys |
 | `Store.Layout.ensure(root)` | `{:ok, :created \| :current \| {:moved, old_path}} \| {:error, infrastructure}` (a store moved aside in the same second as an earlier one gets `-2`, ...); and one path function per entry of §7 (`run_file/2`, `history_file/1`, `report_file/1`, ...) |
+| `Store.Layout.check(root)` | `:ok \| {:error, infrastructure}`; whether `root` has the current `LAYOUT` |
 | `Store.Runs.write(root, run)` | `:ok \| {:error, infrastructure}`; `mutants.ndjson`, then `run.json` (the commit marker), each atomic |
 | `Store.Runs.list(root)` | run ids, newest first |
 | `Store.Runs.resolve(root, ref)` | `{:ok, run_id} \| {:error, usage}`; `ref` is `{:latest, n}`, `{:id, id}` or an id |

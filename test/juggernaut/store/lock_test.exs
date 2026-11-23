@@ -7,6 +7,11 @@ defmodule Juggernaut.Store.LockTest do
 
   @moduletag :tmp_dir
 
+  setup %{tmp_dir: dir} do
+    {:ok, :created} = Layout.ensure(dir)
+    :ok
+  end
+
   defp opts(extra),
     do: Keyword.merge([os_pid: "100", host: "box", alive?: fn _ -> true end], extra)
 
@@ -79,7 +84,7 @@ defmodule Juggernaut.Store.LockTest do
 
   test "the lock is never visible without its holder record", %{tmp_dir: dir} do
     {:ok, _} = Lock.acquire(dir, "run-1", opts([]))
-    assert File.ls!(dir) == ["lock"]
+    assert File.ls!(dir) |> Enum.sort() == ["LAYOUT", "lock"]
     assert %{"run_id" => "run-1"} = dir |> Layout.lock_file() |> File.read!() |> Jason.decode!()
   end
 
@@ -97,7 +102,7 @@ defmodule Juggernaut.Store.LockTest do
     assert Enum.count(results, &match?({:error, %Error{type: :infrastructure}}, &1)) == 19
     holder = dir |> Layout.lock_file() |> File.read!() |> Jason.decode!()
     assert holder["run_id"] == winner.run_id
-    assert File.ls!(dir) == ["lock"]
+    assert File.ls!(dir) |> Enum.sort() == ["LAYOUT", "lock"]
   end
 
   test "concurrent acquirers of a stale lock: exactly one replaces it", %{tmp_dir: dir} do
@@ -117,7 +122,7 @@ defmodule Juggernaut.Store.LockTest do
     assert winner.replaced["run_id"] == "dead"
     holder = dir |> Layout.lock_file() |> File.read!() |> Jason.decode!()
     assert holder["run_id"] == winner.run_id
-    assert File.ls!(dir) == ["lock"]
+    assert File.ls!(dir) |> Enum.sort() == ["LAYOUT", "lock"]
   end
 
   test "a stale lock replaced by another run meanwhile is put back and held", %{
@@ -142,7 +147,7 @@ defmodule Juggernaut.Store.LockTest do
 
     assert error.details.holder["run_id"] == "rival"
     assert (path |> File.read!() |> Jason.decode!())["run_id"] == "rival"
-    assert File.ls!(dir) == ["lock"]
+    assert File.ls!(dir) |> Enum.sort() == ["LAYOUT", "lock"]
   end
 
   test "a stale lock another acquirer is replacing right now is contended", %{tmp_dir: dir} do
@@ -169,7 +174,7 @@ defmodule Juggernaut.Store.LockTest do
              Lock.acquire(dir, "run-3", opts(os_pid: "3", alive?: &(&1 != "1"), now: later))
 
     assert lock.replaced["run_id"] == "dead"
-    assert File.ls!(dir) == ["lock"]
+    assert File.ls!(dir) |> Enum.sort() == ["LAYOUT", "lock"]
   end
 
   test "a stale lock released meanwhile is taken without reporting a holder", %{tmp_dir: dir} do
@@ -230,11 +235,12 @@ defmodule Juggernaut.Store.LockTest do
     assert (dir |> Layout.lock_file() |> File.read!() |> Jason.decode!())["run_id"] == "run-2"
   end
 
-  test "a lock path that cannot be created is an infrastructure error", %{tmp_dir: dir} do
-    File.write!(Path.join(dir, "afile"), "")
-    root = Path.join([dir, "afile", "store"])
+  test "a store that Layout.ensure/1 has not prepared is refused, untouched", %{tmp_dir: dir} do
+    root = Path.join(dir, "unprepared")
+    File.mkdir_p!(root)
     assert {:error, %Error{type: :infrastructure} = error} = Lock.acquire(root, "run-1", opts([]))
-    assert error.message =~ "cannot create"
+    assert error.message =~ "is not a store of layout 1"
+    assert File.ls!(root) == []
   end
 
   test "os_pid_alive?/1 knows this VM's OS process" do

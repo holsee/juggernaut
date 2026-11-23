@@ -22,16 +22,20 @@ defmodule Juggernaut.Store.Runs do
 
   @type ref :: {:latest, non_neg_integer()} | {:id, String.t()} | String.t()
 
-  @doc "Writes a run's files under `root`."
+  @doc "Writes a run's files under `root`, which must be a prepared store (`Layout.check/1`)."
   @spec write(Path.t(), Run.t()) :: :ok | {:error, Error.t()}
   def write(root, %Run{id: id} = run) do
     run_json = Jason.encode_to_iodata!(Codec.encode(run), pretty: true)
     lines = Enum.map(run.mutants, &[mutant_line(&1, run.results), ?\n])
 
-    with :ok <- Store.write_atomic(Layout.mutants_file(root, id), lines),
+    with :ok <- Layout.check(root),
+         :ok <- Store.write_atomic(Layout.mutants_file(root, id), lines),
          :ok <- Store.write_atomic(Layout.run_file(root, id), run_json) do
       :ok
     else
+      {:error, %Error{}} = error ->
+        error
+
       {:error, reason} ->
         {:error, Error.infrastructure("cannot write run #{id}: #{:file.format_error(reason)}")}
     end

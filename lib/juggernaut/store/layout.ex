@@ -7,6 +7,11 @@ defmodule Juggernaut.Store.Layout do
   `juggernaut-old-<UTC timestamp>` and a fresh one is started; old data is never read
   with the wrong layout and never deleted. A store moved aside within the same second as an
   earlier one gets a numbered name (`-2`, ...). Failures are infrastructure errors (exit 3).
+
+  `ensure/2` comes first: a run calls it once, before anything else touches the store. The
+  writers (`Store.Lock.acquire/3`, `Store.History.append/2`, `Store.Runs.write/2`) call
+  `check/1` and refuse a root without the current `LAYOUT`, because a later `ensure/2`
+  would move such a store, and everything just written into it, aside.
   """
 
   alias Juggernaut.Error
@@ -36,6 +41,30 @@ defmodule Juggernaut.Store.Layout do
       _other -> move_aside(root, now)
     end
   end
+
+  @doc """
+  `:ok` when `root` is a store of the current layout (`ensure/2` has run); otherwise an
+  infrastructure error. The store writers check this before writing.
+  """
+  @spec check(Path.t()) :: :ok | {:error, Error.t()}
+  def check(root) do
+    case current_version(root) do
+      @version ->
+        :ok
+
+      found ->
+        {:error,
+         Error.infrastructure(
+           "#{root} is not a store of layout #{@version} (#{describe(found)}); " <>
+             "Juggernaut.Store.Layout.ensure/1 prepares it",
+           %{path: root}
+         )}
+    end
+  end
+
+  defp describe(:absent), do: "it is missing or empty"
+  defp describe(:unknown), do: "it has no LAYOUT file"
+  defp describe(version), do: "it has layout #{inspect(version)}"
 
   defp infrastructure({:ok, _} = ok, _root), do: ok
 

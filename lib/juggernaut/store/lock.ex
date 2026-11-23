@@ -50,6 +50,7 @@ defmodule Juggernaut.Store.Lock do
 
   Returns the lock; `replaced` holds the stale holder that was replaced (or
   `%{"unreadable" => true}` for an unreadable lock file), so the caller can warn about it.
+  `root` must be a prepared store (`Layout.check/1`).
   """
   @spec acquire(Path.t(), String.t(), keyword()) :: {:ok, t()} | {:error, Error.t()}
   def acquire(root, run_id, opts \\ []) do
@@ -57,22 +58,13 @@ defmodule Juggernaut.Store.Lock do
     me = identity(opts)
     tmp = "#{path}.new-#{System.unique_integer([:positive])}"
 
-    with :ok <- ensure_dir(path),
+    with :ok <- Layout.check(root),
          :ok <- write_record(tmp, run_id, me, opts) do
       try do
         claim(%{path: path, tmp: tmp, run_id: run_id, me: me, opts: opts}, nil, @attempts)
       after
         File.rm(tmp)
       end
-    end
-  end
-
-  defp ensure_dir(path) do
-    dir = Path.dirname(path)
-
-    case File.mkdir_p(dir) do
-      :ok -> :ok
-      {:error, reason} -> {:error, infrastructure("cannot create #{dir}", reason)}
     end
   end
 

@@ -88,6 +88,7 @@ defmodule Juggernaut.Store.CodecTest do
 
     @tag :tmp_dir
     test "and a run.json holding one is a usage error from Runs.load/2", %{run: run, tmp_dir: dir} do
+      {:ok, :created} = Layout.ensure(dir)
       :ok = Runs.write(dir, Fixtures.run())
       path = Layout.run_file(dir, run["id"])
       File.write!(path, Jason.encode!(Map.put(run, "scope", "oops")))
