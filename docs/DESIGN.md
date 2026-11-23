@@ -58,8 +58,16 @@ All tasks share these rules:
 
 - Options are parsed with `OptionParser` in `strict` mode, then validated with
   NimbleOptions. An unknown or invalid flag is a usage error: message on stderr, exit 2.
+  Each task declares its flags once (`Juggernaut.CLI.Task.cli/0`, a
+  `Juggernaut.CLI.Options` spec); the same spec renders the `## Options` section of the
+  task's moduledoc, which `--help` (or `-h`) prints, exit 0.
 - `--format` (where offered) defaults to `human`, or to `JUGGERNAUT_FORMAT` when set.
   Machine formats write only their document to stdout; everything else goes to stderr.
+  A `JUGGERNAUT_FORMAT` naming a known format that a task does not offer (for example
+  `agent` for `history`) is ignored by that task, so one setting serves every task; an
+  unknown value is a usage error naming the variable.
+- Errors print `error: <message>` on stderr, or, when the requested format is `agent` or
+  `json`, the error document of §5.2 on stdout.
 - `--run RUN` accepts a run id, `latest` (default) or `latest~N`.
 - Mutant id arguments accept a full short id, its hash part alone, or any unique hex prefix
   of 4 or more characters (§6). Ambiguous or unknown: exit 2, listing candidates.
@@ -265,7 +273,16 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
 
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
-sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`.
+sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
+`JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
+mutants run, not how one is judged, so it never invalidates cached results.
+
+Loading (E1): a file that does not evaluate (syntax error, raise) is also a config error;
+a `paths` entry that is not a directory is `:paths entry "src" does not exist`.
+`operators` names are checked against `Juggernaut.Operators.Catalog`. Nested groups are
+returned in schema order (`thresholds: [core:, changed:, per:]`, `timeout:
+[multiplier:, min_ms:]`). `Config.refused_env/2` and `check_env/2` apply `refuse_env`;
+`Config.workers/2` resolves `:auto`.
 
 Example error: `.juggernaut.exs: invalid value for :core option: expected one of 0..100,
 got: 200 (in options [:thresholds])` then exit 2.
@@ -426,8 +443,10 @@ before it shifts `clause`, which is a cache miss, never a wrong hit.
 
 ```
 _build/juggernaut/
-  LAYOUT                      "1" (layout version; another value: move aside to LAYOUT-old-<ts>, start fresh)
-  lock                        checkout lock: {"pid","os_pid","node","run_id","started_at"}
+  LAYOUT                      "1" (layout version; another value, or content without LAYOUT:
+                              the directory is renamed to the sibling juggernaut-old-<UTC ts>
+                              and a fresh one started; nothing is deleted)
+  lock                        checkout lock (§7.1)
   sandbox/                    persistent mirror, compiled in place (§10.2)
   sandbox.json                per-file {hash, size, mtime} of synced inputs; schemata hashes
   schemata/<Module>.etf       switch ↔ key map, line ranges per switch (poison map)
@@ -458,8 +477,18 @@ Rules:
 ### 7.1 Checkout lock
 
 One mutation run per checkout. The lock is created with `File.open(path, [:write,
-:exclusive])`. A lock whose OS pid is gone is stale and replaced (with a warning). The
-server holds the lock for its lifetime; clients attach instead of locking.
+:exclusive])` and holds `{"format","run_id","pid","os_pid","host","started_at"}`. A held
+lock is exit 3 naming the holder and the lock path. A stale lock is replaced, and the
+replaced holder is returned so the caller warns about it. Stale means:
+
+- same host: the holder OS pid is gone;
+- another host: the lock file has not been modified for 5 minutes. Decision (E1): each
+  `bin/dev` run is a fresh container with its own pid namespace and host name, so a pid
+  from another container cannot be checked. A holder that runs longer than that calls
+  `Store.Lock.refresh/1` (touches the file) at least once a minute (E6 runner, S1 server);
+- the file is unreadable.
+
+The server holds the lock for its lifetime; clients attach instead of locking.
 
 ### 7.2 History record (`history/runs.ndjson`, format 1)
 
@@ -468,9 +497,13 @@ server holds the lock for its lifetime; clients attach instead of locking.
 "workers","phases":[{"name","ms"}],"counts","kill_kinds","score","verdict","exit_code",
 "reused":{"results","recorded_ms"},"recycles","selection":{"tests","file","suite","boot"}}`
 
-- `actor` = `JUGGERNAUT_ACTOR` or `null`.
+- `actor` = `JUGGERNAUT_ACTOR` (trimmed) or `null` when unset or blank.
 - `dirty_hash` = SHA-256 of `git diff HEAD` plus the contents of untracked files under
   `paths` and `test_paths`; `null` when clean.
+- `base` is the run's `scope.ref`; `scope` is the scope kind; `recycles` is a count;
+  `selection` counts results per selection reason. Summary fields (`counts`,
+  `kill_kinds`, `score`, `verdict`, `exit_code`, `reused`) are `null` for a run without a
+  summary. The record is built by `Store.History.record/1` from the `Run`.
 
 ### 7.3 Result cache (`cache/results.json`, format 1)
 
@@ -854,13 +887,15 @@ Namespaces (one module per file, no nesting):
 
 | Namespace | Responsibility | Slice |
 | --- | --- | --- |
-| `Juggernaut` | Public API: `run/1`, `check/2`, `version/0`. Returns `{:ok, Run.t()} \| {:error, Juggernaut.Error.t()}`. | E1 |
+| `Juggernaut` | Public API: `version/0` (E1); `run/1` and `check/2`, returning `{:ok, Run.t()} \| {:error, Juggernaut.Error.t()}`, arrive with the runner (before it they have nothing to do). | E1, E6 |
 | `Juggernaut.Error` | Exception struct `{type: :usage \| :config \| :infrastructure, message, details}`; maps to exit 2/2/3. | E1 |
 | `Juggernaut.Config`, `.Config.Schema`, `.Config.Loader`, `.Config.Mutare` | Load, validate, fingerprint; `.mutare.exs` import. | E1 |
-| `Juggernaut.CLI`, `.CLI.Options`, `.CLI.ExitCode` | Shared argv parsing, format selection, exit mapping (`exit({:shutdown, code})`). | E1 |
+| `Juggernaut.CLI`, `.CLI.Task` (behaviour: `cli/0`, `execute/3`), `.CLI.Options`, `.CLI.ExitCode` | Shared argv parsing, `--help`, format selection, error reporting, exit mapping (`exit({:shutdown, code})`). | E1 |
+| `Juggernaut.Install` | The installer's file edits as pure functions (config template, `.gitignore`, `AGENTS.md` section). | E1 |
+| `Juggernaut.Operators.Catalog` | The 47 family names and their categories; `operators:` and ignore filters are checked against it; E2's `Operators.Registry` registers exactly these names. | E1 |
 | `Mix.Tasks.Juggernaut*` | Thin: parse, call the API or a view, exit. No logic. | E1-V2, S1 |
-| `Juggernaut.Store`, `.Store.Layout`, `.Store.Runs`, `.Store.History`, `.Store.Lock` | Files of §7. Pure encode/decode plus a writer. | E1 |
-| `Juggernaut.Telemetry` | Event names, span helpers, the NDJSON/history handler. | E1 |
+| `Juggernaut.Store`, `.Store.Codec`, `.Store.Layout`, `.Store.Runs`, `.Store.History`, `.Store.Lock` | Files of §7 (§14.2). `Store.Writer` (the process that serialises `events.ndjson`, history and cache writes) lands with the runner. | E1, E6 |
+| `Juggernaut.Telemetry` | Event names, span and event helpers, a forwarding handler (§15). The NDJSON/history handler feeding `Store.Writer` lands with the runner. | E1, E6 |
 | `Juggernaut.Run`, `.Mutant`, `.Result`, `.TestRef`, `.Summary`, `.Phase` | Data structs (§14.1). | E1 |
 | `Juggernaut.Plan`, `.Plan.Git`, `.Plan.Hunks` | Scope resolution; git via `System.cmd` behind a behaviour for tests. | E2 |
 | `Juggernaut.Mutator`, `.Mutator.Context`, `.Mutator.Walk`, `.Operator`, `.Operators.<Family>` (47), `.Operators.Registry` | Sites and mutants. | E2 |
@@ -892,7 +927,8 @@ peer node: Juggernaut.Peer.* modules, the project's app, ExUnit server
 ```
 
 Telemetry handlers attached by Juggernaut are remote captures to `Juggernaut.Telemetry`
-functions that only send to `Store.Writer` (never write inline; deps:telemetry).
+functions that only send a message (to `Store.Writer`, or any pid through
+`attach_forwarder/2`); they never write inline (deps:telemetry).
 `:telemetry.persist/0` is never called.
 
 ### 14.1 Structs (E1; the views track codes against these)
@@ -939,16 +975,64 @@ functions that only send to `Store.Writer` (never write inline; deps:telemetry).
 }
 
 %Juggernaut.Run{
-  id: String.t(), format: 1, version: String.t(), lane: :inner | :gate | :release,
+  id: String.t(), format: 1, version: String.t(), elixir: String.t(), otp: String.t(),
+  lane: :inner | :gate | :release,
   scope: %{kind: :changed | :since | :files | :full, ref: String.t() | nil, files: [String.t()]},
   started_at: DateTime.t(), finished_at: DateTime.t() | nil, actor: String.t() | nil,
   commit: String.t() | nil, dirty?: boolean(), dirty_hash: String.t() | nil,
-  config_fingerprint: String.t(), seed: non_neg_integer(), workers: pos_integer(),
+  config_fingerprint: String.t() | nil, seed: non_neg_integer() | nil, workers: pos_integer() | nil,
   argv: [String.t()], phases: [Juggernaut.Phase.t()],
   mutants: [Juggernaut.Mutant.t()], results: %{String.t() => Juggernaut.Result.t()},
-  summary: Juggernaut.Summary.t() | nil, recycles: [%{worker: term(), reason: String.t()}]
+  summary: Juggernaut.Summary.t() | nil, recycles: [%{worker: non_neg_integer() | :boot, reason: String.t()}]
 }
 ```
+
+Frozen in E1 (each module's `@type t` is the reference). Notes for builders:
+
+- `Run.new/1` takes `:lane` and `:scope` (required) and any other field; it sets `id`,
+  `started_at` (UTC, millisecond precision), `actor` (from `JUGGERNAUT_ACTOR` in `:env`),
+  `version`, `elixir` and `otp`. `elixir` and `otp` were added in E1 because the history
+  record (§7.2) needs the versions the run used, not the reader's. `config_fingerprint`,
+  `seed` and `workers` are `nil` until the run knows them.
+- `Phase.name` is one of `Phase.names/0` (the §15 phase list). `Mutant.positions/0`,
+  `Result.statuses/0`, `kill_kinds/0`, `selections/0`, `controls/0`, `Summary.verdicts/0`,
+  `rules/0`, `count_keys/0`, `Run.lanes/0` and `scope_kinds/0` list the enumerations.
+- `Summary.counts` keys are `Summary.count_keys/0` (statuses plus `:mutants`, `:timeout`,
+  `:reused`). `Summary.new_ignores` and `triage_claims` hold string-keyed maps, exactly
+  as the agent JSON shows them (§5.2).
+- `Result.scored?/1` is true for `killed`, `survived`, `no_coverage`.
+- `test/support/fixtures.ex`: `Juggernaut.Fixtures.run/1` returns a finished gate run (6
+  mutants: killed by assertion on core, killed by timeout and reused, survived with a
+  nearest miss, no coverage, ignored, pending; 7 phases; 2 recycles; a summary with
+  failures and a new ignore). Any `Run` field can be overridden. `test_ref/3` builds a
+  `TestRef`.
+
+### 14.2 Store API (E1; frozen for the views)
+
+All functions take the store root, `Juggernaut.Store.root(project_root)`
+(`<project>/_build/juggernaut`). Errors are `Juggernaut.Error`s.
+
+| Function | Returns |
+| --- | --- |
+| `Store.root(project_root \\ File.cwd!())` | the store root |
+| `Store.write_atomic(path, iodata)` | `:ok \| {:error, posix}`; temp file, then rename |
+| `Store.read_json(path)` | `{:ok, term} \| {:error, message}`; string keys |
+| `Store.Layout.ensure(root)` | `{:ok, :created \| :current \| {:moved, old_path}}`; and one path function per entry of §7 (`run_file/2`, `history_file/1`, `report_file/1`, ...) |
+| `Store.Runs.write(root, run)` | `:ok \| {:error, infrastructure}`; `run.json` and `mutants.ndjson`, each atomic |
+| `Store.Runs.list(root)` | run ids, newest first |
+| `Store.Runs.resolve(root, ref)` | `{:ok, run_id} \| {:error, usage}`; `ref` is `{:latest, n}`, `{:id, id}` or an id |
+| `Store.Runs.load(root, ref)` | `{:ok, Run.t()}` with mutants and results, or `{:error, usage}` (unknown run, other format, unreadable line named by number) |
+| `Store.History.record(run)` | the §7.2 map |
+| `Store.History.append(root, run)` | `:ok \| {:error, infrastructure}` |
+| `Store.History.read(root)` | `%{records: [map], skipped: [%{line, reason}]}`, records oldest first |
+| `Store.Lock.acquire(root, run_id, opts \\ [])` | `{:ok, lock} \| {:error, infrastructure}`; `lock.replaced` is the stale holder or `nil` |
+| `Store.Lock.refresh(lock)`, `Store.Lock.release(lock)` | `:ok` |
+| `Store.Codec.encode(struct)`, `Store.Codec.decode(kind, map)` | JSON-ready map; `{:ok, struct} \| {:error, message}` |
+
+`Store.Codec` decodes enumerations against their known lists (an unknown value fails the
+decode rather than creating an atom). Module and function names become atoms: they come
+only from our own run files. Summary count keys written by a newer version stay strings.
+The `run_ref` CLI type (`--run`) casts to the `ref` above.
 
 `Juggernaut.Store.Runs.load/1` returns a `Run` from disk; views take `Run` (and a list of
 history maps for trends). E1 ships a fixture builder `Juggernaut.Fixtures.run/1` in
@@ -965,6 +1049,14 @@ history maps for trends). E1 ships a fixture builder `Juggernaut.Fixtures.run/1`
 | `[:juggernaut, :cache, :lookup]` | `hits`, `misses`, `recorded_ms` | `run_id` |
 
 Mutant events come from the controller, never the peer (a dying peer emits nothing).
+
+Helpers (`Juggernaut.Telemetry`, E1): `span_run(meta, fun)` (`meta` needs `run_id`,
+`lane`, `scope`; `fun` returns `{result, stop_meta}`; stop metadata includes the start
+metadata), `span_phase(run_id, phase, fun)` (returns `{result, duration_ms}`, the source of
+`Phase.duration_ms`), `mutant_stop(run_id, info)` (`info.duration_ms` is converted to
+native `duration`), `worker(event, run_id, worker, reason, duration_ms)`,
+`cache_lookup(run_id, counts)`, `events/0`, and `attach_forwarder(handler_id, pid)`,
+which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
 
 ## 16. Test strategy
 
@@ -996,7 +1088,8 @@ Mutant events come from the controller, never the peer (a dying peer emits nothi
   processes; no `Process.sleep/1` (monitor or `:sys.get_state/1`).
 - Quality bar per commit: `mix precommit` (format, compile `--warnings-as-errors`, credo
   `--strict`, tests with coverage, CRAP ≤ 12, ideal 4). The compile also passes with
-  Igniter removed (release check).
+  Igniter removed, and the installer then exits 2: `bin/dev bin/check-without-igniter`
+  (release check).
 - Mutation of Juggernaut itself: core modules (`Config.Schema`, `MutantId`, `Ignore`,
   `Verdict`, `Runner.Classify`, `Cache`, `Cache.Weakening`, `Plan.Hunks`) held to 100%,
   others 80%, first under Mutare, later under Juggernaut. One mutation job at a time
