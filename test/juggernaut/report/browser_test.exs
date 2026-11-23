@@ -73,6 +73,8 @@ defmodule Juggernaut.Report.BrowserTest do
     # The run recorded the changed threshold; the core one comes from the configuration.
     assert overview =~ ~s(<div class="sub">configured now</div>)
     assert overview =~ "threshold 100 (configured now)"
+    # A history record without a value leaves a gap, and the caption says why.
+    assert overview =~ "a gap is a run that did not record the value"
 
     survivors =
       Regex.scan(~r{data-go="#inspector/([0-9a-f]+)"}, overview, capture: :all_but_first)
@@ -142,6 +144,7 @@ defmodule Juggernaut.Report.BrowserTest do
 
     perf = path |> dom("#performance") |> section("performance")
     assert perf =~ "Phase clocks over runs"
+    assert perf =~ "an empty column is a run that did not record the phase"
     assert length(Regex.scan(~r{<rect class="col}, perf)) >= 8
   end
 

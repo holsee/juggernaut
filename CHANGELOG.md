@@ -132,9 +132,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   taken from the configuration now,
   counts, survivors with the ones new since the run before first, kill kinds, new
   ignores, triage claims, and trends of score, mutants, wall time and reuse over the last
-  `--limit` history records); a code map of files and functions coloured by their share
-  of survivors, core marked; a mutant inspector (filters, the source with a marker per
-  mutant, and for the selected mutant its diff, status, kill kind, tests, killer and
+  `--limit` history records, a gap marking a run that did not record the value); a code
+  map of files and functions coloured by their share of survivors, core marked; a mutant
+  inspector (filters, the source with a marker per mutant, and for the selected mutant its diff, status, kill kind, tests, killer and
   re-check command; `#inspector/<hash>` links to one); tests that ran but never kill
   and slow killers (tests excluded or skipped in a job are not counted); and performance
   (phase clocks for the run and over the
