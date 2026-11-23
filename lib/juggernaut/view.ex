@@ -232,6 +232,11 @@ defmodule Juggernaut.View do
   def percent(nil), do: "-"
   def percent(score), do: :erlang.float_to_binary(score / 1, decimals: 1) <> "%"
 
+  @doc "The files of `run` that hold core mutants."
+  @spec core_files(Run.t()) :: MapSet.t(String.t())
+  def core_files(%Run{mutants: mutants}),
+    do: for(%Mutant{core?: true, file: file} <- mutants, into: MapSet.new(), do: file)
+
   @doc "`n` followed by the singular or plural noun."
   @spec count(non_neg_integer(), String.t(), String.t()) :: String.t()
   def count(1, singular, _plural), do: "1 " <> singular

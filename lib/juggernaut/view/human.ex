@@ -205,7 +205,7 @@ defmodule Juggernaut.View.Human do
 
   defp files(run, score) do
     files = score |> Map.get(:files, %{}) |> Enum.sort()
-    core = for %Mutant{core?: true, file: file} <- run.mutants, into: MapSet.new(), do: file
+    core = View.core_files(run)
     width = files |> Enum.map(&String.length(elem(&1, 0))) |> Enum.max(fn -> 0 end)
 
     Enum.map(files, fn {file, file_score} ->

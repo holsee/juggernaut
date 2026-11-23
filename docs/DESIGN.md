@@ -414,6 +414,14 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 - `markdown`: summary table, failures, survivors grouped by file with diff blocks, paged.
 - `github`: one `::error file=F,line=L,col=C,title=Survived mutant ID::operator: diff`
   line per survivor (core and failing files) and `::warning` for others; then the summary.
+  V1: the message is `family:variant: <diff>` followed by the tests that ran; values are
+  escaped as the Actions toolkit does (`%`, CR, LF; properties also `:` and `,`). A failed
+  `per: :run` threshold makes every survivor an `::error`. The summary is one annotation
+  holding the human summary: `::error` unless the verdict is `pass` (`::notice`). Every
+  survivor is printed; GitHub shows only a limited number of annotations per step.
+  `markdown` (V1): headline, counts table, failed rules, a files table (score and the
+  threshold that applies), the survivors page grouped by file with `diff` fences longer than
+  any backtick run in the diff, then the measured phase table and the labelled reuse line.
 - `json`: mutation-testing-elements, `schemaVersion: "2"`, written for every run to
   `runs/<id>/mutation.json`. Mapping (deps:mutation-testing-elements, decision taken here):
 

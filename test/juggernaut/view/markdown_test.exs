@@ -1,0 +1,117 @@
+defmodule Juggernaut.View.MarkdownTest do
+  use ExUnit.Case, async: true
+
+  import Juggernaut.Golden
+
+  alias Juggernaut.Fixtures
+  alias Juggernaut.Summary
+  alias Juggernaut.View.Markdown
+
+  defp run(opts \\ []), do: Fixtures.run(Keyword.merge([version: "0.0.0-test"], opts))
+
+  defp text(run, opts \\ []), do: IO.iodata_to_binary(Markdown.render(run, opts))
+
+  test "matches the golden document" do
+    assert_golden("summary.md", Markdown.render(run(), []))
+  end
+
+  test "has the summary table, failed rules, files, survivors by file and timings" do
+    output = text(run())
+
+    assert output =~
+             "**Verdict: incomplete** (exit 1) · gate lane · changed vs main (2 files) · commit `84d4297` (dirty)"
+
+    assert output =~
+             "| Mutants | Killed | Survived | No coverage | Timeouts | Ignored | Pending | Reused | Score | Core |"
+
+    assert output =~ "| 6 | 2 | 1 | 1 | 1 | 1 | 1 | 1 | 50.0% | 100.0% |"
+
+    assert output =~
+             "- changed: `lib/demo/client.ex` scored 0.0%, threshold 80\n- incomplete: 1 mutant not run"
+
+    assert output =~ "| `lib/demo/grant.ex` | 100.0% | 100 | core |"
+    assert output =~ "### Survivors (1-2 of 2)\n\n#### `lib/demo/client.ex`"
+    assert output =~ "  ```diff\n  @@ -106 +106 @@\n  -10\n  +9\n  ```"
+
+    assert output =~
+             "tests ran: `test/demo/client_test.exs:88`; nearest miss `test/demo/client_test.exs:88` (3 hits)"
+
+    assert output =~ "| **wall** | 41230 |"
+    assert output =~ "Reused 1 result (recorded run time 3.0 s;"
+  end
+
+  test "pages survivors and says how to see the rest" do
+    output = text(run(), per_page: 1)
+    assert output =~ "### Survivors (1-1 of 2)"
+
+    assert output =~
+             "_1 more, see `mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2 --format markdown`._"
+
+    assert text(run(), page: 3, per_page: 1) =~ "### Survivors (none on page 3 of 2)"
+  end
+
+  test "a diff holding a code fence gets a longer fence; pipes in cells are escaped" do
+    run = run()
+
+    mutants =
+      Enum.map(run.mutants, fn
+        %{id: "Client.backoff/1:integer:0a91c3e"} = m -> %{m | diff: "-```\n+``\n"}
+        m -> m
+      end)
+
+    summary = %{run.summary | score: %{run.summary.score | files: %{"lib/a|b.ex" => 1.0}}}
+    output = text(%{run | mutants: mutants, summary: summary})
+    assert output =~ "  ````diff\n  -```\n  +``\n  ````"
+    assert output =~ "| `lib/a\\|b.ex` | 1.0% | 80 |  |"
+  end
+
+  test "a passing run without survivors, files, reuse or commit, and other rules" do
+    summary = %Summary{
+      verdict: :fail,
+      exit_code: 1,
+      advisory?: true,
+      failures: [
+        %{rule: :core, file: nil, mutant_id: "A.f/1:integer:abc1234", score: 0.0, threshold: 100},
+        %{rule: :no_coverage, file: "lib/a.ex", mutant_id: nil, score: nil, threshold: nil},
+        %{rule: :changed, file: nil, mutant_id: nil, score: 70.0, threshold: 80}
+      ]
+    }
+
+    output =
+      text(
+        run(
+          summary: summary,
+          results: %{},
+          commit: nil,
+          lane: :inner,
+          scope: %{kind: :full, ref: nil, files: []}
+        )
+      )
+
+    assert output =~ "**Verdict: fail** (exit 1) · inner lane (advisory) · full\n"
+    refute output =~ "### Survivors"
+    refute output =~ "### Files"
+    refute output =~ "Reused 1"
+    assert output =~ "- core: `A.f/1:integer:abc1234` scored 0.0%, threshold 100"
+    assert output =~ "- no_coverage: `lib/a.ex` has no covering test"
+    assert output =~ "- changed: the run scored 70.0%, threshold 80"
+
+    none = text(run(summary: nil))
+    assert none =~ "**No verdict** · gate lane"
+    refute none =~ "### Failed rules"
+  end
+
+  test "escapes markdown in the scope and shows a family without a variant" do
+    run = run(scope: %{kind: :since, ref: "feat_x*", files: []})
+
+    mutants =
+      Enum.map(run.mutants, fn
+        %{id: "Client.backoff/1:integer:0a91c3e"} = m -> %{m | variant: nil}
+        m -> m
+      end)
+
+    output = text(%{run | mutants: mutants})
+    assert output =~ "since feat\\_x\\*"
+    assert output =~ "line 106, `integer` in `Demo.Client.backoff/1`"
+  end
+end

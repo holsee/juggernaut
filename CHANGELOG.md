@@ -68,3 +68,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   thresholds, measured phase times, the recorded time of reused results (labelled as
   recorded, not measured), new ignores, triage claims and the gate verdict with the rules
   that failed. Output to a pipe or file has no control sequences.
+- The markdown format (`--format markdown`), for pull requests and CI step summaries:
+  counts table, failed rules, the score of each file against its threshold, survivors
+  grouped by file with their diffs, and the measured timings.
+- The GitHub Actions format (`--format github`): one error or warning annotation per
+  survivor on its file and line (errors for core and for files that failed their
+  threshold), then the run summary as one annotation.
