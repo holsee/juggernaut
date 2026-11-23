@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `mutants.ndjson`, written atomically so that an interrupted write never shows as a run,
   and a run missing its mutants is reported rather than shown empty), an append-only
   `history/runs.ndjson` whose reader skips lines of unknown formats with a reason instead
-  of failing, a layout version that moves an incompatible store aside rather than
+  of failing (a record appended after an interrupted append still gets its own line), a
+  layout version that moves an incompatible store aside rather than
   misreading it, and a checkout lock (a lock held by a live run is exit 3 naming the
   holder; a stale one is replaced; of several runs starting at once, exactly one takes
   it). Each run records who started it from `JUGGERNAUT_ACTOR`.

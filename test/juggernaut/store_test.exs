@@ -282,6 +282,20 @@ defmodule Juggernaut.StoreTest do
              ]
     end
 
+    test "an append after a torn last line starts a new line and keeps its record", %{
+      tmp_dir: dir
+    } do
+      :ok = History.append(dir, Fixtures.run(id: "20261122T000000Z-0001"))
+      File.write!(Layout.history_file(dir), ~s({"format":1,"run_id":"torn), [:append])
+      :ok = History.append(dir, Fixtures.run(id: "20261123T000000Z-0002"))
+
+      assert %{records: [a, b], skipped: [%{line: 2, reason: "invalid JSON"}]} =
+               History.read(dir)
+
+      assert a["run_id"] == "20261122T000000Z-0001"
+      assert b["run_id"] == "20261123T000000Z-0002"
+    end
+
     test "a missing history is empty", %{tmp_dir: dir} do
       assert History.read(dir) == %{records: [], skipped: []}
     end

@@ -69,18 +69,30 @@ defmodule Juggernaut.Store.History do
     Map.new(@selections, &{&1, Map.get(counts, &1, 0)})
   end
 
-  @doc "Appends the record of `run` as one line."
+  @doc """
+  Appends the record of `run` as one line. When the file does not end with a newline (an
+  earlier append was cut off), a newline is written first, so `read/1` skips the torn line
+  on its own and the new record stays readable.
+  """
   @spec append(Path.t(), Run.t()) :: :ok | {:error, Error.t()}
   def append(root, %Run{} = run) do
     path = Layout.history_file(root)
-    line = [Jason.encode_to_iodata!(record(run)), ?\n]
 
     with :ok <- File.mkdir_p(Path.dirname(path)),
+         line = [separator(path), Jason.encode_to_iodata!(record(run)), ?\n],
          :ok <- File.write(path, line, [:append]) do
       :ok
     else
       {:error, reason} ->
         {:error, Error.infrastructure("cannot append history: #{:file.format_error(reason)}")}
+    end
+  end
+
+  # A newline when the file is non-empty and its last byte is not one.
+  defp separator(path) do
+    case File.open(path, [:read, :binary], &:file.pread(&1, {:eof, -1}, 1)) do
+      {:ok, {:ok, byte}} when byte != "\n" -> "\n"
+      _empty_missing_or_terminated -> ""
     end
   end
 
