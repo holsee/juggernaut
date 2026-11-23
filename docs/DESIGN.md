@@ -1349,7 +1349,10 @@ E3 notes (slice status and measurements; [M] measured in `juggernaut-dev`, one r
   sandbox, every mutant off, on its own test partition: 1,857 of 1,943 tests and 27 of 27
   properties pass; the 86 failures are all in 7 files that drive external processes
   (Claude bridge, launcher, account checks), and the same 7 files fail the same count
-  (86 of 120) on a plain sandbox in the same container, so they are environmental.
+  (86 of 120) on a plain sandbox in the same container. E3 review: both sandboxes were
+  built by a sync that dropped permission bits (since fixed), and those files run
+  mirrored executables, so the failures are not shown to be environmental; to be
+  measured again with the fixed sync.
 - Mutants that never compile on their own, found by these builds, are mutator (E2)
   gaps to fix there: `conditional` turning `&(not f(&1))` into `&(true)`;
   `relational`/`conditional` on a `rescue` spec (`e not in [A]`, `true`); `map`/`tuple`
