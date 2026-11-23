@@ -949,7 +949,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Store`, `.Store.Codec`, `.Store.Layout`, `.Store.Runs`, `.Store.History`, `.Store.Lock` | Files of §7 (§14.2). `Store.Writer` (the process that serialises `events.ndjson`, history and cache writes) lands with the runner. | E1, E6 |
 | `Juggernaut.Telemetry` | Event names, span and event helpers, a forwarding handler (§15). The NDJSON/history handler feeding `Store.Writer` lands with the runner. | E1, E6 |
 | `Juggernaut.Run`, `.Mutant`, `.Result`, `.TestRef`, `.Summary`, `.Phase` | Data structs (§14.1). | E1 |
-| `Juggernaut.Plan`, `.Plan.Git`, `.Plan.Hunks` | Scope resolution; git via `System.cmd` behind a behaviour for tests. | E2 |
+| `Juggernaut.Plan`, `.Plan.Git`, `.Plan.Hunks`, `.Plan.Glob` | Scope resolution and the run's inventory; git via `System.cmd` through a runner function (tests pass their own, `Plan.resolve/3` `git:`); globs matched without the file system. | E2 |
 | `Juggernaut.Mutator`, `.Mutator.Context`, `.Mutator.Walk`, `.Mutator.ModuleScan`, `.Mutator.Tails`, `.Mutator.Calls`, `.Mutator.AST`, `.Operator`, `.Operators.<Family>` (47), `.Operators.Registry`, `.Operators.Helpers` | Sites and mutants: modules and clauses of a file, the walk with positions and flags, return paths, call resolution (aliases, imports, pipes), Sourceror literal helpers. | E2 |
 | `Juggernaut.MutantId`, `.Ignore`, `.Ignore.Directive`, `.Routing`, `.Diff` | Keys and short ids, ignore grammar, raw/skip/arid routing, corrected ranges and a one-hunk unified diff patched over the original lines. | E2 |
 | `Juggernaut.Sandbox`, `.Sandbox.Sync` | Mirror. | E3 |

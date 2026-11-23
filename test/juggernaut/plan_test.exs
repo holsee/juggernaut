@@ -1,0 +1,167 @@
+defmodule Juggernaut.PlanTest do
+  use ExUnit.Case, async: true
+
+  alias Juggernaut.Config
+  alias Juggernaut.Error
+  alias Juggernaut.Plan
+
+  @moduletag :tmp_dir
+
+  @a """
+  defmodule A do
+    def f(x), do: x + 1
+
+    def g(x) do
+      x * 2
+    end
+  end
+  """
+
+  defp project(dir, files, config \\ nil) do
+    File.write!(Path.join(dir, "mix.lock"), "%{}\n")
+    if config, do: File.write!(Path.join(dir, ".juggernaut.exs"), config)
+
+    for {path, source} <- files do
+      File.mkdir_p!(Path.dirname(Path.join(dir, path)))
+      File.write!(Path.join(dir, path), source)
+    end
+
+    {:ok, config} = Config.load(dir, %{})
+    config
+  end
+
+  defp git!(dir, args) do
+    {out, 0} = System.cmd("git", args, cd: dir, stderr_to_stdout: true)
+    out
+  end
+
+  defp repo(dir, files) do
+    config = project(dir, files)
+    git!(dir, ["init", "-q", "-b", "main"])
+    git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "add", "."])
+    git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-m", "init"])
+    config
+  end
+
+  defp paths(plan), do: Enum.map(plan.files, & &1.path)
+
+  describe "resolve/3 without git" do
+    test "--full lists every .ex file under paths, less exclude", %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [{"lib/a.ex", @a}, {"lib/b/c.ex", @a}, {"lib/skip.ex", @a}, {"lib/d.exs", ""}],
+          ~S|[exclude: ["lib/skip.ex"]]|
+        )
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert paths(plan) == ["lib/a.ex", "lib/b/c.ex"]
+      assert Enum.all?(plan.files, &(&1.lines == :all))
+    end
+
+    test "--files expands globs and refuses a name that matches nothing", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}, {"lib/b/c.ex", @a}])
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/b/*.ex", "lib/a.ex"]})
+
+      assert paths(plan) == ["lib/a.ex", "lib/b/c.ex"]
+
+      assert {:error, %Error{type: :usage, message: message}} =
+               Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/none.ex"]})
+
+      assert message =~ "lib/none.ex"
+    end
+
+    test "a git failure is a usage error that says how to run without git", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}])
+      no_git = fn _args, _root -> {:error, "git is not installed"} end
+
+      for kind <- [:changed, :since] do
+        assert {:error, %Error{type: :usage, message: message}} =
+                 Plan.resolve(config, %{kind: kind, ref: "main", files: []}, git: no_git)
+
+        assert message =~ "git is not installed"
+        assert message =~ "--files"
+      end
+    end
+  end
+
+  describe "resolve/3 with git" do
+    test "--changed: changed, uncommitted and untracked files under paths, whole", %{tmp_dir: dir} do
+      config =
+        repo(dir, [{"lib/a.ex", @a}, {"lib/b.ex", @a}, {"lib/c.ex", @a}, {"test/x_test.exs", ""}])
+
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x + 1", "x + 2"))
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "a"])
+      File.write!(Path.join(dir, "lib/b.ex"), String.replace(@a, "x * 2", "x * 3"))
+      File.write!(Path.join(dir, "lib/new.ex"), @a)
+      File.write!(Path.join(dir, "test/x_test.exs"), "changed")
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :changed, ref: nil, files: []})
+      assert paths(plan) == ["lib/a.ex", "lib/b.ex", "lib/new.ex"]
+      assert plan.scope.ref == "main"
+    end
+
+    test "--since: only the clauses whose lines changed, plus untracked files", %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}])
+      File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x * 2", "x * 3"))
+      File.write!(Path.join(dir, "lib/new.ex"), @a)
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :since, ref: "HEAD", files: []})
+      assert [%{path: "lib/a.ex", lines: lines}, %{path: "lib/new.ex", lines: :all}] = plan.files
+      assert lines == MapSet.new([5])
+
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+      a = Enum.filter(inventory.mutants, &(&1.file == "lib/a.ex"))
+      assert a != []
+      assert Enum.all?(a, &(&1.function == {:g, 1}))
+      assert Enum.any?(inventory.mutants, &(&1.file == "lib/new.ex" and &1.function == {:f, 1}))
+    end
+
+    test "an unresolvable base is a usage error", %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}])
+
+      assert {:error, %Error{type: :usage, message: message}} =
+               Plan.resolve(config, %{kind: :changed, ref: "no-such-ref", files: []})
+
+      assert message =~ "no-such-ref"
+    end
+  end
+
+  describe "inventory/3" do
+    test "gives short ids, compile-time counts and warns of a route that matched nothing in a full scan",
+         %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}], "[raw_calls: [{Nope, :never}]]")
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+
+      assert Enum.all?(inventory.mutants, &(&1.id =~ ~r/\AA\.[fg]\/1:\w+:[0-9a-f]{7,}\z/))
+      assert inventory.files == [%{path: "lib/a.ex", compile_time: 0}]
+      assert [%{code: :unused_route, message: message}] = inventory.warnings
+      assert message =~ "Nope"
+    end
+
+    test "a file that does not parse stops the inventory with a usage error", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", "defmodule A do\n  def f(, do: 1\nend\n"}])
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+
+      assert {:error, %Error{type: :usage, message: "lib/a.ex:2:" <> _rest}} =
+               Plan.inventory(plan, config, :gate)
+    end
+  end
+
+  describe "core?/3" do
+    test "file globs and module patterns" do
+      patterns = ["lib/core/**", Shop.Cart, "Shop.Billing.*", "Shop.Exact"]
+      assert Plan.core?(patterns, "lib/core/a.ex", Any)
+      assert Plan.core?(patterns, "lib/x.ex", Shop.Cart)
+      assert Plan.core?(patterns, "lib/x.ex", Shop.Billing.Invoice)
+      refute Plan.core?(patterns, "lib/x.ex", Shop.Billing)
+      assert Plan.core?(patterns, "lib/x.ex", Shop.Exact)
+      refute Plan.core?(patterns, "lib/x.ex", Shop.Exactly)
+      refute Plan.core?(patterns, "lib/x.ex", nil)
+    end
+  end
+end
