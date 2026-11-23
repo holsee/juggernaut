@@ -1,0 +1,178 @@
+defmodule Juggernaut.SandboxTest do
+  use ExUnit.Case, async: true
+
+  alias Juggernaut.Sandbox
+  alias Juggernaut.Sandbox.MixExs
+  alias Juggernaut.Sandbox.Sync
+
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: dir} do
+    root = Path.join(dir, "project")
+
+    write(
+      root,
+      "mix.exs",
+      ~s|defmodule P.MixProject do\n  def project, do: [deps: [{:j, path: "../j"}]]\nend\n|
+    )
+
+    write(root, "lib/a.ex", "defmodule A do\nend\n")
+    write(root, "lib/b/c.ex", "defmodule B.C do\nend\n")
+    write(root, "test/a_test.exs", "# a test\n")
+    write(root, "lib/deps/kept.ex", "# a directory named deps is skipped\n")
+    write(root, "test/fixtures/x/_build/junk.ex", "# a _build directory is skipped\n")
+    %{root: root, sandbox: Path.join(dir, "sandbox")}
+  end
+
+  defp write(root, rel, content) do
+    path = Path.join(root, rel)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, content)
+  end
+
+  defp tree(dir) do
+    for path <- Path.wildcard(Path.join(dir, "**/*"), match_dot: true),
+        File.regular?(path),
+        into: %{},
+        do: {Path.relative_to(path, dir), File.read!(path)}
+  end
+
+  test "the first sync copies every input and rewrites relative path dependencies",
+       %{root: root, sandbox: sandbox} do
+    assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox)
+
+    assert report.written == ~w(lib/a.ex lib/b/c.ex mix.exs test/a_test.exs)
+    assert report.deleted == []
+    assert report.kept == 0
+    assert File.read!(Path.join(sandbox, "lib/b/c.ex")) == "defmodule B.C do\nend\n"
+    refute File.exists?(Path.join(sandbox, "lib/deps/kept.ex"))
+    refute File.exists?(Path.join(sandbox, "test/fixtures/x/_build/junk.ex"))
+
+    assert File.read!(Path.join(sandbox, "mix.exs")) =~
+             ~s|path: #{inspect(Path.expand("../j", root))}|
+  end
+
+  test "a second sync writes only changed content and deletes removed inputs",
+       %{root: root, sandbox: sandbox} do
+    {:ok, _first} = Sandbox.sync(root, sandbox: sandbox)
+    assert {:ok, %{written: [], deleted: [], kept: 4}} = Sandbox.sync(root, sandbox: sandbox)
+
+    write(root, "lib/a.ex", "defmodule A do\n  def f, do: 1\nend\n")
+    # A new mtime with the same content is not a change.
+    File.touch!(Path.join(root, "lib/b/c.ex"), System.os_time(:second) + 5)
+    File.rm!(Path.join(root, "test/a_test.exs"))
+
+    assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox)
+    assert report.written == ["lib/a.ex"]
+    assert report.deleted == ["test/a_test.exs"]
+    refute File.exists?(Path.join(sandbox, "test/a_test.exs"))
+    assert File.read!(Path.join(sandbox, "lib/a.ex")) =~ "def f, do: 1"
+  end
+
+  test "an override replaces a file's content until it is dropped",
+       %{root: root, sandbox: sandbox} do
+    overrides = %{"lib/a.ex" => "defmodule A do\n  # metamutant\nend\n"}
+    {:ok, _first} = Sandbox.sync(root, sandbox: sandbox, overrides: overrides)
+    assert File.read!(Path.join(sandbox, "lib/a.ex")) =~ "# metamutant"
+
+    assert {:ok, %{written: []}} = Sandbox.sync(root, sandbox: sandbox, overrides: overrides)
+    assert {:ok, %{written: ["lib/a.ex"]}} = Sandbox.sync(root, sandbox: sandbox)
+    assert File.read!(Path.join(sandbox, "lib/a.ex")) == "defmodule A do\nend\n"
+  end
+
+  test "a same-size rewrite still moves the sandbox file's mtime", %{root: root, sandbox: sandbox} do
+    overrides = %{"lib/a.ex" => "defmodule A do def f, do: 18 end\n"}
+    {:ok, _first} = Sandbox.sync(root, sandbox: sandbox, overrides: overrides)
+    target = Path.join(sandbox, "lib/a.ex")
+    {:ok, %{mtime: first}} = File.stat(target, time: :posix)
+
+    overrides = %{"lib/a.ex" => "defmodule A do def f, do: 21 end\n"}
+    {:ok, %{written: ["lib/a.ex"]}} = Sandbox.sync(root, sandbox: sandbox, overrides: overrides)
+    {:ok, %{mtime: second}} = File.stat(target, time: :posix)
+
+    assert second != first
+    assert File.read!(target) =~ "21"
+  end
+
+  test "a sandbox file lost since the last sync is written again", %{root: root, sandbox: sandbox} do
+    {:ok, _first} = Sandbox.sync(root, sandbox: sandbox)
+    File.rm!(Path.join(sandbox, "lib/a.ex"))
+    assert {:ok, %{written: ["lib/a.ex"]}} = Sandbox.sync(root, sandbox: sandbox)
+  end
+
+  test "an unreadable or other-format manifest starts again", %{root: root, sandbox: sandbox} do
+    {:ok, _first} = Sandbox.sync(root, sandbox: sandbox)
+    File.write!(Sync.manifest(sandbox), ~s({"format": 99, "files": {}}))
+    assert {:ok, %{written: [], kept: 4}} = Sandbox.sync(root, sandbox: sandbox)
+    File.write!(Sync.manifest(sandbox), "not json")
+    assert {:ok, %{written: [], kept: 4}} = Sandbox.sync(root, sandbox: sandbox)
+  end
+
+  test "the project's tree is never written", %{root: root, sandbox: sandbox} do
+    before = tree(root)
+    overrides = %{"lib/a.ex" => "defmodule A do\n  # metamutant\nend\n"}
+    {:ok, _first} = Sandbox.sync(root, sandbox: sandbox, overrides: overrides)
+    {:ok, _second} = Sandbox.sync(root, sandbox: sandbox)
+    assert tree(root) == before
+  end
+
+  test "a sandbox inside the sources, at the root or above it is refused", %{root: root} do
+    for bad <- [root, Path.join(root, "lib/sandbox"), Path.dirname(root)] do
+      assert {:error, %Juggernaut.Error{type: :usage, message: message}} =
+               Sandbox.sync(root, sandbox: bad)
+
+      assert message =~ "outside the mirrored sources"
+    end
+  end
+
+  test "files git lists for the project are mirrored, build directories excepted",
+       %{root: root, sandbox: sandbox} do
+    write(root, "personas/chief.md", "# chief\n")
+    write(root, "docs/notes.md", "# notes\n")
+    parent = self()
+
+    git = fn args, dir ->
+      send(parent, {:git, args, dir})
+      {:ok, "personas/chief.md\0docs/notes.md\0deps/x/mix.exs\0gone.txt\0"}
+    end
+
+    assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox, git: git)
+    assert "personas/chief.md" in report.written
+    assert "docs/notes.md" in report.written
+    refute File.exists?(Path.join(sandbox, "deps/x/mix.exs"))
+    refute File.exists?(Path.join(sandbox, "gone.txt"))
+
+    assert_received {:git, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
+                     ^root}
+
+    no_git = fn _args, _dir -> {:error, "git is not installed"} end
+    assert {:ok, %{deleted: deleted}} = Sandbox.sync(root, sandbox: sandbox, git: no_git)
+    assert deleted == ["docs/notes.md", "personas/chief.md"]
+  end
+
+  test "dir/1, dirs/1 and files/0 name the default mirror" do
+    assert Sandbox.dir("/p") == "/p/_build/juggernaut/sandbox"
+    assert Sandbox.dirs(["lib", "gates"]) == ~w(lib test config priv gates)
+    assert Sandbox.files() == ~w(mix.exs mix.lock .formatter.exs)
+  end
+
+  describe "MixExs.rewrite/2" do
+    test "expands relative literal paths only" do
+      source = ~S"""
+      defp deps do
+        [{:a, path: "../a"}, {:b, path: "/abs/b"}, {:c, path: Path.join("x", "y")}, {:d, "~> 1.0"}]
+      end
+      """
+
+      rewritten = MixExs.rewrite(source, "/root/p")
+      assert rewritten =~ ~s|{:a, path: "/root/a"}|
+      assert rewritten =~ ~s|{:b, path: "/abs/b"}|
+      assert rewritten =~ ~s|{:c, path: Path.join("x", "y")}|
+      assert rewritten =~ ~s|{:d, "~> 1.0"}|
+    end
+
+    test "leaves a file that does not parse as it is" do
+      assert MixExs.rewrite("defmodule (", "/r") == "defmodule ("
+    end
+  end
+end

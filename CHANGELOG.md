@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A persistent sandbox, `_build/juggernaut/sandbox`, that mirrors the project (the
+  files git lists for it, plus `lib`, `test`, `config` and `priv`) and is synced
+  incrementally: only files whose content changed are written, so Mix recompiles only
+  them; removed files are deleted; relative path dependencies in `mix.exs` are made
+  absolute; and nothing is ever written to the working tree.
 - Metamutant schemata (`Juggernaut.Schemata`): every mutant of a file is compiled
   once, into one metamutant, and turned on at run time by its switch
   (`Juggernaut.Peer.Switch`, one `:persistent_term` integer: `0` runs the code as

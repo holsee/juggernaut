@@ -92,3 +92,13 @@ calls `B.helper/0` (a runtime dependency); `E` builds `%S{}` (an export dependen
   rather than shelling out to `mix compile` every time.
 - `ignore_module_conflict: true` silences "redefining module" warnings when we compile a
   module again in our own VM. Set it only around our own compiles.
+
+## Findings from the E3 sandbox (Elixir 1.20.5)
+
+- [M] **A same-size rewrite within the same second is not recompiled.** Project with
+  `def f, do: 18`, compiled, then rewritten to `def f, do: 21` (same size) at once:
+  `mix compile` printed nothing and `A.f()` still returned 18. Setting the mtime to a
+  date in the past (2000-01-01) with new content did recompile. So Mix looks at a file
+  again when its mtime or size differs from what it recorded, not only when it is
+  newer, and then compares the digest. The sandbox sync therefore moves a rewritten
+  file's mtime whenever writing left it unchanged.

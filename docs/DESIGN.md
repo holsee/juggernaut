@@ -460,7 +460,7 @@ _build/juggernaut/
                               and a fresh one started; nothing is deleted)
   lock                        checkout lock (§7.1)
   sandbox/                    persistent mirror, compiled in place (§10.2)
-  sandbox.json                per-file {hash, size, mtime} of synced inputs; schemata hashes
+  sandbox.json                per-file {hash, override, size, mtime} of synced files (§10.2)
   schemata/<Module>.etf       switch ↔ key map, line ranges per switch (poison map)
   coverage/index.etf          coverage index (§10.5)
   cache/results.json          per-mutant result cache (§7.3)
@@ -698,15 +698,39 @@ events (§15).
 
 ### 10.2 Sandbox mirror (I8)
 
+`Juggernaut.Sandbox`, `Juggernaut.Sandbox.Sync`, `Juggernaut.Sandbox.MixExs` (E3).
+
 - Path `_build/juggernaut/sandbox/`, stable so Mix does not rebuild on path change
-  (deps:mix-compile). It is a Mix project: `mix.exs`, `mix.lock`, `.formatter.exs`,
-  `config/`, `priv/`, every `elixirc_paths(:test)` directory, `test_paths`, `test/support`.
-- Sync copies a file when size, mtime or SHA-256 differ (content decides; mtimes are
-  copied). Deleted files are deleted. Unchanged files are untouched so Mix stays
-  incremental.
-- Deps: `MIX_DEPS_PATH` points at the project's `deps/` (read-only use); the sandbox has
-  its own `_build/test`, so deps compile once into it and again only when `mix.lock`
-  changes.
+  (deps:mix-compile). It is a Mix project of its own with its own `_build/test`.
+- What is mirrored (E3 decision): every file git lists for the project (`git ls-files
+  --cached --others --exclude-standard`, run in the project root), plus everything under
+  `lib`, `test`, `config`, `priv` and the configured `paths` (ignored files included),
+  plus `mix.exs`, `mix.lock` and `.formatter.exs`. `_build`, `deps`, `.git`,
+  `node_modules` and `.elixir_ls` are never mirrored. Reason: the first design listed
+  only Mix's source directories, and notbot's application did not start in the sandbox
+  because it reads `personas/*.md` at boot; the project's own file list is the honest
+  boundary. Without git, only the directories and root files are mirrored.
+- `mix.exs` is copied with every relative literal `path:` made absolute against the
+  project root (path dependencies such as `{:juggernaut, path: "../.."}` resolve from
+  another depth otherwise). A computed path is left alone.
+- Sync writes a file only when its wanted content (the metamutant override, or the
+  input) differs from what the sandbox holds, decided by content hash (a new mtime
+  alone is no change), and deletes sandbox files whose input is gone. The manifest,
+  `_build/juggernaut/sandbox.json` (format 1), records per file the hash written and the
+  input's size and mtime, so an input with the same size and mtime and no override is not
+  read again. With no manifest (first sync, lost manifest), the sandbox file is read and
+  compared, so a lost manifest does not recompile the project.
+- Written files get the time of writing, and when that equals the file's previous mtime
+  (a rewrite within the same second) the mtime is set one second earlier. Reason [M]:
+  Mix looks at a file again only when its mtime or size differs from what it recorded;
+  a same-size rewrite in the same second was not recompiled (deps:mix-compile). Copying
+  source mtimes (the first design) has the same hazard.
+- The sandbox may not be the project root, above it, or inside a mirrored directory
+  (usage error); every write is under it. The fixture tests snapshot the project tree
+  before and after a build, and the notbot verification mounted notbot read-only.
+- Deps: `MIX_DEPS_PATH` points at the project's `deps/` (read-only use); the sandbox
+  has its own `_build/test`, so deps compile once into it and again only when
+  `mix.lock` changes.
 - Mutants never touch the working tree; workers run with cwd = sandbox. Paths in stack
   traces under `sandbox/` map back to the project for test files (verbatim copies); lib
   locations always come from the mutator, never from compiled code.
@@ -991,7 +1015,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Plan`, `.Plan.Git`, `.Plan.Hunks`, `.Plan.Glob` | Scope resolution and the run's inventory; git via `System.cmd` through a runner function (tests pass their own, `Plan.resolve/3` `git:`); globs matched without the file system. | E2 |
 | `Juggernaut.Mutator`, `.Mutator.Context`, `.Mutator.Walk`, `.Mutator.ModuleScan`, `.Mutator.Tails`, `.Mutator.Calls`, `.Mutator.AST`, `.Operator`, `.Operators.<Family>` (47), `.Operators.Registry`, `.Operators.Helpers` | Sites and mutants: modules and clauses of a file, the walk with positions and flags, return paths, call resolution (aliases, imports, pipes), Sourceror literal helpers. | E2 |
 | `Juggernaut.MutantId`, `.Ignore`, `.Ignore.Directive`, `.Routing`, `.Diff`, `.View.DryRun` | Keys and short ids, ignore grammar, raw/skip/arid routing, corrected ranges and a one-hunk unified diff patched over the original lines, the `--dry-run` inventory. | E2 |
-| `Juggernaut.Sandbox`, `.Sandbox.Sync` | Mirror. | E3 |
+| `Juggernaut.Sandbox`, `.Sandbox.Sync`, `.Sandbox.MixExs` | Mirror, and the sandbox `mix.exs` with path dependencies made absolute. | E3 |
 | `Juggernaut.Schemata`, `.Schemata.Unit`, `.Schemata.Site`, `.Schemata.Lift`, `.Schemata.Text`, `.Schemata.Compile`, `.Schemata.Poison` | Metamutants (one unit per file: classification inline or lifted, switch blocks, text splice with a span map), compile, poison. | E3 |
 | `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env` | Warm pool. | E4 |
 | `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
