@@ -1,0 +1,153 @@
+defmodule Mix.Tasks.JuggernautDryRunTest do
+  # Mix.shell/1 is global, so these tests run serially.
+  use ExUnit.Case, async: false
+
+  alias Juggernaut.CLI
+
+  @fixture Path.expand("../../fixtures/plain_lib", __DIR__)
+
+  setup do
+    Mix.shell(Mix.Shell.Process)
+    on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+    :ok
+  end
+
+  defp run(argv, root \\ @fixture, extra \\ %{}) do
+    code = CLI.run(Mix.Tasks.Juggernaut, argv, Map.merge(%{env: %{}, root: root}, extra))
+    {code, messages(:info), messages(:error)}
+  end
+
+  defp messages(kind) do
+    receive do
+      {:mix_shell, ^kind, [message]} -> [message | messages(kind)]
+    after
+      0 -> []
+    end
+  end
+
+  test "--dry-run --full on plain_lib prints the exact inventory" do
+    assert {0, [output], []} = run(~w(--dry-run --full))
+
+    assert output == """
+           Dry run: gate lane, scope full, 4 files
+           72 mutants (3 ignored), 3 compile-time sites not mutated
+
+           file                     mutants  ignored  compile-time
+           lib/plain_lib/core.ex         25        0             3
+           lib/plain_lib/lookup.ex        9        0             0
+           lib/plain_lib/query.ex         0        0             0
+           lib/plain_lib/text.ex         38        3             0
+
+           operator      mutants
+           operand_swap        3
+           relational          9
+           conditional         8
+           integer             8
+           string              8
+           atom                4
+           convention          2
+           tuple               2
+           collection          1
+           string_call         1
+           string_byte         1
+           call_removal        1
+           numeric             2
+           return_value       19
+           clause_drop         3\
+           """
+  end
+
+  test "--format agent prints one JSON document with keys in a stable order" do
+    assert {0, [json], []} = run(~w(--dry-run --full --format agent))
+    document = Jason.decode!(json, objects: :ordered_objects)
+
+    assert Enum.map(document.values, &elem(&1, 0)) ==
+             ~w(format kind lane scope counts by_file by_operator warnings)
+
+    assert document["kind"] == "plan"
+
+    assert document["counts"].values == [
+             {"files", 4},
+             {"mutants", 72},
+             {"ignored", 3},
+             {"compile_time", 3}
+           ]
+
+    text = Enum.find(document["by_file"], &(&1["file"] == "lib/plain_lib/text.ex"))
+    assert text["mutants"] == 38
+    assert text["ignored"] == 3
+    assert text["by_operator"]["string"] == 8
+  end
+
+  test "the inner lane keeps one mutant per line outside core files" do
+    assert {0, [output], []} = run(~w(--dry-run --full --lane inner))
+    assert output =~ "37 mutants (3 ignored)"
+    assert output =~ ~r/lib\/plain_lib\/core\.ex\s+25/
+    assert output =~ ~r/lib\/plain_lib\/text\.ex\s+10\s+3/
+  end
+
+  describe "ignore problems" do
+    @moduletag :tmp_dir
+
+    defp project(dir, source, config \\ "[]") do
+      File.mkdir_p!(Path.join(dir, "lib"))
+      File.write!(Path.join(dir, "lib/a.ex"), source)
+      File.write!(Path.join(dir, ".juggernaut.exs"), config)
+      dir
+    end
+
+    test "an ignore error is exit 2 naming the file and line", %{tmp_dir: dir} do
+      dir = project(dir, "defmodule A do\n  def f, do: 1 # mutare:ignore[integer:nope]\nend\n")
+      assert {2, [], [message]} = run(~w(--dry-run --full), dir)
+      assert message =~ "lib/a.ex:2: unknown label \"nope\" for integer"
+    end
+
+    test "warnings are reported; under strict_ignores they are exit 2", %{tmp_dir: dir} do
+      dir = project(dir, "defmodule A do\n  def f, do: 1 # mutare:ingore\nend\n")
+      assert {0, [output], []} = run(~w(--dry-run --full), dir)
+      assert output =~ "warnings:\n  lib/a.ex:2: # mutare:ingore: not a known mutare: directive"
+
+      assert {2, [], [message]} = run(~w(--dry-run --full --strict-ignores), dir)
+      assert message =~ "lib/a.ex:2:"
+      File.write!(Path.join(dir, ".juggernaut.exs"), "[strict_ignores: true]")
+      assert {2, [], [_message]} = run(~w(--dry-run --full), dir)
+    end
+
+    test "the agent format reports an ignore error as the error document", %{tmp_dir: dir} do
+      dir = project(dir, "defmodule A do\n  def f, do: 1 # juggernaut:ignore\nend\n")
+      assert {2, [json], []} = run(~w(--dry-run --full --format agent), dir)
+
+      assert %{"kind" => "error", "error" => %{"type" => "usage", "issues" => [issue]}} =
+               Jason.decode!(json)
+
+      assert issue["code"] == "missing_reason"
+    end
+  end
+
+  describe "scopes needing git" do
+    @moduletag :tmp_dir
+
+    test "without git, the default scope is exit 2 and says to name files", %{tmp_dir: dir} do
+      File.mkdir_p!(Path.join(dir, "lib"))
+      no_git = [git: fn _args, _root -> {:error, "not a git repository"} end]
+      assert {2, [], [message]} = run(~w(--dry-run), dir, %{plan_opts: no_git})
+      assert message =~ "not a git repository"
+      assert message =~ "--files"
+    end
+
+    test "the inner lane's default scope is the changed clauses since base", %{tmp_dir: dir} do
+      File.mkdir_p!(Path.join(dir, "lib"))
+      parent = self()
+
+      git = fn args, _root ->
+        send(parent, {:git, args})
+        if hd(args) == "merge-base", do: {:ok, "abc123\n"}, else: {:ok, ""}
+      end
+
+      assert {0, [output], []} = run(~w(--dry-run --lane inner), dir, %{plan_opts: [git: git]})
+      assert output =~ "scope since (main)"
+      assert_received {:git, ["merge-base", "main", "HEAD"]}
+      assert_received {:git, ["diff", "-U0" | _rest]}
+    end
+  end
+end

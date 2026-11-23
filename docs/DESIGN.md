@@ -110,7 +110,7 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 | `--budget DURATION` | none | `90s`, `5m`, `1h`. Stop dispatching when elapsed. Same outcome as `--max-mutants`. |
 | `--workers N` | config | Pool size for this run. |
 | `--no-cache` | off | Do not read or write the result cache (release lane implies it). |
-| `--dry-run` | off | Plan and mutate only: list mutants (counts by file, operator, ignored), no sandbox compile, no workers. Exit 0, or 2 on a plan error. |
+| `--dry-run` | off | Plan and mutate only: list mutants (counts by file, operator, ignored, compile-time sites), no sandbox compile, no workers. Exit 0, or 2 on a plan error (a file that does not parse, an ignore error, an ignore warning under `strict_ignores`, git unavailable for a git scope). `human` prints tables; `agent` and `json` print `{"format":1,"kind":"plan","lane","scope","counts":{"files","mutants","ignored","compile_time"},"by_file":[...],"by_operator":{...},"warnings":[...]}` (keys in that order, operators in registry order). |
 | `--seed N` | random, recorded | ExUnit seed for every job and the baseline. |
 | `--watch` | off | Start or attach to the server, run the inner lane on each saved change under `paths`/`test_paths` until interrupted (§12). |
 | `--page N`, `--per-page N` | 1, 20 | Pagination of survivors in `human`/`agent`/`markdown` output. Never a silent cap: the output says `N more, see --page 2`. |
@@ -951,7 +951,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Run`, `.Mutant`, `.Result`, `.TestRef`, `.Summary`, `.Phase` | Data structs (§14.1). | E1 |
 | `Juggernaut.Plan`, `.Plan.Git`, `.Plan.Hunks`, `.Plan.Glob` | Scope resolution and the run's inventory; git via `System.cmd` through a runner function (tests pass their own, `Plan.resolve/3` `git:`); globs matched without the file system. | E2 |
 | `Juggernaut.Mutator`, `.Mutator.Context`, `.Mutator.Walk`, `.Mutator.ModuleScan`, `.Mutator.Tails`, `.Mutator.Calls`, `.Mutator.AST`, `.Operator`, `.Operators.<Family>` (47), `.Operators.Registry`, `.Operators.Helpers` | Sites and mutants: modules and clauses of a file, the walk with positions and flags, return paths, call resolution (aliases, imports, pipes), Sourceror literal helpers. | E2 |
-| `Juggernaut.MutantId`, `.Ignore`, `.Ignore.Directive`, `.Routing`, `.Diff` | Keys and short ids, ignore grammar, raw/skip/arid routing, corrected ranges and a one-hunk unified diff patched over the original lines. | E2 |
+| `Juggernaut.MutantId`, `.Ignore`, `.Ignore.Directive`, `.Routing`, `.Diff`, `.View.DryRun` | Keys and short ids, ignore grammar, raw/skip/arid routing, corrected ranges and a one-hunk unified diff patched over the original lines, the `--dry-run` inventory. | E2 |
 | `Juggernaut.Sandbox`, `.Sandbox.Sync` | Mirror. | E3 |
 | `Juggernaut.Schemata`, `.Schemata.Render`, `.Schemata.Lift`, `.Schemata.Compile`, `.Schemata.Poison` | Metamutants, compile, poison. | E3 |
 | `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env` | Warm pool. | E4 |

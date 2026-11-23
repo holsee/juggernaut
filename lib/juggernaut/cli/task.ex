@@ -7,13 +7,18 @@ defmodule Juggernaut.CLI.Task do
   rest: parsing, `--help`, error reporting in the requested format and the exit code.
 
   `ctx` carries the environment and the project root, so tasks are tested without
-  touching the real process environment.
+  touching the real process environment, and optionally `plan_opts` for
+  `Juggernaut.Plan.resolve/3` (tests pass their own git runner).
   """
 
   alias Juggernaut.CLI.ExitCode
   alias Juggernaut.Error
 
-  @type ctx :: %{env: %{String.t() => String.t()}, root: Path.t()}
+  @type ctx :: %{
+          required(:env) => %{String.t() => String.t()},
+          required(:root) => Path.t(),
+          optional(:plan_opts) => keyword()
+        }
   @type outcome :: :ok | {:ok, ExitCode.t()} | {:error, Error.t()}
 
   @doc "The task's option spec (`Juggernaut.CLI.Options`)."

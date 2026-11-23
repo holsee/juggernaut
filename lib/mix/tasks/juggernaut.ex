@@ -6,6 +6,8 @@ defmodule Mix.Tasks.Juggernaut do
   alias Juggernaut.CLI
   alias Juggernaut.Config
   alias Juggernaut.Error
+  alias Juggernaut.Plan
+  alias Juggernaut.View.DryRun
 
   @behaviour Juggernaut.CLI.Task
 
@@ -92,12 +94,51 @@ defmodule Mix.Tasks.Juggernaut do
 
   @impl Juggernaut.CLI.Task
   def execute(opts, args, ctx) do
-    with {:ok, _scope} <- scope(opts, args),
+    with {:ok, scope} <- scope(opts, args),
          {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env) do
-      CLI.unavailable(__MODULE__, slice(opts))
+      if opts[:dry_run],
+        do: dry_run(opts, lane_scope(scope, opts, config), config, ctx),
+        else: CLI.unavailable(__MODULE__, slice(opts))
     end
   end
+
+  # The inner lane's default scope is the changed clauses (`--since base`), not files.
+  defp lane_scope(%{kind: :changed, ref: nil} = scope, opts, config) do
+    if opts[:lane] == :inner and !opts[:changed],
+      do: %{kind: :since, ref: config.base, files: []},
+      else: scope
+  end
+
+  defp lane_scope(scope, _opts, _config), do: scope
+
+  defp dry_run(opts, scope, config, ctx) do
+    lane = Keyword.get(opts, :lane, :gate)
+    strict? = opts[:strict_ignores] || config.strict_ignores
+
+    with {:ok, plan} <- Plan.resolve(config, scope, Map.get(ctx, :plan_opts, [])),
+         {:ok, inventory} <- Plan.inventory(plan, config, lane),
+         :ok <- check_ignores(inventory, strict?) do
+      input = %{lane: lane, scope: plan.scope, inventory: inventory}
+      DryRun.print(input, Keyword.get(opts, :format, :human))
+    end
+  end
+
+  defp check_ignores(%{errors: [], warnings: []}, _strict?), do: :ok
+  defp check_ignores(%{errors: [], warnings: _warnings}, false), do: :ok
+
+  defp check_ignores(%{errors: errors, warnings: warnings}, strict?) do
+    issues = if strict?, do: errors ++ warnings, else: errors
+    lines = Enum.map_join(issues, "\n", &"  #{&1.file}:#{&1.line}: #{&1.message}")
+
+    details = %{
+      issues: Enum.map(issues, &Map.update!(&1, :code, fn code -> Atom.to_string(code) end))
+    }
+
+    {:error, Error.usage("invalid ignore comments:\n" <> lines, details)}
+  end
+
+  defp slice(opts), do: if(opts[:watch], do: "S1", else: "E6")
 
   @doc """
   The scope asked for: `%{kind: :changed | :since | :full | :files, ref: ref | nil,
@@ -115,14 +156,6 @@ defmodule Mix.Tasks.Juggernaut do
       opts[:full] -> {:ok, %{kind: :full, ref: nil, files: []}}
       opts[:since] -> {:ok, %{kind: :since, ref: opts[:since], files: []}}
       true -> {:ok, %{kind: :changed, ref: nil, files: []}}
-    end
-  end
-
-  defp slice(opts) do
-    cond do
-      opts[:dry_run] -> "E2"
-      opts[:watch] -> "S1"
-      true -> "E6"
     end
   end
 end

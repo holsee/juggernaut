@@ -26,7 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `raw_calls` and `skip_calls` take effect: the arguments of a raw call (such as the Ecto
   `from`, `schema` and `embedded_schema` macros) are never mutated, and a skipped call is
   left alone with what is piped into it.
-
+- `mix juggernaut --dry-run` lists the mutants a run would make, without compiling or
+  running anything: counts by file and by operator, ignored mutants, module-body sites
+  that are never mutated, and every ignore or routing warning; `--format agent` (or
+  `json`) prints them as one JSON document. It takes every scope: `--full`, `--files`
+  (globs allowed), the default `--changed` (files changed since the merge base of `base`
+  and `HEAD`, committed or not, plus untracked files) and `--since REF` (only the function
+  clauses whose lines changed). `--lane inner` keeps one mutant per line outside core
+  files, skips `Logger`, `IO`, `:telemetry` and `arid_calls` calls, and defaults to the
+  changed clauses since `base`. A scope that needs git fails with exit 2 when git cannot
+  answer; so does a file that does not parse, an invalid ignore comment, or (with
+  `--strict-ignores` or `strict_ignores`) an ignore warning.
 - The `juggernaut` Mix project: an Elixir 1.20 library with package metadata, HexDocs
   configuration and `Juggernaut.version/0`. Runtime dependencies are sourceror,
   nimble_options, telemetry and jason, with igniter optional for the installer; the
@@ -60,7 +70,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   JSON document on stdout with `--format agent|json`; `JUGGERNAUT_FORMAT` sets the
   default format of every task that offers it. In this release the tasks check their
   arguments (and `mix juggernaut` its configuration and environment) and then report that
-  they are not yet available.
+  they are not yet available, except `mix juggernaut --dry-run`.
 - `mix juggernaut.install` (run by `mix igniter.install juggernaut`): adds Juggernaut as a
   dev and test dependency, creates `.juggernaut.exs` (keeping an existing one and showing
   the recommended contents instead; Ecto projects get the Ecto compile-time macros as

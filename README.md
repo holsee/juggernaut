@@ -9,8 +9,10 @@ runs, timings and the time saved.
 
 Status: early development; nothing is released yet. The configuration file, the installer,
 the run history store and the command-line surface exist; the mutation engine and the views
-are being built (see the slice plan in [docs/DESIGN.md](docs/DESIGN.md)). Until then the
-tasks check their arguments and say which slice they are waiting for.
+are being built (see the slice plan in [docs/DESIGN.md](docs/DESIGN.md)). Mutant generation
+works: `mix juggernaut --dry-run --full` lists every mutant a run would make, by file and
+operator. The rest of the tasks check their arguments and say which slice they are waiting
+for.
 
 ## Installation
 

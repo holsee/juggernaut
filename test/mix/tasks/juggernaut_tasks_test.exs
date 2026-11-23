@@ -134,9 +134,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert errors() == ["error: files cannot be combined with --full"]
     end
 
-    test "--dry-run and --watch wait for their own slices", %{ctx: ctx} do
-      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--dry-run --full), ctx) == 2
-      assert errors() == ["error: mix juggernaut is not yet available (slice E2)"]
+    test "--watch waits for its own slice", %{ctx: ctx} do
       assert CLI.run(Mix.Tasks.Juggernaut, ~w(--watch), ctx) == 2
       assert errors() == ["error: mix juggernaut is not yet available (slice S1)"]
     end
