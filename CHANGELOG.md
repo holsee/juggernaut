@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ecto.create` and `ecto.migrate`, retried before the boot fails with exit 3), the app
   started and the test files loaded once; then it runs job after job, each re-entering
   ExUnit with only the selected tests and one mutant switched on. After every job the
-  application and OS environment and the project's `persistent_term` keys are put back,
+  application and OS environment and the project's `persistent_term` keys are put back
+  (never Juggernaut's own worker keys, so a run on Juggernaut itself keeps its workers),
   and a health check (registered names, ETS tables, Logger, supervision tree, leftover
   Ecto sandbox owners, processes, ports, modules defined in memory) recycles a worker
   that drifted. A job past its deadline or a worker that dies is reported and the

@@ -84,4 +84,35 @@ defmodule Juggernaut.Peer.SnapshotTest do
     assert :persistent_term.get(@owned) == :kept
     assert System.get_env("JG_SNAPSHOT_KEPT") == "kept"
   end
+
+  test "with Juggernaut as the project, the harness's keys survive a restore" do
+    # Boot writes its state after taking the snapshot; when the owners are Juggernaut's
+    # own modules, that key must not be erased as one a job added.
+    boot_key = {Juggernaut.Peer.Boot, :jg_snapshot_state}
+    switch_key = {Juggernaut.Peer.Switch, :jg_snapshot_state}
+    project_key = {Juggernaut.Config, :jg_snapshot_cached}
+    owners = [:juggernaut | Application.spec(:juggernaut, :modules)]
+
+    snapshot = Snapshot.take(owners)
+    assert Enum.all?(Snapshot.harness(), &(&1 in owners))
+    refute Enum.any?(Snapshot.harness(), &MapSet.member?(snapshot.owners, &1))
+
+    :persistent_term.put(boot_key, :state)
+    :persistent_term.put(switch_key, :state)
+    :persistent_term.put(project_key, :during)
+
+    assert Snapshot.restore(snapshot).terms == [project_key]
+    assert :persistent_term.get(boot_key) == :state
+    assert :persistent_term.get(switch_key) == :state
+    assert :persistent_term.get(project_key, :none) == :none
+  after
+    Enum.each(
+      [
+        {Juggernaut.Peer.Boot, :jg_snapshot_state},
+        {Juggernaut.Peer.Switch, :jg_snapshot_state},
+        {Juggernaut.Config, :jg_snapshot_cached}
+      ],
+      &:persistent_term.erase/1
+    )
+  end
 end

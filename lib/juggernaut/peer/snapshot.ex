@@ -13,7 +13,9 @@ defmodule Juggernaut.Peer.Snapshot do
   A `persistent_term` key is the project's when it is one of the `owners` atoms (the
   project's application names and modules) or a tuple whose first element is one. Other
   keys belong to libraries (`telemetry`, Elixir itself) or to Juggernaut and are never
-  touched.
+  touched: `take/1` drops the worker-side harness modules (`harness/0`) from the owners,
+  so when the project is Juggernaut itself a restore never erases the boot state that
+  `Juggernaut.Peer.Boot` writes after the snapshot.
 
   This module runs inside workers and is never mutated.
   """
@@ -25,12 +27,21 @@ defmodule Juggernaut.Peer.Snapshot do
           terms: %{term() => term()}
         }
 
+  @harness [
+    Juggernaut.Peer.Boot,
+    Juggernaut.Peer.Formatter,
+    Juggernaut.Peer.Health,
+    Juggernaut.Peer.Runner,
+    Juggernaut.Peer.Snapshot,
+    Juggernaut.Peer.Switch
+  ]
+
   @type restored :: %{app_env: [{atom(), atom()}], os_env: [String.t()], terms: [term()]}
 
   @doc "Records the state; `owners` are the atoms whose `persistent_term` keys are put back."
   @spec take([atom()]) :: t()
   def take(owners) do
-    owners = MapSet.new(owners)
+    owners = owners |> MapSet.new() |> MapSet.difference(MapSet.new(@harness))
 
     %{
       app_env: app_env(),
@@ -49,6 +60,10 @@ defmodule Juggernaut.Peer.Snapshot do
       terms: restore_terms(snapshot.terms, terms(snapshot.owners))
     }
   end
+
+  @doc "The worker-side modules whose `persistent_term` keys are Juggernaut's, never owned."
+  @spec harness() :: [module()]
+  def harness, do: @harness
 
   @doc "Whether the `persistent_term` key `key` belongs to one of `owners`."
   @spec owned?(term(), MapSet.t(atom())) :: boolean()
