@@ -24,6 +24,23 @@ defmodule Juggernaut.ViewTest do
     end
   end
 
+  test "render/3 dispatches on the --format name" do
+    run = Fixtures.run()
+
+    for {format, view} <- [
+          human: Juggernaut.View.Human,
+          agent: Juggernaut.View.Agent,
+          json: Juggernaut.View.MTE,
+          markdown: Juggernaut.View.Markdown,
+          github: Juggernaut.View.Github
+        ] do
+      assert IO.iodata_to_binary(View.render(format, run, [])) ==
+               IO.iodata_to_binary(view.render(run, []))
+    end
+
+    assert IO.iodata_to_binary(View.render(:json, run, [])) =~ ~s("schemaVersion":"2")
+  end
+
   describe "survivors/2" do
     test "lists survived and not covered mutants, by file and line" do
       ids = Fixtures.run() |> View.survivors(opts()) |> Enum.map(fn {m, _, s} -> {m.id, s} end)

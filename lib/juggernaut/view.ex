@@ -2,6 +2,11 @@ defmodule Juggernaut.View do
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Run
+  alias Juggernaut.View.Agent
+  alias Juggernaut.View.Github
+  alias Juggernaut.View.Human
+  alias Juggernaut.View.Markdown
+  alias Juggernaut.View.MTE
 
   @options_schema [
     thresholds: [
@@ -93,6 +98,15 @@ defmodule Juggernaut.View do
   @excerpt_lookback 20
   @excerpt_before 3
   @excerpt_after 3
+
+  @doc "Renders a finished `run` in `format` (a `--format` name) as iodata."
+  @spec render(:human | :agent | :json | :markdown | :github, Run.t(), keyword() | options()) ::
+          iodata()
+  def render(:human, run, opts), do: Human.render(run, opts)
+  def render(:agent, run, opts), do: Agent.render(run, opts)
+  def render(:json, run, opts), do: MTE.render(run, opts)
+  def render(:markdown, run, opts), do: Markdown.render(run, opts)
+  def render(:github, run, opts), do: Github.render(run, opts)
 
   @doc "Validates view options and fills the defaults. Raises `ArgumentError` when invalid."
   @spec options!(keyword() | options()) :: options()

@@ -74,3 +74,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The GitHub Actions format (`--format github`): one error or warning annotation per
   survivor on its file and line (errors for core and for files that failed their
   threshold), then the run summary as one annotation.
+- The mutation-testing-elements export (`--format json`, schema version 2), readable by
+  Stryker's report viewer and other tools: every mutant with its status, location,
+  replacement, killing and covering tests, recorded duration and Juggernaut's kill kind,
+  selection and cache source, plus test files and recorded phase times.

@@ -441,6 +441,17 @@ Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `sel
 `reused_from`, `worker`. `mutatorName` is the family name; `description` is
 `family:variant`. Ids in the export are short ids (unique per run by §6).
 
+V1 decisions (`Juggernaut.View.MTE`): a crash kill is `Killed` (not `Timeout`), with
+`statusReason`; `thresholds.high` and `.low` are both the configured `changed` threshold
+(Mutare writes a single minimum score the same way); `performance.setup` sums the
+`config`..`pool_boot` phases, `initialRun` is `probe`, `mutation` is `mutants` plus
+`boot_lane`, all recorded; `testFiles` lists every test a result names, with the
+`file:line` id that `killedBy`/`coveredBy` use; optional keys with no value are omitted
+(the schema has no nulls); a mutant with no result is `Pending`. `config` carries the run
+id, lane, scope, base, commit, dirty flag, seed and config fingerprint. The schema copy
+for the tests is `test/fixtures/mte/schema.json`, checked by `Juggernaut.SchemaCheck`
+(test support: the keywords the schema uses; an unknown keyword fails the check).
+
 ## 6. Mutant identity
 
 Canonical key (a string, the cache and triage key):

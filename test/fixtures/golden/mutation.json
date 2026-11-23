@@ -1,0 +1,241 @@
+{
+  "schemaVersion": "2",
+  "thresholds": {
+    "high": 75,
+    "low": 75
+  },
+  "files": {
+    "lib/demo/client.ex": {
+      "language": "elixir",
+      "source": "defmodule Demo.Client do\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  # Caps the delay at ten doublings.\n  defp backoff(attempt) do\n    cap =\n    10\n    Integer.pow(2, min(attempt, cap)) * 100\n  end\n\n\n\n\n\n\n\n\n\n  def retry(fun, attempts) do\n    case fun.() do\n    {:ok, value} -> {:ok, value}\n      {:error, _} when attempts > 0 -> retry(fun, attempts - 1)\n    3 = attempts\n    end\n  end\n\n\n\n  defp log(attempt) do\n    # mutare:ignore[string] log text\n    \"retrying\"\n  end\n\nend\n",
+      "mutants": [
+        {
+          "id": "Client.backoff/1:integer:0a91c3e",
+          "mutatorName": "integer",
+          "replacement": "9",
+          "description": "integer:pred",
+          "location": {
+            "start": {
+              "line": 106,
+              "column": 5
+            },
+            "end": {
+              "line": 106,
+              "column": 7
+            }
+          },
+          "status": "Survived",
+          "coveredBy": [
+            "test/demo/client_test.exs:88"
+          ],
+          "testsCompleted": 1,
+          "duration": 18,
+          "juggernaut": {
+            "key": "Demo.Client|backoff/1|c0|p0.1|integer:pred|r0a91c3e00000",
+            "kill_kind": null,
+            "selection": "tests",
+            "reused_from": null,
+            "worker": 3
+          }
+        },
+        {
+          "id": "Client.retry/2:return_value:5c2d7e1",
+          "mutatorName": "return_value",
+          "replacement": "nil",
+          "description": "return_value:empty",
+          "location": {
+            "start": {
+              "line": 120,
+              "column": 5
+            },
+            "end": {
+              "line": 120,
+              "column": 17
+            }
+          },
+          "status": "NoCoverage",
+          "duration": 0,
+          "juggernaut": {
+            "key": "Demo.Client|retry/2|c0|p0.1|return_value:empty|r5c2d7e100000",
+            "kill_kind": null,
+            "selection": "none",
+            "reused_from": null,
+            "worker": null
+          }
+        },
+        {
+          "id": "Client.log/1:string:e3f40b2",
+          "mutatorName": "string",
+          "replacement": "\"\"",
+          "description": "string:empty",
+          "location": {
+            "start": {
+              "line": 130,
+              "column": 5
+            },
+            "end": {
+              "line": 130,
+              "column": 15
+            }
+          },
+          "status": "Ignored",
+          "statusReason": "log text",
+          "duration": 0,
+          "juggernaut": {
+            "key": "Demo.Client|log/1|c0|p0.1|string:empty|re3f40b200000",
+            "kill_kind": null,
+            "selection": "none",
+            "reused_from": null,
+            "worker": null
+          }
+        },
+        {
+          "id": "Client.retry/2:integer:77ab012",
+          "mutatorName": "integer",
+          "replacement": "0",
+          "description": "integer:zero",
+          "location": {
+            "start": {
+              "line": 122,
+              "column": 5
+            },
+            "end": {
+              "line": 122,
+              "column": 6
+            }
+          },
+          "status": "Pending",
+          "juggernaut": {
+            "key": "Demo.Client|retry/2|c0|p0.1|integer:zero|r77ab01200000",
+            "kill_kind": null,
+            "selection": "none",
+            "reused_from": null,
+            "worker": null
+          }
+        }
+      ]
+    },
+    "lib/demo/grant.ex": {
+      "language": "elixir",
+      "source": "defmodule Demo.Grant do\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  @doc \"Whether `a` may act on `b`.\"\n  def check(a, b) do\n    # a must strictly exceed b\n    a > b and\n      b >= 0 and\n      a < 1_000 and\n    true\n  end\n\nend\n",
+      "mutants": [
+        {
+          "id": "Grant.check/2:relational:4be1c09",
+          "mutatorName": "relational",
+          "replacement": "a >= b",
+          "description": "relational:>=",
+          "location": {
+            "start": {
+              "line": 41,
+              "column": 5
+            },
+            "end": {
+              "line": 41,
+              "column": 10
+            }
+          },
+          "status": "Killed",
+          "killedBy": [
+            "test/demo/grant_test.exs:12"
+          ],
+          "coveredBy": [
+            "test/demo/grant_test.exs:12"
+          ],
+          "testsCompleted": 1,
+          "duration": 31,
+          "juggernaut": {
+            "key": "Demo.Grant|check/2|c0|p0.1|relational:>=|r4be1c0900000",
+            "kill_kind": "assertion",
+            "selection": "tests",
+            "reused_from": null,
+            "worker": 1
+          }
+        },
+        {
+          "id": "Grant.check/2:boolean:91aa0e2",
+          "mutatorName": "boolean",
+          "replacement": "false",
+          "description": "boolean:negate",
+          "location": {
+            "start": {
+              "line": 44,
+              "column": 5
+            },
+            "end": {
+              "line": 44,
+              "column": 9
+            }
+          },
+          "status": "Timeout",
+          "killedBy": [
+            "test/demo/grant_test.exs:12"
+          ],
+          "coveredBy": [
+            "test/demo/grant_test.exs:12"
+          ],
+          "testsCompleted": 1,
+          "duration": 3020,
+          "juggernaut": {
+            "key": "Demo.Grant|check/2|c0|p0.1|boolean:negate|r91aa0e200000",
+            "kill_kind": "timeout",
+            "selection": "file",
+            "reused_from": "20261122T090000Z-0001",
+            "worker": 2
+          }
+        }
+      ]
+    }
+  },
+  "testFiles": {
+    "test/demo/client_test.exs": {
+      "tests": [
+        {
+          "id": "test/demo/client_test.exs:88",
+          "name": "test case at line 88",
+          "location": {
+            "start": {
+              "line": 88,
+              "column": 1
+            }
+          }
+        }
+      ]
+    },
+    "test/demo/grant_test.exs": {
+      "tests": [
+        {
+          "id": "test/demo/grant_test.exs:12",
+          "name": "test case at line 12",
+          "location": {
+            "start": {
+              "line": 12,
+              "column": 1
+            }
+          }
+        }
+      ]
+    }
+  },
+  "performance": {
+    "setup": 5942,
+    "initialRun": 9800,
+    "mutation": 24900
+  },
+  "framework": {
+    "name": "Juggernaut",
+    "version": "0.0.0-test"
+  },
+  "system": {
+    "ci": false
+  },
+  "config": {
+    "run_id": "20261123T150102Z-7f3a",
+    "lane": "gate",
+    "scope": "changed",
+    "base": "main",
+    "commit": "84d4297",
+    "dirty": true,
+    "seed": 1234,
+    "config_fingerprint": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+  }
+}
