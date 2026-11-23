@@ -56,13 +56,13 @@ defmodule Juggernaut.Peer.BootTest do
       {run, counter} = failing(100)
 
       assert Boot.retried("ecto.create", 4, 0, run) ==
-               {:error, "ecto.create failed after its retries: down 5"}
+               {:error, "ecto.create failed after 5 attempts: down 5"}
 
       assert :counters.get(counter, 1) == 5
     end
 
     test "a throw or exit counts as a failure" do
-      assert {:error, "t failed after its retries: ** (throw) :nope"} =
+      assert {:error, "t failed after 1 attempt: ** (throw) :nope"} =
                Boot.retried("t", 0, 0, fn _task, _args -> throw(:nope) end)
     end
   end

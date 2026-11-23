@@ -142,6 +142,7 @@ defmodule Juggernaut.Pool.EctoFixtureTest do
 
     assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} = result
     assert message =~ "worker 1 failed to boot (setup)"
-    assert message =~ "ecto.create --quiet failed after its retries"
+    # retries: 4 is the first attempt and 4 more.
+    assert message =~ "ecto.create --quiet failed after 5 attempts"
   end
 end

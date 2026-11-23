@@ -293,7 +293,7 @@ defmodule Juggernaut.Pool.FixtureTest do
              result
 
     assert message =~ "worker 1 failed to boot (setup)"
-    assert message =~ "jg.attempt failed after its retries: jg.attempt fails on purpose"
+    assert message =~ "jg.attempt failed after 5 attempts: jg.attempt fails on purpose"
     assert details.stage == :setup
     assert attempts |> File.read!() |> String.split("\n", trim: true) |> length() == 5
   end

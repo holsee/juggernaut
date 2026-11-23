@@ -164,25 +164,32 @@ defmodule Juggernaut.Peer.Boot do
   @doc """
   Runs the Mix task `step` (`"name arg..."`) until it succeeds, at most `retries + 1`
   times, waiting `backoff_ms` before the first retry and twice as long before each next.
+  The error names the number of attempts made and the last attempt's message.
   """
   @spec retried(String.t(), non_neg_integer(), non_neg_integer(), (String.t(), [String.t()] ->
                                                                      term())) ::
           :ok | {:error, String.t()}
   def retried(step, retries, backoff_ms, run \\ &Mix.Task.rerun/2) do
     [task | args] = OptionParser.split(step)
+    retry(step, fn -> attempt(run, task, args) end, {1, retries + 1}, backoff_ms)
+  end
 
-    case attempt(run, task, args) do
+  defp retry(step, attempt, {made, total}, backoff_ms) do
+    case attempt.() do
       :ok ->
         :ok
 
-      {:error, message} when retries == 0 ->
-        {:error, "#{step} failed after its retries: #{message}"}
+      {:error, message} when made == total ->
+        {:error, "#{step} failed after #{attempts(total)}: #{message}"}
 
       {:error, _message} ->
         Process.sleep(backoff_ms)
-        retried(step, retries - 1, backoff_ms * 2, run)
+        retry(step, attempt, {made + 1, total}, backoff_ms * 2)
     end
   end
+
+  defp attempts(1), do: "1 attempt"
+  defp attempts(n), do: "#{n} attempts"
 
   defp attempt(run, task, args) do
     run.(task, args)
