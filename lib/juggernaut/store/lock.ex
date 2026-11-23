@@ -3,18 +3,28 @@ defmodule Juggernaut.Store.Lock do
   The checkout lock, `_build/juggernaut/lock` (`DESIGN.md` §7.1): one mutation run per
   checkout.
 
-  The lock is created with `File.open(path, [:write, :exclusive])` and holds
-  `{"format", "run_id", "pid", "os_pid", "host", "started_at"}`. A held lock is an
-  infrastructure error (exit 3) naming the holder.
+  The lock holds `{"format", "run_id", "pid", "os_pid", "host", "started_at"}`. It is
+  never visible half-written: the record is written to a temporary file, which is then
+  hard-linked to `lock`. Linking fails when `lock` exists, so of two concurrent acquirers
+  exactly one creates it. A held lock is an infrastructure error (exit 3) naming the
+  holder. A file system without hard links is an infrastructure error too.
 
   A lock is stale, and is replaced, when:
 
     * it was taken on this host and its OS process is gone; or
     * it was taken on another host (for example another `bin/dev` container, whose
       process ids this one cannot see) and has not been refreshed for `stale_after_ms`
-      (default 5 minutes). A holder that runs longer calls `refresh/1` periodically.
+      (default 5 minutes). A holder that runs longer calls `refresh/1` periodically; or
+    * it cannot be read as a lock record and was last modified at least
+      `unreadable_after_ms` ago (default 2 seconds), so a lock still being written by
+      another tool is not mistaken for an abandoned one.
 
-  An unreadable lock file is stale.
+  Replacing a stale lock is a compare-and-swap. The acquirer first claims the replacement
+  of that exact stale record by hard-linking its own record to `lock.replace-<hash of the
+  stale record>`; of several acquirers that judged the same record stale, only one
+  succeeds. The winner checks that `lock` still holds the stale record and renames its
+  own record over it; the others try again and find the new holder. A replacement claim
+  left behind by a run that crashed is cleared once it is `unreadable_after_ms` old.
   """
 
   alias Juggernaut.Error
@@ -22,6 +32,8 @@ defmodule Juggernaut.Store.Lock do
 
   @format 1
   @stale_after_ms 5 * 60 * 1000
+  @unreadable_after_ms 2_000
+  @attempts 3
 
   @type t :: %{
           path: Path.t(),
@@ -33,21 +45,24 @@ defmodule Juggernaut.Store.Lock do
 
   @doc """
   Takes the lock for `run_id`. Options (for tests): `:os_pid`, `:host`, `:alive?`
-  (`fn os_pid -> boolean end`), `:now` (a `DateTime`), `:stale_after_ms`.
+  (`fn os_pid -> boolean end`), `:now` (a `DateTime`), `:stale_after_ms`,
+  `:unreadable_after_ms`.
 
-  Returns the lock; `replaced` holds the stale holder that was replaced, so the caller
-  can warn about it.
+  Returns the lock; `replaced` holds the stale holder that was replaced (or
+  `%{"unreadable" => true}` for an unreadable lock file), so the caller can warn about it.
   """
   @spec acquire(Path.t(), String.t(), keyword()) :: {:ok, t()} | {:error, Error.t()}
   def acquire(root, run_id, opts \\ []) do
     path = Layout.lock_file(root)
     me = identity(opts)
+    tmp = "#{path}.new-#{System.unique_integer([:positive])}"
 
-    with :ok <- ensure_dir(path) do
-      case create(path, run_id, me, opts) do
-        :ok -> {:ok, lock(path, run_id, me, nil)}
-        :exists -> take_over(path, run_id, me, opts)
-        {:error, _} = error -> error
+    with :ok <- ensure_dir(path),
+         :ok <- write_record(tmp, run_id, me, opts) do
+      try do
+        claim(%{path: path, tmp: tmp, run_id: run_id, me: me, opts: opts}, nil, @attempts)
+      after
+        File.rm(tmp)
       end
     end
   end
@@ -56,11 +71,8 @@ defmodule Juggernaut.Store.Lock do
     dir = Path.dirname(path)
 
     case File.mkdir_p(dir) do
-      :ok ->
-        :ok
-
-      {:error, reason} ->
-        {:error, Error.infrastructure("cannot create #{dir}: #{:file.format_error(reason)}")}
+      :ok -> :ok
+      {:error, reason} -> {:error, infrastructure("cannot create #{dir}", reason)}
     end
   end
 
@@ -76,20 +88,10 @@ defmodule Juggernaut.Store.Lock do
     List.to_string(name)
   end
 
-  defp lock(path, run_id, me, replaced),
-    do: %{path: path, run_id: run_id, os_pid: me.os_pid, host: me.host, replaced: replaced}
-
-  defp create(path, run_id, me, opts) do
-    case File.open(path, [:write, :exclusive]) do
-      {:ok, io} ->
-        IO.binwrite(io, contents(run_id, me, opts))
-        File.close(io)
-
-      {:error, :eexist} ->
-        :exists
-
-      {:error, reason} ->
-        {:error, Error.infrastructure("cannot create #{path}: #{:file.format_error(reason)}")}
+  defp write_record(tmp, run_id, me, opts) do
+    case File.write(tmp, contents(run_id, me, opts)) do
+      :ok -> :ok
+      {:error, reason} -> {:error, infrastructure("cannot write #{tmp}", reason)}
     end
   end
 
@@ -106,58 +108,163 @@ defmodule Juggernaut.Store.Lock do
 
   defp now(opts), do: Keyword.get_lazy(opts, :now, &DateTime.utc_now/0)
 
-  defp take_over(path, run_id, me, opts) do
-    holder = holder(path)
+  # Publishes the record; when a lock exists, judges it and, if stale, swaps it out and
+  # tries again. Each retry follows a lock that changed under us, so retries are bounded.
+  defp claim(req, _replaced, 0), do: contended(req.path)
 
-    if stale?(holder, path, me, opts) do
-      File.rm(path)
-
-      case create(path, run_id, me, opts) do
-        :ok -> {:ok, lock(path, run_id, me, holder)}
-        :exists -> held(holder(path), path)
-        {:error, _} = error -> error
-      end
-    else
-      held(holder, path)
+  defp claim(req, replaced, attempts) do
+    case publish(req.tmp, req.path) do
+      :ok -> {:ok, lock(req, replaced)}
+      :exists -> judge(req, File.read(req.path), attempts)
+      {:error, _} = error -> error
     end
   end
 
-  defp holder(path) do
-    with {:ok, contents} <- File.read(path),
-         {:ok, %{"os_pid" => _, "host" => _} = map} <- Jason.decode(contents) do
-      map
+  defp publish(tmp, path) do
+    case File.ln(tmp, path) do
+      :ok -> :ok
+      {:error, :eexist} -> :exists
+      {:error, reason} -> {:error, infrastructure("cannot create #{path}", reason)}
+    end
+  end
+
+  # The lock went away between the link and the read: try again.
+  defp judge(req, {:error, :enoent}, attempts), do: claim(req, nil, attempts - 1)
+
+  defp judge(req, {:error, reason}, _attempts),
+    do: {:error, infrastructure("cannot read #{req.path}", reason)}
+
+  defp judge(req, {:ok, bytes}, attempts) do
+    holder = decode(bytes)
+
+    if stale?(holder, req.path, req.me, req.opts),
+      do: replace(req, bytes, holder, attempts),
+      else: held(holder, req.path)
+  end
+
+  # Only the acquirer that links the marker for this stale record may replace it.
+  defp replace(req, bytes, holder, attempts) do
+    marker = replace_marker(req.path, bytes)
+
+    case File.ln(req.tmp, marker) do
+      :ok ->
+        try do
+          swap_in(req, File.read(req.path), bytes, holder || %{"unreadable" => true}, attempts)
+        after
+          File.rm(marker)
+        end
+
+      {:error, :eexist} ->
+        marker_taken(req, marker, attempts)
+
+      {:error, reason} ->
+        {:error, infrastructure("cannot create #{marker}", reason)}
+    end
+  end
+
+  @doc false
+  # The replacement marker for the stale lock record `bytes`.
+  @spec replace_marker(Path.t(), binary()) :: Path.t()
+  def replace_marker(path, bytes) do
+    hash = :crypto.hash(:sha256, bytes) |> Base.encode16(case: :lower) |> binary_part(0, 16)
+    "#{path}.replace-#{hash}"
+  end
+
+  # Still the stale record: put ours in its place. Changed or gone: judge again.
+  defp swap_in(req, {:ok, bytes}, bytes, replaced, _attempts) do
+    case File.rename(req.tmp, req.path) do
+      :ok -> {:ok, lock(req, replaced)}
+      {:error, reason} -> {:error, infrastructure("cannot replace #{req.path}", reason)}
+    end
+  end
+
+  defp swap_in(req, _current, _bytes, _replaced, attempts), do: claim(req, nil, attempts - 1)
+
+  # Another acquirer is replacing the same stale record, or crashed while doing so.
+  defp marker_taken(req, marker, attempts) do
+    if older_than?(marker, unreadable_after_ms(req.opts), req.opts) do
+      File.rm(marker)
+      claim(req, nil, attempts - 1)
     else
+      contended(req.path)
+    end
+  end
+
+  defp lock(req, replaced) do
+    %{
+      path: req.path,
+      run_id: req.run_id,
+      os_pid: req.me.os_pid,
+      host: req.me.host,
+      replaced: replaced
+    }
+  end
+
+  defp holder(path) do
+    case File.read(path) do
+      {:ok, bytes} -> decode(bytes)
+      {:error, _} -> nil
+    end
+  end
+
+  defp decode(bytes) do
+    case Jason.decode(bytes) do
+      {:ok, %{"os_pid" => _, "host" => _} = map} -> map
       _ -> nil
     end
   end
 
-  defp stale?(nil, _path, _me, _opts), do: true
+  defp stale?(nil, path, _me, opts), do: older_than?(path, unreadable_after_ms(opts), opts)
 
   defp stale?(%{"host" => host, "os_pid" => os_pid}, _path, %{host: host}, opts) do
     alive? = Keyword.get(opts, :alive?, &os_pid_alive?/1)
     not alive?.(os_pid)
   end
 
-  defp stale?(_foreign, path, _me, opts) do
-    after_ms = Keyword.get(opts, :stale_after_ms, @stale_after_ms)
+  defp stale?(_foreign, path, _me, opts),
+    do: older_than?(path, Keyword.get(opts, :stale_after_ms, @stale_after_ms), opts)
 
+  defp unreadable_after_ms(opts),
+    do: Keyword.get(opts, :unreadable_after_ms, @unreadable_after_ms)
+
+  defp older_than?(path, after_ms, opts) do
     case File.stat(path, time: :posix) do
-      {:ok, %{mtime: mtime}} -> DateTime.to_unix(now(opts)) - mtime > div(after_ms, 1000)
+      {:ok, %{mtime: mtime}} -> (DateTime.to_unix(now(opts)) - mtime) * 1000 >= after_ms
       {:error, _} -> true
     end
   end
 
-  defp held(holder, path) do
-    holder = holder || %{}
+  defp held(nil, path) do
+    {:error,
+     Error.infrastructure(
+       "checkout lock #{path} is unreadable and was modified moments ago, " <>
+         "so another run may be taking it; " <> retry_hint(path),
+       %{lock: path, holder: nil}
+     )}
+  end
 
+  defp held(holder, path) do
     {:error,
      Error.infrastructure(
        "checkout lock held by OS pid #{holder["os_pid"]} on #{holder["host"]} " <>
-         "(run #{holder["run_id"]}, since #{holder["started_at"]}); " <>
-         "wait for it to finish, or delete #{path} if no run is active",
+         "(run #{holder["run_id"]}, since #{holder["started_at"]}); " <> retry_hint(path),
        %{lock: path, holder: holder}
      )}
   end
+
+  defp contended(path) do
+    {:error,
+     Error.infrastructure(
+       "checkout lock #{path} is being taken by another run at the same time; " <>
+         retry_hint(path),
+       %{lock: path, holder: holder(path)}
+     )}
+  end
+
+  defp retry_hint(path), do: "wait for it to finish, or delete #{path} if no run is active"
+
+  defp infrastructure(what, reason),
+    do: Error.infrastructure("#{what}: #{:file.format_error(reason)}")
 
   @doc "Whether an OS process with this pid exists on this host."
   @spec os_pid_alive?(String.t()) :: boolean()
@@ -174,14 +281,16 @@ defmodule Juggernaut.Store.Lock do
   @doc "Releases the lock if this holder still owns it; otherwise leaves it alone."
   @spec release(t()) :: :ok
   def release(%{path: path} = lock) do
-    case holder(path) do
-      %{"run_id" => run_id, "os_pid" => os_pid, "host" => host}
-      when run_id == lock.run_id and os_pid == lock.os_pid and host == lock.host ->
-        File.rm(path)
-        :ok
-
-      _other ->
-        :ok
+    with {:ok, bytes} <- File.read(path),
+         true <- mine?(decode(bytes), lock) do
+      File.rm(path)
     end
+
+    :ok
   end
+
+  defp mine?(%{"run_id" => run_id, "os_pid" => os_pid, "host" => host}, lock),
+    do: run_id == lock.run_id and os_pid == lock.os_pid and host == lock.host
+
+  defp mine?(_other, _lock), do: false
 end

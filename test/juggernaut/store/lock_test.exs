@@ -53,10 +53,134 @@ defmodule Juggernaut.Store.LockTest do
     assert lock.replaced["host"] == "container-a"
   end
 
-  test "an unreadable lock file is stale", %{tmp_dir: dir} do
-    File.mkdir_p!(dir)
+  test "an unreadable lock file is stale once it is old, and is reported", %{tmp_dir: dir} do
     File.write!(Layout.lock_file(dir), "garbage")
-    assert {:ok, %{replaced: nil, run_id: "run-2"}} = Lock.acquire(dir, "run-2", opts([]))
+    later = DateTime.add(DateTime.utc_now(), 3, :second)
+
+    assert {:ok, %{replaced: %{"unreadable" => true}, run_id: "run-2"}} =
+             Lock.acquire(dir, "run-2", opts(now: later))
+
+    assert (dir |> Layout.lock_file() |> File.read!() |> Jason.decode!())["run_id"] == "run-2"
+  end
+
+  test "a lock file that is empty or unreadable and fresh is held, not replaced", %{
+    tmp_dir: dir
+  } do
+    path = Layout.lock_file(dir)
+    File.write!(path, "")
+
+    assert {:error, %Error{type: :infrastructure} = error} =
+             Lock.acquire(dir, "run-2", opts([]))
+
+    assert error.message =~ "checkout lock #{path} is unreadable and was modified moments ago"
+    assert error.details == %{lock: path, holder: nil}
+    assert File.read!(path) == ""
+  end
+
+  test "the lock is never visible without its holder record", %{tmp_dir: dir} do
+    {:ok, _} = Lock.acquire(dir, "run-1", opts([]))
+    assert File.ls!(dir) == ["lock"]
+    assert %{"run_id" => "run-1"} = dir |> Layout.lock_file() |> File.read!() |> Jason.decode!()
+  end
+
+  test "concurrent acquirers: exactly one takes the lock", %{tmp_dir: dir} do
+    results =
+      1..20
+      |> Task.async_stream(
+        fn n -> Lock.acquire(dir, "run-#{n}", opts(os_pid: "#{n}")) end,
+        max_concurrency: 20,
+        timeout: :infinity
+      )
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    assert [{:ok, winner}] = Enum.filter(results, &match?({:ok, _}, &1))
+    assert Enum.count(results, &match?({:error, %Error{type: :infrastructure}}, &1)) == 19
+    holder = dir |> Layout.lock_file() |> File.read!() |> Jason.decode!()
+    assert holder["run_id"] == winner.run_id
+    assert File.ls!(dir) == ["lock"]
+  end
+
+  test "concurrent acquirers of a stale lock: exactly one replaces it", %{tmp_dir: dir} do
+    {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
+    alive? = &(&1 != "1")
+
+    results =
+      1..20
+      |> Task.async_stream(
+        fn n -> Lock.acquire(dir, "run-#{n}", opts(os_pid: "#{n + 1}", alive?: alive?)) end,
+        max_concurrency: 20,
+        timeout: :infinity
+      )
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    assert [{:ok, winner}] = Enum.filter(results, &match?({:ok, _}, &1))
+    assert winner.replaced["run_id"] == "dead"
+    holder = dir |> Layout.lock_file() |> File.read!() |> Jason.decode!()
+    assert holder["run_id"] == winner.run_id
+    assert File.ls!(dir) == ["lock"]
+  end
+
+  test "a stale lock replaced by another run meanwhile is put back and held", %{
+    tmp_dir: dir
+  } do
+    {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
+    path = Layout.lock_file(dir)
+
+    # Another acquirer swaps the stale lock for its own while this one is judging it.
+    race = fn
+      "1" ->
+        File.rm!(path)
+        {:ok, _} = Lock.acquire(dir, "rival", opts(os_pid: "2"))
+        false
+
+      _live ->
+        true
+    end
+
+    assert {:error, %Error{} = error} =
+             Lock.acquire(dir, "run-3", opts(os_pid: "3", alive?: race))
+
+    assert error.details.holder["run_id"] == "rival"
+    assert (path |> File.read!() |> Jason.decode!())["run_id"] == "rival"
+    assert File.ls!(dir) == ["lock"]
+  end
+
+  test "a stale lock another acquirer is replacing right now is contended", %{tmp_dir: dir} do
+    {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
+    path = Layout.lock_file(dir)
+    stale = File.read!(path)
+    File.write!(Lock.replace_marker(path, stale), "someone else")
+
+    assert {:error, %Error{type: :infrastructure} = error} =
+             Lock.acquire(dir, "run-3", opts(os_pid: "3", alive?: &(&1 != "1")))
+
+    assert error.message =~ "is being taken by another run at the same time"
+    assert error.details.holder["run_id"] == "dead"
+    assert File.read!(path) == stale
+  end
+
+  test "a replacement marker left by a crashed run is cleared once old", %{tmp_dir: dir} do
+    {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
+    path = Layout.lock_file(dir)
+    File.write!(Lock.replace_marker(path, File.read!(path)), "crashed")
+    later = DateTime.add(DateTime.utc_now(), 3, :second)
+
+    assert {:ok, lock} =
+             Lock.acquire(dir, "run-3", opts(os_pid: "3", alive?: &(&1 != "1"), now: later))
+
+    assert lock.replaced["run_id"] == "dead"
+    assert File.ls!(dir) == ["lock"]
+  end
+
+  test "a stale lock released meanwhile is taken without reporting a holder", %{tmp_dir: dir} do
+    {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
+    path = Layout.lock_file(dir)
+    gone = fn "1" -> File.rm!(path) == :ok end
+
+    assert {:ok, %{replaced: nil, run_id: "run-3"}} =
+             Lock.acquire(dir, "run-3", opts(os_pid: "3", alive?: &(not gone.(&1))))
+
+    assert (path |> File.read!() |> Jason.decode!())["run_id"] == "run-3"
   end
 
   test "release leaves a lock that someone else now holds", %{tmp_dir: dir} do

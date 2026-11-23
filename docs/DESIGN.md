@@ -476,8 +476,10 @@ Rules:
 
 ### 7.1 Checkout lock
 
-One mutation run per checkout. The lock is created with `File.open(path, [:write,
-:exclusive])` and holds `{"format","run_id","pid","os_pid","host","started_at"}`. A held
+One mutation run per checkout. The lock holds
+`{"format","run_id","pid","os_pid","host","started_at"}`. It is never visible half-written:
+the record is written to a temporary file that is then hard-linked to `lock` (a link fails
+when `lock` exists, so exactly one of several concurrent acquirers creates it). A held
 lock is exit 3 naming the holder and the lock path. A stale lock is replaced, and the
 replaced holder is returned so the caller warns about it. Stale means:
 
@@ -486,7 +488,15 @@ replaced holder is returned so the caller warns about it. Stale means:
   `bin/dev` run is a fresh container with its own pid namespace and host name, so a pid
   from another container cannot be checked. A holder that runs longer than that calls
   `Store.Lock.refresh/1` (touches the file) at least once a minute (E6 runner, S1 server);
-- the file is unreadable.
+- the file is unreadable and was last modified at least 2 seconds ago (so a lock being
+  written by another tool is not taken for an abandoned one); `replaced` is then
+  `%{"unreadable" => true}`.
+
+Replacing a stale lock is a compare-and-swap. The acquirer hard-links its record to
+`lock.replace-<first 16 hex of SHA-256 of the stale record>`; only one acquirer that judged
+that record stale succeeds. It checks that `lock` still holds the stale record and renames
+its own record over it; the others judge again and find the new holder, or report the lock
+as contended (exit 3). A marker left by a crashed acquirer is cleared once 2 seconds old.
 
 The server holds the lock for its lifetime; clients attach instead of locking.
 
