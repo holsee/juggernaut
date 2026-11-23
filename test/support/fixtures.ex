@@ -76,6 +76,62 @@ defmodule Juggernaut.Fixtures do
     )
   end
 
+  @doc """
+  The original source of the two files `run/1` mutates, with each mutant's original text
+  at its fixture location, for excerpts and the MTE export.
+  """
+  @spec sources() :: %{String.t() => String.t()}
+  def sources do
+    %{
+      "lib/demo/grant.ex" =>
+        source("Demo.Grant", 47, %{
+          38 => ~s(  @doc "Whether `a` may act on `b`."),
+          39 => "  def check(a, b) do",
+          40 => "    # a must strictly exceed b",
+          41 => "    a > b and",
+          42 => "      b >= 0 and",
+          43 => "      a < 1_000 and",
+          44 => "    true",
+          45 => "  end"
+        }),
+      "lib/demo/client.ex" =>
+        source("Demo.Client", 133, %{
+          103 => "  # Caps the delay at ten doublings.",
+          104 => "  defp backoff(attempt) do",
+          105 => "    cap =",
+          106 => "    10",
+          107 => "    Integer.pow(2, min(attempt, cap)) * 100",
+          108 => "  end",
+          118 => "  def retry(fun, attempts) do",
+          119 => "    case fun.() do",
+          120 => "    {:ok, value} -> {:ok, value}",
+          121 => "      {:error, _} when attempts > 0 -> retry(fun, attempts - 1)",
+          122 => "    3 = attempts",
+          123 => "    end",
+          124 => "  end",
+          128 => "  defp log(attempt) do",
+          129 => "    # mutare:ignore[string] log text",
+          130 => ~s(    "retrying"),
+          131 => "  end"
+        })
+    }
+  end
+
+  @doc "The test files that exist next to `sources/0`."
+  @spec test_files() :: [String.t()]
+  def test_files, do: ["test/demo/client_test.exs", "test/demo/grant_test.exs"]
+
+  defp source(module, last, lines) do
+    body =
+      Enum.map(1..last, fn
+        1 -> "defmodule #{module} do"
+        ^last -> "end"
+        n -> Map.get(lines, n, "")
+      end)
+
+    Enum.join(body, "\n") <> "\n"
+  end
+
   defp phases do
     [
       %Phase{name: :config, started_ms: 0, duration_ms: 12},

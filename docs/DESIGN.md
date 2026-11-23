@@ -359,6 +359,17 @@ removed within format 1; new keys may be added.
   `null` when nothing covered it.
 - `suggested_test_file`: the test file of the nearest miss, else the conventional path
   (`lib/a/b.ex` → `test/a/b_test.exs`) when it exists, else `null`.
+- `excerpt` (V1): the source lines from the nearest `def`/`defp`/`defmacro(p)` head at most
+  20 lines above the mutant (else 3 lines above) to 3 lines below; `null` when the source
+  was not supplied. The mutant carries no function range, so the head is found by text.
+- Summary keys added in V1 (allowed within format 1): `advisory` after `exit_code`. Every
+  `failures` entry has all five keys (`rule`, `file`, `mutant_id`, `score`, `threshold`),
+  `null` when not applicable, so its shape never varies. `new_ignores` and
+  `triage_claims` entries have their keys sorted. A run without a summary renders with
+  `verdict: null` and zero counts.
+- Views are pure (V1): the caller passes what a run does not hold as view options
+  (`Juggernaut.View`): `thresholds`, `timeouts`, `page`, `per_page`, `sources` (file →
+  original text), `test_files` (existing test files), `ansi`, `report`, `ci`.
 - When more survivors exist than the page: `"more": N, "next": "mix juggernaut.survivors
   --run RUN --page 2 --format agent"`.
 - `check` and `explain` emit `"kind": "check"` / `"kind": "explain"` with the same mutant
@@ -918,7 +929,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Coverage`, `.Coverage.Index`, `.Coverage.Selection` | Index and selection rules. | E5 |
 | `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Job`, `.Runner.Classify`, `.Runner.Control`, `.Runner.BootLane`, `.Verdict` | Jobs and verdict. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage` | Reuse and triage. | E7 |
-| `Juggernaut.View.Human`, `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
+| `Juggernaut.View` (options, survivor listing, paging, excerpts, shared text), `.View.JSON` (ordered objects, UTF-8 scrub), `.View.Human`, `.View.Live` (the live terminal view, a reducer over run events), `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
 | `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.Compare`, `.Import.MTE` | Analysis views. | V2 |
 | `Juggernaut.Report.Html` (+ inline asset modules) | Dashboard. | V3 |
 | `Juggernaut.Server`, `.Server.Queue`, `.Server.Protocol`, `.Server.Client`, `.Watch` | Daemon. | S1 |

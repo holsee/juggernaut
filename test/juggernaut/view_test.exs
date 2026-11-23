@@ -1,0 +1,209 @@
+defmodule Juggernaut.ViewTest do
+  use ExUnit.Case, async: true
+
+  alias Juggernaut.Fixtures
+  alias Juggernaut.Result
+  alias Juggernaut.View
+  alias Juggernaut.View.JSON
+
+  defp opts(extra \\ []), do: View.options!(extra)
+
+  describe "options!/1" do
+    test "fills defaults, nested thresholds included" do
+      opts = View.options!(thresholds: [changed: 70])
+      assert opts.thresholds == [core: 100, changed: 70, per: :file]
+      assert opts.timeouts == :killed
+      assert {opts.page, opts.per_page} == {1, 20}
+    end
+
+    test "passes validated options through and rejects invalid ones" do
+      opts = View.options!([])
+      assert View.options!(opts) == opts
+      assert_raise ArgumentError, ~r/invalid view options/, fn -> View.options!(page: 0) end
+      assert_raise ArgumentError, ~r/invalid view options/, fn -> View.options!(colour: true) end
+    end
+  end
+
+  describe "survivors/2" do
+    test "lists survived and not covered mutants, by file and line" do
+      ids = Fixtures.run() |> View.survivors(opts()) |> Enum.map(fn {m, _, s} -> {m.id, s} end)
+
+      assert ids == [
+               {"Client.backoff/1:integer:0a91c3e", :survived},
+               {"Client.retry/2:return_value:5c2d7e1", :no_coverage}
+             ]
+    end
+
+    test "lists timeout kills when timeouts are scored as survived, core first" do
+      ids =
+        Fixtures.run()
+        |> View.survivors(opts(timeouts: :survived))
+        |> Enum.map(fn {m, _, s} -> {m.id, s} end)
+
+      assert hd(ids) == {"Grant.check/2:boolean:91aa0e2", :timeout}
+      assert length(ids) == 3
+    end
+
+    test "a mutant without a result is not a survivor" do
+      run = Fixtures.run()
+      run = %{run | results: Map.delete(run.results, "Client.backoff/1:integer:0a91c3e")}
+      assert [{%{id: "Client.retry/2:return_value:5c2d7e1"}, _, _}] = View.survivors(run, opts())
+    end
+  end
+
+  test "survivor_status/2 maps each status" do
+    assert View.survivor_status(%Result{mutant_id: "m", status: :survived}, :killed) == :survived
+
+    assert View.survivor_status(%Result{mutant_id: "m", status: :no_coverage}, :killed) ==
+             :no_coverage
+
+    timeout = %Result{mutant_id: "m", status: :killed, kill_kind: :timeout}
+    assert View.survivor_status(timeout, :survived) == :timeout
+    assert View.survivor_status(timeout, :killed) == nil
+
+    assert View.survivor_status(
+             %Result{mutant_id: "m", status: :killed, kill_kind: :assertion},
+             :survived
+           ) == nil
+
+    assert View.survivor_status(nil, :survived) == nil
+  end
+
+  describe "page/3" do
+    test "slices and counts what is left" do
+      assert View.page(Enum.to_list(1..5), 1, 2) ==
+               {[1, 2], %{page: 1, per_page: 2, total: 5, more: 3}}
+
+      assert View.page(Enum.to_list(1..5), 3, 2) ==
+               {[5], %{page: 3, per_page: 2, total: 5, more: 0}}
+
+      assert View.page(Enum.to_list(1..5), 9, 2) ==
+               {[], %{page: 9, per_page: 2, total: 5, more: 0}}
+    end
+  end
+
+  test "hash/1 and verify_command/2" do
+    assert View.hash("Grant.check/2:relational:4be1c09") == "4be1c09"
+
+    assert View.verify_command("Grant.check/2:relational:4be1c09", nil) ==
+             "mix juggernaut.check 4be1c09"
+
+    assert View.verify_command("A.f/1:integer:abc1234", :agent) ==
+             "mix juggernaut.check abc1234 --format agent"
+  end
+
+  describe "suggested_test_file/3" do
+    test "prefers the nearest miss's file" do
+      run = Fixtures.run()
+      mutant = Enum.find(run.mutants, &(&1.id == "Client.backoff/1:integer:0a91c3e"))
+      result = run.results[mutant.id]
+      assert View.suggested_test_file(mutant, result, []) == "test/demo/client_test.exs"
+    end
+
+    test "falls back to the conventional test file only when it exists" do
+      run = Fixtures.run()
+      mutant = Enum.find(run.mutants, &(&1.id == "Client.retry/2:return_value:5c2d7e1"))
+      result = run.results[mutant.id]
+
+      assert View.suggested_test_file(mutant, result, Fixtures.test_files()) ==
+               "test/demo/client_test.exs"
+
+      assert View.suggested_test_file(mutant, result, []) == nil
+    end
+  end
+
+  test "conventional_test_file/1 and test_file/1" do
+    assert View.conventional_test_file("lib/a/b.ex") == "test/a/b_test.exs"
+    assert View.conventional_test_file("gates/x.ex") == "test/x_test.exs"
+    assert View.test_file("test/a_test.exs:42") == "test/a_test.exs"
+    assert View.test_file("test/a_test.exs") == "test/a_test.exs"
+  end
+
+  describe "excerpt/2" do
+    test "starts at the enclosing def head and ends three lines below the mutant" do
+      run = Fixtures.run()
+      mutant = Enum.find(run.mutants, &(&1.id == "Client.backoff/1:integer:0a91c3e"))
+
+      assert View.excerpt(mutant, Fixtures.sources()) == %{
+               start_line: 104,
+               lines: [
+                 "  defp backoff(attempt) do",
+                 "    cap =",
+                 "    10",
+                 "    Integer.pow(2, min(attempt, cap)) * 100",
+                 "  end",
+                 ""
+               ]
+             }
+    end
+
+    test "without a def head nearby, starts three lines above; clamps at the file's end" do
+      mutant = %{
+        hd(Fixtures.run().mutants)
+        | file: "x.ex",
+          location: %{start: {9, 1}, end: {9, 2}}
+      }
+
+      source = Enum.map_join(1..10, "\n", &"line #{&1}")
+      assert %{start_line: 6, lines: lines} = View.excerpt(mutant, %{"x.ex" => source})
+      assert lines == ["line 6", "line 7", "line 8", "line 9", "line 10"]
+
+      beyond = %{mutant | location: %{start: {40, 1}, end: {40, 2}}}
+      assert %{start_line: 7, lines: ["line 7" | _]} = View.excerpt(beyond, %{"x.ex" => source})
+    end
+
+    test "is nil without the source" do
+      assert View.excerpt(hd(Fixtures.run().mutants), %{}) == nil
+    end
+  end
+
+  test "phases/1 keeps run order" do
+    assert [{"config", 12}, {"plan", 210} | _] = View.phases(Fixtures.run())
+  end
+
+  test "duration/1, percent/1 and count/3" do
+    assert View.duration(850) == "850 ms"
+    assert View.duration(3_120) == "3.1 s"
+    assert View.duration(125_400) == "2 min 05 s"
+    assert View.percent(nil) == "-"
+    assert View.percent(97.44) == "97.4%"
+    assert View.percent(100) == "100.0%"
+    assert View.count(1, "result", "results") == "1 result"
+    assert View.count(0, "result", "results") == "0 results"
+  end
+
+  test "scope/1 describes each scope kind" do
+    run = Fixtures.run()
+    assert View.scope(run) == "changed vs main (2 files)"
+    assert View.scope(%{run | scope: %{kind: :since, ref: "v1", files: []}}) == "since v1"
+    assert View.scope(%{run | scope: %{kind: :full, ref: nil, files: []}}) == "full"
+
+    assert View.scope(%{run | scope: %{kind: :files, ref: nil, files: ["a.ex"]}}) ==
+             "files (1 file)"
+  end
+
+  test "reused/1 labels the basis of the time" do
+    assert View.reused(%{results: 0, recorded_ms: 0}) == nil
+    text = View.reused(%{results: 2, recorded_ms: 3_020})
+    assert text =~ "Reused 2 results (recorded run time 3.0 s;"
+    assert text =~ "not measured in this run"
+  end
+
+  describe "JSON" do
+    test "encode!/1 replaces invalid UTF-8 everywhere, keys included" do
+      doc =
+        JSON.object([
+          {"a", <<"ok", 255>>},
+          {"b", [<<0xC3>>, %{<<255>> => <<"x", 0xFF>>}]},
+          {"c", 1}
+        ])
+
+      assert JSON.encode!(doc) == ~s({"a":"ok�","b":["�",{"�":"x�"}],"c":1})
+    end
+
+    test "leaves structs and other terms alone" do
+      assert JSON.scrub(:atom) == :atom
+      assert JSON.scrub(~D[2026-11-23]) == ~D[2026-11-23]
+    end
+  end
+end

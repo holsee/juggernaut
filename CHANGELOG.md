@@ -50,3 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `--agents` writes a marked `AGENTS.md` section for coding agents. `--from-mutare`
   converts `.mutare.exs` call routes. A second run changes nothing. Without Igniter the
   task says how to add it and exits 2; Juggernaut itself compiles and runs without it.
+- The agent format (`--format agent`): one compact JSON document with the run summary
+  first (verdict, counts, kill kinds, scores against the thresholds, failed rules, new
+  ignores, triage claims, measured phase times and the recorded time of reused results),
+  then a page of survivors, each with its diff, a source excerpt, the tests that ran and
+  passed, the nearest miss, a suggested test file and the command that re-checks it.
+  Pages say how many survivors are left and how to see them; invalid UTF-8 is replaced
+  rather than failing the document.
