@@ -1,0 +1,143 @@
+if Code.ensure_loaded?(Igniter) do
+  defmodule Mix.Tasks.Juggernaut.Install do
+    @shortdoc "Installs Juggernaut: config file, .gitignore entry, optional AGENTS.md section"
+
+    @moduledoc """
+    Sets a project up for Juggernaut.
+
+        mix igniter.install juggernaut
+        mix juggernaut.install [--agents] [--from-mutare]
+
+    `mix igniter.install juggernaut` adds
+    `{:juggernaut, "~> X.Y", only: [:dev, :test], runtime: false}` and then runs this task,
+    which:
+
+      * creates `.juggernaut.exs` with small defaults; an existing one is kept, and the
+        recommended keys are shown as a notice instead. When the project depends on
+        `ecto_sql`, `raw_calls` lists `Ecto.Query.from` and `Ecto.Schema.schema` and
+        `embedded_schema` (compile-time macros whose arguments cannot be mutated);
+      * appends `/_build/juggernaut/` to `.gitignore` unless `_build` is already ignored;
+      * with `--agents`, writes a marked section to `AGENTS.md` telling coding agents how to
+        use Juggernaut, replacing the section in place on later runs;
+      * with `--from-mutare`, converts the `call_routes` of `.mutare.exs` to `raw_calls`
+        and `skip_calls`, warning about any it cannot convert.
+
+    No test helper change is needed. A second run changes nothing. Igniter's own flags
+    (`--yes`, `--dry-run`, `--check`) apply; their exit codes are Igniter's.
+    """
+
+    use Igniter.Mix.Task
+
+    alias Igniter.Project.Deps
+    alias Juggernaut.Config.Mutare
+    alias Juggernaut.Install
+
+    @config ".juggernaut.exs"
+
+    @impl Igniter.Mix.Task
+    def info(_argv, _composing_task) do
+      %Igniter.Mix.Task.Info{
+        group: :juggernaut,
+        example: "mix igniter.install juggernaut --agents",
+        only: [:dev, :test],
+        dep_opts: [runtime: false],
+        schema: [agents: :boolean, from_mutare: :boolean],
+        defaults: [agents: false, from_mutare: false]
+      }
+    end
+
+    @impl Igniter.Mix.Task
+    def igniter(igniter) do
+      options = igniter.args.options
+      {igniter, conversion} = from_mutare(igniter, options[:from_mutare])
+      contents = Install.config_file([ecto?: Deps.has_dep?(igniter, :ecto_sql)] ++ conversion)
+
+      igniter
+      |> config(contents)
+      |> gitignore()
+      |> agents(options[:agents])
+    end
+
+    defp from_mutare(igniter, false), do: {igniter, []}
+
+    defp from_mutare(igniter, true) do
+      if Igniter.exists?(igniter, ".mutare.exs") do
+        igniter =
+          Igniter.include_existing_file(igniter, ".mutare.exs", source_handler: Rewrite.Source)
+
+        contents =
+          igniter.rewrite |> Rewrite.source!(".mutare.exs") |> Rewrite.Source.get(:content)
+
+        convert(igniter, Mutare.parse(contents))
+      else
+        {Igniter.add_warning(igniter, "--from-mutare: no .mutare.exs found; nothing converted"),
+         []}
+      end
+    end
+
+    defp convert(igniter, {:error, message}), do: {Igniter.add_warning(igniter, message), []}
+
+    defp convert(igniter, {:ok, term}) do
+      conversion = Mutare.convert(term)
+      igniter = Enum.reduce(conversion.warnings, igniter, &Igniter.add_warning(&2, &1))
+      {igniter, raw_calls: conversion.raw_calls, skip_calls: conversion.skip_calls}
+    end
+
+    defp config(igniter, contents) do
+      if Igniter.exists?(igniter, @config) do
+        Igniter.add_notice(
+          igniter,
+          "#{@config} already exists and was kept. Recommended contents:\n\n#{contents}"
+        )
+      else
+        Igniter.create_new_file(igniter, @config, contents, on_exists: :skip)
+      end
+    end
+
+    defp gitignore(igniter) do
+      {:ok, initial} = Install.gitignore("")
+
+      Igniter.create_or_update_file(
+        igniter,
+        ".gitignore",
+        String.trim_leading(initial),
+        fn source ->
+          case Install.gitignore(Rewrite.Source.get(source, :content)) do
+            {:ok, contents} -> Rewrite.Source.update(source, :content, contents)
+            :unchanged -> source
+          end
+        end
+      )
+    end
+
+    defp agents(igniter, false), do: igniter
+
+    defp agents(igniter, true) do
+      Igniter.create_or_update_file(igniter, "AGENTS.md", Install.agents(nil), fn source ->
+        current = Rewrite.Source.get(source, :content)
+        updated = Install.agents(current)
+        if updated == current, do: source, else: Rewrite.Source.update(source, :content, updated)
+      end)
+    end
+  end
+else
+  defmodule Mix.Tasks.Juggernaut.Install do
+    @shortdoc "Installs Juggernaut | Install `igniter` to use"
+
+    @moduledoc """
+    Sets a project up for Juggernaut. Needs Igniter: run `mix igniter.install juggernaut`,
+    or add `{:igniter, "~> 0.8", only: [:dev, :test]}` and run this task again.
+    """
+
+    use Mix.Task
+
+    alias Juggernaut.CLI.ExitCode
+    alias Juggernaut.Install
+
+    @impl Mix.Task
+    def run(_argv) do
+      Mix.shell().error(Install.igniter_missing_message())
+      ExitCode.halt(2)
+    end
+  end
+end

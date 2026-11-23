@@ -1,0 +1,40 @@
+#!/bin/sh
+# Release check (DESIGN.md 16): Juggernaut compiles with warnings as errors when igniter is
+# absent, and `mix juggernaut.install` then exits 2 with instructions.
+# Run inside the dev image: bin/dev bin/check-without-igniter
+set -eu
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+cp -r mix.exs mix.lock .formatter.exs lib "$work/"
+cp -r deps "$work/deps"
+cd "$work"
+
+# Drop the optional igniter dependency and the lock entries only it needed.
+sed -i '/{:igniter,/d' mix.exs
+MIX_ENV=prod mix deps.unlock --unused >/dev/null
+MIX_ENV=prod mix compile --warnings-as-errors
+
+if MIX_ENV=prod mix run --no-start -e 'IO.puts(Code.ensure_loaded?(Igniter))' | grep -qx true; then
+  echo "check-without-igniter: Igniter is still loadable; the check proves nothing" >&2
+  exit 1
+fi
+
+set +e
+MIX_ENV=prod mix juggernaut.install 2>stderr.txt
+status=$?
+set -e
+
+if [ "$status" -ne 2 ]; then
+  echo "check-without-igniter: mix juggernaut.install exited $status, expected 2" >&2
+  exit 1
+fi
+
+if ! grep -q "mix igniter.install juggernaut" stderr.txt; then
+  echo "check-without-igniter: the fallback message does not say how to install igniter" >&2
+  cat stderr.txt >&2
+  exit 1
+fi
+
+echo "check-without-igniter: ok (compiled without igniter; mix juggernaut.install exits 2)"

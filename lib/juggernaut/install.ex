@@ -1,0 +1,133 @@
+defmodule Juggernaut.Install do
+  @moduledoc """
+  The file edits behind `mix juggernaut.install` (`DESIGN.md` §3), as pure functions of
+  file contents, so they are tested without Igniter and the installer stays a thin layer
+  over them. Each edit detects its own earlier application, which keeps the installer
+  idempotent.
+  """
+
+  @ecto_raw_calls [
+    {Ecto.Query, :from},
+    {Ecto.Schema, :schema},
+    {Ecto.Schema, :embedded_schema}
+  ]
+
+  @start "<!-- juggernaut:start -->"
+  @stop "<!-- juggernaut:end -->"
+
+  @build_ignored ~r{\A/?_build(/|/juggernaut/?)?\z}
+
+  @doc "The `raw_calls` written when the project depends on `ecto_sql`."
+  @spec ecto_raw_calls() :: [tuple()]
+  def ecto_raw_calls, do: @ecto_raw_calls
+
+  @doc """
+  The contents of a new `.juggernaut.exs`. Options: `:ecto?` adds the Ecto compile-time
+  macros to `raw_calls`; `:raw_calls` and `:skip_calls` add converted routes.
+  """
+  @spec config_file(keyword()) :: String.t()
+  def config_file(opts \\ []) do
+    """
+    # Juggernaut mutation testing. Every key is optional; see `mix help juggernaut`.
+    [
+      # Source roots to mutate.
+      paths: ["lib"],
+      # Files or modules held to the core threshold, e.g. "lib/my_app/billing.ex".
+      core: [],
+      # core: minimum score of core mutants; changed: minimum score of each other file.
+      thresholds: [core: 100, changed: 80]#{calls(opts)}
+    ]
+    """
+    |> Code.format_string!()
+    |> IO.iodata_to_binary()
+    |> Kernel.<>("\n")
+  end
+
+  defp calls(opts) do
+    raw = if(opts[:ecto?], do: @ecto_raw_calls, else: []) ++ Keyword.get(opts, :raw_calls, [])
+    skip = Keyword.get(opts, :skip_calls, [])
+
+    [
+      raw != [] &&
+        ",\n  # Calls whose arguments are never mutated, such as compile-time macros.\n" <>
+          "  raw_calls: #{inspect(Enum.uniq(raw), limit: :infinity)}",
+      skip != [] &&
+        ",\n  # Calls never mutated, with their arguments.\n" <>
+          "  skip_calls: #{inspect(Enum.uniq(skip), limit: :infinity)}"
+    ]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.join()
+  end
+
+  @doc """
+  `.gitignore` with `/_build/juggernaut/` appended, or `:unchanged` when `_build` (or
+  `_build/juggernaut`) is already ignored. The committed triage file is never ignored.
+  """
+  @spec gitignore(String.t()) :: {:ok, String.t()} | :unchanged
+  def gitignore(contents) do
+    ignored? =
+      contents
+      |> String.split(["\r\n", "\n"])
+      |> Enum.any?(&Regex.match?(@build_ignored, String.trim(&1)))
+
+    if ignored?,
+      do: :unchanged,
+      else: {:ok, ensure_newline(contents) <> "\n# Juggernaut run data.\n/_build/juggernaut/\n"}
+  end
+
+  @doc """
+  `AGENTS.md` with the Juggernaut section: replaced in place between its markers when
+  present, appended otherwise, or the whole file when there is none (`nil`).
+  """
+  @spec agents(String.t() | nil) :: String.t()
+  def agents(nil), do: agents_section() <> "\n"
+
+  def agents(contents) do
+    case String.split(contents, [@start, @stop]) do
+      [before, _old, rest] -> before <> agents_section() <> rest
+      _ -> ensure_newline(contents) <> "\n" <> agents_section() <> "\n"
+    end
+  end
+
+  defp ensure_newline(""), do: ""
+
+  defp ensure_newline(contents) do
+    if String.ends_with?(contents, "\n"), do: contents, else: contents <> "\n"
+  end
+
+  @doc "The marked `AGENTS.md` section."
+  @spec agents_section() :: String.t()
+  def agents_section do
+    """
+    #{@start}
+    ## Mutation testing (Juggernaut)
+
+    - After changing code, run `mix juggernaut --lane inner --format agent` and read the
+      `summary` first. Each survivor has a diff, the tests that ran, the nearest miss and a
+      suggested test file.
+    - Add or strengthen a test, then confirm with the survivor's `verify` command
+      (`mix juggernaut.check ID --format agent`). Repeat until it is killed.
+    - Before handing work over, run `mix juggernaut` (the gate). Exit codes: 0 passed,
+      1 gate failed, 2 usage or configuration error, 3 infrastructure error (not a verdict:
+      report it, do not retry blindly).
+    - Output is paged, never silently cut: follow `next` for more survivors.
+    - An ignore comment (`# juggernaut:ignore[...]`) or a triage claim
+      (`mix juggernaut.triage ID --equivalent --reason TEXT`) needs a reason, and both are
+      listed in the summary. Never acknowledge a claim (`--ack`): that is for a human.
+    #{@stop}\
+    """
+  end
+
+  @doc "What the installer prints when Igniter is not available."
+  @spec igniter_missing_message() :: String.t()
+  def igniter_missing_message do
+    """
+    mix juggernaut.install needs igniter. Either run
+
+        mix igniter.install juggernaut
+
+    or add {:igniter, "~> 0.8", only: [:dev, :test]} to your dependencies, run
+    mix deps.get, and run mix juggernaut.install again.\
+    """
+  end
+end
