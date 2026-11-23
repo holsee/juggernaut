@@ -1,0 +1,141 @@
+defmodule Juggernaut.Runner.Schedule do
+  @moduledoc """
+  Turns each mutant's selection into a job and orders the jobs (`DESIGN.md` §10.6,
+  §10.7). Pure: the durations come from the baseline, the previous killers from the
+  last run.
+
+  A job's tests are ordered with the previous killer first, then by ascending recorded
+  duration (the cheapest covering test first). ExUnit decides the order of tests inside
+  one run (by module, shuffled by the seed), so the order is made real by a *strike*: a
+  first run of the strike tests alone, and the rest only when the strike does not kill.
+
+    * a previous killer among the job's tests is the strike;
+    * otherwise, a selection of the tests that hit the site (`:tests`) with at least
+      three tests strikes with the cheapest of them, since most mutants of code that many
+      tests reach die to any of them;
+    * otherwise there is no strike: the job runs every test at once.
+
+  Timeouts are calibrated from the baseline: each test's ExUnit timeout is
+  `max(min_ms, multiplier × the slowest selected test)`, and the job's deadline is
+  `max(that timeout, multiplier × the job's estimated cost)`, where the cost is the sum
+  of the selected tests' recorded durations (`Juggernaut.Pool.Worker` adds its slack).
+
+  Jobs are dispatched longest first (LPT) by estimated cost, ties by mutant id, each to
+  the first idle worker.
+  """
+
+  alias Juggernaut.Mutant
+
+  @strike_min 3
+
+  @type test_id :: {module(), atom()}
+  @type job :: %{
+          mutant: Mutant.t(),
+          selection: :tests | :file | :suite | :reconfirm,
+          reason: String.t() | nil,
+          tests: [test_id()],
+          strike: [test_id()] | nil,
+          cost_ms: non_neg_integer(),
+          timeout_ms: pos_integer(),
+          deadline_ms: pos_integer()
+        }
+  @type timeout_config :: [multiplier: number(), min_ms: pos_integer()]
+
+  @doc """
+  The jobs of `mutants` (each with its `selection` by mutant id,
+  `Juggernaut.Coverage.Selection`), sorted for dispatch (`queue/1`), plus the mutants
+  for the boot lane and those no test covers. Options (all required):
+
+    * `:selections` - `%{mutant_id => selection}`;
+    * `:tests` - every runnable test, for a `:suite` selection;
+    * `:durations` - µs by test id (the baseline);
+    * `:killers` - the previous killer by mutant key;
+    * `:timeout` - `[multiplier:, min_ms:]` from the config.
+  """
+  @spec plan([Mutant.t()], keyword()) :: %{
+          jobs: [job()],
+          boot: [Mutant.t()],
+          no_coverage: [{Mutant.t(), String.t()}]
+        }
+  def plan(mutants, opts) do
+    selections = Keyword.fetch!(opts, :selections)
+
+    {jobs, boot, none} =
+      Enum.reduce(mutants, {[], [], []}, fn mutant, {jobs, boot, none} ->
+        case Map.fetch!(selections, mutant.id) do
+          %{selection: :boot} -> {jobs, [mutant | boot], none}
+          %{selection: :none, reason: reason} -> {jobs, boot, [{mutant, reason} | none]}
+          selection -> {[job(mutant, selection, opts) | jobs], boot, none}
+        end
+      end)
+
+    %{jobs: queue(jobs), boot: Enum.reverse(boot), no_coverage: Enum.reverse(none)}
+  end
+
+  @doc "One mutant's job from its selection (see `plan/2` for the options)."
+  @spec job(Mutant.t(), map(), keyword()) :: job()
+  def job(mutant, %{selection: selection, tests: tests} = chosen, opts) do
+    durations = Keyword.fetch!(opts, :durations)
+    tests = if tests == :all, do: Keyword.fetch!(opts, :tests), else: tests
+    killer = Map.get(Keyword.fetch!(opts, :killers), mutant.key)
+    ordered = order(tests, durations, killer)
+    {timeout_ms, deadline_ms} = timeouts(ordered, durations, Keyword.fetch!(opts, :timeout))
+
+    %{
+      mutant: mutant,
+      selection: selection,
+      reason: Map.get(chosen, :reason),
+      tests: ordered,
+      strike: strike(ordered, killer, selection),
+      cost_ms: cost_ms(ordered, durations),
+      timeout_ms: timeout_ms,
+      deadline_ms: deadline_ms
+    }
+  end
+
+  @doc """
+  `tests` with `killer` first (when it is one of them), then by ascending recorded
+  duration (an unknown duration counts as 0), ties by id.
+  """
+  @spec order([test_id()], %{test_id() => non_neg_integer()}, test_id() | nil) :: [test_id()]
+  def order(tests, durations, killer) do
+    tests
+    |> Enum.uniq()
+    |> Enum.sort_by(&{&1 != killer, Map.get(durations, &1, 0), &1})
+  end
+
+  @doc "The strike of an ordered job (see the module doc), or `nil`."
+  @spec strike([test_id()], test_id() | nil, atom()) :: [test_id()] | nil
+  def strike([killer, _ | _], killer, _selection), do: [killer]
+
+  def strike([cheapest | _] = tests, _killer, :tests) when length(tests) >= @strike_min,
+    do: [cheapest]
+
+  def strike(_tests, _killer, _selection), do: nil
+
+  @doc "The estimated cost of running `tests`: their recorded durations summed, in ms."
+  @spec cost_ms([test_id()], %{test_id() => non_neg_integer()}) :: non_neg_integer()
+  def cost_ms(tests, durations) do
+    tests |> Enum.map(&Map.get(durations, &1, 0)) |> Enum.sum() |> us_to_ms()
+  end
+
+  @doc """
+  `{per-test timeout, job deadline}` in ms for `tests` (see the module doc).
+  """
+  @spec timeouts([test_id()], %{test_id() => non_neg_integer()}, timeout_config()) ::
+          {pos_integer(), pos_integer()}
+  def timeouts(tests, durations, config) do
+    multiplier = Keyword.fetch!(config, :multiplier)
+    min_ms = Keyword.fetch!(config, :min_ms)
+    slowest = tests |> Enum.map(&Map.get(durations, &1, 0)) |> Enum.max(fn -> 0 end)
+    timeout_ms = max(min_ms, ceil(multiplier * us_to_ms(slowest)))
+    deadline_ms = max(timeout_ms, ceil(multiplier * cost_ms(tests, durations)))
+    {timeout_ms, deadline_ms}
+  end
+
+  @doc "Jobs in dispatch order: longest estimated cost first, ties by mutant id."
+  @spec queue([job()]) :: [job()]
+  def queue(jobs), do: Enum.sort_by(jobs, &{-&1.cost_ms, &1.mutant.id})
+
+  defp us_to_ms(us), do: div(us + 999, 1000)
+end
