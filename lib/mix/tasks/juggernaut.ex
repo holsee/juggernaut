@@ -124,11 +124,18 @@ defmodule Mix.Tasks.Juggernaut do
     end
   end
 
-  defp check_ignores(%{errors: [], warnings: []}, _strict?), do: :ok
-  defp check_ignores(%{errors: [], warnings: _warnings}, false), do: :ok
-
+  # Only ignore-comment issues count here: a route that matched no call (`unused_route`)
+  # stays a warning in the output, even under strict_ignores.
   defp check_ignores(%{errors: errors, warnings: warnings}, strict?) do
-    issues = if strict?, do: errors ++ warnings, else: errors
+    ignore_warnings = if strict?, do: Enum.reject(warnings, &(&1.code == :unused_route)), else: []
+
+    case errors ++ ignore_warnings do
+      [] -> :ok
+      issues -> ignore_error(issues)
+    end
+  end
+
+  defp ignore_error(issues) do
     lines = Enum.map_join(issues, "\n", &"  #{&1.file}:#{&1.line}: #{&1.message}")
 
     details = %{

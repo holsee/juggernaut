@@ -42,7 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   files or as modules is left whole), and defaults to the changed clauses since `base`;
   an ignore comment on a skipped call still counts as used. A scope that needs git fails with exit 2 when git cannot
   answer; so does a file that does not parse, an invalid ignore comment, or (with
-  `--strict-ignores` or `strict_ignores`) an ignore warning.
+  `--strict-ignores` or `strict_ignores`) an ignore warning; a raw or skip route that
+  matched no call stays a warning.
 - The `juggernaut` Mix project: an Elixir 1.20 library with package metadata, HexDocs
   configuration and `Juggernaut.version/0`. Runtime dependencies are sourceror,
   nimble_options, telemetry and jason, with igniter optional for the installer; the

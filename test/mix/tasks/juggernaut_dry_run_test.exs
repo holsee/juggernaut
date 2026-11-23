@@ -113,6 +113,12 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
       assert {2, [], [_message]} = run(~w(--dry-run --full), dir)
     end
 
+    test "under strict_ignores a route that matched no call stays a warning", %{tmp_dir: dir} do
+      dir = project(dir, "defmodule A do\n  def f, do: 1\nend\n", "[raw_calls: [{Nope, :never}]]")
+      assert {0, [output], []} = run(~w(--dry-run --full --strict-ignores), dir)
+      assert output =~ "route {Nope, :never} matched no call"
+    end
+
     test "the agent format reports an ignore error as the error document", %{tmp_dir: dir} do
       dir = project(dir, "defmodule A do\n  def f, do: 1 # juggernaut:ignore\nend\n")
       assert {2, [json], []} = run(~w(--dry-run --full --format agent), dir)
