@@ -39,6 +39,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Coverage
   alias Juggernaut.Coverage.Index
   alias Juggernaut.Engine.Checkout
+  alias Juggernaut.Engine.Request
   alias Juggernaut.Error
   alias Juggernaut.MutantId
   alias Juggernaut.Phase
@@ -74,13 +75,20 @@ defmodule Juggernaut.Engine do
   `:plan_opts` (`Juggernaut.Plan.resolve/3`), `:deps_path` (the project's
   dependencies, default `deps`), `:worker_opts` (extra `Juggernaut.Pool.Worker`
   options), `:git` (a git runner), `:on_event` (called with `{:phase, name, ms}` and
-  `{:result, result, mutant}` as they happen).
+  `{:result, result, mutant}` as they happen), `:record?` (write the run files, default
+  true), `:reconfirm?` (reconfirm core survivors, default true), `:inventory_filter`
+  (narrows the inventory). Validated by `Juggernaut.Engine.Request`: a missing, unknown
+  or mistyped key is a usage error.
   """
-  @type request :: %{required(atom()) => term()}
+  @type request :: Request.t()
 
   @doc "Runs mutation testing (see the module doc)."
   @spec run(request()) :: {:ok, Run.t()} | {:error, Error.t()}
   def run(request) do
+    with {:ok, request} <- Request.validate(request, :run), do: validated_run(request)
+  end
+
+  defp validated_run(request) do
     request = defaults(request)
     store = Store.root(request.root)
     checkout = Checkout.read(request.root, request.git)
@@ -135,7 +143,7 @@ defmodule Juggernaut.Engine do
         reconfirm?: true,
         inventory_filter: &{:ok, &1}
       },
-      Map.reject(request, fn {_key, value} -> is_nil(value) end)
+      request
     )
   end
 
@@ -634,6 +642,10 @@ defmodule Juggernaut.Engine do
           {:ok, %{mutants: [Juggernaut.Mutant.t()], results: %{String.t() => Result.t()}}}
           | {:error, Error.t()}
   def check(request) do
+    with {:ok, request} <- Request.validate(request, :check), do: validated_check(request)
+  end
+
+  defp validated_check(request) do
     store = Store.root(request.root)
 
     with {:ok, previous} <- latest_run(store),
@@ -642,7 +654,9 @@ defmodule Juggernaut.Engine do
       keys = MapSet.new(named, & &1.key)
 
       request =
-        Map.merge(request, %{
+        request
+        |> Map.delete(:ids)
+        |> Map.merge(%{
           lane: :gate,
           scope: %{kind: :files, ref: nil, files: files},
           fail_fast: false,
@@ -652,7 +666,7 @@ defmodule Juggernaut.Engine do
           inventory_filter: &keep_named(&1, keys, named)
         })
 
-      with {:ok, run} <- run(request) do
+      with {:ok, run} <- validated_run(request) do
         by_key = Map.new(run.mutants, &{&1.key, &1})
         {:ok, %{mutants: Enum.map(named, &by_key[&1.key]), results: run.results}}
       end

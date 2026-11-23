@@ -45,7 +45,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   adding a test) and exits 0 when each is killed, 1 when one survives: the verdict
   after a fix, without a full run. `--format agent` gives the same mutant objects as a
   run.
-- `Juggernaut.run/1` and `Juggernaut.check/2`: the same runs as functions.
+- `Juggernaut.run/1` and `Juggernaut.check/2`: the same runs as functions. The request is
+  validated: a missing, unknown or mistyped key returns a usage error (exit 2) naming it,
+  instead of raising or being ignored.
 
 - Coverage that knows which test ran each mutant's code (`Juggernaut.Coverage`): every
   test file runs once on the warm pool with recording on, and each hit is owed to the

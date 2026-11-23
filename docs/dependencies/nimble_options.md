@@ -73,4 +73,8 @@ image.
   message, then exit 2.
 - `validate` returns the options with defaults filled in, and it does not reorder or
   otherwise change values unless a `{:custom, ...}` or `{:or, ...}` subtype casts them.
+- **`:map` means atom keys.** `type: :map` rejects a map with non-atom keys (`invalid map
+  in :inventory option: invalid value for map key: expected atom`, checked); a map keyed
+  by anything else needs `{:map, :any, :any}`. A `nil` value is a value: drop `nil`s first
+  when `nil` should mean "not given", or a required key given as `nil` passes.
 - Pure functions: no processes and no application to start.
