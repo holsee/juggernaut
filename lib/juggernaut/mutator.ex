@@ -103,27 +103,12 @@ defmodule Juggernaut.Mutator do
     modules = ModuleScan.modules(ast)
     modules_ops = Registry.modules(opts.families)
     env = %{route: &Routing.route(opts.routing, &1, &2)}
-
-    {candidates, routes} =
-      modules
-      |> Enum.flat_map(&module_sites(&1, env))
-      |> Enum.reduce({[], []}, fn {sites, hits}, {cands, routes} ->
-        {Enum.reverse(candidates(sites, modules_ops, lines), cands), hits ++ routes}
-      end)
-
+    {candidates, routes} = all_candidates(modules, modules_ops, lines, env)
     {compile_time, ct_routes} = compile_time(modules, modules_ops, env)
-
-    # Walk order, then production order within a family, so that `seq` orders mutants
-    # that start at the same place.
-    candidates =
-      candidates
-      |> Enum.reverse()
-      |> Enum.uniq_by(& &1.key)
-      |> drop_duplicates()
-      |> Enum.with_index(fn candidate, seq -> Map.put(candidate, :seq, seq) end)
 
     ignores = Ignore.parse(lines, comments(source), opts.prefixes)
     {candidates, used} = apply_ignores(candidates, ignores.directives)
+    used = used_without_arid(used, opts.routing, modules, modules_ops, lines, ignores)
 
     mutants =
       candidates
@@ -144,6 +129,39 @@ defmodule Juggernaut.Mutator do
           &Map.put(&1, :file, file)
         )
     }
+  end
+
+  # Walk order, then production order within a family, so that `seq` orders mutants that
+  # start at the same place.
+  defp all_candidates(modules, modules_ops, lines, env) do
+    {candidates, routes} =
+      modules
+      |> Enum.flat_map(&module_sites(&1, env))
+      |> Enum.reduce({[], []}, fn {sites, hits}, {cands, routes} ->
+        {Enum.reverse(candidates(sites, modules_ops, lines), cands), hits ++ routes}
+      end)
+
+    candidates =
+      candidates
+      |> Enum.reverse()
+      |> Enum.uniq_by(& &1.key)
+      |> drop_duplicates()
+      |> Enum.with_index(fn candidate, seq -> Map.put(candidate, :seq, seq) end)
+
+    {candidates, routes}
+  end
+
+  # A directive is used when it ignores a mutant the gate lane would make: arid routing
+  # (inner lane) removes sites, and must not make a valid ignore look unused.
+  defp used_without_arid(used, routing, modules, modules_ops, lines, ignores) do
+    if Routing.arid?(routing) and length(ignores.directives) > MapSet.size(used) do
+      env = %{route: &Routing.route(Routing.without_arid(routing), &1, &2)}
+      {candidates, _routes} = all_candidates(modules, modules_ops, lines, env)
+      {_candidates, gate_used} = apply_ignores(candidates, ignores.directives)
+      MapSet.union(used, gate_used)
+    else
+      used
+    end
   end
 
   defp comments(source) do

@@ -172,7 +172,8 @@ defmodule Juggernaut.Plan do
   end
 
   defp mutate_file(%{path: path, lines: lines}, config, lane) do
-    file_core? = core?(config.core, path, nil)
+    # Arid reductions never apply to core code, whether core names files or modules.
+    arid = if lane == :inner, do: &(not core?(config.core, path, &1)), else: false
 
     opts = %{
       families: Catalog.expand(config.operators),
@@ -184,7 +185,7 @@ defmodule Juggernaut.Plan do
             skip_calls: config.skip_calls,
             arid_calls: config.arid_calls
           ],
-          lane == :inner and not file_core?
+          arid
         ),
       lane: lane,
       core?: &core?(config.core, &1, &2)

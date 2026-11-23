@@ -194,6 +194,35 @@ defmodule Juggernaut.MutatorTest do
       assert mutate(source, families: [:string], routing: arid).mutants == []
       assert length(mutate(source, families: [:string]).mutants) == 6
     end
+
+    test "arid routing can depend on the enclosing module" do
+      source =
+        module("def f, do: IO.puts(\"x\")") <>
+          "\n" <>
+          "defmodule U do\n" <>
+          "  def g, do: IO.puts(\"y\")\nend\n"
+
+      arid = Routing.new([], &(&1 != T))
+      mutants = mutate(source, families: [:string], routing: arid).mutants
+      assert Enum.map(mutants, &{&1.module, &1.original}) == [{T, ~S|"x"|}, {T, ~S|"x"|}]
+    end
+
+    test "an ignore on a line arid routing removes is still used" do
+      source =
+        module("""
+        def f do
+          # mutare:ignore[string] log text
+          IO.puts("hello")
+          # mutare:ignore[string] really unused
+          :ok
+        end
+        """)
+
+      for routing <- [Routing.new([], false), Routing.new([], true)] do
+        warnings = mutate(source, families: [:string], routing: routing).warnings
+        assert [%{code: :unused, line: 5}] = warnings
+      end
+    end
   end
 
   describe "assign_ids/1" do

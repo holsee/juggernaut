@@ -38,8 +38,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clauses whose lines changed). Both read git the same whatever the user's diff settings
   (`diff.noprefix`, `diff.mnemonicPrefix`, `core.quotePath`) and whatever characters the
   file names hold. `--lane inner` keeps one mutant per line outside core
-  files, skips `Logger`, `IO`, `:telemetry` and `arid_calls` calls, and defaults to the
-  changed clauses since `base`. A scope that needs git fails with exit 2 when git cannot
+  code, skips `Logger`, `IO`, `:telemetry` and `arid_calls` calls there (core given as
+  files or as modules is left whole), and defaults to the changed clauses since `base`;
+  an ignore comment on a skipped call still counts as used. A scope that needs git fails with exit 2 when git cannot
   answer; so does a file that does not parse, an invalid ignore comment, or (with
   `--strict-ignores` or `strict_ignores`) an ignore warning.
 - The `juggernaut` Mix project: an Elixir 1.20 library with package metadata, HexDocs

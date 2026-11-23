@@ -7,7 +7,7 @@ defmodule Juggernaut.Routing do
       DSL macros such as `Ecto.Query.from/2`;
     * `skip_calls` - the call, its arguments and the value piped into it are never
       walked: Mutare's `:skip`;
-    * arid calls, in the inner lane only and never in core files: `Logger`, `IO` and
+    * arid calls, in the inner lane only and never in core code: `Logger`, `IO` and
       `:telemetry` calls are skipped, the message argument of `raise/1,2` is raw, and
       `arid_calls` are skipped.
 
@@ -22,46 +22,68 @@ defmodule Juggernaut.Routing do
   alias Juggernaut.Mutator.Context
 
   @arid [{Logger, :*}, {IO, :*}, {:telemetry, :*}]
+  @arid_raw [{Kernel, :raise, 1, [0]}, {Kernel, :raise, 2, [1]}]
 
-  defstruct raw: [], skip: []
+  defstruct raw: [], skip: [], arid_skip: [], arid_raw: [], arid: false
 
   @type entry ::
           {module() | :*, atom()}
           | {module() | :*, atom(), arity()}
           | {module() | :*, atom(), arity(), [non_neg_integer()]}
   @type decision :: :walk | :skip | {:raw, :all | [non_neg_integer()]}
-  @type t :: %__MODULE__{raw: [entry()], skip: [entry()]}
+  @type arid :: boolean() | (module() | nil -> boolean())
+  @type t :: %__MODULE__{
+          raw: [entry()],
+          skip: [entry()],
+          arid_skip: [entry()],
+          arid_raw: [entry()],
+          arid: arid()
+        }
 
   @doc """
-  The routing of a run: `raw_calls`, `skip_calls` and `arid_calls` from `opts`; arid
-  calls apply when `arid?` is true (inner lane, non-core file).
+  The routing of a run: `raw_calls`, `skip_calls` and `arid_calls` from `opts`. Arid
+  calls apply where `arid` says: `true` or `false` for the whole file, or a function of
+  the enclosing module (inner lane: true outside core, whether core is given as files
+  or as modules).
   """
-  @spec new(keyword(), boolean()) :: t()
-  def new(opts, arid?) do
-    skip = Keyword.get(opts, :skip_calls, [])
-    raw = Keyword.get(opts, :raw_calls, [])
-
-    if arid? do
-      %__MODULE__{
-        skip: skip ++ @arid ++ Keyword.get(opts, :arid_calls, []),
-        raw: raw ++ [{Kernel, :raise, 1, [0]}, {Kernel, :raise, 2, [1]}]
-      }
-    else
-      %__MODULE__{skip: skip, raw: raw}
-    end
+  @spec new(keyword(), arid()) :: t()
+  def new(opts, arid) do
+    %__MODULE__{
+      skip: Keyword.get(opts, :skip_calls, []),
+      raw: Keyword.get(opts, :raw_calls, []),
+      arid_skip: @arid ++ Keyword.get(opts, :arid_calls, []),
+      arid_raw: @arid_raw,
+      arid: arid
+    }
   end
+
+  @doc "Whether arid calls apply anywhere under `routing`."
+  @spec arid?(t()) :: boolean()
+  def arid?(%__MODULE__{arid: arid}), do: arid != false
+
+  @doc "`routing` with arid calls turned off: the gate lane's routing of the same file."
+  @spec without_arid(t()) :: t()
+  def without_arid(%__MODULE__{} = routing), do: %{routing | arid: false}
 
   @doc "The routing decision for a resolved call, and the entry that decided it."
   @spec route(t(), Calls.call(), Context.t()) :: {decision(), entry() | nil}
   def route(%__MODULE__{} = routing, call, ctx) do
-    case Enum.find(routing.skip, &matches?(&1, call, ctx)) do
-      nil -> raw(routing, call, ctx)
+    {skip, raw} =
+      if arid_at?(routing.arid, ctx.module),
+        do: {routing.skip ++ routing.arid_skip, routing.raw ++ routing.arid_raw},
+        else: {routing.skip, routing.raw}
+
+    case Enum.find(skip, &matches?(&1, call, ctx)) do
+      nil -> raw(raw, call, ctx)
       entry -> {:skip, entry}
     end
   end
 
-  defp raw(routing, call, ctx) do
-    case Enum.find(routing.raw, &matches?(&1, call, ctx)) do
+  defp arid_at?(arid, _module) when is_boolean(arid), do: arid
+  defp arid_at?(arid, module) when is_function(arid, 1), do: arid.(module)
+
+  defp raw(entries, call, ctx) do
+    case Enum.find(entries, &matches?(&1, call, ctx)) do
       nil -> {:walk, nil}
       {_m, _f, _a, positions} = entry -> {{:raw, positions}, entry}
       entry -> {{:raw, :all}, entry}

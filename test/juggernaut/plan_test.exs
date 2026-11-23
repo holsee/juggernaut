@@ -173,6 +173,49 @@ defmodule Juggernaut.PlanTest do
       assert message =~ "Nope"
     end
 
+    test "the inner lane keeps arid calls in core code, whether core names files or modules",
+         %{tmp_dir: dir} do
+      source = """
+      defmodule Demo.Core do
+        require Logger
+        def f(x) do
+          Logger.info("x")
+          IO.puts("y")
+          x + 1
+        end
+      end
+
+      defmodule Demo.Edge do
+        def g(x) do
+          IO.puts("z")
+          x + 1
+        end
+      end
+      """
+
+      counts =
+        for core <- [~S|["Demo.Core"]|, ~S|[Demo.Core]|, ~S|["lib/core.ex"]|], into: %{} do
+          File.rm_rf!(dir)
+          File.mkdir_p!(dir)
+          config = project(dir, [{"lib/core.ex", source}], "[core: #{core}]")
+          {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+          {:ok, gate} = Plan.inventory(plan, config, :gate)
+          {:ok, inner} = Plan.inventory(plan, config, :inner)
+          count = &Enum.count(&1.mutants, fn m -> m.module == Demo.Core end)
+          {core, {count.(gate), count.(inner), inner}}
+        end
+
+      {gate, inner, inventory} = counts[~S|["Demo.Core"]|]
+      assert gate == inner
+      assert Enum.any?(inventory.mutants, &(&1.module == Demo.Core and &1.original == ~S|"x"|))
+      # Outside core, the IO line is gone and one mutant per line is kept.
+      refute Enum.any?(inventory.mutants, &(&1.module == Demo.Edge and &1.original == ~S|"z"|))
+      assert {^gate, ^gate, _inventory} = counts[~S|[Demo.Core]|]
+      # A file glob makes the whole file core, Demo.Edge too.
+      {_gate, _inner, by_file} = counts[~S|["lib/core.ex"]|]
+      assert Enum.any?(by_file.mutants, &(&1.original == ~S|"z"|))
+    end
+
     test "a file that does not parse stops the inventory with a usage error", %{tmp_dir: dir} do
       config = project(dir, [{"lib/a.ex", "defmodule A do\n  def f(, do: 1\nend\n"}])
       {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
