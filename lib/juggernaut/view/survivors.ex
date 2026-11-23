@@ -16,7 +16,9 @@ defmodule Juggernaut.View.Survivors do
 
   The agent document is `{"format": 1, "kind": "survivors", "run_id", "group_by",
   "core_only", "counts", "groups": [{"key", "core", "total", "survivors"}], "page"}`, each
-  survivor the agent survivor object (`Juggernaut.View.Agent.survivor/4`).
+  survivor the agent survivor object (`Juggernaut.View.Agent.survivor/4`). Its `page` is
+  `{"page", "per_page", "pages", "total", "more", "past_end", "next"}`: `pages` is the
+  number of the last page and `past_end` is true for a page after it.
   """
 
   alias Juggernaut.Mutant
@@ -136,11 +138,20 @@ defmodule Juggernaut.View.Survivors do
     JSON.object([
       {"page", page.page},
       {"per_page", page.per_page},
+      {"pages", pages(page)},
       {"total", page.total},
       {"more", page.more},
+      {"past_end", past_end?(page)},
       {"next", next}
     ])
   end
+
+  defp pages(%{total: total, per_page: per_page}), do: div(total + per_page - 1, per_page)
+
+  # Past the end when the page starts after the last survivor; with no survivors there is
+  # no last page, so no page is past it.
+  defp past_end?(%{page: page, per_page: per_page, total: total}),
+    do: total > 0 and (page - 1) * per_page >= total
 
   defp human(run, %{page: %{total: 0}}, _opts, _group_by), do: "No survivors in run #{run.id}.\n"
 
@@ -187,19 +198,20 @@ defmodule Juggernaut.View.Survivors do
   defp split(_group), do: ""
 
   # A page past the last one says so, with the number of pages, rather than show nothing.
-  defp past_end(%{page: page, per_page: per_page, total: total}, prefix, suffix)
-       when (page - 1) * per_page >= total do
-    pages = div(total + per_page - 1, per_page)
+  defp past_end(page, prefix, suffix) do
+    if past_end?(page) do
+      pages = pages(page)
 
-    [
-      prefix,
-      "Page #{page} is past the end: #{View.count(total, "survivor", "survivors")} " <>
-        "fill #{View.count(pages, "page", "pages")} of #{per_page}, the last is --page #{pages}",
-      suffix
-    ]
+      [
+        prefix,
+        "Page #{page.page} is past the end: #{View.count(page.total, "survivor", "survivors")} " <>
+          "fill #{View.count(pages, "page", "pages")} of #{page.per_page}, the last is --page #{pages}",
+        suffix
+      ]
+    else
+      []
+    end
   end
-
-  defp past_end(_page, _prefix, _suffix), do: []
 
   defp more(%{next: nil}, _prefix, _suffix), do: []
   defp more(%{next: next}, prefix, suffix), do: [prefix, next, suffix]

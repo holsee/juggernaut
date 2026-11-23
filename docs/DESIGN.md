@@ -166,7 +166,10 @@ page of the whole ordered list is shown and every group heading gives the group'
 (and how many are on this page when it is split). The next-page command repeats
 `--group-by` and `--core-only` when they differ from the defaults. Agent document:
 `{"format":1,"kind":"survivors","run_id","group_by","core_only","counts":{survived,
-no_coverage,timeout},"groups":[{"key","core","total","survivors"}],"page"}`. `--format
+no_coverage,timeout},"groups":[{"key","core","total","survivors"}],"page":{"page",
+"per_page","pages","total","more","past_end","next"}}`; a page past the last one is
+named so in every format (human and markdown name the last page, agent sets `past_end`
+and gives `pages`). `--format
 github` prints every survivor as an annotation, as `mix juggernaut --format github` does;
 grouping and paging do not apply to it (annotations are not paged).
 

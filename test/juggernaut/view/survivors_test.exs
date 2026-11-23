@@ -133,10 +133,33 @@ defmodule Juggernaut.View.SurvivorsTest do
       assert doc["page"] == %{
                "page" => 1,
                "per_page" => 20,
+               "pages" => 1,
                "total" => 2,
                "more" => 0,
+               "past_end" => false,
                "next" => nil
              }
+    end
+
+    test "a page past the end gives the number of pages and says it is past the end" do
+      doc = agent(Fixtures.run(), Keyword.merge(@opts, page: 9, per_page: 1))
+      assert doc["groups"] == []
+
+      assert doc["page"] == %{
+               "page" => 9,
+               "per_page" => 1,
+               "pages" => 2,
+               "total" => 2,
+               "more" => 0,
+               "past_end" => true,
+               "next" => nil
+             }
+
+      last = agent(Fixtures.run(), Keyword.merge(@opts, page: 2, per_page: 1))
+      assert %{"pages" => 2, "past_end" => false} = last["page"]
+
+      none = agent(Fixtures.run(), Keyword.merge(@opts, page: 3), core_only: true)
+      assert %{"pages" => 0, "total" => 0, "past_end" => false} = none["page"]
     end
 
     test "the next page command names the format and the flags in use" do
