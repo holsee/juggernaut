@@ -11,11 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Coverage that knows which test ran each mutant's code (`Juggernaut.Coverage`): every
   test file runs once on the warm pool with recording on, and each hit is owed to the
-  test whose process made it, to a test whose GenServer call it served (also through a
-  `Task` the server starts), or to the test file when it came from `setup_all`, an
-  `on_exit` callback or a process they started, all found from which process started
-  which, never from timing. A mutant then runs only those tests, or the whole file; a
-  hit no test owns, such as a singleton's cast or timer, runs the whole suite and says
+  test whose process made it, to a test whose GenServer call it served, or to the test
+  file when it came from `setup_all`, an `on_exit` callback or a process they started,
+  all found from which process started which, never from timing. A mutant then runs
+  only those tests, or the whole file; a hit no test owns, such as a singleton's cast or
+  timer, or a helper process a server spawned, runs the whole suite and says
   why ("a cast to MyApp.Counter"); code that runs while the app starts or the tests
   load goes to the boot lane; code no test reaches has no coverage and runs nothing.
   The coverage index (`_build/juggernaut/coverage/index.etf`) keeps each test file's

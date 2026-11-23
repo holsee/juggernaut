@@ -30,6 +30,11 @@ Experiments run in `juggernaut-dev` with `bin/dev elixir`; [M] marks what was me
   `{:in, {{:call, from}, msg}}`, `{:in, {:cast, msg}}`, `{:in, {:info, msg}}`.
 - A server that restarts is a new process without the function: its hits are unattributed
   (the whole suite), never misattributed.
+- The served caller the function records describes only the message the server handles
+  now. A process the server spawned (a helper, a `Task`) may run later, while the server
+  serves another caller, so the recorder follows `$juggernaut_from` only in the server's
+  own process; a spawned process reaches a test only through its own `$callers`, else it
+  is unattributed.
 - Cost: the function runs on every message while installed; it is installed only for a
   probe job and removed after.
 

@@ -85,8 +85,8 @@ defmodule Juggernaut.Peer.RecorderTest do
     assert hits == [{1, :job}, {2, :job}]
   end
 
-  test "a GenServer serving a test's call owes the hit to the caller, " <>
-         "and so does a Task it starts" do
+  test "a GenServer serving a test's call owes the hit to the caller; " <>
+         "a Task it starts is unattributed" do
     server = orphan_server()
     label = {:test, {__MODULE__, :"test #{test_name()}"}}
     test = self()
@@ -103,12 +103,60 @@ defmodule Juggernaut.Peer.RecorderTest do
       )
 
     assert_received :called
-    assert hits == [{1, label}, {2, label}]
+    assert [{1, ^label}, {2, {:none, {:process, _task}}}] = hits
   end
 
   defp test_name,
     do:
-      "a GenServer serving a test's call owes the hit to the caller, and so does a Task it starts"
+      "a GenServer serving a test's call owes the hit to the caller; a Task it starts is unattributed"
+
+  test "a helper a watched server spawned is never owed to the server's last caller" do
+    {agent, helper} = orphan_agent_with_helper()
+
+    {_root, hits} =
+      job(
+        fn ->
+          Process.set_label({__MODULE__, :"test x"})
+          assert Agent.get(agent, & &1) == :state
+          # The helper runs the site for a message, while the agent's last caller is x.
+          send(helper, {:hit, 7, self()})
+          assert_receive :hit
+        end,
+        [agent]
+      )
+
+    assert [{7, {:none, {:process, _helper}}}] = hits
+  end
+
+  # An Agent started by a process that has exited, with a helper it spawned at start.
+  defp orphan_agent_with_helper do
+    test = self()
+
+    {pid, ref} =
+      spawn_monitor(fn ->
+        {:ok, agent} =
+          Agent.start(fn ->
+            send(test, {:helper, spawn(&helper/0)})
+            :state
+          end)
+
+        send(test, {:agent, agent})
+      end)
+
+    assert_receive {:agent, agent}
+    assert_receive {:helper, helper}
+    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
+    on_exit(fn -> Process.exit(agent, :kill) end)
+    {agent, helper}
+  end
+
+  defp helper do
+    receive do
+      {:hit, site, reply_to} ->
+        Recorder.hit(site)
+        send(reply_to, :hit)
+    end
+  end
 
   test "a singleton's casts, messages and calls from no test are unattributed, with the kind" do
     server = orphan_server()

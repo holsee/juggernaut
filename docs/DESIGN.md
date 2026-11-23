@@ -1033,8 +1033,13 @@ Baseline and probe:
      module; ExUnit 1.20 labels each test process, deps:exunit) → `{:test, id}`;
   2. else a walk, depth first, each pid once, at most 64 pids, over the processes it acts
      for: `$juggernaut_from` (the caller of the GenServer call it is serving), `$callers`,
-     `$ancestors`, then its spawning parent (`Process.info(pid, :parent)`); each pid is
-     resolved the same way through its own dictionary. A test label found → that test;
+     `$ancestors`, then its spawning parent (`Process.info(pid, :parent)`); each pid
+     reached is resolved through its own `$callers`, `$ancestors` and parent, but never
+     its `$juggernaut_from`: a server's served caller is whichever caller it serves now,
+     not the one it served when it spawned a helper, so following it from another
+     process would be timing-based attribution. A helper or `Task` a server spawns is
+     therefore unattributed unless its own `$callers` reach a test. A test label found →
+     that test;
      the job's own process (the one in `ExUnit.run/1`) reached → `:job`, which the
      controller turns into `{:file, file}`;
   3. else `{:none, {kind, who}}`: `kind` is the message the process was handling
@@ -1566,8 +1571,9 @@ host, one run each):
 
 - Done, each with a test. Recorder (unit, in the test VM): a test's own hits and a
   `Task` it starts → the test; a process the job's root started, and its children →
-  the job; a GenServer serving a test's call, and a `Task` it starts → the caller; a
-  singleton's cast and message → unattributed with the kind; a call from a process whose
+  the job; a GenServer serving a test's call → the caller, but a `Task` it starts, or a
+  helper it spawned earlier, → unattributed, never the server's last caller (review
+  fix); a singleton's cast and message → unattributed with the kind; a call from a process whose
   spawner has exited → unattributed `:call`; a server without the debug function →
   unattributed `:process`; a process whose labelled owner died is resolved again; only an
   ExUnit test module's label names a test (an Ecto sandbox owner's does not); `watch/1`

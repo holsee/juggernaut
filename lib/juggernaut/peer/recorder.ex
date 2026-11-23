@@ -25,8 +25,12 @@ defmodule Juggernaut.Peer.Recorder do
        serving (`$juggernaut_from`, set by `debug/3`, the `:sys` debug function
        `start_job/1` installs on the app's GenServers), its `$callers` (set by `Task`),
        its `$ancestors` (set by `proc_lib`) and its spawning parent (`Process.info/2`
-       `:parent`); each pid is resolved the same way, through its own process
-       dictionary, so a `Task` started by a GenServer serving a test reaches the test.
+       `:parent`). Each pid reached is resolved through its own `$callers`, `$ancestors`
+       and parent, never through its served caller: a server's `$juggernaut_from` names
+       the caller it serves now, not the one it served when it started a helper, so
+       following it from another process would owe a hit to whichever test called last.
+       A process related to a server only by spawning (a helper, a `Task` the server
+       starts) is therefore unattributed unless its own `$callers` reach a test.
        Reaching the job's own process (the one running `ExUnit.run/1`) gives `:job`;
     3. otherwise `{:none, reason}`.
 
@@ -247,11 +251,14 @@ defmodule Juggernaut.Peer.Recorder do
 
   defp local_pid?(pid), do: is_pid(pid) and node(pid) == node()
 
-  @doc false
+  @doc """
+  The processes another process `pid` acts for, as the walk follows them: its
+  `$callers`, `$ancestors` and parent. Its served caller (`$juggernaut_from`) is left
+  out: only the server's own process follows it, while it serves that call.
+  """
   @spec links(pid()) :: [pid()]
   def links(pid) do
-    List.wrap(dictionary(pid, @from)) ++
-      List.wrap(dictionary(pid, :"$callers")) ++
+    List.wrap(dictionary(pid, :"$callers")) ++
       List.wrap(dictionary(pid, :"$ancestors")) ++ parent(pid)
   end
 
