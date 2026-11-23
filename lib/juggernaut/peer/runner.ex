@@ -1,0 +1,188 @@
+defmodule Juggernaut.Peer.Runner do
+  @moduledoc """
+  Runs one job in a booted worker (`DESIGN.md` §10.5): the selected tests, with one
+  switch on, through ExUnit again in the same VM.
+
+  A job is a map:
+
+    * `only_test_ids` - a `MapSet` of `{module, test_name}`. ExUnit silently runs nothing
+      for a list (`docs/dependencies/exunit.md`), so anything else is refused;
+    * `switch` - the switch on while the tests run (`0` for none, `-1` to probe);
+    * `seed`, `timeout_ms` (per test), `max_failures` (a positive integer or
+      `:infinity`).
+
+  `run_job/1`:
+
+    1. checks the selection against the boot inventory (every id known);
+    2. configures every ExUnit key the job relies on (settings persist between runs),
+       with `Juggernaut.Peer.Formatter` as the only formatter, sets the switch, runs
+       only the selected tests' modules, and sets the switch back to 0;
+    3. checks that ExUnit ran exactly the tests selected (fewer only once
+       `max_failures` stopped it);
+    4. puts back the state the job changed (`Juggernaut.Peer.Snapshot.restore/1`);
+    5. checks health against the boot fingerprint (`Juggernaut.Peer.Health.check/3`).
+
+  The result has `status: :ok` or `:harness_error` (with a `message`; never a verdict),
+  the outcome of each test that ran, the counts, what was restored, the drift reasons,
+  the job's clock in microseconds, and memory and atom counts after the job. Steps 4 and
+  5 run whatever steps 1 to 3 gave.
+
+  This module runs inside workers and is never mutated.
+  """
+
+  alias Juggernaut.Peer.Boot
+  alias Juggernaut.Peer.Formatter
+  alias Juggernaut.Peer.Health
+  alias Juggernaut.Peer.Snapshot
+  alias Juggernaut.Peer.Switch
+
+  @collect_ms 5_000
+
+  @type job :: %{
+          required(:only_test_ids) => MapSet.t({module(), atom()}),
+          optional(:switch) => integer(),
+          optional(:seed) => non_neg_integer(),
+          optional(:timeout_ms) => pos_integer(),
+          optional(:max_failures) => pos_integer() | :infinity
+        }
+
+  @defaults %{switch: 0, seed: 0, timeout_ms: 60_000, max_failures: 1}
+
+  @doc "Runs `job` (see the module doc)."
+  @spec run_job(map()) :: map()
+  def run_job(job) do
+    started = System.monotonic_time(:microsecond)
+    state = Boot.state()
+    outcome = guarded(fn -> run_selected(Map.merge(@defaults, job), state.tests) end)
+    restored = Snapshot.restore(state.snapshot)
+    drift = Health.check(state.fingerprint, state.apps)
+
+    Map.merge(outcome, %{
+      restored: restored,
+      drift: drift,
+      us: System.monotonic_time(:microsecond) - started,
+      memory: :erlang.memory(:total),
+      atoms: :erlang.system_info(:atom_count)
+    })
+  end
+
+  defp guarded(fun) do
+    fun.()
+  rescue
+    error -> harness("the job raised: " <> Exception.format(:error, error, __STACKTRACE__))
+  catch
+    kind, reason -> harness("the job failed: " <> Exception.format(kind, reason, __STACKTRACE__))
+  end
+
+  defp run_selected(job, tests) do
+    with {:ok, ids} <- selection(job.only_test_ids, tests) do
+      {outcomes, stopped?} = execute(ids, job)
+      counted(MapSet.size(ids), outcomes, stopped?)
+    end
+    |> case do
+      {:error, message} -> harness(message)
+      result -> result
+    end
+  end
+
+  defp harness(message) do
+    %{status: :harness_error, message: message, outcomes: [], counts: nil, max_failures?: false}
+  end
+
+  @doc """
+  `{:ok, ids}` when `ids` is a non-empty `MapSet` of tests in the inventory `tests`,
+  else `{:error, message}`.
+  """
+  @spec selection(term(), map()) :: {:ok, MapSet.t()} | {:error, String.t()}
+  def selection(%MapSet{} = ids, tests) do
+    unknown = Enum.reject(ids, &Map.has_key?(tests, &1))
+
+    cond do
+      MapSet.size(ids) == 0 ->
+        {:error, "the job selects no tests"}
+
+      unknown != [] ->
+        {:error, "the job selects unknown tests: #{inspect(Enum.take(unknown, 5))}"}
+
+      true ->
+        {:ok, ids}
+    end
+  end
+
+  def selection(other, _tests) do
+    {:error,
+     "only_test_ids must be a MapSet of {module, test name} " <>
+       "(ExUnit runs nothing for anything else), got: #{inspect(other, limit: 5)}"}
+  end
+
+  defp execute(ids, job) do
+    ref = make_ref()
+
+    ExUnit.configure(
+      only_test_ids: ids,
+      max_failures: job.max_failures,
+      seed: job.seed,
+      timeout: job.timeout_ms,
+      formatters: [Formatter],
+      autorun: false,
+      juggernaut_collector: self(),
+      juggernaut_job: ref
+    )
+
+    modules = ids |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    Switch.set(job.switch)
+
+    try do
+      ExUnit.run(modules)
+    after
+      Switch.set(0)
+    end
+
+    collect(ref, [], false)
+  end
+
+  defp collect(ref, outcomes, stopped?) do
+    receive do
+      {:juggernaut_test, ^ref, outcome} -> collect(ref, [outcome | outcomes], stopped?)
+      {:juggernaut_max_failures, ^ref} -> collect(ref, outcomes, true)
+      {:juggernaut_suite_finished, ^ref} -> {Enum.reverse(outcomes), stopped?}
+    after
+      @collect_ms -> throw({:formatter, "the formatter did not report the end of the run"})
+    end
+  end
+
+  @doc """
+  The job's result from what the formatter reported, or `{:error, message}` when ExUnit
+  ran a different number of tests than `selected` (fewer is fine once `max_failures`
+  stopped the run).
+  """
+  @spec counted(non_neg_integer(), [Formatter.outcome()], boolean()) ::
+          map() | {:error, String.t()}
+  def counted(selected, outcomes, stopped?) do
+    counts = counts(selected, outcomes)
+    reported = counts.run + counts.excluded + counts.skipped
+
+    if reported == selected or (stopped? and reported < selected),
+      do: %{
+        status: :ok,
+        message: nil,
+        outcomes: outcomes,
+        counts: counts,
+        max_failures?: stopped?
+      },
+      else: {:error, "selected #{selected} tests, ExUnit reported #{reported}"}
+  end
+
+  defp counts(selected, outcomes) do
+    by_state = Enum.frequencies_by(outcomes, & &1.state)
+    failed = Map.get(by_state, :failed, 0) + Map.get(by_state, :invalid, 0)
+
+    %{
+      selected: selected,
+      run: Map.get(by_state, :passed, 0) + failed,
+      failed: failed,
+      excluded: Map.get(by_state, :excluded, 0),
+      skipped: Map.get(by_state, :skipped, 0)
+    }
+  end
+end

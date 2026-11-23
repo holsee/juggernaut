@@ -1,0 +1,99 @@
+defmodule Juggernaut.Pool.BaselineTest do
+  use ExUnit.Case, async: true
+
+  alias Juggernaut.Pool.Baseline
+
+  describe "shards/3" do
+    test "longest first, each to the least loaded shard" do
+      durations = %{a: 50, b: 40, c: 30, d: 20, e: 10}
+      assert Baseline.shards([:e, :d, :c, :b, :a], durations, 2) == [[:a, :d, :e], [:b, :c]]
+    end
+
+    test "unknown durations spread evenly in test order" do
+      assert Baseline.shards([:a, :b, :c, :d, :e], %{}, 2) == [[:a, :c, :e], [:b, :d]]
+    end
+
+    test "with fewer tests than shards, tests repeat so every shard has one" do
+      assert Baseline.shards([:a], %{}, 3) == [[:a], [:a], [:a]]
+      assert Baseline.shards([:a, :b], %{a: 5}, 3) == [[:a], [:a], [:b]]
+    end
+
+    test "no tests: empty shards; duplicates are run once" do
+      assert Baseline.shards([], %{}, 2) == [[], []]
+      assert Baseline.shards([:a, :a, :b], %{}, 2) == [[:a], [:b]]
+    end
+  end
+
+  defp result(outcomes, overrides \\ %{}) do
+    Map.merge(
+      %{
+        status: :ok,
+        outcomes: outcomes,
+        us: 100,
+        counts: %{failed: Enum.count(outcomes, &(&1.state == :failed))},
+        drift: []
+      },
+      overrides
+    )
+  end
+
+  defp passed(id, us \\ 10), do: %{id: id, state: :passed, time_us: us}
+  defp failed(id), do: %{id: id, state: :failed, time_us: 1}
+
+  describe "verdict/1" do
+    test "every shard passing gives durations and a summary per shard" do
+      results = [
+        {1, [:a, :b], {:ok, %{first: result([passed(:a, 7), passed(:b, 9)]), again: nil}}},
+        {2, [:a], {:ok, %{first: result([passed(:a, 11)]), again: nil}}}
+      ]
+
+      assert {:ok, %{durations: %{a: 11, b: 9}, shards: shards}} = Baseline.verdict(results)
+
+      assert shards == [
+               %{worker: 1, tests: 2, us: 100, counts: %{failed: 0}, drift: []},
+               %{worker: 2, tests: 1, us: 100, counts: %{failed: 0}, drift: []}
+             ]
+    end
+
+    test "a test failing again on its worker fails the baseline" do
+      results = [
+        {1, [:a], {:ok, %{first: result([failed(:a)]), again: result([failed(:a)])}}},
+        {2, [:b], {:ok, %{first: result([passed(:b)]), again: nil}}}
+      ]
+
+      assert {:error,
+              %Juggernaut.Error{type: :infrastructure, message: message, details: details}} =
+               Baseline.verdict(results)
+
+      assert message == "tests fail with every mutant off: [{1, :a}]"
+      assert details.phase == "baseline"
+    end
+
+    test "a test that fails, then passes, is a flaky baseline" do
+      results = [{2, [:a], {:ok, %{first: result([failed(:a)]), again: result([passed(:a)])}}}]
+
+      assert {:error,
+              %Juggernaut.Error{message: "flaky baseline: tests failed, then passed: [{2, :a}]"}} =
+               Baseline.verdict(results)
+    end
+
+    test "a harness error, timeout or dead peer in a shard fails the baseline" do
+      for first <- [
+            result([], %{status: :harness_error, message: "selected 2 tests, ExUnit reported 1"}),
+            %{status: :timeout},
+            %{status: :down, reason: "exit_status 3"}
+          ] do
+        results = [{1, [:a], {:ok, %{first: first, again: nil}}}]
+
+        assert {:error,
+                %Juggernaut.Error{message: "the baseline could not run on every worker" <> _}} =
+                 Baseline.verdict(results)
+      end
+    end
+
+    test "a worker's infrastructure error is returned as it is" do
+      error = Juggernaut.Error.infrastructure("worker 1 failed to boot (setup): no db")
+      assert Baseline.verdict([{1, [:a], {:error, error}}]) == {:error, error}
+    end
+  end
+end

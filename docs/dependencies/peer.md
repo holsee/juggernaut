@@ -95,3 +95,28 @@ Sources:
 - Each worker sets its partition (for example `MIX_TEST_PARTITION=_jg3`) through `env` at
   boot, then creates and migrates its database once, before any job. A mutant must never
   run in a peer whose app was started under a different partition.
+
+## Found while building the pool (E4)
+
+- [M] `:peer.start_link/1` returns `{:ok, pid, node}` (the node is `:nonode@nohost` over
+  stdio), not `{:ok, pid}`.
+- [M] Over `:standard_io` the peer relays **all** of its output (any process, the `user`
+  device, Logger's default handler, Mix's shell) as IO requests to the group leader of
+  the process that called `:peer.start_link/1`. Setting that process's group leader to a
+  device of our own before the start captures everything. The device must answer
+  `:getopts` (the peer's `elixir` application asks at start): a `StringIO` answers
+  `{:error, :enotsup}` and the peer's `Mix.start/0` then fails.
+- [M] `peer_down: :continue`: a peer that halts during `:peer.call/5` is noticed only when
+  the call times out (the call waited its full 5,000 ms); `:peer.get_state/1` then says
+  `{:down, {:exit_status, 3}}` and no message is sent. With `peer_down: :crash` the call
+  fails at once, and the dying control process logs a GenServer termination report
+  (`** (stop) {:exit_status, 3}`) through the controller's Logger. The pool keeps
+  `:crash`; tests that halt a peer use `@tag :capture_log`.
+- [M] A stdio peer started with only Elixir's own ebins and Juggernaut's ebin on `-pa`
+  boots a Mix project; Mix adds the project's paths at `app.config`. Worker modules must
+  be loaded before Mix runs (`Code.ensure_loaded!/1`), as Mix prunes code paths it does
+  not know.
+- [M] Warm boot of the `plain_lib` sandbox (Mix, config, a no-op compile, app start,
+  tests required) about 1.1 s per peer, with 2 peers booting at once; `ecto_app` about
+  1.2 s including `ecto.create` and `ecto.migrate` on existing databases. notbot not
+  measured yet.

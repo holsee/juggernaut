@@ -198,3 +198,23 @@ the `nb-notbot-deps` volume: `deps/ecto_sql/lib/ecto/adapters/sql/sandbox.ex` an
   owner left behind after a test is killed by `max_failures`. That needs a test database
   for a partition on nbdev-db. It was not run here, so that it could not collide with a
   mutation job.
+
+## Found while building the pool (E4)
+
+- [M] After the test files are required, one `ExUnit.run/0` with `only_test_ids:
+  MapSet.new()` and no formatters runs 0 tests and takes every module that queued itself
+  while loading; later `ExUnit.run(modules)` calls run only the modules named.
+- Custom keys passed to `ExUnit.configure/1` reach a formatter's `init/1` in its options
+  (the configuration is the whole `:ex_unit` env), which is how a job hands the formatter
+  the pid to report to and a reference that tags its messages.
+- [M] `ExUnit.run/1` returns only after its formatters have handled every event: the
+  `{:suite_finished, _}` message from our formatter is already in the mailbox.
+- [M] With `max_failures: 1` the tests left after the first failure are not reported at
+  all (neither finished nor skipped), so the job checks `reported <= selected` when the
+  run stopped there and `reported == selected` otherwise.
+- [M] Repeated runs against a real repo in one VM (`ecto_app`, async and shared-mode
+  DataCase tests, 2 workers × 100 jobs, half of them failing) leave no sandbox owner and
+  no other drift. A test that never stops its `start_owner!` owner leaves one alive, which
+  the health check sees.
+- `Mix.Task.run("loadconfig")` is run by the `mix` command line before any task; a VM that
+  drives Mix itself (a peer) must run it, or the project's `config/` is never read [M].

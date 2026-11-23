@@ -243,6 +243,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   timeout: [multiplier: 3.0, min_ms: 1_000],
   env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],
   worker_setup: :test_alias,
+  connections: [budget: :none, per_worker: :auto],
   cache: true,
   refuse_env: :secrets
 ]
@@ -268,7 +269,8 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index or `boot`. |
-| `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start. `:test_alias` = the steps of the project's `test` alias other than `test` (notbot: `ecto.create --quiet`, `ecto.migrate --quiet`). |
+| `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start, each retried 4 times before exit 3. `:test_alias` = the string steps of the project's `test` alias other than `test` (a Phoenix project: `ecto.create --quiet`, `ecto.migrate --quiet`); a function alias gives none (E4: notbot's is `&test/1`, so notbot lists its steps). |
+| `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
 | `cache` | boolean | Per-mutant result cache (§7.3). |
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
 
@@ -281,7 +283,7 @@ Loading (E1): a file that does not evaluate (syntax error, raise, throw, exit) i
 config error; a `paths` entry that is not a directory is `:paths entry "src" does not exist`.
 `operators` names are checked against `Juggernaut.Operators.Catalog`. Nested groups are
 returned in schema order (`thresholds: [core:, changed:, per:]`, `timeout:
-[multiplier:, min_ms:]`). `Config.refused_env/2` and `check_env/2` apply `refuse_env`;
+[multiplier:, min_ms:]`, `connections: [budget:, per_worker:]`). `Config.refused_env/2` and `check_env/2` apply `refuse_env`;
 `Config.workers/2` resolves `:auto`.
 
 Example error: `.juggernaut.exs: invalid value for :core option: expected one of 0..100,
@@ -882,50 +884,125 @@ because a file is what is rendered and written).
 
 ### 10.5 Workers, baseline and probe (I1-I3, I5, I7, I18, I19)
 
-Worker start (`Juggernaut.Pool.Worker`, one GenServer per `:peer`):
+`Juggernaut.Pool` (Supervisor), `.Pool.Worker`, `.Pool.Env`, `.Pool.Output`,
+`.Pool.Baseline`; in the peer `Juggernaut.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`,
+`.Peer.Snapshot`, `.Peer.Health` (E4).
+
+Worker start (`Juggernaut.Pool.Worker`, one GenServer per `:peer`; the boot runs in
+`handle_continue`, so all workers of a pool boot at once and `Pool.await/2` waits for
+them):
 
 - `:peer.start_link(%{connection: :standard_io, peer_down: :crash, wait_boot: 60_000,
-  args: [~c"+S", n, ~c"-pa", ...code paths...], env: rendered env})` (deps:peer).
-- Boot call (`Juggernaut.Peer.Boot.boot/1`, `:peer.call/5` with an explicit timeout):
-  set cwd to the sandbox; start Mix in `:test`; load the project, `loadpaths` and
-  `loadconfig` without compiling; run `worker_setup` tasks (DB connection errors retried
-  4 times with backoff, then exit 3; never a kill); arm the recorder when probing; set the
-  switch when this is a boot-lane worker; start the app; `ExUnit.start(autorun: false)`;
-  require `test_helper.exs`; require test files with
-  `Kernel.ParallelCompiler.require(files, return_diagnostics: true)`; build the test
-  inventory (`{module, name}` → file, line, tags) from `__ex_unit__/0`; snapshot state.
-- Partition: each worker's env is set before config loads; the boot asserts the
-  partition the app actually uses (e.g. repo database name) matches.
-- Output: test and app output is captured in the peer; the controller's stdout carries
-  only our formats (deps:peer).
+  args: [~c"+S", n, ~c"-pa", ...], env: ...})` (deps:peer). The `-pa` paths are only
+  Elixir's own applications (`elixir`, `mix`, `ex_unit`, `logger`, `eex`) and
+  Juggernaut's ebin (`Pool.Env.code_paths/0`); Mix adds the project's. The env
+  (`Pool.Env.os_env/3`) is `MIX_ENV=test`, `MIX_DEPS_PATH` = the sandbox's dependency
+  mirror, Mix's build-location variables unset, then the rendered `env` templates.
+  E4 decision: `peer_down: :crash` stays although the dying `:peer` process logs a
+  GenServer termination report in the controller (stderr): with `:continue` a peer that
+  halts mid-call is seen only at the call's timeout [M], so a halting mutant would cost
+  its whole deadline.
+- Output (E4 decision): over `:standard_io` the peer relays all of its output (tests, the
+  app, Logger, Mix) as IO requests to the group leader of the process that started it
+  [M]. The worker sets its own group leader to a `Pool.Output` device before starting
+  the peer, which keeps the last 64 KiB (shown when a boot fails) and drops the rest, so
+  nothing reaches the controller's stdout. The first design captured inside the peer,
+  which cannot reach output from processes the app starts. The device must answer
+  `getopts` (the `elixir` application asks at start; a `StringIO` fails it [M]).
+- Boot call (`Juggernaut.Peer.Boot.boot/1`, `:peer.call/5` with `boot_timeout_ms`,
+  default 600 s), in timed stages, each returning `{:error, %{stage, message}}` instead
+  of raising:
+  - `project`: load the worker modules before Mix prunes code paths; cd to the sandbox;
+    `Mix.start`, env `:test`, archives; compile `mix.exs`; turn inference off in the
+    project's `elixirc_options` as `Schemata.Compile` does, so Mix sees the same options
+    and its compile is a no-op (beam mtimes unchanged, asserted); `loadconfig`, which the
+    `mix` command line runs before any task and a peer must run itself (E4: the
+    `ecto_app` repo had no config without it); `app.config`.
+  - `setup`: the `worker_setup` steps, each run with `Mix.Task.rerun/2` and retried 4
+    times, 500 ms apart and doubling, then exit 3; never a kill.
+  - `start`: set the switch when this is a boot-lane worker; `app.start`.
+  - `tests`: `ExUnit.start(autorun: false)`; each test path's `test_helper.exs`; the test
+    files (`.exs` files under `test_paths` kept by the project's `test_load_filters`,
+    default `*_test.exs`) with `Kernel.ParallelCompiler.require(files,
+    return_diagnostics: true)`.
+  - `ready`: one run that selects nothing, which takes the modules that queued themselves
+    in ExUnit's server as they loaded; the inventory (`{module, name}` → file, line, and
+    whether the project's tag filters exclude it, from `__ex_unit__/0`); the snapshot and
+    the fingerprint, kept in one `persistent_term` key written once. Arming the recorder
+    for the probe lands with E5.
+- `worker_setup: :test_alias` takes the string steps of the project's `test` alias other
+  than `test`. A function alias (notbot's `test: &test/1`) cannot be read, so it gives no
+  steps; such a project lists its steps (§13).
+- Partition (I19): `Pool.await/2` checks that each worker saw exactly the env values it
+  was given (the boot reports them), and that no database (the `:database` of each repo
+  in the app's `ecto_repos`) is used by two workers; either is exit 3. The sharded
+  baseline then proves each worker by running tests on it.
+- Connection budget (I3): `connections: [budget:, per_worker:]` (§4). The pool size is
+  `Config.workers/2` cut to `div(budget, per_worker)` (`Pool.Env.size/2`);
+  `per_worker: :auto` is twice `worker_schedulers` (a repo sized from
+  `schedulers_online * 2` under `+S`). A budget below one worker is exit 2. Boot-lane
+  workers count toward `workers` (§10.8).
+- Recycle: after a job reporting drift, past its deadline (the peer is stopped), when
+  the peer died, when a canary fails, or on request; each recycle is recorded with its
+  reason and the job count. A boot that fails leaves the worker failed: every later call
+  returns the boot's exit-3 error (no retry loop).
+- Coverage of the worker modules (E4): they run in peers, not in the test VM. A worker
+  started with `cover: dir` cover-compiles them in its peer and exports there after the
+  boot and after each job; Juggernaut's fixture tests import the exports into the test
+  VM's cover server, so the CRAP gate scores what the peers ran.
 
 Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
 
-1. `ExUnit.configure` every key it relies on: `only_test_ids` (a `MapSet` of
-   `{module, name}`), `max_failures: 1`, `seed`, `timeout`, `formatters:
-   [Juggernaut.Peer.Formatter]`, `autorun: false` (deps:exunit).
-2. Set switch; `ExUnit.run(modules)` with only the selected tests' modules; reset switch
+1. Refuse a selection that is not a non-empty `MapSet` of tests in the inventory
+   (`harness_error`): ExUnit runs nothing for a list [M].
+2. `ExUnit.configure` every key it relies on: `only_test_ids`, `max_failures` (1, or
+   `:infinity` for the baseline), `seed`, `timeout`, `formatters:
+   [Juggernaut.Peer.Formatter]`, `autorun: false`, plus `juggernaut_collector` and
+   `juggernaut_job` (a fresh ref) that ExUnit passes to the formatter's `init/1`
+   (deps:exunit). The formatter sends each finished test as `%{id, state, time_us,
+   failure}` (`failure` = kind, exception module, banner cut to 2,000 characters) and the
+   end of the run, tagged with the ref.
+3. Set switch; `ExUnit.run(modules)` with only the selected tests' modules; reset switch
    to 0.
-3. Verify the number of tests run equals the number selected (excluded tags counted
-   separately); a mismatch is `harness_error`.
-4. Restore: app env per app, `System.get_env` (set back and delete added keys),
-   app-owned `persistent_term` keys whose value changed (never `telemetry` or other
-   libraries' keys; deps:telemetry).
-5. Health check: registered names, supervisor children and restart counts, ETS table set,
-   Logger level and handlers, leftover `:sql_sandbox_owner` processes, ExUnit config,
-   loaded modules, process and port counts. Drift: recycle the worker after reporting the
-   result. A canary job (switch 0, one fast test) every 200 jobs.
-6. Return per-test outcomes from the formatter: `{id, state, time_us}`, plus the
-   footprint when asked.
+4. Verify the tests reported (run + excluded + skipped) equal the number selected, fewer
+   only when `max_failures` stopped the run; else `harness_error`.
+5. Restore (`Peer.Snapshot`, compared with the boot snapshot, only differences written):
+   the env of every application loaded at boot (changed keys set back, added keys
+   deleted), `System.get_env`, and the project's `persistent_term` keys (a key that is
+   one of the app's name and modules, or a tuple led by one); never `telemetry`'s,
+   other libraries' or Juggernaut's keys (deps:telemetry). ExUnit's own env is part of
+   it, so `after_suite` callbacks and settings never pile up.
+6. Health check (`Peer.Health`) against the boot fingerprint, compared up to 5 times 20 ms
+   apart (processes a test left can take a moment to exit): registered names, named ETS
+   tables, Logger level and handler ids, the app's supervision tree (each child with an
+   id by pid, so a restart shows; the child count of supervisors whose children have no
+   id), and growth of the ETS table, process, port and live `{:sql_sandbox_owner, _}`
+   process counts, and of modules loaded from memory. E4 decision: counts are checked
+   for growth only (ports opened during boot close later [M]), and loaded modules are
+   those with no file on disk (modules a test defines), since modules from beams load
+   lazily on first use and would recycle a healthy worker. ExUnit's config is restored
+   in step 5 instead of checked. Drift: recycle the worker after reporting the result.
+   A canary job (`Worker.set_canary/2`, a job that passed the baseline) every 200 jobs.
+7. Return per-test outcomes, counts, what was restored, the drift, the job's clock, and
+   memory and atom counts after the job; the footprint when asked (E5).
+
+A job past its deadline (`deadline_ms + slack_ms`, slack 2 s) returns `%{status:
+:timeout}`; a peer that dies during a job returns `%{status: :down, reason}`; both
+recycle the worker (§10.7 maps them to kill kinds in E6).
 
 Baseline and probe:
 
 - Tests needed = tests in test files that cover any planned mutant's module per the
   current index, or every test when the index is missing or invalid.
-- Sharded across workers by test id, longest first by recorded duration (I14), with the
-  probe flag on. Every worker runs at least one shard (partition check, I19).
-- A failing test in the baseline is re-run once on the same worker; still failing: exit 3
-  listing tests and workers (flaky baseline). Atom table and memory are recorded.
+- Sharded across workers (`Pool.Baseline`), longest first by recorded duration (I14),
+  each test to the least loaded shard. Every worker runs at least one shard (partition
+  check, I19): with fewer tests than workers, tests are repeated. `max_failures:
+  :infinity`. The probe flag lands with E5.
+- A failing test is re-run once on the same worker. Still failing: exit 3 "tests fail
+  with every mutant off"; passing the second time: exit 3 "flaky baseline". E4 decision:
+  both stop the run (the first design stopped only the first), because a mutant scored
+  against a flaky test is a false kill, as Mutare's baseline also refuses. Each test's
+  duration is recorded; memory and atoms come with every job result.
 - Recorder (`Juggernaut.Peer.Recorder`): ETS tables created before app start, so boot
   hits are recorded (boot set). A hit stores `{site, label}` where label is resolved in
   this order: the process's own ExUnit label `{module, test_name}` (ExUnit sets it with
@@ -1041,8 +1118,8 @@ internals.
 | `GATES_BASE` (default main, then origin/main) | `JUGGERNAUT_BASE`, or `base:`; notbot's wrapper may pass `GATES_BASE` through |
 | secret-name refusal (`mutation_scope.ex`) | `refuse_env: :secrets` (same pattern) |
 | `MIX_TEST_PARTITION` per checkout (`bin/dev`) | worker env `${MIX_TEST_PARTITION}_jg{worker}`, DB `notbot_test_<checkout>_jg<i>` |
-| test alias `ecto.create`, `ecto.migrate` | `worker_setup: :test_alias` |
-| pool `schedulers_online * 2` | `worker_schedulers: 2` → pool 4 per worker; 8 workers + boot ≈ 36 connections [E] |
+| test alias `&test/1` running `ecto.create --quiet`, `ecto.migrate --quiet` | `worker_setup: ["ecto.create --quiet", "ecto.migrate --quiet"]` (a function alias cannot be read, so `:test_alias` gives no steps; E4) |
+| pool `schedulers_online * 2` | `worker_schedulers: 2` → pool 4 per worker; 8 workers ≈ 32 connections [E]; `connections: [budget: N]` caps the pool once `max_connections` on nbdev-db is read (not read in E4) |
 | `cover/mutation-cache.json` (per file) | per-mutant cache in `_build/juggernaut/cache` (the file cache stays notbot's until cutover) |
 | reports in `cover/mutation.json` | `runs/<id>/mutation.json`; `--output cover/mutation.json` keeps the old path |
 
@@ -1056,6 +1133,7 @@ The resulting notbot `.juggernaut.exs`:
   thresholds: [core: 100, changed: 80, per: :file],
   no_coverage: :fail,
   timeouts: :survived,
+  worker_setup: ["ecto.create --quiet", "ecto.migrate --quiet"],
   raw_calls: [{Ecto.Query, :from}, {Ecto.Schema, :schema}, {Ecto.Schema, :embedded_schema}]
 ]
 ```
@@ -1085,7 +1163,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.MutantId`, `.Ignore`, `.Ignore.Directive`, `.Routing`, `.Diff`, `.View.DryRun` | Keys and short ids, ignore grammar, raw/skip/arid routing, corrected ranges and a one-hunk unified diff patched over the original lines, the `--dry-run` inventory. | E2 |
 | `Juggernaut.Sandbox`, `.Sandbox.Sync`, `.Sandbox.MixExs` | Mirror, and the sandbox `mix.exs` with path dependencies made absolute. | E3 |
 | `Juggernaut.Schemata`, `.Schemata.Unit`, `.Schemata.Site`, `.Schemata.Lift`, `.Schemata.Text`, `.Schemata.Compile`, `.Schemata.Poison` | Metamutants (one unit per file: classification inline or lifted, switch blocks, text splice with a span map), compile, poison. | E3 |
-| `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env` | Warm pool. | E4 |
+| `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env`, `.Pool.Output` (IO device for the peer's output), `.Pool.Baseline` | Warm pool, partition check, sharded baseline. | E4 |
 | `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
 | `Juggernaut.Coverage`, `.Coverage.Index`, `.Coverage.Selection` | Index and selection rules. | E5 |
 | `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Job`, `.Runner.Classify`, `.Runner.Control`, `.Runner.BootLane`, `.Verdict` | Jobs and verdict. | E6 |
@@ -1268,9 +1346,15 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
     under cwd, a test that leaks a named process.
   - `ecto_app`: Ecto SQL + Postgrex on `nbdev-db`, database
     `jg_fixture_ecto_test${MIX_TEST_PARTITION}`, `Sandbox` manual mode, async DataCase,
-    `Ecto.Query.from` routed raw, a schema, a migration, the `^(case ...)` pin form.
-    Its deps (ecto_sql, postgrex) follow the same age rule and get a note in
-    `docs/dependencies/fixtures.md` before use. Tagged `:db`; runs when `DB_HOST` is set.
+    `Ecto.Query.from` routed raw, a schema, a migration, a test that leaves a sandbox
+    owner alive, the `^(case ...)` pin form (not yet). Built in E4: its deps (ecto_sql,
+    postgrex, pinned as in notbot) follow the same age rule and have a note in
+    `docs/dependencies/fixtures.md`; they are fetched once, offline from the Hex cache,
+    into `_build/test/fixture_deps/ecto_app`. Tagged `:db`; `test_helper.exs` excludes
+    `:db` unless `DB_HOST` is set.
+  - `pool_extras` (E4): files laid over a copy of `plain_lib` for the pool tests: tests
+    that change shared state, leak a named process, or fail, halt, hang or flake as the
+    worker's `JG_POOL_MODE` says, and a setup task that always fails.
 - Fixture tests are tagged `:fixture`; `mix precommit` runs them. They run
   `mix juggernaut` in the fixture via `System.cmd` and assert on agent JSON and exit codes.
 - Every test asserts behaviour; no assertion-free tests. `start_supervised!/1` for
@@ -1359,6 +1443,52 @@ E3 notes (slice status and measurements; [M] measured in `juggernaut-dev`, one r
   dropping a binding a guard or later code uses; `atom` on a `for` option key
   (`uniq:` → `juggernaut:`); `operand_swap` on a `<>` pattern; `list` on an Ecto
   binding list.
+
+E4 notes (slice status and measurements; [M] measured in `juggernaut-dev` on a 20-scheduler
+host, one run each):
+
+- Done, each with a test: workers boot with their own env (`MIX_TEST_PARTITION` rendered
+  per worker and reported back by the boot; the partition check refuses a worker that
+  did not see its env, or two workers on one database); the boot's compile is a no-op
+  (beam mtimes unchanged); 2 workers × 500 alternating jobs on `plain_lib` (a killing
+  switch with `max_failures: 1`, then switch 0) give, on every switch-0 job, the per-test
+  states of the first switch-0 job on a fresh worker, and on every killing job exactly
+  one failure; no drift, no recycle; atoms constant and memory within 20 MB after the
+  first 20 jobs; `only_test_ids` as a list and unknown tests are harness errors; the
+  selected-count check (unit); app env (the project's and another app's), OS env and an
+  owned `persistent_term` key are put back and a library's key is left alone; a leaked
+  named process recycles the worker; a peer that halts (`:down`) or hangs past its
+  deadline (`:timeout`) is recycled and the next job runs; a failing and a flaky
+  baseline are exit 3; a setup step that keeps failing runs 5 times (1 + 4 retries)
+  and fails the boot (exit 3); a failing canary recycles, a passing one does not; with
+  one test, every worker still runs a shard.
+- `ecto_app` (Ecto SQL 3.14.0, Postgrex 0.22.4 on nbdev-db, tagged `:db`): each worker
+  creates and migrates its own database once
+  (`jg_fixture_ecto_test${MIX_TEST_PARTITION}_jg<i>`); a baseline and 2 × 100
+  alternating jobs over async and shared-mode DataCase tests leave no drift and no
+  recycle; a sandbox owner left alive is drift and recycles; an unreachable database
+  (`DB_PORT=1`) fails the boot at `setup` after its retries (exit 3).
+- Measured [M] (a script outside the suite, 2 workers, 500 jobs on worker 1, one run):
+  `plain_lib` pool boot 1,179 ms wall for both workers booting at once (stages per worker in an
+  earlier run: project 1,129-1,130 ms, which is Mix start, project load, config and
+  `app.config`, not split; setup 0-1 ms; tests 16-17 ms; ready 7 ms); a job of 5
+  trivial tests 2,110 µs mean in the peer (p50 2,099, p95 2,367), 2,350 µs per call
+  from the controller; peer memory 66 MB. `ecto_app`: pool boot 1,227 ms (setup 68-69
+  ms for `ecto.create` and `ecto.migrate` on an existing database; project 1,031-1,036
+  ms; tests 24-26 ms); a job of 4 DB tests 4,615 µs mean (p50 4,642, p95 5,167); memory 69 MB. ExUnit's own overhead is about
+  97 µs per run (deps:exunit), so most of a trivial job is the restore and the health
+  check; not split further.
+- Recycle false positives on pristine jobs [M]: 0 in 1,000 `plain_lib` jobs and 0 in
+  200 `ecto_app` jobs (the soak tests above), plus 0 in 500 jobs of each in the
+  measurement run.
+- Not done in E4: the coverage probe and recorder (E5); canary scheduling from the
+  baseline (the runner sets it, E6); the boot lane's fresh worker per mutant (E6; a
+  worker can boot with a switch set); hot loading (S1); a notbot boot in the pool
+  (not run: notbot needs its `worker_setup` listed and its sandbox built, and a notbot
+  peer opens database connections on the shared nbdev-db; to measure in N1, one
+  mutation job at a time); `max_connections` on nbdev-db not read, so no budget is set
+  by default; the `^(case ...)` pin form in `ecto_app` (E3 gap, still covered only by the
+  notbot build).
 
 Order: E1 first; V1-V3 in parallel on a separate worktree once E1's structs land; E2-E7
 in order; S1 after E6; N1 last.

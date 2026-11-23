@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A warm pool of test workers (`Juggernaut.Pool`): each worker is a `:peer` node booted
+  once in the sandbox with its own environment (by default its own
+  `MIX_TEST_PARTITION`, so its own test database), its `worker_setup` steps (such as
+  `ecto.create` and `ecto.migrate`, retried before the boot fails with exit 3), the app
+  started and the test files loaded once; then it runs job after job, each re-entering
+  ExUnit with only the selected tests and one mutant switched on. After every job the
+  application and OS environment and the project's `persistent_term` keys are put back,
+  and a health check (registered names, ETS tables, Logger, supervision tree, leftover
+  Ecto sandbox owners, processes, ports, modules defined in memory) recycles a worker
+  that drifted. A job past its deadline or a worker that dies is reported and the
+  worker replaced. Workers' output never reaches Juggernaut's own output. Before any
+  mutant runs, the pool proves that every worker got its own environment and database,
+  and a sharded baseline runs tests on every worker; a test that fails or flakes with
+  every mutant off stops the run (exit 3).
 - `connections` in `.juggernaut.exs` (`budget`, `per_worker`): the number of database
   connections all workers may hold together; the pool is sized to fit, and a budget
   below one worker is a configuration error (exit 2).

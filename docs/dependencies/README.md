@@ -21,6 +21,11 @@ notbot (telemetry 1.4.3) resolves without conflict; the lock is what our own bui
 | [ex_crap](ex_crap.md) | 0.1.1 | 2026-10-08 | dev, test |
 | [ex_doc](ex_doc.md) | 0.40.4 | 2026-09-03 | dev |
 
+Fixture-only packages (`test/fixtures/ecto_app`, never Juggernaut's own): see
+[fixtures](fixtures.md). OTP and Elixir features with notes: [peer](peer.md),
+[exunit](exunit.md), [code-loading](code-loading.md), [mix-compile](mix-compile.md),
+[cover](cover.md).
+
 Transitive packages locked (all published before 2026-11-09): boundary 0.12.0, bunt 1.0.0,
 earmark_parser 1.4.46, ex_ast 0.16.0, file_system 1.1.1, finch 0.24.0, glob_ex 0.1.12,
 hpax 1.1.0, makeup 1.2.3, makeup_elixir 1.0.1, makeup_erlang 1.1.0, mime 2.0.7, mint 1.11.0,

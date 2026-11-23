@@ -146,3 +146,6 @@ calls `B.helper/0` (a runtime dependency); `E` builds `%S{}` (an export dependen
 - [M] Cold compile of the `plain_lib` sandbox with its dependencies (Juggernaut,
   Sourceror, Jason, NimbleOptions, Telemetry) took about 3 s; a new plain sandbox of
   notbot (1,286 files mirrored, its dependencies compiled into it) about 19.5 s.
+- [M] (E4) A peer that loads the sandbox's `mix.exs` with the same `elixirc_options` as the
+  sandbox compile (inference off) and runs `app.config` compiles nothing: the project's
+  beam mtimes are unchanged. It still replays the warnings of earlier compiles.

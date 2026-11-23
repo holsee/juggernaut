@@ -1,0 +1,339 @@
+defmodule Juggernaut.Pool.Worker do
+  @moduledoc """
+  One warm worker: a GenServer that owns a `:peer` node booted in the sandbox and runs
+  jobs in it, one at a time (`DESIGN.md` §10.5).
+
+  The peer is started with `connection: :standard_io` (no distribution, no epmd) and
+  `peer_down: :crash`, so a peer that dies (a mutant calling `System.halt/1`) is an exit
+  this process sees, never a silent normal one (`docs/dependencies/peer.md`). Everything
+  the peer prints goes to a `Juggernaut.Pool.Output` kept by the worker, never to the
+  controller's stdout. The peer is booted (`Juggernaut.Peer.Boot`) right after
+  `start_link/1` returns; calls wait for the boot, so `ready/2` answers once it is done.
+
+  A worker is recycled (its peer stopped, a fresh one started and booted) after a job
+  that reports drift, after a job past its deadline (the peer is stopped mid-job), when
+  its peer dies, when a canary job fails, or on `recycle/2`. Each recycle is recorded
+  with its reason. A boot that fails leaves the worker failed: every later call answers
+  the boot's infrastructure error (exit 3), so a broken setup is never retried in a loop.
+
+  Options:
+
+    * `:index` (required) - the worker index, or `:boot`;
+    * `:sandbox` (required), `:deps_path` (default the sandbox's dependency mirror);
+    * `:env` - rendered `{name, value}` pairs (`Juggernaut.Pool.Env.render/3`);
+    * `:schedulers` - `+S` for the peer (default 2);
+    * `:boot` - options of `Juggernaut.Peer.Boot.boot/1` other than the sandbox;
+    * `:boot_timeout_ms` (default 600 000), `:slack_ms` added to each job deadline (2 000);
+    * `:canary` - a job run every `:canary_every` jobs (default 200) to prove the worker
+      still passes what passed at baseline; none by default (`set_canary/2`).
+    * `:cover` - a directory: the worker-side modules (`Juggernaut.Peer.*`) are
+      cover-compiled in the peer and their coverage is exported there after the boot and
+      after each job, for Juggernaut's own test coverage. Off by default.
+  """
+
+  use GenServer
+
+  alias Juggernaut.Error
+  alias Juggernaut.Peer.Boot
+  alias Juggernaut.Peer.Runner
+  alias Juggernaut.Pool.Env
+  alias Juggernaut.Pool.Output
+  alias Juggernaut.Sandbox
+
+  @opts NimbleOptions.new!(
+          index: [type: {:or, [:pos_integer, {:in, [:boot]}]}, required: true],
+          sandbox: [type: :string, required: true],
+          deps_path: [type: :string],
+          env: [type: {:list, {:tuple, [:string, :string]}}, default: []],
+          schedulers: [type: :pos_integer, default: 2],
+          boot: [type: :map, default: %{}],
+          boot_timeout_ms: [type: :pos_integer, default: 600_000],
+          slack_ms: [type: :non_neg_integer, default: 2_000],
+          canary: [type: {:or, [:map, nil]}, default: nil],
+          canary_every: [type: :pos_integer, default: 200],
+          cover: [type: {:or, [:string, nil]}, default: nil]
+        )
+
+  @type recycle :: %{
+          worker: pos_integer() | :boot,
+          reason: String.t(),
+          after_job: non_neg_integer()
+        }
+
+  @doc "Starts a worker; its peer boots right after. Unknown options raise."
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(opts), do: GenServer.start_link(__MODULE__, NimbleOptions.validate!(opts, @opts))
+
+  @doc false
+  def child_spec(opts),
+    do: %{id: {__MODULE__, opts[:index]}, start: {__MODULE__, :start_link, [opts]}}
+
+  @doc "Waits for the boot: `{:ok, info}` (`Juggernaut.Peer.Boot`) or the boot's error."
+  @spec ready(GenServer.server(), timeout()) :: {:ok, map()} | {:error, Error.t()}
+  def ready(worker, timeout \\ :infinity), do: GenServer.call(worker, :ready, timeout)
+
+  @doc """
+  Runs `job` (`Juggernaut.Peer.Runner`) with a deadline of `deadline_ms` plus the slack.
+  `{:ok, result}` carries the runner's result, or `%{status: :timeout}` past the deadline,
+  or `%{status: :down, reason: reason}` when the peer died during the job.
+  """
+  @spec run(GenServer.server(), map(), pos_integer()) :: {:ok, map()} | {:error, Error.t()}
+  def run(worker, job, deadline_ms),
+    do: GenServer.call(worker, {:run, job, deadline_ms}, :infinity)
+
+  @doc "Recycles the worker now, recording `reason`."
+  @spec recycle(GenServer.server(), String.t()) :: :ok | {:error, Error.t()}
+  def recycle(worker, reason), do: GenServer.call(worker, {:recycle, reason}, :infinity)
+
+  @doc "Sets the canary job."
+  @spec set_canary(GenServer.server(), map()) :: :ok
+  def set_canary(worker, job), do: GenServer.call(worker, {:canary, job}, :infinity)
+
+  @doc "The worker's index, job count, recycles, boot info and the end of its peer's output."
+  @spec stats(GenServer.server()) :: map()
+  def stats(worker), do: GenServer.call(worker, :stats, :infinity)
+
+  @impl GenServer
+  def init(opts) do
+    Process.flag(:trap_exit, true)
+    {:ok, output} = Output.start_link()
+    # The peer relays its output to the group leader of the process that starts it.
+    Process.group_leader(self(), output)
+
+    state = %{
+      opts: Map.new(opts),
+      output: output,
+      peer: nil,
+      status: :booting,
+      info: nil,
+      jobs: 0,
+      recycles: []
+    }
+
+    {:ok, state, {:continue, :boot}}
+  end
+
+  @impl GenServer
+  def handle_continue(:boot, state), do: {:noreply, boot(state)}
+
+  @impl GenServer
+  def handle_call(request, _from, %{status: {:failed, error}} = state) when request != :stats,
+    do: {:reply, {:error, error}, state}
+
+  def handle_call(:ready, _from, state), do: {:reply, {:ok, state.info}, state}
+
+  def handle_call({:run, job, deadline_ms}, from, state) do
+    {result, state} = job(state, job, deadline_ms + state.opts.slack_ms)
+    GenServer.reply(from, {:ok, result})
+    {:noreply, after_job(state, result)}
+  end
+
+  def handle_call({:recycle, reason}, _from, state) do
+    state = recycled(state, reason)
+    {:reply, reply(state), state}
+  end
+
+  def handle_call({:canary, job}, _from, state), do: {:reply, :ok, put_in(state.opts.canary, job)}
+
+  def handle_call(:stats, _from, state) do
+    stats = %{
+      index: state.opts.index,
+      env: state.opts.env,
+      jobs: state.jobs,
+      recycles: Enum.reverse(state.recycles),
+      info: state.info,
+      output: Output.tail(state.output)
+    }
+
+    {:reply, stats, state}
+  end
+
+  @impl GenServer
+  def handle_info({:EXIT, peer, reason}, %{peer: peer} = state) do
+    {:noreply, recycled(%{state | peer: nil}, "the peer died between jobs: #{inspect(reason)}")}
+  end
+
+  def handle_info({:EXIT, _other, _reason}, state), do: {:noreply, state}
+
+  defp reply(%{status: {:failed, error}}), do: {:error, error}
+  defp reply(_ready), do: :ok
+
+  defp boot(state) do
+    case start_peer(state.opts) do
+      {:ok, peer} -> boot_peer(cover_compile(%{state | peer: peer}))
+      {:error, reason} -> failed(state, reason)
+    end
+  end
+
+  defp boot_peer(state) do
+    case call(state.peer, Boot, :boot, [boot_opts(state.opts)], state.opts.boot_timeout_ms) do
+      {:ok, info} -> cover_export(%{state | status: :ready, info: info})
+      {:error, reason} -> failed(state, reason)
+    end
+  end
+
+  defp boot_opts(opts) do
+    opts.boot
+    |> Map.put(:sandbox, opts.sandbox)
+    |> Map.put(:env_names, Enum.map(opts.env, &elem(&1, 0)))
+  end
+
+  defp start_peer(opts) do
+    deps = Map.get_lazy(opts, :deps_path, fn -> Sandbox.deps_dir(opts.sandbox) end)
+
+    peer_opts = %{
+      connection: :standard_io,
+      peer_down: :crash,
+      wait_boot: 60_000,
+      args: Env.args(opts.schedulers, Env.code_paths()),
+      env: Env.os_env(deps, opts.env)
+    }
+
+    case :peer.start_link(peer_opts) do
+      {:ok, peer} -> {:ok, peer}
+      {:ok, peer, _node} -> {:ok, peer}
+      {:error, reason} -> {:error, {:start, reason}}
+    end
+  end
+
+  defp failed(state, reason) do
+    stop_peer(state.peer)
+    error = boot_error(state.opts.index, reason, Output.tail(state.output))
+    %{state | peer: nil, status: {:failed, error}, info: nil}
+  end
+
+  @doc false
+  @spec boot_error(pos_integer() | :boot, term(), String.t()) :: Error.t()
+  def boot_error(index, reason, output) do
+    {stage, message} = boot_reason(reason)
+    tail = output |> String.split("\n") |> Enum.take(-30) |> Enum.join("\n")
+
+    Error.infrastructure(
+      "worker #{index} failed to boot (#{stage}): #{message}",
+      %{worker: index, stage: stage, output: tail}
+    )
+  end
+
+  defp boot_reason(%{stage: stage, message: message}), do: {stage, message}
+  defp boot_reason({:start, reason}), do: {:peer, "the peer did not start: #{inspect(reason)}"}
+  defp boot_reason({:call, reason}), do: {:peer, "the boot call failed: #{inspect(reason)}"}
+
+  # `:peer.call/5` raises the peer's exception again and exits on a timeout or a dead
+  # peer; all of them come back as `{:error, {:call, reason}}`.
+  defp call(peer, module, fun, args, timeout) do
+    case :peer.call(peer, module, fun, args, timeout) do
+      {:ok, _info} = ok -> ok
+      {:error, %{stage: _stage}} = error -> error
+      result -> {:ok, result}
+    end
+  catch
+    kind, reason -> {:error, {:call, {kind, reason}}}
+  end
+
+  defp job(state, job, deadline_ms) do
+    case call(state.peer, Runner, :run_job, [job], deadline_ms) do
+      {:ok, result} -> {result, cover_export(state)}
+      {:error, {:call, reason}} -> {lost(reason), stop_job_peer(state)}
+    end
+  end
+
+  @doc false
+  @spec lost(term()) :: map()
+  def lost({:exit, {:timeout, _call}}), do: %{status: :timeout}
+  def lost({_kind, reason}), do: %{status: :down, reason: inspect(reason, limit: 20)}
+
+  defp stop_job_peer(state) do
+    stop_peer(state.peer)
+    %{state | peer: nil}
+  end
+
+  defp after_job(state, result) do
+    state = %{state | jobs: state.jobs + 1}
+
+    case recycle_reason(result) do
+      nil -> canary(state)
+      reason -> recycled(state, reason)
+    end
+  end
+
+  @doc "Why a job's result recycles its worker, or `nil`."
+  @spec recycle_reason(map()) :: String.t() | nil
+  def recycle_reason(%{status: :timeout}), do: "the job passed its deadline"
+
+  def recycle_reason(%{status: :down, reason: reason}),
+    do: "the peer died during the job: #{reason}"
+
+  def recycle_reason(%{drift: [_ | _] = drift}), do: "drift: " <> Enum.join(drift, "; ")
+  def recycle_reason(_healthy), do: nil
+
+  defp canary(state) do
+    if canary_due?(state.opts.canary, state.jobs, state.opts.canary_every),
+      do: run_canary(state),
+      else: state
+  end
+
+  @doc "Whether a canary runs after job number `jobs`."
+  @spec canary_due?(map() | nil, non_neg_integer(), pos_integer()) :: boolean()
+  def canary_due?(nil, _jobs, _every), do: false
+  def canary_due?(_canary, jobs, every), do: rem(jobs, every) == 0
+
+  defp run_canary(state) do
+    {result, state} = job(state, state.opts.canary, state.opts.boot_timeout_ms)
+
+    if match?(%{status: :ok, counts: %{failed: 0}}, result),
+      do: state,
+      else:
+        recycled(state, "the canary job failed: #{inspect(Map.take(result, [:status, :counts]))}")
+  end
+
+  @cover_modules [
+    Boot,
+    Runner,
+    Juggernaut.Peer.Formatter,
+    Juggernaut.Peer.Snapshot,
+    Juggernaut.Peer.Health,
+    Juggernaut.Peer.Switch
+  ]
+
+  defp cover_compile(%{opts: %{cover: nil}} = state), do: state
+
+  defp cover_compile(state) do
+    {:ok, _cover} = :peer.call(state.peer, :cover, :start, [])
+    _compiled = :peer.call(state.peer, :cover, :compile_beam, [@cover_modules], 60_000)
+    state
+  end
+
+  defp cover_export(%{opts: %{cover: nil}} = state), do: state
+
+  defp cover_export(state) do
+    file =
+      Path.join(
+        state.opts.cover,
+        "worker-#{state.opts.index}-#{length(state.recycles)}.coverdata"
+      )
+
+    :ok = :peer.call(state.peer, :cover, :export, [String.to_charlist(file)], 60_000)
+    state
+  end
+
+  defp recycled(state, reason) do
+    stop_peer(state.peer)
+    record = %{worker: state.opts.index, reason: reason, after_job: state.jobs}
+    Output.clear(state.output)
+    boot(%{state | peer: nil, status: :booting, recycles: [record | state.recycles]})
+  end
+
+  defp stop_peer(nil), do: :ok
+
+  defp stop_peer(peer) do
+    :peer.stop(peer)
+
+    receive do
+      {:EXIT, ^peer, _reason} -> :ok
+    after
+      0 -> :ok
+    end
+  catch
+    :exit, _gone -> :ok
+  end
+end

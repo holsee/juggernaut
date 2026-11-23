@@ -1,0 +1,81 @@
+defmodule Juggernaut.PoolTest do
+  use ExUnit.Case, async: true
+
+  alias Juggernaut.Pool
+  alias Juggernaut.Pool.Worker
+
+  defp info(env, databases), do: %{env: env, databases: databases}
+
+  describe "check_partitions/2" do
+    test "every worker with its own environment and database passes" do
+      infos = %{
+        1 => info(%{"MIX_TEST_PARTITION" => "_jg1"}, ["app_test_jg1"]),
+        2 => info(%{"MIX_TEST_PARTITION" => "_jg2"}, ["app_test_jg2"])
+      }
+
+      expected = %{1 => [{"MIX_TEST_PARTITION", "_jg1"}], 2 => [{"MIX_TEST_PARTITION", "_jg2"}]}
+      assert Pool.check_partitions(infos, expected) == {:ok, infos}
+    end
+
+    test "a worker that did not see its environment is an infrastructure error" do
+      infos = %{1 => info(%{"MIX_TEST_PARTITION" => nil}, [])}
+
+      assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+               Pool.check_partitions(infos, %{1 => [{"MIX_TEST_PARTITION", "_jg1"}]})
+
+      assert message == ~s(workers did not get their environment: [{1, "MIX_TEST_PARTITION"}])
+    end
+
+    test "two workers on one database is an infrastructure error naming them" do
+      infos = %{
+        1 => info(%{}, ["app_test", "other_jg1"]),
+        2 => info(%{}, ["app_test", "other_jg2"])
+      }
+
+      assert {:error, %Juggernaut.Error{message: message, details: %{phase: "pool"}}} =
+               Pool.check_partitions(infos, %{})
+
+      assert message =~ "workers share a database"
+      assert message =~ ~s([{"app_test", [1, 2]}])
+    end
+  end
+
+  describe "Worker decisions" do
+    test "recycle_reason/1 names why a result recycles its worker" do
+      assert Worker.recycle_reason(%{status: :timeout}) == "the job passed its deadline"
+
+      assert Worker.recycle_reason(%{status: :down, reason: "{:exit_status, 3}"}) ==
+               "the peer died during the job: {:exit_status, 3}"
+
+      assert Worker.recycle_reason(%{status: :ok, drift: ["a", "b"]}) == "drift: a; b"
+      assert Worker.recycle_reason(%{status: :ok, drift: []}) == nil
+      assert Worker.recycle_reason(%{status: :harness_error, drift: []}) == nil
+    end
+
+    test "lost/1 tells a deadline from a dead peer" do
+      assert Worker.lost({:exit, {:timeout, {:gen_server, :call, []}}}) == %{status: :timeout}
+
+      assert Worker.lost({:exit, {:exit_status, 3}}) == %{
+               status: :down,
+               reason: "{:exit_status, 3}"
+             }
+    end
+
+    test "boot_error/3 is an infrastructure error with the stage and the output's end" do
+      output = Enum.map_join(1..40, "\n", &"line #{&1}")
+
+      error = Worker.boot_error(2, %{stage: :setup, message: "ecto.create failed"}, output)
+      assert error.type == :infrastructure
+      assert error.message == "worker 2 failed to boot (setup): ecto.create failed"
+      assert error.details.stage == :setup
+      assert error.details.worker == 2
+      assert String.starts_with?(error.details.output, "line 11\n")
+
+      assert %{message: "worker 1 failed to boot (peer): the peer did not start: :enoent"} =
+               Worker.boot_error(1, {:start, :enoent}, "")
+
+      assert %{message: "worker 1 failed to boot (peer): the boot call failed: " <> _} =
+               Worker.boot_error(1, {:call, {:exit, :noconnection}}, "")
+    end
+  end
+end
