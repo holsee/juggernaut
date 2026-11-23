@@ -47,6 +47,47 @@ defmodule Juggernaut.Plan.HunksTest do
     refute Map.has_key?(Hunks.parse(@diff), "lib/b.ex")
   end
 
+  test "a quoted name is unquoted, a name with a space loses git's tab" do
+    diff = """
+    diff --git "a/lib/caf\\303\\251.ex" "b/lib/caf\\303\\251.ex"
+    --- "a/lib/caf\\303\\251.ex"
+    +++ "b/lib/caf\\303\\251.ex"
+    @@ -2 +2 @@
+    -x
+    +y
+    diff --git a/lib/my file.ex b/lib/my file.ex
+    --- a/lib/my file.ex\t
+    +++ b/lib/my file.ex\t
+    @@ -4 +4 @@
+    -x
+    +y
+    diff --git "a/lib/q\\"t.ex" "b/lib/q\\"t.ex"
+    +++ "b/lib/q\\"t.ex"
+    @@ -1 +1 @@
+    """
+
+    assert Hunks.parse(diff) == %{
+             "lib/café.ex" => MapSet.new([2]),
+             "lib/my file.ex" => MapSet.new([4]),
+             ~s(lib/q"t.ex) => MapSet.new([1])
+           }
+  end
+
+  test "an added line that reads like a header is content, and other prefixes name no file" do
+    diff = """
+    diff --git a/lib/a.ex b/lib/a.ex
+    +++ b/lib/a.ex
+    @@ -1,0 +2,2 @@
+    +++ b/lib/fake.ex
+    +@@ -1 +9 @@
+    diff --git w/lib/b.ex i/lib/b.ex
+    +++ i/lib/b.ex
+    @@ -1 +1 @@
+    """
+
+    assert Hunks.parse(diff) == %{"lib/a.ex" => MapSet.new([2, 3])}
+  end
+
   test "parse/1 of an empty diff is empty" do
     assert Hunks.parse("") == %{}
   end

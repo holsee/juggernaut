@@ -35,7 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `json`) prints them as one JSON document. It takes every scope: `--full`, `--files`
   (globs allowed), the default `--changed` (files changed since the merge base of `base`
   and `HEAD`, committed or not, plus untracked files) and `--since REF` (only the function
-  clauses whose lines changed). `--lane inner` keeps one mutant per line outside core
+  clauses whose lines changed). Both read git the same whatever the user's diff settings
+  (`diff.noprefix`, `diff.mnemonicPrefix`, `core.quotePath`) and whatever characters the
+  file names hold. `--lane inner` keeps one mutant per line outside core
   files, skips `Logger`, `IO`, `:telemetry` and `arid_calls` calls, and defaults to the
   changed clauses since `base`. A scope that needs git fails with exit 2 when git cannot
   answer; so does a file that does not parse, an invalid ignore comment, or (with

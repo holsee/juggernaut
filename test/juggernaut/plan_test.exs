@@ -120,6 +120,36 @@ defmodule Juggernaut.PlanTest do
       assert Enum.any?(inventory.mutants, &(&1.file == "lib/new.ex" and &1.function == {:f, 1}))
     end
 
+    test "--since and --changed read the same whatever the user's diff config says",
+         %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}, {"lib/café.ex", @a}])
+
+      for {key, value} <- [
+            {"diff.mnemonicPrefix", "true"},
+            {"diff.noprefix", "true"},
+            {"diff.srcPrefix", "x/"},
+            {"diff.dstPrefix", "y/"},
+            {"core.quotePath", "true"}
+          ],
+          do: git!(dir, ["config", key, value])
+
+      for path <- ["lib/a.ex", "lib/café.ex"],
+          do: File.write!(Path.join(dir, path), String.replace(@a, "x * 2", "x * 3"))
+
+      File.write!(Path.join(dir, "lib/new é.ex"), @a)
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :since, ref: "HEAD", files: []})
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: MapSet.new([5])},
+               %{path: "lib/café.ex", lines: MapSet.new([5])},
+               %{path: "lib/new é.ex", lines: :all}
+             ]
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :changed, ref: "HEAD", files: []})
+      assert paths(plan) == ["lib/a.ex", "lib/café.ex", "lib/new é.ex"]
+    end
+
     test "an unresolvable base is a usage error", %{tmp_dir: dir} do
       config = repo(dir, [{"lib/a.ex", @a}])
 

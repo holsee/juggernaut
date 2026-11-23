@@ -48,7 +48,7 @@ defmodule Juggernaut.Plan.Git do
            git(
              runner,
              root,
-             ["diff", "--name-only", "--relative", "--no-renames", base],
+             ["diff", "--name-only", "-z", "--relative", "--no-renames", base],
              "cannot diff against #{base}"
            ) do
       {:ok, lines(out)}
@@ -62,7 +62,7 @@ defmodule Juggernaut.Plan.Git do
            git(
              runner,
              root,
-             ["ls-files", "--others", "--exclude-standard"],
+             ["ls-files", "-z", "--others", "--exclude-standard"],
              "cannot list untracked files"
            ) do
       {:ok, lines(out)}
@@ -80,6 +80,10 @@ defmodule Juggernaut.Plan.Git do
       "--no-ext-diff",
       "--no-renames",
       "--relative",
+      # The headers must read `+++ b/<path>` whatever diff.noprefix, diff.mnemonicPrefix
+      # or diff.srcPrefix/dstPrefix say, or Hunks would find no files.
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
       base,
       "--" | paths
     ]
@@ -100,5 +104,6 @@ defmodule Juggernaut.Plan.Git do
     end
   end
 
-  defp lines(out), do: out |> String.split("\n", trim: true) |> Enum.map(&String.trim/1)
+  # `-z` output: NUL-separated paths, never quoted (core.quotePath does not apply).
+  defp lines(out), do: String.split(out, <<0>>, trim: true)
 end
