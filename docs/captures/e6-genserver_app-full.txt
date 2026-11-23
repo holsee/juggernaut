@@ -1,0 +1,154 @@
+$ mix juggernaut --full --workers 2    # cold: first run in this checkout
+phase plan: 1 ms
+phase mutate: 46 ms
+fatal: not a git repository (or any of the parent directories): .git
+phase compile: 3828 ms
+phase pool_boot: 1314 ms
+phase probe: 42 ms
+no_coverage Format.unused/1:arithmetic:b33d518 lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:return_value:9ccfda2 lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:return_value:c78db6a lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:integer:56df25e lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:integer:11313c0 lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:integer:d0b25d5 lib/genserver_app/format.ex:14 (no test runs it)
+survived Format.footer/1:arithmetic:0581d36 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:integer:1a5a6f8 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:integer:88fd764 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:operand_swap:236c9e4 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:operand_swap:ca29bbb lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:return_value:69e92dd lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:return_value:afec15d lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:string:1c90540 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:string:1d0c0e6 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:string:3045f62 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:string:47f3185 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.label/1:integer:c19ab73 lib/genserver_app/format.ex:7
+phase mutants: 51612 ms
+survived Application.start/2:atom:af12fc8 lib/genserver_app/application.ex:14 (it runs while the app starts or the tests load)
+survived Application.start/2:alias:59b3c4f lib/genserver_app/application.ex:14 (it runs while the app starts or the tests load)
+survived Counter.start_link/1:integer:6823651 lib/genserver_app/counter.ex:8 (it runs while the app starts or the tests load)
+survived Counter.start_link/1:integer:d22dda0 lib/genserver_app/counter.ex:8 (it runs while the app starts or the tests load)
+survived Counter.init/1:integer:2a34be8 lib/genserver_app/counter.ex:19 (it runs while the app starts or the tests load)
+survived Counter.init/1:integer:4828de8 lib/genserver_app/counter.ex:19 (it runs while the app starts or the tests load)
+survived Greeter.start_link/1:atom:2775bb3 lib/genserver_app/greeter.ex:10 (it runs while the app starts or the tests load)
+survived Greeter.init/1:atom:e1d9fc0 lib/genserver_app/greeter.ex:16 (it runs while the app starts or the tests load)
+survived Greeter.init/1:atom:c1c7476 lib/genserver_app/greeter.ex:16 (it runs while the app starts or the tests load)
+survived Greeter.build/1:guard_drop:8c15d6f lib/genserver_app/greeter.ex:20 (it runs while the app starts or the tests load)
+survived Listener.start_link/1:integer:2257a83 lib/genserver_app/listener.ex:11 (it runs while the app starts or the tests load)
+survived Listener.start_link/1:integer:fc2900b lib/genserver_app/listener.ex:11 (it runs while the app starts or the tests load)
+phase boot_lane: 56789 ms
+phase report: 3 ms
+Run 20261123T220652Z-f467: gate lane, full scope, 5 files, seed 82565, no commit
+Mutants 189: killed 159, survived 24, no_coverage 6, ignored 0, equivalent 0, compile_error 0, harness_error 0, pending 0
+Kill kinds: assertion 42, exception 72, timeout 13, crash 0, boot 32
+Score: run 84.1, core -
+  lib/genserver_app/application.ex  87.5
+  lib/genserver_app/counter.ex  94.9
+  lib/genserver_app/format.ex  57.1
+  lib/genserver_app/greeter.ex  78.9
+  lib/genserver_app/listener.ex  93.9
+Survivors (30, page 1):
+  Application.start/2:alias:59b3c4f  lib/genserver_app/application.ex:14  alias: GenserverApp.Supervisor -> Juggernaut.Sentinel  [survived, selection boot]
+  Application.start/2:atom:af12fc8  lib/genserver_app/application.ex:14  atom: name: -> juggernaut:  [survived, selection boot]
+  Counter.start_link/1:integer:6823651  lib/genserver_app/counter.ex:8  integer: 0 -> 1  [survived, selection boot]
+  Counter.start_link/1:integer:d22dda0  lib/genserver_app/counter.ex:8  integer: 0 -> -1  [survived, selection boot]
+  Counter.init/1:integer:2a34be8  lib/genserver_app/counter.ex:19  integer: 0 -> 1  [survived, selection boot]
+  Counter.init/1:integer:4828de8  lib/genserver_app/counter.ex:19  integer: 0 -> -1  [survived, selection boot]
+  Format.label/1:integer:c19ab73  lib/genserver_app/format.ex:7  integer: 0 -> 1  [survived, selection tests]
+  Format.footer/1:arithmetic:0581d36  lib/genserver_app/format.ex:12  arithmetic: count + 1 -> count - 1  [survived, selection file]
+  Format.footer/1:integer:1a5a6f8  lib/genserver_app/format.ex:12  integer: 1 -> 0  [survived, selection file]
+  Format.footer/1:integer:88fd764  lib/genserver_app/format.ex:12  integer: 1 -> 2  [survived, selection file]
+  Format.footer/1:operand_swap:236c9e4  lib/genserver_app/format.ex:12  operand_swap: Integer.to_string(count + 1) <> " --" -> " --" <> Integer.to_string(count + 1)  [survived, selection file]
+  Format.footer/1:operand_swap:ca29bbb  lib/genserver_app/format.ex:12  operand_swap: "-- " <> Integer.to_string(count + 1) <> " --" -> (Integer.to_string(count + 1) <> " --") <> "-- "  [survived, selection file]
+  Format.footer/1:return_value:69e92dd  lib/genserver_app/format.ex:12  return_value: "-- " <> Integer.to_string(count + 1) <> " --" -> ""  [survived, selection file]
+  Format.footer/1:return_value:afec15d  lib/genserver_app/format.ex:12  return_value: "-- " <> Integer.to_string(count + 1) <> " --" -> "juggernaut"  [survived, selection file]
+  Format.footer/1:string:1c90540  lib/genserver_app/format.ex:12  string: " --" -> ""  [survived, selection file]
+  Format.footer/1:string:1d0c0e6  lib/genserver_app/format.ex:12  string: "-- " -> ""  [survived, selection file]
+  Format.footer/1:string:3045f62  lib/genserver_app/format.ex:12  string: " --" -> "juggernaut"  [survived, selection file]
+  Format.footer/1:string:47f3185  lib/genserver_app/format.ex:12  string: "-- " -> "juggernaut"  [survived, selection file]
+  Format.unused/1:arithmetic:b33d518  lib/genserver_app/format.ex:14  arithmetic: x * 2 -> x / 2  [no_coverage, selection none]
+  Format.unused/1:integer:11313c0  lib/genserver_app/format.ex:14  integer: 2 -> 1  [no_coverage, selection none]
+  10 more, see --page 2
+Phases (ms): plan 1, mutate 46, compile 3828, pool_boot 1314, probe 42, mutants 51612, boot_lane 56789, report 3; wall 113647
+Verdict: fail (exit 1)
+  changed: lib/genserver_app/format.ex scored 57.1 < 80
+  changed: lib/genserver_app/greeter.ex scored 78.9 < 80
+[exit 1]
+
+$ mix juggernaut --full --workers 2    # warm: same checkout, nothing changed
+phase plan: 1 ms
+phase mutate: 62 ms
+fatal: not a git repository (or any of the parent directories): .git
+phase compile: 1138 ms
+phase pool_boot: 1318 ms
+phase probe: 39 ms
+no_coverage Format.unused/1:arithmetic:b33d518 lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:return_value:9ccfda2 lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:return_value:c78db6a lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:integer:56df25e lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:integer:11313c0 lib/genserver_app/format.ex:14 (no test runs it)
+no_coverage Format.unused/1:integer:d0b25d5 lib/genserver_app/format.ex:14 (no test runs it)
+survived Format.footer/1:arithmetic:0581d36 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:integer:1a5a6f8 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:integer:88fd764 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:operand_swap:236c9e4 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:operand_swap:ca29bbb lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:return_value:69e92dd lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:return_value:afec15d lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:string:1c90540 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:string:1d0c0e6 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:string:3045f62 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.footer/1:string:47f3185 lib/genserver_app/format.ex:12 (it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started))
+survived Format.label/1:integer:c19ab73 lib/genserver_app/format.ex:7
+phase mutants: 49513 ms
+survived Application.start/2:atom:af12fc8 lib/genserver_app/application.ex:14 (it runs while the app starts or the tests load)
+survived Application.start/2:alias:59b3c4f lib/genserver_app/application.ex:14 (it runs while the app starts or the tests load)
+survived Counter.start_link/1:integer:6823651 lib/genserver_app/counter.ex:8 (it runs while the app starts or the tests load)
+survived Counter.start_link/1:integer:d22dda0 lib/genserver_app/counter.ex:8 (it runs while the app starts or the tests load)
+survived Counter.init/1:integer:2a34be8 lib/genserver_app/counter.ex:19 (it runs while the app starts or the tests load)
+survived Counter.init/1:integer:4828de8 lib/genserver_app/counter.ex:19 (it runs while the app starts or the tests load)
+survived Greeter.start_link/1:atom:2775bb3 lib/genserver_app/greeter.ex:10 (it runs while the app starts or the tests load)
+survived Greeter.init/1:atom:e1d9fc0 lib/genserver_app/greeter.ex:16 (it runs while the app starts or the tests load)
+survived Greeter.init/1:atom:c1c7476 lib/genserver_app/greeter.ex:16 (it runs while the app starts or the tests load)
+survived Greeter.build/1:guard_drop:8c15d6f lib/genserver_app/greeter.ex:20 (it runs while the app starts or the tests load)
+survived Listener.start_link/1:integer:2257a83 lib/genserver_app/listener.ex:11 (it runs while the app starts or the tests load)
+survived Listener.start_link/1:integer:fc2900b lib/genserver_app/listener.ex:11 (it runs while the app starts or the tests load)
+phase boot_lane: 58020 ms
+phase report: 2 ms
+Run 20261123T220846Z-f363: gate lane, full scope, 5 files, seed 583478, no commit
+Mutants 189: killed 159, survived 24, no_coverage 6, ignored 0, equivalent 0, compile_error 0, harness_error 0, pending 0
+Kill kinds: assertion 42, exception 72, timeout 13, crash 0, boot 32
+Score: run 84.1, core -
+  lib/genserver_app/application.ex  87.5
+  lib/genserver_app/counter.ex  94.9
+  lib/genserver_app/format.ex  57.1
+  lib/genserver_app/greeter.ex  78.9
+  lib/genserver_app/listener.ex  93.9
+Survivors (30, page 1):
+  Application.start/2:alias:59b3c4f  lib/genserver_app/application.ex:14  alias: GenserverApp.Supervisor -> Juggernaut.Sentinel  [survived, selection boot]
+  Application.start/2:atom:af12fc8  lib/genserver_app/application.ex:14  atom: name: -> juggernaut:  [survived, selection boot]
+  Counter.start_link/1:integer:6823651  lib/genserver_app/counter.ex:8  integer: 0 -> 1  [survived, selection boot]
+  Counter.start_link/1:integer:d22dda0  lib/genserver_app/counter.ex:8  integer: 0 -> -1  [survived, selection boot]
+  Counter.init/1:integer:2a34be8  lib/genserver_app/counter.ex:19  integer: 0 -> 1  [survived, selection boot]
+  Counter.init/1:integer:4828de8  lib/genserver_app/counter.ex:19  integer: 0 -> -1  [survived, selection boot]
+  Format.label/1:integer:c19ab73  lib/genserver_app/format.ex:7  integer: 0 -> 1  [survived, selection tests]
+  Format.footer/1:arithmetic:0581d36  lib/genserver_app/format.ex:12  arithmetic: count + 1 -> count - 1  [survived, selection file]
+  Format.footer/1:integer:1a5a6f8  lib/genserver_app/format.ex:12  integer: 1 -> 0  [survived, selection file]
+  Format.footer/1:integer:88fd764  lib/genserver_app/format.ex:12  integer: 1 -> 2  [survived, selection file]
+  Format.footer/1:operand_swap:236c9e4  lib/genserver_app/format.ex:12  operand_swap: Integer.to_string(count + 1) <> " --" -> " --" <> Integer.to_string(count + 1)  [survived, selection file]
+  Format.footer/1:operand_swap:ca29bbb  lib/genserver_app/format.ex:12  operand_swap: "-- " <> Integer.to_string(count + 1) <> " --" -> (Integer.to_string(count + 1) <> " --") <> "-- "  [survived, selection file]
+  Format.footer/1:return_value:69e92dd  lib/genserver_app/format.ex:12  return_value: "-- " <> Integer.to_string(count + 1) <> " --" -> ""  [survived, selection file]
+  Format.footer/1:return_value:afec15d  lib/genserver_app/format.ex:12  return_value: "-- " <> Integer.to_string(count + 1) <> " --" -> "juggernaut"  [survived, selection file]
+  Format.footer/1:string:1c90540  lib/genserver_app/format.ex:12  string: " --" -> ""  [survived, selection file]
+  Format.footer/1:string:1d0c0e6  lib/genserver_app/format.ex:12  string: "-- " -> ""  [survived, selection file]
+  Format.footer/1:string:3045f62  lib/genserver_app/format.ex:12  string: " --" -> "juggernaut"  [survived, selection file]
+  Format.footer/1:string:47f3185  lib/genserver_app/format.ex:12  string: "-- " -> "juggernaut"  [survived, selection file]
+  Format.unused/1:arithmetic:b33d518  lib/genserver_app/format.ex:14  arithmetic: x * 2 -> x / 2  [no_coverage, selection none]
+  Format.unused/1:integer:11313c0  lib/genserver_app/format.ex:14  integer: 2 -> 1  [no_coverage, selection none]
+  10 more, see --page 2
+Phases (ms): plan 1, mutate 62, compile 1138, pool_boot 1318, probe 39, mutants 49513, boot_lane 58020, report 2; wall 110106
+Verdict: fail (exit 1)
+  changed: lib/genserver_app/format.ex scored 57.1 < 80
+  changed: lib/genserver_app/greeter.ex scored 78.9 < 80
+[exit 1]
+
