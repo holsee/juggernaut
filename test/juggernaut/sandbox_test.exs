@@ -121,12 +121,28 @@ defmodule Juggernaut.SandboxTest do
   end
 
   test "a sandbox inside the sources, at the root or above it is refused", %{root: root} do
-    for bad <- [root, Path.join(root, "lib/sandbox"), Path.dirname(root)] do
+    # Under the root but not below a skipped directory, every sync would mirror the last
+    # sandbox (an untracked directory git lists) into itself; `_build` itself is refused
+    # because its manifest and deps mirror are its siblings.
+    bad = ~w(lib/sandbox jgsb _build docs/sb) |> Enum.map(&Path.join(root, &1))
+
+    for bad <- [root, Path.dirname(root) | bad] do
       assert {:error, %Juggernaut.Error{type: :usage, message: message}} =
                Sandbox.sync(root, sandbox: bad)
 
       assert message =~ "outside the mirrored sources"
     end
+  end
+
+  test "a sandbox below a skipped directory of the project is accepted and never nests",
+       %{root: root} do
+    sandbox = Path.join(root, "_build/juggernaut/sandbox")
+    git = fn _args, _dir -> {:ok, "lib/a.ex\0_build/juggernaut/sandbox/lib/a.ex\0"} end
+
+    for _sync <- 1..3, do: assert({:ok, _report} = Sandbox.sync(root, sandbox: sandbox, git: git))
+
+    assert tree(sandbox) |> Map.keys() |> Enum.reject(&String.starts_with?(&1, "_build/")) ==
+             ~w(lib/a.ex lib/b/c.ex mix.exs test/a_test.exs)
   end
 
   test "permission bits are mirrored, and a change of mode alone is mirrored too",

@@ -25,7 +25,9 @@ defmodule Juggernaut.Sandbox.Sync do
   is not seen, because mtimes are in seconds.
 
   Reads come from the source directory; every write is under the sandbox, which may not
-  be the source root, one of the mirrored directories, or above them.
+  be the source root, one of the mirrored directories, or above them, nor anywhere under
+  the source root except below a skipped directory (such as `_build`): every file git
+  lists is an input, so a sandbox elsewhere in the tree would be mirrored into itself.
   """
 
   alias Juggernaut.Error
@@ -50,7 +52,7 @@ defmodule Juggernaut.Sandbox.Sync do
     dirs = Keyword.get(opts, :dirs, [])
     skip = Keyword.get(opts, :skip, @skip)
 
-    with :ok <- check_place(root, sandbox, dirs) do
+    with :ok <- check_place(root, sandbox, dirs, skip) do
       overrides = Keyword.get(opts, :overrides, %{})
       inputs = inputs(root, dirs, Keyword.get(opts, :files, []), skip)
       old = read_manifest(manifest(sandbox))
@@ -80,16 +82,31 @@ defmodule Juggernaut.Sandbox.Sync do
   @spec skip() :: [String.t()]
   def skip, do: @skip
 
-  defp check_place(root, sandbox, dirs) do
+  defp check_place(root, sandbox, dirs, skip) do
     mirrored = Enum.map(dirs, &Path.join(root, &1))
 
-    if sandbox == root or inside?(root, sandbox) or
+    if sandbox == root or inside?(root, sandbox) or unskipped_under?(sandbox, root, skip) or
          Enum.any?(mirrored, &(sandbox == &1 or inside?(sandbox, &1))),
-       do: {:error, Error.usage("the sandbox #{sandbox} must be outside the mirrored sources")},
+       do:
+         {:error,
+          Error.usage(
+            "the sandbox #{sandbox} must be outside the mirrored sources (inside the project, only below a skipped directory such as _build)"
+          )},
        else: :ok
   end
 
   defp inside?(path, dir), do: String.starts_with?(path, dir <> "/")
+
+  # Under `root` with no skipped directory above it: the sandbox, its manifest and its
+  # deps mirror (siblings) would be inputs of the next sync.
+  defp unskipped_under?(sandbox, root, skip) do
+    inside?(sandbox, root) and
+      sandbox
+      |> Path.relative_to(root)
+      |> Path.split()
+      |> Enum.drop(-1)
+      |> Enum.all?(&(&1 not in skip))
+  end
 
   # Sandbox files with no input: those the manifest names and those found on disk.
   defp stale(old, on_disk, wanted) do

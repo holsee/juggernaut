@@ -739,8 +739,10 @@ events (§15).
   review: files were written with the default mode, so executables a test runs
   (notbot's `test/support/fake_claude`, `bin/claude-bridge`) or a dependency's build
   script came out 644 and failed with `:eacces`.
-- The sandbox may not be the project root, above it, or inside a mirrored directory
-  (usage error); every write is under it. The fixture tests snapshot the project tree
+- The sandbox may not be the project root, above it, inside a mirrored directory, or
+  anywhere else under the project root unless below a skipped directory such as `_build`
+  (usage error; E3 review: every untracked file git lists is an input, so a sandbox at
+  `<root>/sb` was mirrored into itself on every sync); every write is under it. The fixture tests snapshot the project tree
   before and after a build, and the notbot verification mounted notbot read-only.
 - Deps: mirrored once per build into `<sandbox>_deps` (`_build/juggernaut/sandbox_deps`,
   `Sandbox.sync_deps/2`: everything but `_build`, so `.git`, `.hex` and `priv` come
