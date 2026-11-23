@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   worker replaced. Workers' output never reaches Juggernaut's own output. Before any
   mutant runs, the pool proves that every worker got its own environment and database,
   and a sharded baseline runs tests on every worker; a test that fails or flakes with
-  every mutant off stops the run (exit 3).
+  every mutant off, a re-run of failed tests that cannot complete, or a baseline that
+  drifts again on a freshly recycled worker stops the run (exit 3).
 - `connections` in `.juggernaut.exs` (`budget`, `per_worker`): the number of database
   connections all workers may hold together; the pool is sized to fit, and a budget
   below one worker is a configuration error (exit 2).

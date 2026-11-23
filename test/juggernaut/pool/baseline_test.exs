@@ -95,5 +95,40 @@ defmodule Juggernaut.Pool.BaselineTest do
       error = Juggernaut.Error.infrastructure("worker 1 failed to boot (setup): no db")
       assert Baseline.verdict([{1, [:a], {:error, error}}]) == {:error, error}
     end
+
+    test "a re-run of failed tests that cannot run fails the baseline" do
+      for again <- [
+            result([], %{status: :harness_error, message: "selected 1 tests, ExUnit reported 0"}),
+            %{status: :timeout},
+            %{status: :down, reason: "exit_status 3"}
+          ] do
+        results = [{1, [:a], {:ok, %{first: result([failed(:a)]), again: again}}}]
+
+        assert {:error,
+                %Juggernaut.Error{type: :infrastructure, message: message, details: details}} =
+                 Baseline.verdict(results)
+
+        assert message =~ "the baseline could not run on every worker: [{1, :again, "
+        assert details.phase == "baseline"
+      end
+    end
+
+    test "drift on the run that proves a worker fails the baseline" do
+      drifted = result([passed(:a)], %{drift: ["registered names drifted: added [:x]"]})
+      results = [{2, [:a], {:ok, %{first: drifted, again: nil}}}]
+
+      assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+               Baseline.verdict(results)
+
+      assert message ==
+               ~s(the baseline drifts on a fresh worker: [{2, ["registered names drifted: added [:x]"]}])
+    end
+
+    test "a first run that drifted and recycled the worker is named in the summary" do
+      proved = result([passed(:a)], %{recycled_for: ["ETS tables drifted"]})
+
+      assert {:ok, %{shards: [%{worker: 1, drift: ["ETS tables drifted"]}]}} =
+               Baseline.verdict([{1, [:a], {:ok, %{first: proved, again: nil}}}])
+    end
   end
 end

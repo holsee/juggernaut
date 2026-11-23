@@ -1002,7 +1002,12 @@ Baseline and probe:
   with every mutant off"; passing the second time: exit 3 "flaky baseline". E4 decision:
   both stop the run (the first design stopped only the first), because a mutant scored
   against a flaky test is a false kill, as Mutare's baseline also refuses. Each test's
-  duration is recorded; memory and atoms come with every job result.
+  duration is recorded; memory and atoms come with every job result. A re-run that does
+  not complete (harness error, deadline, dead peer) is exit 3 too, never read as a pass.
+  A shard whose run drifts has recycled its worker, so it runs again on the fresh peer;
+  that second run is the one that proves the worker and whose failures are re-run, so
+  the re-run happens on the same VM. Drift again is exit 3 "the baseline drifts on a
+  fresh worker".
 - Recorder (`Juggernaut.Peer.Recorder`): ETS tables created before app start, so boot
   hits are recorded (boot set). A hit stores `{site, label}` where label is resolved in
   this order: the process's own ExUnit label `{module, test_name}` (ExUnit sets it with

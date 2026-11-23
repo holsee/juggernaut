@@ -12,8 +12,14 @@ defmodule Juggernaut.Pool.Baseline do
   A test that fails is run once more on the same worker. Still failing: the baseline
   fails; passing the second time: the baseline is flaky. Both are infrastructure errors
   (exit 3) naming the tests and workers, because a mutant scored against a failing or
-  flaky test would be a false kill. A harness error, a deadline passed or a dead peer
-  is an infrastructure error too.
+  flaky test would be a false kill. A harness error, a deadline passed or a dead peer,
+  in the shard or in the re-run of its failed tests, is an infrastructure error too.
+
+  A shard whose run drifts recycles its worker, so the shard runs once more, on the
+  fresh peer: the run that proves the worker, and whose failed tests are re-run on that
+  same peer, is one that left the worker as it found it. Drift on that second run too
+  fails the baseline (exit 3): the suite leaves state behind that a restore cannot put
+  back, so no job on the worker could be trusted.
   """
 
   alias Juggernaut.Error
@@ -25,7 +31,8 @@ defmodule Juggernaut.Pool.Baseline do
   Runs `tests` on the `workers` (`[{index, pid}]`). Options: `:durations` (µs by test
   id, for packing), `:seed` (0), `:timeout_ms` (per test, 60 000), `:deadline_ms` (per
   shard, default the sum of the per-test timeouts). Returns the measured duration of each
-  test (µs) and each shard's worker, size and clock.
+  test (µs) and each shard's worker, size, clock and counts, with `drift` the drift of
+  a first run that recycled the worker (`[]` when none did).
   """
   @spec run([{pos_integer(), GenServer.server()}], [id()], keyword()) ::
           {:ok, %{durations: %{id() => non_neg_integer()}, shards: [map()]}} | {:error, Error.t()}
@@ -55,8 +62,19 @@ defmodule Juggernaut.Pool.Baseline do
 
     deadline = Keyword.get(opts, :deadline_ms, timeout_ms * max(length(shard), 1))
 
-    with {:ok, first} <- Worker.run(pid, job, deadline) do
+    with {:ok, first} <- proving_run(pid, job, deadline) do
       rerun_failed(pid, job, deadline, first)
+    end
+  end
+
+  defp proving_run(pid, job, deadline) do
+    case Worker.run(pid, job, deadline) do
+      {:ok, %{status: :ok, drift: [_ | _] = drift}} ->
+        with {:ok, again} <- Worker.run(pid, job, deadline),
+             do: {:ok, Map.put(again, :recycled_for, drift)}
+
+      other ->
+        other
     end
   end
 
@@ -112,6 +130,7 @@ defmodule Juggernaut.Pool.Baseline do
   def verdict(results) do
     with :ok <- infrastructure(results),
          :ok <- harness(results),
+         :ok <- drift(results),
          :ok <- failures(results) do
       {:ok, %{durations: durations(results), shards: Enum.map(results, &shard_summary/1)}}
     end
@@ -126,13 +145,24 @@ defmodule Juggernaut.Pool.Baseline do
 
   defp harness(results) do
     broken =
-      for {index, _shard, {:ok, %{first: first}}} <- results,
-          first.status != :ok,
-          do: {index, Map.get(first, :message) || first.status}
+      for {index, _shard, {:ok, runs}} <- results,
+          {run, %{status: status} = result} <- [first: runs.first, again: runs.again],
+          status != :ok,
+          do: {index, run, Map.get(result, :message) || status}
 
     if broken == [],
       do: :ok,
       else: baseline_error("the baseline could not run on every worker", broken)
+  end
+
+  defp drift(results) do
+    drifted =
+      for {index, _shard, {:ok, %{first: %{drift: [_ | _] = drift}}}} <- results,
+          do: {index, drift}
+
+    if drifted == [],
+      do: :ok,
+      else: baseline_error("the baseline drifts on a fresh worker", drifted)
   end
 
   defp failures(results) do
@@ -172,6 +202,12 @@ defmodule Juggernaut.Pool.Baseline do
   end
 
   defp shard_summary({index, shard, {:ok, %{first: first}}}) do
-    %{worker: index, tests: length(shard), us: first.us, counts: first.counts, drift: first.drift}
+    %{
+      worker: index,
+      tests: length(shard),
+      us: first.us,
+      counts: first.counts,
+      drift: Map.get(first, :recycled_for, [])
+    }
   end
 end

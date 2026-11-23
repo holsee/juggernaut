@@ -245,6 +245,20 @@ defmodule Juggernaut.Pool.FixtureTest do
     assert run!(worker, job(@core)).status == :ok
   end
 
+  test "a baseline that drifts is run again on the fresh peer, and drift again fails it",
+       context do
+    {pool, {:ok, _infos}} = pool(context, size: 1)
+    [{_, worker}] = workers = Pool.workers(pool)
+
+    assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+             Baseline.run(workers, [@leak])
+
+    assert message =~ "the baseline drifts on a fresh worker: [{1, "
+    assert message =~ "registered names drifted: added [:jg_leaked]"
+    # Both runs drifted, so both recycled the worker: the second ran on a fresh peer.
+    assert [%{after_job: 1}, %{after_job: 2}] = Worker.stats(worker).recycles
+  end
+
   test "a failing or flaky baseline is an infrastructure error", context do
     {pool, {:ok, _infos}} = pool(context, templates: [{"JG_POOL_MODE", "fail"}])
 
