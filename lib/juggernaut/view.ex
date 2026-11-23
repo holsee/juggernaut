@@ -249,10 +249,11 @@ defmodule Juggernaut.View do
   @doc ~S'A duration for people: `850 ms`, `3.1 s`, `2 min 05 s`.'
   @spec duration(non_neg_integer()) :: String.t()
   def duration(ms) when ms < 1_000, do: "#{ms} ms"
-  def duration(ms) when ms < 60_000, do: :erlang.float_to_binary(ms / 1_000, decimals: 1) <> " s"
+  # One decimal rounds 59_950 ms and up to "60.0 s", so those take the minute form.
+  def duration(ms) when ms < 59_950, do: :erlang.float_to_binary(ms / 1_000, decimals: 1) <> " s"
 
   def duration(ms) do
-    seconds = div(ms, 1_000)
+    seconds = div(ms + 500, 1_000)
 
     "#{div(seconds, 60)} min #{seconds |> rem(60) |> Integer.to_string() |> String.pad_leading(2, "0")} s"
   end

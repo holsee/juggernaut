@@ -220,6 +220,10 @@ defmodule Juggernaut.ViewTest do
   test "duration/1, percent/1 and count/3" do
     assert View.duration(850) == "850 ms"
     assert View.duration(3_120) == "3.1 s"
+    assert View.duration(59_949) == "59.9 s"
+    assert View.duration(59_950) == "1 min 00 s"
+    assert View.duration(60_499) == "1 min 00 s"
+    assert View.duration(60_500) == "1 min 01 s"
     assert View.duration(125_400) == "2 min 05 s"
     assert View.percent(nil) == "-"
     assert View.percent(97.44) == "97.4%"
