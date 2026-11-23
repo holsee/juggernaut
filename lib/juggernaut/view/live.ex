@@ -82,42 +82,18 @@ defmodule Juggernaut.View.Live do
     |> Enum.join(" · ")
   end
 
-  defp step({:run_started, %Run{} = run}, live) do
-    line =
-      "juggernaut: run #{run.id} · #{run.lane} lane · #{View.scope(run)}" <>
-        if(run.workers, do: " · " <> View.count(run.workers, "worker", "workers"), else: "")
+  defp step({:mutant, %Mutant{} = mutant, %Result{} = result}, live),
+    do: mutant(mutant, result, %{live | done: live.done + 1})
 
-    {[{:stderr, [line, ?\n]}], %{live | workers: run.workers}}
-  end
+  defp step({:run_finished, %Run{} = run}, live),
+    do: {[{:stdout, Human.summary(run, live.opts)}], %{live | finished?: true}}
 
-  defp step({:phase_started, name}, live), do: {[], %{live | phase: name}}
+  defp step(event, live), do: {notice(event, live.tty?), track(event, live)}
 
-  defp step({:phase_finished, phase}, live),
-    do: {quiet(live, "phase #{phase.name} #{View.duration(phase.duration_ms)}"), live}
-
-  defp step({:plan, plan}, live) do
-    line =
-      "plan: #{View.count(plan.mutants, "mutant", "mutants")} in " <>
-        "#{View.count(map_size(plan.by_file), "file", "files")}, " <>
-        "#{plan.ignored} ignored, #{plan.reused} reused"
-
-    {[{:stderr, [line, ?\n]}], %{live | total: plan.mutants}}
-  end
-
-  defp step({:worker, %{state: :up}}, live), do: {[], live}
-
-  defp step({:worker, worker}, live) do
-    reason = if worker.reason, do: ": " <> worker.reason, else: ""
-    {[{:stderr, "worker #{worker.worker} #{worker.state}#{reason}\n"}], live}
-  end
-
-  defp step({:mutant, %Mutant{} = mutant, %Result{} = result}, live) do
-    live = %{live | done: live.done + 1}
-
+  defp mutant(mutant, result, live) do
     case View.survivor_status(result, live.opts.timeouts) do
       nil ->
-        killed = if result.status == :killed, do: 1, else: 0
-        {[], %{live | killed: live.killed + killed}}
+        {[], %{live | killed: live.killed + killed(result)}}
 
       status ->
         block = [Human.survivor(mutant, result, status, live.opts), ?\n]
@@ -125,16 +101,49 @@ defmodule Juggernaut.View.Live do
     end
   end
 
-  defp step({:warning, warning}, live) do
-    at = if warning[:file], do: " (#{warning.file}:#{warning[:line]})", else: ""
-    {[{:stderr, "warning: #{warning.message}#{at}\n"}], live}
+  defp killed(%Result{status: :killed}), do: 1
+  defp killed(_result), do: 0
+
+  defp track({:run_started, %Run{} = run}, live), do: %{live | workers: run.workers}
+  defp track({:phase_started, name}, live), do: %{live | phase: name}
+  defp track({:plan, plan}, live), do: %{live | total: plan.mutants}
+  defp track(_event, live), do: live
+
+  defp notice({:run_started, %Run{} = run}, _tty?) do
+    line(
+      "juggernaut: run #{run.id} · #{run.lane} lane · #{View.scope(run)}" <> workers(run.workers)
+    )
   end
 
-  defp step({:run_finished, %Run{} = run}, live),
-    do: {[{:stdout, Human.summary(run, live.opts)}], %{live | finished?: true}}
+  defp notice({:phase_finished, phase}, false),
+    do: line("phase #{phase.name} #{View.duration(phase.duration_ms)}")
 
-  defp quiet(%__MODULE__{tty?: true}, _line), do: []
-  defp quiet(_live, line), do: [{:stderr, [line, ?\n]}]
+  defp notice({:plan, plan}, _tty?) do
+    line(
+      "plan: #{View.count(plan.mutants, "mutant", "mutants")} in " <>
+        "#{View.count(map_size(plan.by_file), "file", "files")}, " <>
+        "#{plan.ignored} ignored, #{plan.reused} reused"
+    )
+  end
+
+  defp notice({:worker, %{state: state} = worker}, _tty?) when state != :up,
+    do: line("worker #{worker.worker} #{state}" <> suffix(": ", worker.reason))
+
+  defp notice({:warning, warning}, _tty?),
+    do: line("warning: #{warning.message}" <> location(warning))
+
+  defp notice(_event, _tty?), do: []
+
+  defp line(text), do: [{:stderr, [text, ?\n]}]
+
+  defp workers(nil), do: ""
+  defp workers(n), do: " · " <> View.count(n, "worker", "workers")
+
+  defp suffix(_separator, nil), do: ""
+  defp suffix(separator, text), do: separator <> text
+
+  defp location(%{file: file} = warning) when is_binary(file), do: " (#{file}:#{warning[:line]})"
+  defp location(_warning), do: ""
 
   defp frame(writes, %__MODULE__{tty?: false}), do: writes
   defp frame(writes, %__MODULE__{finished?: true}), do: [{:stderr, @clear} | writes]

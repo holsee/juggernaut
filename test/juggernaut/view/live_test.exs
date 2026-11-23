@@ -104,6 +104,7 @@ defmodule Juggernaut.View.LiveTest do
     assert IO.iodata_to_binary(warning) == "warning: careful\n"
 
     worker = %{worker: :boot, state: :down, reason: nil, duration_ms: nil}
-    assert {[{:stderr, "worker boot down\n"}], _} = Live.handle(live, {:worker, worker}, 2)
+    assert {[{:stderr, down}], _} = Live.handle(live, {:worker, worker}, 2)
+    assert IO.iodata_to_binary(down) == "worker boot down\n"
   end
 end

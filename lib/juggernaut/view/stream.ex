@@ -72,7 +72,26 @@ defmodule Juggernaut.View.Stream do
     end)
   end
 
-  defp bodies({:run_started, %Run{} = run}, _opts) do
+  defp bodies({:mutant, %Mutant{} = mutant, %Result{} = result}, opts) do
+    line = {"mutant", mutant_body(mutant, result)}
+
+    case View.survivor_status(result, opts.timeouts) do
+      nil -> [line]
+      status -> [line, {"survivor", survivor_body(mutant, result, status, opts)}]
+    end
+  end
+
+  defp bodies({:run_finished, %Run{} = run}, opts) do
+    finished = {"run_finished", finished_body(run, opts)}
+
+    if opts.report,
+      do: [finished, {"report", [{"document", Agent.document(run, opts)}]}],
+      else: [finished]
+  end
+
+  defp bodies(event, _opts), do: body(event)
+
+  defp body({:run_started, %Run{} = run}) do
     [
       {"run_started",
        [
@@ -92,12 +111,12 @@ defmodule Juggernaut.View.Stream do
     ]
   end
 
-  defp bodies({:phase_started, name}, _opts), do: [{"phase_started", [{"phase", name}]}]
+  defp body({:phase_started, name}), do: [{"phase_started", [{"phase", name}]}]
 
-  defp bodies({:phase_finished, %Phase{} = phase}, _opts),
+  defp body({:phase_finished, %Phase{} = phase}),
     do: [{"phase_finished", [{"phase", phase.name}, {"duration_ms", phase.duration_ms}]}]
 
-  defp bodies({:plan, plan}, _opts) do
+  defp body({:plan, plan}) do
     [
       {"plan",
        [
@@ -109,7 +128,7 @@ defmodule Juggernaut.View.Stream do
     ]
   end
 
-  defp bodies({:worker, worker}, _opts) do
+  defp body({:worker, worker}) do
     [
       {"worker",
        [
@@ -121,16 +140,7 @@ defmodule Juggernaut.View.Stream do
     ]
   end
 
-  defp bodies({:mutant, %Mutant{} = mutant, %Result{} = result}, opts) do
-    line = {"mutant", mutant_body(mutant, result)}
-
-    case View.survivor_status(result, opts.timeouts) do
-      nil -> [line]
-      status -> [line, {"survivor", survivor_body(mutant, result, status, opts)}]
-    end
-  end
-
-  defp bodies({:warning, warning}, _opts) do
+  defp body({:warning, warning}) do
     [
       {"warning",
        [
@@ -140,14 +150,6 @@ defmodule Juggernaut.View.Stream do
          {"line", warning[:line]}
        ]}
     ]
-  end
-
-  defp bodies({:run_finished, %Run{} = run}, opts) do
-    finished = {"run_finished", finished_body(run, opts)}
-
-    if opts.report,
-      do: [finished, {"report", [{"document", Agent.document(run, opts)}]}],
-      else: [finished]
   end
 
   defp mutant_body(mutant, result) do
