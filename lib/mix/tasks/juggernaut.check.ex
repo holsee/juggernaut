@@ -116,8 +116,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   defp render(:human, checked, code) do
     lines = Enum.map(checked.mutants, &line(&1, checked.results[&1.id]))
-    Enum.join(lines ++ ["exit #{code}"], "
-")
+    Enum.join(lines ++ ["exit #{code}"], "\n")
   end
 
   defp line(mutant, %{status: :killed} = result) do
