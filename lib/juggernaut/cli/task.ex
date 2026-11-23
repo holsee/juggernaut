@@ -13,7 +13,12 @@ defmodule Juggernaut.CLI.Task do
   alias Juggernaut.CLI.ExitCode
   alias Juggernaut.Error
 
-  @type ctx :: %{env: %{String.t() => String.t()}, root: Path.t()}
+  @typedoc "`ansi` (optional): whether human output may be coloured (a terminal)."
+  @type ctx :: %{
+          required(:env) => %{String.t() => String.t()},
+          required(:root) => Path.t(),
+          optional(:ansi) => boolean()
+        }
   @type outcome :: :ok | {:ok, ExitCode.t()} | {:error, Error.t()}
 
   @doc "The task's option spec (`Juggernaut.CLI.Options`)."

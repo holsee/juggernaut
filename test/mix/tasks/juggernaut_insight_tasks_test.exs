@@ -1,0 +1,82 @@
+defmodule Mix.Tasks.JuggernautInsightTasksTest do
+  # Mix.shell/1 is global, so these tests run serially.
+  use ExUnit.Case, async: false
+
+  alias Juggernaut.CLI
+  alias Juggernaut.Fixtures
+  alias Juggernaut.Store
+  alias Juggernaut.Store.History
+  alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Runs
+  alias Mix.Tasks.Juggernaut, as: Tasks
+
+  @moduletag :tmp_dir
+
+  # A project with two recorded runs (the fixture run, then a later one), their history,
+  # the mutated sources and the test files.
+  setup %{tmp_dir: dir} do
+    Mix.shell(Mix.Shell.Process)
+    on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+
+    for {file, text} <- Fixtures.sources(), do: write(dir, file, text)
+    for file <- Fixtures.test_files(), do: write(dir, file, "")
+
+    root = Store.root(dir)
+    {:ok, :created} = Layout.ensure(root)
+
+    for run <- [Fixtures.run(), Fixtures.later_run()] do
+      :ok = Runs.write(root, run)
+      :ok = History.append(root, run)
+    end
+
+    %{ctx: %{env: %{}, root: dir}}
+  end
+
+  defp write(dir, file, text) do
+    path = Path.join(dir, file)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, text)
+  end
+
+  defp output do
+    receive do
+      {:mix_shell, :info, [message]} -> message
+    after
+      0 -> flunk("nothing printed on stdout")
+    end
+  end
+
+  defp error do
+    receive do
+      {:mix_shell, :error, [message]} -> message
+    after
+      0 -> flunk("nothing printed on stderr")
+    end
+  end
+
+  describe "explain" do
+    test "shows a mutant of the latest run, or of an earlier one", %{ctx: ctx} do
+      assert CLI.run(Tasks.Explain, ["4be1"], ctx) == 0
+
+      assert output() =~
+               "Grant.check/2:relational:4be1c09  SURVIVED  core  (run 20261124T090000Z-0b0b)"
+
+      assert CLI.run(Tasks.Explain, ~w(4be1c09 --run latest~1), ctx) == 0
+      text = output()
+      assert text =~ "killed by  test/demo/grant_test.exs:12"
+      assert text =~ "  >   41 |     a > b and\n"
+    end
+
+    test "agent format, and an unknown id is exit 2", %{ctx: ctx} do
+      assert CLI.run(Tasks.Explain, ~w(0a91c3e --format agent --run 20261123T150102Z-7f3a), ctx) ==
+               0
+
+      doc = Jason.decode!(output())
+      assert doc["mutant"]["suggested_test_file"] == "test/demo/client_test.exs"
+      assert doc["mutant"]["excerpt"]["start_line"] == 104
+
+      assert CLI.run(Tasks.Explain, ["beef"], ctx) == 2
+      assert error() == "error: unknown mutant beef in run 20261124T090000Z-0b0b"
+    end
+  end
+end

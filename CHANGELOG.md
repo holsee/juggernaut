@@ -40,9 +40,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   strict argument checking and shared exit codes: 0 pass, 1 gate failed, 2 usage or
   configuration error, 3 infrastructure error. Errors are printed to stderr, or as one
   JSON document on stdout with `--format agent|json`; `JUGGERNAUT_FORMAT` sets the
-  default format of every task that offers it. In this release the tasks check their
-  arguments (and `mix juggernaut` its configuration and environment) and then report that
-  they are not yet available.
+  default format of every task that offers it. A task whose slice has not landed yet
+  checks its arguments (and `mix juggernaut` its configuration and environment) and then
+  reports that it is not yet available.
 - `mix juggernaut.install` (run by `mix igniter.install juggernaut`): adds Juggernaut as a
   dev and test dependency, creates `.juggernaut.exs` (keeping an existing one and showing
   the recommended contents instead; Ecto projects get the Ecto compile-time macros as
@@ -80,3 +80,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Stryker's report viewer and other tools: every mutant with its status, location,
   replacement, killing and covering tests, recorded duration and Juggernaut's kill kind,
   selection and cache source, plus test files and recorded phase times.
+- `mix juggernaut.explain ID`: one mutant of a recorded run (`--run`, default the latest)
+  in full: where it is, the diff and the source around it (as the file reads now), its
+  status and kill kind, the killing test with `file:line` or the tests that ran and
+  passed, why those tests were selected, the nearest miss, its ignore comment or triage
+  claim, where a reused result came from, the control rerun and its duration. The id may
+  be the full id, its hash or a unique hash prefix of 4 or more digits; an ambiguous
+  prefix lists the candidates (exit 2). `--format agent` gives the agent mutant object
+  with these details added.

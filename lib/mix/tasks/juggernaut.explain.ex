@@ -4,6 +4,9 @@ defmodule Mix.Tasks.Juggernaut.Explain do
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.CLI.Inputs
+  alias Juggernaut.View
+  alias Juggernaut.View.Explain
 
   @behaviour Juggernaut.CLI.Task
 
@@ -40,5 +43,11 @@ defmodule Mix.Tasks.Juggernaut.Explain do
   def cli, do: @cli
 
   @impl Juggernaut.CLI.Task
-  def execute(_opts, _args, _ctx), do: CLI.unavailable(__MODULE__, "V2")
+  def execute(opts, [id], ctx) do
+    with {:ok, run} <- Inputs.load_run(ctx, opts[:run]),
+         {:ok, mutant} <- View.find_mutant(run, id),
+         {:ok, view_opts} <- Inputs.view_options(ctx, run) do
+      Inputs.print(Explain.render(opts[:format], run, mutant, view_opts))
+    end
+  end
 end

@@ -54,6 +54,53 @@ defmodule Juggernaut.Fixtures do
     )
   end
 
+  @doc """
+  A later run of the same code as `run/0`, for comparisons: the core relational kill now
+  survives (the blocking class), the backoff survivor is killed, the pending mutant is
+  gone, a new mutant appears, every phase took half as long, a `sync` phase was added, and
+  the wall time is 20 s.
+  """
+  @spec later_run() :: Run.t()
+  def later_run do
+    a = run()
+    [relational, boolean, backoff, retry, log, _pending] = a.mutants
+
+    added = %{
+      backoff
+      | id: "Client.backoff/1:integer:9999999",
+        key: "new-key",
+        replacement: "11"
+    }
+
+    results =
+      a.results
+      |> Map.update!(
+        relational.id,
+        &%{&1 | status: :survived, kill_kind: nil, killed_by: nil, duration_ms: 25}
+      )
+      |> Map.update!(backoff.id, &%{&1 | status: :killed, kill_kind: :exception, duration_ms: 12})
+      |> Map.put(added.id, %Result{
+        mutant_id: added.id,
+        status: :survived,
+        selection: :tests,
+        duration_ms: 5
+      })
+
+    phases =
+      Enum.map(a.phases, fn %Phase{} = p -> %{p | duration_ms: div(p.duration_ms, 2)} end) ++
+        [%Phase{name: :sync, started_ms: 0, duration_ms: 7}]
+
+    run(
+      id: "20261124T090000Z-0b0b",
+      started_at: ~U[2026-11-24 09:00:00.000Z],
+      finished_at: ~U[2026-11-24 09:00:20.000Z],
+      mutants: [relational, boolean, backoff, retry, log, added],
+      results: results,
+      phases: phases,
+      summary: %{a.summary | wall_ms: 20_000}
+    )
+  end
+
   @doc "A test reference in `test/demo/<name>_test.exs`."
   @spec test_ref(String.t(), pos_integer(), keyword()) :: TestRef.t()
   def test_ref(file_stem, line, opts \\ []) do

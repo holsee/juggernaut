@@ -266,4 +266,55 @@ defmodule Juggernaut.ViewTest do
       assert JSON.scrub(~D[2026-11-23]) == ~D[2026-11-23]
     end
   end
+
+  describe "find_mutant/2" do
+    test "finds a mutant by full id, hash or unique hex prefix of 4 or more" do
+      run = Fixtures.run()
+
+      for ref <- ["Client.backoff/1:integer:0a91c3e", "0a91c3e", "0a91"] do
+        assert {:ok, %{id: "Client.backoff/1:integer:0a91c3e"}} = View.find_mutant(run, ref)
+      end
+    end
+
+    test "an unknown, too short or non-hex reference is a usage error naming it" do
+      run = Fixtures.run()
+
+      for ref <- ["ffff", "0a9", "Client", "0A91"] do
+        assert {:error, %Juggernaut.Error{type: :usage, message: message}} =
+                 View.find_mutant(run, ref)
+
+        assert message == "unknown mutant #{ref} in run 20261123T150102Z-7f3a"
+      end
+    end
+
+    test "an ambiguous prefix lists every candidate" do
+      run = Fixtures.run()
+      [a, b | rest] = run.mutants
+      run = %{run | mutants: [%{a | id: "A.f/1:x:abcd111"}, %{b | id: "B.g/1:y:abcd222"} | rest]}
+
+      assert {:error, %Juggernaut.Error{message: message, details: details}} =
+               View.find_mutant(run, "abcd")
+
+      assert message =~
+               "ambiguous mutant abcd in run 20261123T150102Z-7f3a: A.f/1:x:abcd111, B.g/1:y:abcd222"
+
+      assert details.candidates == ["A.f/1:x:abcd111", "B.g/1:y:abcd222"]
+      assert {:ok, %{id: "B.g/1:y:abcd222"}} = View.find_mutant(run, "abcd2")
+    end
+
+    test "result/2 is the mutant's result, or pending when it has none" do
+      run = Fixtures.run()
+      [first | _] = run.mutants
+      assert View.result(run, first).status == :killed
+
+      assert View.result(%{run | results: %{}}, first) ==
+               %Result{mutant_id: first.id, status: :pending}
+    end
+
+    test "family/1 joins the operator and variant" do
+      [first | _] = Fixtures.run().mutants
+      assert View.family(first) == "relational:>="
+      assert View.family(%{first | variant: nil}) == "relational"
+    end
+  end
 end

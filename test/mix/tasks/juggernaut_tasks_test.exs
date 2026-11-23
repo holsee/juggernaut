@@ -11,7 +11,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
   @tasks [
     {Mix.Tasks.Juggernaut, [], "E6"},
     {Mix.Tasks.Juggernaut.Check, ["4be1c09"], "E6"},
-    {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], "V2"},
+    {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], nil},
     {Mix.Tasks.Juggernaut.Survivors, [], "V2"},
     {Mix.Tasks.Juggernaut.History, [], "V2"},
     {Mix.Tasks.Juggernaut.Profile, [], "V2"},
@@ -69,7 +69,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     end
 
     test "valid arguments reach the task, which says which slice it waits for", %{ctx: ctx} do
-      for {task, args, slice} <- @tasks do
+      for {task, args, slice} <- @tasks, slice do
         assert CLI.run(task, args, ctx) == 2
 
         assert errors() == [
@@ -91,7 +91,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       ctx = %{ctx | env: %{"JUGGERNAUT_FORMAT" => "agent"}}
       assert CLI.run(Mix.Tasks.Juggernaut.Explain, ["x"], ctx) == 2
       assert [json] = infos()
-      assert Jason.decode!(json)["error"]["slice"] == "V2"
+      assert Jason.decode!(json)["error"]["message"] == "no runs recorded yet"
 
       assert CLI.run(Mix.Tasks.Juggernaut.History, [], ctx) == 2
       assert errors() == ["error: mix juggernaut.history is not yet available (slice V2)"]

@@ -19,7 +19,7 @@ defmodule Juggernaut.CLI do
   @spec main(module(), [String.t()]) :: :ok | no_return()
   def main(task, argv) do
     task
-    |> run(argv, %{env: System.get_env(), root: File.cwd!()})
+    |> run(argv, %{env: System.get_env(), root: File.cwd!(), ansi: IO.ANSI.enabled?()})
     |> ExitCode.halt()
   end
 

@@ -147,6 +147,14 @@ excerpt, status and kill kind, killing test (file:line) or tests that ran and pa
 selection reason, nearest miss, ignore or triage entry, cache source, duration.
 Flags: `--run RUN`, `--format human|agent`. Exit 0, or 2 for unknown id or run.
 
+V2 (`Juggernaut.View.Explain`): the excerpt is read from the working tree as it is now
+(`Juggernaut.CLI.Inputs`; the run stores no source), and the human output says so. The
+agent document is `{"format":1,"kind":"explain","run_id","mutant"}`, `mutant` being the
+§5.2 survivor object followed by `key`, `kill_kind`, `killed_by` (`{id,name,ms}`),
+`duration_ms`, `reused_from`, `control`, `reason`, `ignore` and `triage` (the summary's
+triage claims on this mutant). A mutant without a result is shown as `pending`. Mutant ids
+are resolved by `Juggernaut.View.find_mutant/2` (exact id first, then hash prefix).
+
 ### `mix juggernaut.survivors`
 
 Lists survivors (and NoCoverage) of a run. Flags: `--run RUN`,
@@ -960,7 +968,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Job`, `.Runner.Classify`, `.Runner.Control`, `.Runner.BootLane`, `.Verdict` | Jobs and verdict. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage` | Reuse and triage. | E7 |
 | `Juggernaut.View` (options, survivor listing, paging, excerpts, shared text), `.View.JSON` (ordered objects, UTF-8 scrub), `.View.Human`, `.View.Live` (the live terminal view, a reducer over run events), `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
-| `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.Compare`, `.Import.MTE` | Analysis views. | V2 |
+| `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.Compare`, `.Import.MTE`, `.CLI.Inputs` | Analysis views; `CLI.Inputs` loads a run and the view options (config, sources, test files) for the tasks. | V2 |
 | `Juggernaut.Report.Html` (+ inline asset modules) | Dashboard. | V3 |
 | `Juggernaut.Server`, `.Server.Queue`, `.Server.Protocol`, `.Server.Client`, `.Watch` | Daemon. | S1 |
 

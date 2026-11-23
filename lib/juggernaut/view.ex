@@ -1,4 +1,5 @@
 defmodule Juggernaut.View do
+  alias Juggernaut.Error
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Run
@@ -174,6 +175,44 @@ defmodule Juggernaut.View do
   defp format_flag(nil), do: ""
   defp format_flag(format), do: " --format #{format}"
 
+  @doc """
+  The mutant of `run` named by `ref` (`DESIGN.md` §3): its full short id, its hash part, or
+  a unique prefix of 4 or more hex digits of the hash. An unknown or ambiguous `ref` is a
+  usage error (exit 2); an ambiguous one lists the candidates.
+  """
+  @spec find_mutant(Run.t(), String.t()) :: {:ok, Mutant.t()} | {:error, Error.t()}
+  def find_mutant(%Run{} = run, ref) do
+    case Enum.find(run.mutants, &(&1.id == ref)) do
+      nil -> by_hash(run, ref)
+      mutant -> {:ok, mutant}
+    end
+  end
+
+  defp by_hash(run, ref) do
+    matches =
+      if Regex.match?(~r/\A[0-9a-f]{4,}\z/, ref),
+        do: Enum.filter(run.mutants, &String.starts_with?(hash(&1.id), ref)),
+        else: []
+
+    case matches do
+      [mutant] -> {:ok, mutant}
+      [] -> {:error, Error.usage("unknown mutant #{ref} in run #{run.id}", %{mutant: ref})}
+      many -> {:error, ambiguous(run, ref, Enum.map(many, & &1.id))}
+    end
+  end
+
+  defp ambiguous(run, ref, ids) do
+    Error.usage(
+      "ambiguous mutant #{ref} in run #{run.id}: #{Enum.join(ids, ", ")}",
+      %{mutant: ref, candidates: ids}
+    )
+  end
+
+  @doc "The result of `mutant` in `run`; a mutant without one never ran (`:pending`)."
+  @spec result(Run.t(), Mutant.t()) :: Result.t()
+  def result(%Run{results: results}, %Mutant{id: id}),
+    do: Map.get(results, id, %Result{mutant_id: id, status: :pending})
+
   @doc "The hash part of a short id (`Grant.check/2:relational:4be1c09` → `4be1c09`)."
   @spec hash(String.t()) :: String.t()
   def hash(mutant_id), do: mutant_id |> String.split(":") |> List.last()
@@ -257,6 +296,11 @@ defmodule Juggernaut.View do
 
     "#{div(seconds, 60)} min #{seconds |> rem(60) |> Integer.to_string() |> String.pad_leading(2, "0")} s"
   end
+
+  @doc "A mutant's family for people: `relational:>=`, or the operator alone."
+  @spec family(Mutant.t()) :: String.t()
+  def family(%Mutant{operator: operator, variant: nil}), do: "#{operator}"
+  def family(%Mutant{operator: operator, variant: variant}), do: "#{operator}:#{variant}"
 
   @doc "A percentage for people: `97.4%`, or `-` when nothing was scored."
   @spec percent(number() | nil) :: String.t()
