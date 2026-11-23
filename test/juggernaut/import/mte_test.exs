@@ -128,6 +128,10 @@ defmodule Juggernaut.Import.MTETest do
           {report(["x"]), "lib/a.ex: a mutant is not an object with an id"},
           {put_in(report([])["files"]["lib/a.ex"]["mutants"], nil),
            "lib/a.ex: a mutant is not an object with an id"},
+          {report([mutant("Killed", %{"id" => %{"x" => 1}})]),
+           ~s(lib/a.ex: a mutant id is not a string: %{"x" => 1})},
+          {report([mutant("Killed", %{"replacement" => 5})]),
+           "lib/a.ex: a mutant replacement is not a string: 5"},
           {report([mutant("Killed", %{"location" => nil})]),
            "lib/a.ex: a mutant has no location"},
           {report([
@@ -150,5 +154,12 @@ defmodule Juggernaut.Import.MTETest do
       )
 
     assert Enum.map(side.entries, & &1.duration_ms) == [0, 0]
+  end
+
+  test "an integer id is read as text and a missing replacement as empty" do
+    {:ok, side} =
+      MTE.side(report([mutant("Killed", %{"id" => 12}) |> Map.delete("replacement")]), "r")
+
+    assert [%{id: "#12", replacement: ""}] = side.entries
   end
 end

@@ -79,9 +79,18 @@ defmodule Juggernaut.Import.MTE do
   defp mutants(%{"mutants" => mutants}) when is_list(mutants), do: mutants
   defp mutants(_result), do: [:invalid]
 
-  defp entry(file, %{"id" => id, "mutatorName" => operator, "status" => status} = mutant)
+  defp entry(file, %{"id" => id} = mutant) when is_binary(id) or is_integer(id),
+    do: known(file, id, mutant)
+
+  defp entry(_file, %{"id" => id}),
+    do: {:error, "a mutant id is not a string: #{inspect(id)}"}
+
+  defp entry(_file, _mutant), do: {:error, "a mutant is not an object with an id"}
+
+  defp known(file, id, %{"mutatorName" => operator, "status" => status} = mutant)
        when is_binary(operator) and is_map_key(@statuses, status) do
-    with {:ok, start, finish} <- location(mutant["location"]) do
+    with {:ok, start, finish} <- location(mutant["location"]),
+         {:ok, replacement} <- replacement(mutant["replacement"]) do
       {status, kill_kind} = Map.fetch!(@statuses, status)
       {line, column} = start
 
@@ -95,7 +104,7 @@ defmodule Juggernaut.Import.MTE do
          end: finish,
          operator: operator,
          variant: nil,
-         replacement: mutant["replacement"] || "",
+         replacement: replacement,
          status: status,
          kill_kind: kill_kind,
          duration_ms: duration(mutant["duration"]),
@@ -106,10 +115,14 @@ defmodule Juggernaut.Import.MTE do
     end
   end
 
-  defp entry(_file, %{"id" => id}),
+  defp known(_file, id, _mutant),
     do: {:error, "mutant #{inspect(id)} lacks mutatorName or a known status"}
 
-  defp entry(_file, _mutant), do: {:error, "a mutant is not an object with an id"}
+  defp replacement(nil), do: {:ok, ""}
+  defp replacement(text) when is_binary(text), do: {:ok, text}
+
+  defp replacement(other),
+    do: {:error, "a mutant replacement is not a string: #{inspect(other)}"}
 
   defp location(%{"start" => start, "end" => finish}) do
     with {:ok, start} <- position(start), {:ok, finish} <- position(finish) do

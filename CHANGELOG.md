@@ -113,8 +113,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run took per phase and per mutant. `mix juggernaut.compare RUN --mutare REPORT.json`
   uses a Mutare (or other mutation-testing-elements) report as the baseline, pairing by
   file, location, operator family and replacement; a report with Pending mutants is
-  refused unless `--allow-pending`, and Mutare kills it marks with a reason are flagged in
-  doubt. Timeout kills on both sides are scored as `.juggernaut.exs` says (`timeouts`):
+  refused unless `--allow-pending`, Mutare kills it marks with a reason are flagged in
+  doubt, and a malformed report (including a mutant id or replacement of the wrong type)
+  is a usage error naming the file. Timeout kills on both sides are scored as `.juggernaut.exs` says (`timeouts`):
   with `:survived`, a core mutant A killed that B only times out on is blocking, and the
   output says how timeouts were scored. Formats: human, JSON and markdown; the markdown
   for pull requests holds the same lists and tables as the human output, including every
