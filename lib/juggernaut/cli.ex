@@ -26,12 +26,14 @@ defmodule Juggernaut.CLI do
   @doc "Runs `task` with `argv` in `ctx` and returns the exit code."
   @spec run(module(), [String.t()], Juggernaut.CLI.Task.ctx()) :: ExitCode.t()
   def run(task, argv, ctx) do
-    case Options.parse(argv, task.cli(), ctx.env) do
+    spec = task.cli()
+
+    case Options.parse(argv, spec, ctx.env) do
       :help ->
         help(task)
 
       {:error, error} ->
-        report(error, Options.requested_format(argv, ctx.env))
+        report(error, Options.requested_format(argv, ctx.env, spec))
 
       {:ok, opts, args} ->
         opts

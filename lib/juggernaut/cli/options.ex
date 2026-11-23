@@ -257,15 +257,24 @@ defmodule Juggernaut.CLI.Options do
   @doc """
   The output format asked for in raw `argv` or by `JUGGERNAUT_FORMAT`, read without
   validating anything else, so an error in parsing can still be reported in that format.
-  Anything unrecognised is `:human`.
+  Only the formats the task's `spec` offers count (a task without `--format` offers only
+  `:human`), so a parse error and an error while running are reported alike. Anything
+  else is `:human`.
   """
-  @spec requested_format([String.t()], %{String.t() => String.t()}) :: atom()
-  def requested_format(argv, env) do
+  @spec requested_format([String.t()], %{String.t() => String.t()}, spec()) :: atom()
+  def requested_format(argv, env, spec) do
     value = format_from_argv(argv) || Map.get(env, "JUGGERNAUT_FORMAT")
 
-    case cast_enum(value || "", [:human, :agent, :json, :markdown, :github]) do
+    case cast_enum(value || "", offered_formats(spec)) do
       {:ok, format} -> format
       {:error, _} -> :human
+    end
+  end
+
+  defp offered_formats(spec) do
+    case spec |> Keyword.fetch!(:options) |> Keyword.get(:format, []) |> Keyword.get(:type) do
+      {:enum, choices} -> choices
+      _ -> [:human]
     end
   end
 

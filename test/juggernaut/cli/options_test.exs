@@ -176,13 +176,23 @@ defmodule Juggernaut.CLI.OptionsTest do
     end
   end
 
-  describe "requested_format/2" do
+  describe "requested_format/3" do
+    @json_spec [options: [format: [type: {:enum, [:human, :json]}]]]
+
     test "finds --format in raw argv, else the environment, else human" do
-      assert Options.requested_format(~w(--bogus --format agent), %{}) == :agent
-      assert Options.requested_format(~w(--format=json), %{}) == :json
-      assert Options.requested_format([], %{"JUGGERNAUT_FORMAT" => "agent"}) == :agent
-      assert Options.requested_format(~w(--format xml), %{}) == :human
-      assert Options.requested_format([], %{}) == :human
+      assert Options.requested_format(~w(--bogus --format agent), %{}, @spec_) == :agent
+      assert Options.requested_format(~w(--format=json), %{}, @json_spec) == :json
+      assert Options.requested_format([], %{"JUGGERNAUT_FORMAT" => "agent"}, @spec_) == :agent
+      assert Options.requested_format(~w(--format xml), %{}, @spec_) == :human
+      assert Options.requested_format([], %{}, @spec_) == :human
+    end
+
+    test "a format the task does not offer is human, from argv or the environment" do
+      assert Options.requested_format([], %{"JUGGERNAUT_FORMAT" => "agent"}, @json_spec) ==
+               :human
+
+      assert Options.requested_format(~w(--format agent), %{}, @json_spec) == :human
+      assert Options.requested_format(~w(--format json), %{}, options: [lane: []]) == :human
     end
   end
 

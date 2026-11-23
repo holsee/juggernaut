@@ -97,6 +97,13 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert errors() == ["error: mix juggernaut.history is not yet available (slice V2)"]
     end
 
+    test "a parse error ignores a JUGGERNAUT_FORMAT the task does not offer", %{ctx: ctx} do
+      ctx = %{ctx | env: %{"JUGGERNAUT_FORMAT" => "agent"}}
+      assert CLI.run(Mix.Tasks.Juggernaut.History, ["--bogus"], ctx) == 2
+      assert infos() == []
+      assert errors() == ["error: unknown option --bogus"]
+    end
+
     test "main/2 ends the Mix task with the exit code", %{ctx: _ctx} do
       assert catch_exit(Explain.run(["--bogus"])) == {:shutdown, 2}
       assert Explain.run(["--help"]) == :ok

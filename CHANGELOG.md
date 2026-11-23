@@ -36,8 +36,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   strict argument checking and shared exit codes: 0 pass, 1 gate failed, 2 usage or
   configuration error, 3 infrastructure error. Errors are printed to stderr, or as one
   JSON document on stdout with `--format agent|json`; `JUGGERNAUT_FORMAT` sets the
-  default format. In this release the tasks check their arguments (and `mix juggernaut`
-  its configuration and environment) and then report that they are not yet available.
+  default format of every task that offers it. In this release the tasks check their
+  arguments (and `mix juggernaut` its configuration and environment) and then report that
+  they are not yet available.
 - `mix juggernaut.install` (run by `mix igniter.install juggernaut`): adds Juggernaut as a
   dev and test dependency, creates `.juggernaut.exs` (keeping an existing one and showing
   the recommended contents instead; Ecto projects get the Ecto compile-time macros as
