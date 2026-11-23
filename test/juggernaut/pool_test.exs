@@ -41,6 +41,27 @@ defmodule Juggernaut.PoolTest do
   end
 
   describe "Worker decisions" do
+    test "canary_reason/1 lets only a clean, drift-free pass prove the worker" do
+      ok = %{status: :ok, counts: %{failed: 0}, drift: []}
+      assert Worker.canary_reason(ok) == nil
+
+      assert Worker.canary_reason(%{ok | drift: ["a", "b"]}) == "the canary job drifted: a; b"
+
+      assert Worker.canary_reason(%{ok | counts: %{failed: 1}}) ==
+               "the canary job failed: %{status: :ok, counts: %{failed: 1}}"
+
+      assert Worker.canary_reason(%{status: :timeout}) ==
+               "the canary job failed: %{status: :timeout}"
+    end
+
+    test "canary_deadline/1 is the per-test timeout for each selected test" do
+      assert Worker.canary_deadline(%{only_test_ids: MapSet.new([:a, :b]), timeout_ms: 500}) ==
+               1_000
+
+      assert Worker.canary_deadline(%{only_test_ids: MapSet.new([:a])}) == 60_000
+      assert Worker.canary_deadline(%{}) == 60_000
+    end
+
     test "recycle_reason/1 names why a result recycles its worker" do
       assert Worker.recycle_reason(%{status: :timeout}) == "the job passed its deadline"
 

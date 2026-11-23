@@ -982,7 +982,9 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
    those with no file on disk (modules a test defines), since modules from beams load
    lazily on first use and would recycle a healthy worker. ExUnit's config is restored
    in step 5 instead of checked. Drift: recycle the worker after reporting the result.
-   A canary job (`Worker.set_canary/2`, a job that passed the baseline) every 200 jobs.
+   A canary job (`Worker.set_canary/2`, a job that passed the baseline) every 200 jobs,
+   with a deadline of its per-test timeout for each selected test; it proves the worker
+   only when it passes with no drift, and recycles it otherwise.
 7. Return per-test outcomes, counts, what was restored, the drift, the job's clock, and
    memory and atom counts after the job; the footprint when asked (E5).
 

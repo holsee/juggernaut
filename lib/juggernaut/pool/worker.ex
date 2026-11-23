@@ -12,9 +12,10 @@ defmodule Juggernaut.Pool.Worker do
 
   A worker is recycled (its peer stopped, a fresh one started and booted) after a job
   that reports drift, after a job past its deadline (the peer is stopped mid-job), when
-  its peer dies, when a canary job fails, or on `recycle/2`. Each recycle is recorded
-  with its reason. A boot that fails leaves the worker failed: every later call answers
-  the boot's infrastructure error (exit 3), so a broken setup is never retried in a loop.
+  its peer dies, when a canary job fails or drifts, or on `recycle/2`. Each recycle is
+  recorded with its reason. A boot that fails leaves the worker failed: every later call
+  answers the boot's infrastructure error (exit 3), so a broken setup is never retried
+  in a loop.
 
   Options:
 
@@ -278,13 +279,36 @@ defmodule Juggernaut.Pool.Worker do
   def canary_due?(_canary, jobs, every), do: rem(jobs, every) == 0
 
   defp run_canary(state) do
-    {result, state} = job(state, state.opts.canary, state.opts.boot_timeout_ms)
+    canary = state.opts.canary
+    {result, state} = job(state, canary, canary_deadline(canary) + state.opts.slack_ms)
 
-    if match?(%{status: :ok, counts: %{failed: 0}}, result),
-      do: state,
-      else:
-        recycled(state, "the canary job failed: #{inspect(Map.take(result, [:status, :counts]))}")
+    case canary_reason(result) do
+      nil -> state
+      reason -> recycled(state, reason)
+    end
   end
+
+  @doc """
+  The canary's deadline (ms): its per-test `:timeout_ms` (60 000 when unset) for each
+  selected test, as the baseline gives a shard.
+  """
+  @spec canary_deadline(map()) :: pos_integer()
+  def canary_deadline(canary) do
+    Map.get(canary, :timeout_ms, 60_000) * max(Enum.count(Map.get(canary, :only_test_ids, [])), 1)
+  end
+
+  @doc """
+  Why a canary's result recycles its worker, or `nil`: a canary proves the worker only
+  when it passes and leaves no drift.
+  """
+  @spec canary_reason(map()) :: String.t() | nil
+  def canary_reason(%{status: :ok, counts: %{failed: 0}, drift: []}), do: nil
+
+  def canary_reason(%{status: :ok, counts: %{failed: 0}, drift: drift}),
+    do: "the canary job drifted: " <> Enum.join(drift, "; ")
+
+  def canary_reason(result),
+    do: "the canary job failed: #{inspect(Map.take(result, [:status, :counts]))}"
 
   @cover_modules [
     Boot,
