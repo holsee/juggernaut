@@ -1,0 +1,333 @@
+defmodule Juggernaut.RunnerTest do
+  @moduledoc """
+  The dispatch logic against scripted workers: each job request is sent to the test
+  process and answered by a function of the request, so ordering, strikes, control,
+  retries and the dispatch limits are checked without peers.
+  """
+  use ExUnit.Case, async: true
+
+  alias Juggernaut.Config
+  alias Juggernaut.Error
+  alias Juggernaut.Mutant
+  alias Juggernaut.Result
+  alias Juggernaut.Runner
+
+  @a {T, :"test a"}
+  @b {T, :"test b"}
+  @k {T, :"test k"}
+  @inventory %{
+    @a => %{file: "test/t_test.exs", line: 3},
+    @b => %{file: "test/t_test.exs", line: 7},
+    @k => %{file: "test/k_test.exs", line: 11}
+  }
+
+  defp mutant(id, switch, core?),
+    do: %Mutant{id: id, key: "key-" <> id, switch: switch, file: "lib/x.ex", core?: core?}
+
+  defp job(id, switch, opts \\ []) do
+    Map.merge(
+      %{
+        mutant: mutant(id, switch, Keyword.get(opts, :core?, false)),
+        selection: :tests,
+        reason: nil,
+        tests: [@a, @b],
+        strike: nil,
+        cost_ms: 1,
+        timeout_ms: 1_000,
+        deadline_ms: 2_000
+      },
+      Map.new(Keyword.delete(opts, :core?))
+    )
+  end
+
+  defp outcome(id, :passed), do: %{id: id, state: :passed, time_us: 2_000, failure: nil}
+
+  defp outcome(id, :failed),
+    do: %{
+      id: id,
+      state: :failed,
+      time_us: 3_000,
+      failure: %{kind: :error, exception: ExUnit.AssertionError, message: "failed"}
+    }
+
+  defp ran(outcomes) do
+    failed = Enum.count(outcomes, &(&1.state == :failed))
+    %{status: :ok, outcomes: outcomes, counts: %{failed: failed}, drift: []}
+  end
+
+  # Passes every test, except `killer` (when given) while a mutant is on.
+  defp answer(request, killer) do
+    ids = Enum.sort(request.only_test_ids)
+
+    ran(
+      for id <- ids do
+        if request.switch != 0 and id == killer,
+          do: outcome(id, :failed),
+          else: outcome(id, :passed)
+      end
+    )
+  end
+
+  # Worker calls that report each request to the test process and answer with `fun`.
+  defp scripted(fun) do
+    test = self()
+
+    [
+      run_job: fn pid, request, deadline ->
+        send(test, {:request, pid, request.switch, Enum.sort(request.only_test_ids), deadline})
+
+        case fun.(request) do
+          {:error, _error} = error -> error
+          result -> {:ok, result}
+        end
+      end,
+      recycle: fn pid, reason ->
+        send(test, {:recycle, pid, reason})
+        :ok
+      end,
+      inventory: @inventory
+    ]
+  end
+
+  defp requests do
+    receive do
+      {:request, pid, switch, tests, _deadline} -> [{pid, switch, tests} | requests()]
+    after
+      0 -> []
+    end
+  end
+
+  defp recycles do
+    receive do
+      {:recycle, pid, reason} -> [{pid, reason} | recycles()]
+    after
+      0 -> []
+    end
+  end
+
+  # A counter-backed answer: the n-th request (from 1) gets `fun.(request, n)`.
+  defp counted(fun) do
+    counter = :counters.new(1, [])
+
+    fn request ->
+      :counters.add(counter, 1, 1)
+      fun.(request, :counters.get(counter, 1))
+    end
+  end
+
+  test "jobs go out in queue order, one per idle worker" do
+    jobs = [job("c", 3), job("a", 1), job("b", 2)]
+    %{results: results, stopped: nil} = Runner.run(jobs, [{1, :w1}], scripted(&answer(&1, nil)))
+
+    assert Enum.map(requests(), &elem(&1, 1)) == [3, 1, 2]
+    assert Enum.map(~w(a b c), &results[&1].status) == [:survived, :survived, :survived]
+  end
+
+  test "every worker takes jobs until the queue is empty" do
+    jobs = for i <- 1..6, do: job("m#{i}", i)
+    %{results: results} = Runner.run(jobs, [{1, :w1}, {2, :w2}], scripted(&answer(&1, nil)))
+
+    assert map_size(results) == 6
+    assert requests() |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort() == [:w1, :w2]
+  end
+
+  test "a survivor's result lists the tests that ran, with file:line, and its selection reason" do
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 1, reason: "why")], [{1, :w1}], scripted(&answer(&1, nil)))
+
+    assert %Result{status: :survived, worker: 1, reason: "why", control: nil} = result
+
+    assert Enum.map(result.tests, &{&1.id, &1.outcome, &1.duration_ms}) ==
+             [{"test/t_test.exs:3", :passed, 2}, {"test/t_test.exs:7", :passed, 2}]
+  end
+
+  test "the previous killer strikes alone first, and a kill there ends the job" do
+    job = job("m", 5, tests: [@k, @a, @b], strike: [@k])
+    opts = [control?: false] ++ scripted(&answer(&1, @k))
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+
+    assert requests() == [{:w1, 5, [@k]}]
+    assert result.status == :killed and result.kill_kind == :assertion
+    assert result.killed_by.id == "test/k_test.exs:11" and result.control == :skipped
+  end
+
+  test "a strike that does not kill is followed by the rest of the tests" do
+    job = job("m", 5, tests: [@k, @a, @b], strike: [@k])
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], scripted(&answer(&1, @b)))
+
+    assert requests() == [{:w1, 5, [@k]}, {:w1, 5, [@a, @b]}]
+    assert result.status == :killed and result.killed_by.id == "test/t_test.exs:7"
+    assert result.control == :skipped
+
+    assert Enum.map(result.tests, & &1.id) ==
+             ["test/k_test.exs:11", "test/t_test.exs:3", "test/t_test.exs:7"]
+  end
+
+  test "a controlled kill reruns its killing test with every mutant off" do
+    opts = [control?: true] ++ scripted(&answer(&1, @a))
+    %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], opts)
+
+    assert requests() == [{:w1, 4, [@a, @b]}, {:w1, 0, [@a]}]
+    assert result.status == :killed and result.control == :passed
+    assert recycles() == []
+  end
+
+  test "a failing control recycles the worker and the fresh worker's verdict stands" do
+    # Request 2 (the first control) fails; afterwards the test passes with the mutant off.
+    fun =
+      counted(fn request, n ->
+        if n == 2, do: ran([outcome(@a, :failed)]), else: answer(request, @a)
+      end)
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, _}, {:w1, 0, [@a]}, {:w1, 4, _}, {:w1, 0, [@a]}] = requests()
+    assert [{:w1, "the control failed: " <> _}] = recycles()
+    assert result.status == :killed and result.control == :recovered
+  end
+
+  test "a fresh worker that lets the mutant survive gives a survivor" do
+    fun =
+      counted(fn request, n ->
+        cond do
+          n == 2 -> ran([outcome(@a, :failed)])
+          n >= 3 -> answer(request, nil)
+          true -> answer(request, @a)
+        end
+      end)
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.status == :survived and result.control == :recovered
+  end
+
+  test "a control that fails on the fresh worker too is a harness error" do
+    fun = fn request ->
+      ran(for id <- Enum.sort(request.only_test_ids), do: outcome(id, :failed))
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.status == :harness_error and result.kill_kind == nil
+    assert result.reason == "test fails without the mutant: test/t_test.exs:3"
+  end
+
+  test "a kill with no killing test controls with the job's tests" do
+    fun = fn
+      %{switch: 0} = request -> answer(request, nil)
+      _request -> %{status: :timeout}
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, _}, {:w1, 0, [@a, @b]}] = requests()
+    assert result.kill_kind == :timeout and result.control == :passed
+
+    assert Enum.map(result.tests, &{&1.id, &1.outcome}) ==
+             [{"test/t_test.exs:3", nil}, {"test/t_test.exs:7", nil}]
+  end
+
+  test "a harness error is retried twice on a recycled worker, then reported" do
+    fun = fn _request ->
+      %{status: :harness_error, message: "selected 2 tests, ExUnit reported 1"}
+    end
+
+    %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+
+    assert length(requests()) == 3 and length(recycles()) == 2
+    assert result.status == :harness_error
+    assert result.reason == "selected 2 tests, ExUnit reported 1"
+  end
+
+  test "a harness error that clears on a fresh worker gives the fresh verdict" do
+    fun =
+      counted(fn request, n ->
+        if n == 1, do: %{status: :harness_error, message: "x"}, else: answer(request, nil)
+      end)
+
+    %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+    assert result.status == :survived and length(recycles()) == 1
+  end
+
+  test "a worker that fails takes no more jobs; jobs left with no worker are harness errors" do
+    fun = fn _request -> {:error, Error.infrastructure("worker 1 failed to boot (setup): db")} end
+    %{results: results} = Runner.run([job("a", 1), job("b", 2)], [{1, :w1}], scripted(fun))
+
+    assert results["a"].status == :harness_error
+    assert results["a"].reason =~ "the worker failed: worker 1 failed to boot"
+
+    assert results["b"].status == :harness_error and
+             results["b"].reason == "no worker left to run it"
+  end
+
+  @tag capture_log: true
+  test "a job whose process crashes is a harness error and its worker is reused" do
+    fun = fn request -> if request.switch == 1, do: raise("boom"), else: answer(request, nil) end
+    %{results: results} = Runner.run([job("a", 1), job("b", 2)], [{1, :w1}], scripted(fun))
+
+    assert results["a"].status == :harness_error and results["a"].reason =~ "crashed"
+    assert results["b"].status == :survived
+  end
+
+  test "--max-mutants runs the first N jobs; the rest are pending with the reason" do
+    jobs = [job("a", 1), job("b", 2), job("c", 3)]
+
+    %{results: results, stopped: stopped} =
+      Runner.run(jobs, [{1, :w1}], [max_mutants: 1] ++ scripted(&answer(&1, nil)))
+
+    assert stopped == "--max-mutants 1"
+    assert results["a"].status == :survived
+    assert results["b"].status == :pending and results["b"].reason == "not run: --max-mutants 1"
+    assert results["c"].status == :pending
+  end
+
+  test "--budget stops dispatch once spent; running jobs finish" do
+    clock = :counters.new(1, [])
+
+    opts =
+      [
+        budget_ms: 10,
+        clock: fn -> :counters.get(clock, 1) end
+      ] ++
+        scripted(fn request ->
+          :counters.add(clock, 1, 6)
+          answer(request, nil)
+        end)
+
+    %{results: results, stopped: stopped} =
+      Runner.run([job("a", 1), job("b", 2), job("c", 3)], [{1, :w1}], opts)
+
+    assert stopped == "the budget of 10 ms was spent"
+    assert results["a"].status == :survived and results["b"].status == :survived
+    assert results["c"].status == :pending
+    assert results["c"].reason == "not run: the budget of 10 ms was spent"
+  end
+
+  @tag :tmp_dir
+  test "--fail-fast stops dispatch once the gate has failed", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "lib"))
+    {:ok, config} = Config.load(dir, %{})
+    jobs = [job("a", 1, core?: true), job("b", 2, core?: true), job("c", 3, core?: true)]
+    mutants = Enum.map(jobs, & &1.mutant)
+
+    %{results: results, stopped: stopped} =
+      Runner.run(
+        jobs,
+        [{1, :w1}],
+        [fail_fast: {mutants, %{}, config}] ++ scripted(&answer(&1, nil))
+      )
+
+    assert stopped == "--fail-fast: the gate has failed"
+    assert results["a"].status == :survived
+    assert results["b"].status == :pending and results["c"].status == :pending
+  end
+
+  test "a test missing from the inventory is still referenced" do
+    ref = Runner.test_ref({X, :"test x"}, %{}, nil, nil)
+    assert ref.id == "unknown:1" and ref.module == X
+  end
+end

@@ -1,0 +1,360 @@
+defmodule Juggernaut.Runner do
+  @moduledoc """
+  Runs scheduled jobs on the warm pool and turns each into a `Juggernaut.Result`
+  (`DESIGN.md` §10.6-§10.8).
+
+  `run/3` keeps one job per worker: jobs are taken in queue order
+  (`Juggernaut.Runner.Schedule.queue/1`, longest first) and each goes to the first idle
+  worker. Each job runs in a process of its own, so a job that crashes the controller's
+  side is a `harness_error` for that mutant, never the end of the run. One job:
+
+    1. its strike, when it has one (`Juggernaut.Runner.Schedule`), then, unless the
+       strike killed, the rest of its tests, with the mutant on and `max_failures: 1`;
+       the result is classified by `Juggernaut.Runner.Classify`;
+    2. a harness error recycles the worker and runs the job again, at most twice more;
+       still failing, the mutant is a `harness_error` (exit 3);
+    3. with `control?` (gate and release lanes), a kill is controlled: the killing test
+       (or, when none is known, the job's tests) runs again with every mutant off on the
+       same worker. It passes: `control: :passed`. It fails: the worker is recycled, the
+       mutant runs again on the fresh worker and its verdict stands (`:recovered`), unless
+       it kills again and the control fails again: `harness_error` "test fails without
+       the mutant".
+
+  Dispatch stops early on `--max-mutants` (only the first N jobs are taken), `--budget`
+  (no job starts once the budget is spent) and `--fail-fast` (no job starts once
+  `Juggernaut.Verdict.failed_already?/3` holds). Jobs not run are `pending`, with the
+  reason; jobs already running finish.
+
+  The worker is reached through `:run_job` and `:recycle` functions
+  (`Juggernaut.Pool.Worker.run/3` and `recycle/2` by default), so the dispatch logic is
+  tested without peers. A worker whose calls answer an error (it failed to boot again
+  after a recycle) takes no more jobs; jobs left with no worker are `harness_error`.
+  """
+
+  alias Juggernaut.Pool.Worker
+  alias Juggernaut.Result
+  alias Juggernaut.Runner.Classify
+  alias Juggernaut.TestRef
+  alias Juggernaut.Verdict
+
+  @retries 2
+
+  @type worker :: {pos_integer(), term()}
+  @type outcome :: %{results: %{String.t() => Result.t()}, stopped: String.t() | nil}
+
+  @doc """
+  Runs `jobs` (in dispatch order) on `workers`. Options:
+
+    * `:inventory` (required) - `%{test_id => %{file:, line:}}`, for test references;
+    * `:seed` (0), `:control?` (false);
+    * `:max_mutants`, `:budget_ms` - limits on dispatch (none by default);
+    * `:fail_fast` - `{mutants, known_results, config}`: stop once the gate has failed,
+      counting the results of mutants that never get a job (`known_results`);
+    * `:clock` - milliseconds now (`System.monotonic_time/1`);
+    * `:on_result` - called with each `{result, job}` as it arrives;
+    * `:run_job`, `:recycle` - the worker calls (see the module doc).
+  """
+  @spec run([map()], [worker()], keyword()) :: outcome()
+  def run(jobs, workers, opts) do
+    opts = Keyword.merge(defaults(), opts)
+    {queue, cut} = limit(jobs, opts[:max_mutants])
+
+    state = %{
+      queue: queue,
+      idle: workers,
+      running: %{},
+      results: pending(cut, "not run: --max-mutants #{opts[:max_mutants]}"),
+      stopped: nil,
+      limited: if(cut != [], do: "--max-mutants #{opts[:max_mutants]}"),
+      started: opts[:clock].()
+    }
+
+    state = loop(state, opts)
+    %{results: state.results, stopped: state.stopped || state.limited}
+  end
+
+  defp defaults do
+    [
+      seed: 0,
+      control?: false,
+      max_mutants: nil,
+      budget_ms: nil,
+      fail_fast: nil,
+      clock: fn -> System.monotonic_time(:millisecond) end,
+      on_result: fn _result -> :ok end,
+      run_job: &Worker.run/3,
+      recycle: &Worker.recycle/2
+    ]
+  end
+
+  defp limit(jobs, nil), do: {jobs, []}
+  defp limit(jobs, n), do: Enum.split(jobs, n)
+
+  defp pending(jobs, reason) do
+    Map.new(jobs, fn job ->
+      {job.mutant.id,
+       %Result{
+         mutant_id: job.mutant.id,
+         status: :pending,
+         selection: job.selection,
+         reason: reason
+       }}
+    end)
+  end
+
+  defp loop(state, opts) do
+    state = dispatch(state, opts)
+
+    if state.running == %{} do
+      finish(state)
+    else
+      state |> await(opts) |> loop(opts)
+    end
+  end
+
+  defp finish(%{queue: []} = state), do: state
+
+  defp finish(%{idle: []} = state) do
+    results =
+      Map.new(state.queue, fn job ->
+        {job.mutant.id,
+         %Result{
+           mutant_id: job.mutant.id,
+           status: :harness_error,
+           selection: job.selection,
+           reason: "no worker left to run it"
+         }}
+      end)
+
+    %{state | queue: [], results: Map.merge(state.results, results)}
+  end
+
+  defp finish(state) do
+    reason = "not run: #{state.stopped}"
+    %{state | queue: [], results: Map.merge(state.results, pending(state.queue, reason))}
+  end
+
+  defp dispatch(%{queue: [job | rest], idle: [worker | idle], stopped: nil} = state, opts) do
+    case stop_reason(state, opts) do
+      nil ->
+        parent = self()
+
+        {pid, ref} =
+          spawn_monitor(fn -> send(parent, {:job_done, self(), execute(job, worker, opts)}) end)
+
+        running = Map.put(state.running, pid, {ref, job, worker})
+        dispatch(%{state | queue: rest, idle: idle, running: running}, opts)
+
+      reason ->
+        %{state | stopped: reason}
+    end
+  end
+
+  defp dispatch(state, _opts), do: state
+
+  defp stop_reason(state, opts) do
+    cond do
+      budget_spent?(state, opts) -> "the budget of #{opts[:budget_ms]} ms was spent"
+      failed?(state, opts[:fail_fast]) -> "--fail-fast: the gate has failed"
+      true -> nil
+    end
+  end
+
+  defp budget_spent?(state, opts) do
+    budget = opts[:budget_ms]
+    budget != nil and opts[:clock].() - state.started >= budget
+  end
+
+  defp failed?(_state, nil), do: false
+
+  defp failed?(state, {mutants, known, config}),
+    do: Verdict.failed_already?(mutants, Map.merge(known, state.results), config)
+
+  defp await(state, opts) do
+    receive do
+      {:job_done, pid, {result, worker_ok?}} ->
+        {{ref, job, worker}, running} = Map.pop!(state.running, pid)
+        Process.demonitor(ref, [:flush])
+        record(%{state | running: running}, job, worker, result, worker_ok?, opts)
+
+      {:DOWN, _ref, :process, pid, reason} when is_map_key(state.running, pid) ->
+        {{_ref, job, worker}, running} = Map.pop!(state.running, pid)
+        result = harness(job, worker, "the job's process crashed: #{inspect(reason, limit: 20)}")
+        record(%{state | running: running}, job, worker, result, true, opts)
+    end
+  end
+
+  defp record(state, job, worker, result, worker_ok?, opts) do
+    opts[:on_result].({result, job})
+    idle = if worker_ok?, do: state.idle ++ [worker], else: state.idle
+    %{state | idle: idle, results: Map.put(state.results, result.mutant_id, result)}
+  end
+
+  @doc false
+  # One job on one worker: `{result, whether the worker can take another job}`.
+  @spec execute(map(), worker(), keyword()) :: {Result.t(), boolean()}
+  def execute(job, {_index, pid} = worker, opts) do
+    started = opts[:clock].()
+
+    case attempt(job, pid, opts, job.strike, @retries) do
+      {:error, message} ->
+        {harness(job, worker, message), false}
+
+      {:ok, verdict, runs} ->
+        {verdict, runs, control} = control(verdict, runs, job, pid, opts)
+        {build(job, worker, verdict, runs, control, opts[:clock].() - started, opts), true}
+    end
+  catch
+    {:worker, message} -> {harness(job, worker, message), false}
+  end
+
+  # The mutant's run: the strike first, then the rest; retried on a harness error.
+  defp attempt(job, pid, opts, strike, retries) do
+    runs = mutant_runs(job, pid, opts, strike)
+    verdict = runs |> List.last() |> elem(1) |> Classify.job()
+
+    cond do
+      verdict.status != :harness_error ->
+        {:ok, verdict, runs}
+
+      retries > 0 ->
+        recycle!(pid, "harness error: #{verdict.reason}", opts)
+        attempt(job, pid, opts, strike, retries - 1)
+
+      true ->
+        {:ok, verdict, runs}
+    end
+  end
+
+  defp mutant_runs(job, pid, opts, nil),
+    do: [run_tests(job, pid, job.tests, job.mutant.switch, opts)]
+
+  defp mutant_runs(job, pid, opts, strike) do
+    first = run_tests(job, pid, strike, job.mutant.switch, opts)
+
+    case {Classify.job(elem(first, 1)).status, job.tests -- strike} do
+      {:survived, [_ | _] = rest} -> [first, run_tests(job, pid, rest, job.mutant.switch, opts)]
+      _killed_or_done -> [first]
+    end
+  end
+
+  defp run_tests(job, pid, tests, switch, opts) do
+    request = %{
+      only_test_ids: MapSet.new(tests),
+      switch: switch,
+      seed: opts[:seed],
+      timeout_ms: job.timeout_ms,
+      max_failures: 1
+    }
+
+    case opts[:run_job].(pid, request, job.deadline_ms) do
+      {:ok, result} -> {tests, result}
+      {:error, error} -> throw({:worker, "the worker failed: " <> error.message})
+    end
+  end
+
+  defp recycle!(pid, reason, opts) do
+    case opts[:recycle].(pid, reason) do
+      :ok -> :ok
+      {:error, error} -> throw({:worker, "the worker failed: " <> error.message})
+    end
+  end
+
+  defp control(%{status: :killed} = verdict, runs, job, pid, opts) do
+    if opts[:control?],
+      do: controlled(verdict, runs, job, pid, opts),
+      else: {verdict, runs, :skipped}
+  end
+
+  defp control(verdict, runs, _job, _pid, _opts), do: {verdict, runs, nil}
+
+  defp controlled(verdict, runs, job, pid, opts) do
+    if control_passes?(verdict, job, pid, opts) do
+      {verdict, runs, :passed}
+    else
+      recycle!(pid, "the control failed: a killing test fails without the mutant", opts)
+      {:ok, again, again_runs} = attempt(job, pid, opts, nil, @retries)
+
+      # The fresh worker's verdict stands, unless its kill fails the control again.
+      if again.status != :killed or control_passes?(again, job, pid, opts),
+        do: {again, again_runs, :recovered},
+        else: {control_failed(again, opts[:inventory]), again_runs, :recovered}
+    end
+  end
+
+  defp control_failed(verdict, inventory) do
+    test =
+      if verdict.killed_by,
+        do: test_ref(verdict.killed_by, inventory, nil, nil).id,
+        else: "the job's tests"
+
+    %{
+      verdict
+      | status: :harness_error,
+        kill_kind: nil,
+        reason: "test fails without the mutant: " <> test
+    }
+  end
+
+  defp control_passes?(verdict, job, pid, opts) do
+    tests = if verdict.killed_by, do: [verdict.killed_by], else: job.tests
+    {_tests, result} = run_tests(job, pid, tests, 0, opts)
+    match?(%{status: :ok, counts: %{failed: 0}}, result)
+  end
+
+  defp build(job, {index, _pid}, verdict, runs, control, duration_ms, opts) do
+    %Result{
+      mutant_id: job.mutant.id,
+      status: verdict.status,
+      kill_kind: verdict.kill_kind,
+      selection: job.selection,
+      tests: Enum.flat_map(runs, &test_refs(&1, opts[:inventory])),
+      killed_by: verdict.killed_by && test_ref(verdict.killed_by, opts[:inventory], nil, nil),
+      duration_ms: duration_ms,
+      worker: index,
+      control: control,
+      reason: reason(verdict, job)
+    }
+  end
+
+  defp reason(%{status: :survived}, job), do: job.reason
+  defp reason(verdict, _job), do: verdict.reason
+
+  defp harness(job, {index, _pid}, message) do
+    %Result{
+      mutant_id: job.mutant.id,
+      status: :harness_error,
+      selection: job.selection,
+      worker: index,
+      reason: message
+    }
+  end
+
+  defp test_refs({_tests, %{outcomes: [_ | _] = outcomes}}, inventory) do
+    for outcome <- outcomes,
+        do: test_ref(outcome.id, inventory, div(outcome.time_us, 1000), outcome_state(outcome))
+  end
+
+  defp test_refs({tests, _result}, inventory),
+    do: Enum.map(tests, &test_ref(&1, inventory, nil, nil))
+
+  defp outcome_state(%{state: :invalid}), do: :failed
+  defp outcome_state(%{state: state}), do: state
+
+  @doc "A test reference for `{module, name}` from the boot inventory."
+  @spec test_ref({module(), atom()}, map(), non_neg_integer() | nil, TestRef.outcome() | nil) ::
+          TestRef.t()
+  def test_ref({module, name} = id, inventory, duration_ms, outcome) do
+    %{file: file, line: line} = Map.get(inventory, id, %{file: "unknown", line: 1})
+
+    %TestRef{
+      id: "#{file}:#{line}",
+      module: module,
+      name: name,
+      file: file,
+      line: line,
+      duration_ms: duration_ms,
+      outcome: outcome
+    }
+  end
+end
