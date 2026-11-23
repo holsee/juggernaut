@@ -131,13 +131,15 @@ defmodule Juggernaut.Pool.FixtureTest do
     [{_, first}, {_, second}] = Pool.workers(pool)
     selection = @core ++ @text
 
+    # The cold run: the first job on a freshly booted worker, before any other job.
+    cold_pass = run!(first, job(selection, switch: 0))
+
     {killer, cold_kill} =
       Enum.find_value(context.core_switches, fn switch ->
         result = run!(first, job(selection, switch: switch))
         if result.counts.failed > 0, do: {switch, result}
       end)
 
-    cold_pass = run!(first, job(selection, switch: 0))
     assert cold_pass.counts == %{selected: 5, run: 5, failed: 0, excluded: 0, skipped: 0}
     assert cold_kill.max_failures?
     assert run!(second, job(selection, switch: 0)).counts.failed == 0
