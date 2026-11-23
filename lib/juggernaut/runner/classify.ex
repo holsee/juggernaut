@@ -1,0 +1,82 @@
+defmodule Juggernaut.Runner.Classify do
+  @moduledoc """
+  What one job's result says about its mutant (`DESIGN.md` §10.7): a status and, for a
+  kill, its kind and the killing test.
+
+  The table below is golden-tested (`test/golden/status_table.md`); each row is one
+  input shape, first match wins.
+
+  | Job result | Status | Kill kind |
+  | --- | --- | --- |
+  | ran, every test passed | survived | |
+  | ran, first failure `ExUnit.AssertionError` | killed | assertion |
+  | ran, first failure `ExUnit.TimeoutError` | killed | timeout |
+  | ran, first failure a linked process's exit (`{:EXIT, pid}`) | killed | crash |
+  | ran, first failure another exception, a throw or an exit | killed | exception |
+  | ran, `setup_all` failed (the test is invalid) | killed | exception |
+  | past the job deadline (worker recycled) | killed | timeout |
+  | worker died with the mutant on (`System.halt/1`, VM abort) | killed | crash |
+  | harness error (raised outside the tests, count mismatch) | harness_error | |
+  | boot lane: app did not start, or test files did not load | killed | boot |
+  | boot lane: worker died while starting with the mutant on | killed | crash |
+  | boot lane: worker hung while starting with the mutant on | killed | timeout |
+  | boot lane: the suite ran | as a job result | |
+  | boot lane: failed before the mutant was on | harness_error | |
+
+  A job result is the map `Juggernaut.Pool.Worker.run/3` answers; a boot-lane outcome is
+  `Juggernaut.Runner.BootLane.run/2`'s. The killing test is the first test reported
+  failed. A worker that dies running a job with every mutant off (a control) is not
+  classified here: `Juggernaut.Runner.Control` treats it as a failed control.
+  """
+
+  alias Juggernaut.Error
+  alias Juggernaut.Result
+
+  @type test_id :: {module(), atom()}
+  @type t :: %{
+          status: Result.status(),
+          kill_kind: Result.kill_kind() | nil,
+          killed_by: test_id() | nil,
+          reason: String.t() | nil
+        }
+
+  @doc "The status of a mutant from its job's result (see the module doc)."
+  @spec job(map()) :: t()
+  def job(%{status: :ok, outcomes: outcomes}) do
+    case Enum.find(outcomes, &(&1.state in [:failed, :invalid])) do
+      nil -> verdict(:survived, nil, nil, nil)
+      outcome -> verdict(:killed, kind(outcome), outcome.id, failure_reason(outcome))
+    end
+  end
+
+  def job(%{status: :timeout}),
+    do: verdict(:killed, :timeout, nil, "the job passed its deadline; the worker was recycled")
+
+  def job(%{status: :down} = result),
+    do: verdict(:killed, :crash, nil, "the worker died: #{Map.get(result, :reason, "unknown")}")
+
+  def job(%{status: :harness_error} = result),
+    do: verdict(:harness_error, nil, nil, Map.get(result, :message) || "harness error")
+
+  @doc "The status of a mutant from its boot-lane outcome (see the module doc)."
+  @spec boot({:killed, Result.kill_kind(), String.t()} | {:ran, map()} | {:error, Error.t()}) ::
+          t()
+  def boot({:killed, kind, message}), do: verdict(:killed, kind, nil, message)
+  def boot({:ran, result}), do: job(result)
+  def boot({:error, %Error{message: message}}), do: verdict(:harness_error, nil, nil, message)
+
+  @doc "The kill kind of a failed test's outcome (`Juggernaut.Peer.Formatter.outcome/1`)."
+  @spec kind(map()) :: Result.kill_kind()
+  def kind(%{state: :invalid}), do: :exception
+  def kind(%{failure: %{exception: ExUnit.AssertionError}}), do: :assertion
+  def kind(%{failure: %{exception: ExUnit.TimeoutError}}), do: :timeout
+  def kind(%{failure: %{kind: :EXIT}}), do: :crash
+  def kind(_failed), do: :exception
+
+  defp failure_reason(%{failure: %{message: message}}), do: message
+  defp failure_reason(%{state: :invalid}), do: "the module's setup_all failed"
+  defp failure_reason(_outcome), do: nil
+
+  defp verdict(status, kind, killed_by, reason),
+    do: %{status: status, kill_kind: kind, killed_by: killed_by, reason: reason}
+end
