@@ -36,6 +36,7 @@ defmodule Juggernaut.Config do
     :timeout,
     :env,
     :worker_setup,
+    :connections,
     :cache,
     :refuse_env
   ]
@@ -71,6 +72,7 @@ defmodule Juggernaut.Config do
           timeout: [multiplier: number(), min_ms: pos_integer()],
           env: [{String.t(), String.t()}],
           worker_setup: :test_alias | [String.t()],
+          connections: [budget: :none | pos_integer(), per_worker: :auto | pos_integer()],
           cache: boolean(),
           refuse_env: :secrets | [String.t()]
         }

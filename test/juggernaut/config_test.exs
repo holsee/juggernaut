@@ -44,6 +44,7 @@ defmodule Juggernaut.ConfigTest do
       assert config.timeout == [multiplier: 3.0, min_ms: 1_000]
       assert config.env == [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}]
       assert config.worker_setup == :test_alias
+      assert config.connections == [budget: :none, per_worker: :auto]
       assert config.cache == true
       assert config.refuse_env == :secrets
       assert config.fingerprint =~ ~r/\A[0-9a-f]{64}\z/
@@ -51,10 +52,16 @@ defmodule Juggernaut.ConfigTest do
 
     test "nested groups keep their defaults for keys not given", %{tmp_dir: dir} do
       assert {:ok, config} =
-               load(project(dir, "[thresholds: [changed: 70], timeout: [min_ms: 50]]"))
+               load(
+                 project(
+                   dir,
+                   "[thresholds: [changed: 70], timeout: [min_ms: 50], connections: [budget: 40]]"
+                 )
+               )
 
       assert config.thresholds == [core: 100, changed: 70, per: :file]
       assert config.timeout == [multiplier: 3.0, min_ms: 50]
+      assert config.connections == [budget: 40, per_worker: :auto]
       assert config.file == Path.join(dir, ".juggernaut.exs")
     end
 

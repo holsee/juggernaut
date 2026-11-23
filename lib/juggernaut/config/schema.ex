@@ -116,6 +116,23 @@ defmodule Juggernaut.Config.Schema do
               default: :test_alias,
               doc: "Mix tasks run once per worker before the app starts."
             ],
+            connections: [
+              type: :keyword_list,
+              default: [],
+              doc: "The database connection budget the pool is sized within.",
+              keys: [
+                budget: [
+                  type: {:or, [{:in, [:none]}, :pos_integer]},
+                  default: :none,
+                  doc: "Connections all workers may hold together; `:none` sets no limit."
+                ],
+                per_worker: [
+                  type: {:or, [{:in, [:auto]}, :pos_integer]},
+                  default: :auto,
+                  doc: "Connections one worker holds; `:auto` is twice `worker_schedulers`."
+                ]
+              ]
+            ],
             cache: [type: :boolean, default: true, doc: "Per-mutant result cache."],
             refuse_env: [
               type: {:custom, __MODULE__, :refuse_env, []},

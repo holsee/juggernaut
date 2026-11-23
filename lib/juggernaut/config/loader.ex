@@ -18,7 +18,7 @@ defmodule Juggernaut.Config.Loader do
 
   @file_name ".juggernaut.exs"
 
-  @nested [:thresholds, :timeout]
+  @nested [:thresholds, :timeout, :connections]
 
   @doc "The config file name, relative to the project root."
   @spec file_name() :: String.t()
@@ -113,6 +113,10 @@ defmodule Juggernaut.Config.Loader do
   # NimbleOptions returns nested groups in no fixed order; give them the schema's order.
   defp ordered({:thresholds, value}), do: {:thresholds, in_order(value, [:core, :changed, :per])}
   defp ordered({:timeout, value}), do: {:timeout, in_order(value, [:multiplier, :min_ms])}
+
+  defp ordered({:connections, value}),
+    do: {:connections, in_order(value, [:budget, :per_worker])}
+
   defp ordered(pair), do: pair
 
   defp in_order(value, keys), do: for(key <- keys, do: {key, Keyword.fetch!(value, key)})
