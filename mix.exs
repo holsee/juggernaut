@@ -13,6 +13,10 @@ defmodule Juggernaut.MixProject do
       start_permanent: Mix.env() == :prod,
       deps: deps(),
       aliases: aliases(),
+      # Fixture projects under test/fixtures/ carry their own tests; they run inside
+      # those projects, never as part of this suite.
+      test_load_filters: [&test_file?/1],
+      test_ignore_filters: [&String.starts_with?(&1, "test/fixtures/")],
       test_coverage: [
         # The gate task is orchestration exercised by every run of `mix precommit`.
         ignore_modules: [Mix.Tasks.Gates.Crap]
@@ -32,6 +36,9 @@ defmodule Juggernaut.MixProject do
   def cli do
     [preferred_envs: [precommit: :test, "gates.crap": :test, credo: :test]]
   end
+
+  defp test_file?(path),
+    do: String.ends_with?(path, "_test.exs") and not String.starts_with?(path, "test/fixtures/")
 
   # The gates are development tooling: compiled in dev and test, never shipped in the package.
   defp elixirc_paths(:test), do: ["lib", "gates", "test/support"]
