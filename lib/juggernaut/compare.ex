@@ -9,21 +9,27 @@ defmodule Juggernaut.Compare do
   (whitespace ignored), then, for what is left, by file, start, end and family where
   exactly one mutant on each side remains. The rest is listed as unpaired on each side.
 
-  A status change is a pair whose statuses differ. The blocking class is a pair killed in
-  A and not killed in B (survived or not covered) on core code (core on either side):
-  the baseline caught it, the new side does not. It is listed first.
+  Statuses are compared as scored: with `timeouts: :survived` (the configuration's
+  `timeouts`, `DESIGN.md` §16) a timeout kill, on either side and from a run or a report,
+  is scored as survived; with `:killed` (the default) it is a kill. Each entry keeps its
+  recorded status and kill kind and gains a `scored` status.
 
-  Scores are given under both formulas: Stryker's (killed / (killed + survived + no
-  coverage), which Juggernaut uses) and Mutare's (no coverage left out). Times: the wall
-  and phase clocks each run measured, and the per-mutant durations of the pairs both
-  sides ran (not reused), as recorded.
+  A status change is a pair whose scored statuses differ. The blocking class is a pair
+  scored killed in A and not killed in B (survived, a timeout scored as survived, or not
+  covered) on core code (core on either side): the baseline caught it, the new side does
+  not. It is listed first.
+
+  Scores, from the scored statuses, are given under both formulas: Stryker's (killed /
+  (killed + survived + no coverage), which Juggernaut uses) and Mutare's (no coverage left
+  out). Times: the wall and phase clocks each run measured, and the per-mutant durations
+  of the pairs both sides ran (not reused), as recorded.
   """
 
   alias Juggernaut.Result
   alias Juggernaut.Run
   alias Juggernaut.View
 
-  @typedoc "One mutant on one side."
+  @typedoc "One mutant on one side. `compare/3` adds `scored`, its status as scored."
   @type entry :: %{
           id: String.t(),
           key: String.t() | nil,
@@ -90,16 +96,23 @@ defmodule Juggernaut.Compare do
     }
   end
 
-  @doc "Compares side `a` (the baseline) with side `b`."
-  @spec compare(side(), side()) :: t()
-  def compare(a, b) do
+  @doc """
+  Compares side `a` (the baseline) with side `b`. `opts`: `timeouts` (`:killed`, the
+  default, or `:survived`), how timeout kills are scored on both sides.
+  """
+  @spec compare(side(), side(), timeouts: :killed | :survived) :: t()
+  def compare(a, b, opts \\ []) do
+    timeouts = Keyword.get(opts, :timeouts, :killed)
+    a = scored(a, timeouts)
+    b = scored(b, timeouts)
     pairing = if a.kind == :run and b.kind == :run, do: :key, else: :location
     {pairs, only_a, only_b} = pair(pairing, a.entries, b.entries)
-    changes = pairs |> Enum.filter(fn {x, y} -> x.status != y.status end) |> Enum.map(&change/1)
+    changes = pairs |> Enum.filter(fn {x, y} -> x.scored != y.scored end) |> Enum.map(&change/1)
 
     %{
       a: summary(a),
       b: summary(b),
+      timeouts: timeouts,
       pairing: pairing,
       paired: length(pairs),
       changes: Enum.sort_by(changes, &{not &1.blocking, &1.a.file, &1.a.line, &1.a.id}),
@@ -111,6 +124,15 @@ defmodule Juggernaut.Compare do
       durations: durations(pairs)
     }
   end
+
+  defp scored(side, timeouts),
+    do: %{
+      side
+      | entries: Enum.map(side.entries, &Map.put(&1, :scored, scored_status(&1, timeouts)))
+    }
+
+  defp scored_status(%{status: :killed, kill_kind: :timeout}, :survived), do: :survived
+  defp scored_status(%{status: status}, _timeouts), do: status
 
   defp pair(:key, as, bs) do
     by_key = Map.new(bs, &{&1.key, &1})
@@ -157,16 +179,17 @@ defmodule Juggernaut.Compare do
 
   defp change({x, y}) do
     blocking =
-      x.status == :killed and y.status in [:survived, :no_coverage] and (x.core? or y.core?)
+      x.scored == :killed and y.scored in [:survived, :no_coverage] and (x.core? or y.core?)
 
     %{a: x, b: y, blocking: blocking, core: x.core? or y.core?}
   end
 
   defp summary(side) do
     counts = Enum.frequencies_by(side.entries, & &1.status)
-    killed = Map.get(counts, :killed, 0)
-    survived = Map.get(counts, :survived, 0)
-    no_coverage = Map.get(counts, :no_coverage, 0)
+    scored = Enum.frequencies_by(side.entries, & &1.scored)
+    killed = Map.get(scored, :killed, 0)
+    survived = Map.get(scored, :survived, 0)
+    no_coverage = Map.get(scored, :no_coverage, 0)
 
     %{
       kind: side.kind,

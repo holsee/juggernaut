@@ -59,6 +59,60 @@ defmodule Juggernaut.CompareTest do
     end
   end
 
+  describe "timeouts as the configuration scores them" do
+    # B is A with the core relational kill turned into a timeout kill.
+    defp timed_out do
+      run = Fixtures.run()
+      id = "Grant.check/2:relational:4be1c09"
+      %{run | results: Map.update!(run.results, id, &%{&1 | kill_kind: :timeout})}
+    end
+
+    test "scored as killed (the default), a timeout kill is no change" do
+      c = Compare.compare(Compare.side(Fixtures.run()), Compare.side(timed_out()))
+      assert c.timeouts == :killed
+      assert {c.blocking, c.changes} == {0, []}
+      assert {c.a.stryker, c.b.stryker} == {50.0, 50.0}
+    end
+
+    test "scored as survived, a core kill lost to a timeout is blocking and scores lower" do
+      a = Compare.side(Fixtures.run())
+      c = Compare.compare(a, Compare.side(timed_out()), timeouts: :survived)
+      assert c.timeouts == :survived
+      assert c.blocking == 1
+
+      assert [%{blocking: true, core: true, a: a_entry, b: b_entry}] = c.changes
+      assert {a_entry.status, a_entry.scored} == {:killed, :killed}
+      assert {b_entry.status, b_entry.kill_kind, b_entry.scored} == {:killed, :timeout, :survived}
+
+      # A's boolean timeout kill is scored as survived on both sides.
+      assert {c.a.stryker, c.a.mutare} == {25.0, 33.3}
+      assert {c.b.stryker, c.b.mutare} == {0.0, 0.0}
+      assert c.a.counts.killed == 2 and c.a.timeouts == 1
+    end
+
+    test "a report's Timeout kill is scored the same way" do
+      run = Fixtures.run()
+      report = Compare.side(run)
+      relational = "Grant.check/2:relational:4be1c09"
+
+      report = %{
+        report
+        | kind: :report,
+          entries:
+            Enum.map(report.entries, fn
+              %{id: ^relational} = e -> %{e | kill_kind: :timeout}
+              e -> e
+            end)
+      }
+
+      assert %{blocking: 0, changes: []} = Compare.compare(report, Compare.side(run))
+
+      c = Compare.compare(report, Compare.side(run), timeouts: :survived)
+      assert c.blocking == 0
+      assert [%{a: %{scored: :survived}, b: %{scored: :killed}}] = c.changes
+    end
+  end
+
   describe "a Mutare report against a run" do
     setup do
       {:ok, report} = MTE.read(@report)

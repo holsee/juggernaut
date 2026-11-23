@@ -6,6 +6,7 @@ defmodule Mix.Tasks.Juggernaut.Compare do
   alias Juggernaut.CLI
   alias Juggernaut.CLI.Inputs
   alias Juggernaut.Compare
+  alias Juggernaut.Config
   alias Juggernaut.Error
   alias Juggernaut.Import.MTE
   alias Juggernaut.View
@@ -41,6 +42,10 @@ defmodule Mix.Tasks.Juggernaut.Compare do
   NoCoverage out). A report with Pending mutants is refused unless `--allow-pending`. A
   Mutare kill with a `statusReason` is counted as killed and flagged in doubt.
 
+  Timeout kills, on either side, are scored as `.juggernaut.exs` says (`timeouts`): with
+  `:survived`, a mutant A killed and B only timed out is a status change, and on core it
+  is blocking.
+
   ## Options
 
   #{Juggernaut.CLI.Options.docs(@cli)}
@@ -48,7 +53,7 @@ defmodule Mix.Tasks.Juggernaut.Compare do
   ## Exit codes
 
     * 0 - compared (no gating)
-    * 2 - unknown run, unreadable report, or another usage error
+    * 2 - unknown run, unreadable report, invalid configuration, or another usage error
   """
 
   @impl Mix.Task
@@ -60,8 +65,10 @@ defmodule Mix.Tasks.Juggernaut.Compare do
   @impl Juggernaut.CLI.Task
   def execute(opts, args, ctx) do
     with :ok <- check_arity(opts[:mutare], length(args)),
+         {:ok, config} <- Config.load(ctx.root, ctx.env),
          {:ok, a, b} <- sides(opts[:mutare], opts, args, ctx) do
-      Inputs.print(View.Compare.render(opts[:format], Compare.compare(a, b)))
+      comparison = Compare.compare(a, b, timeouts: config.timeouts)
+      Inputs.print(View.Compare.render(opts[:format], comparison))
     end
   end
 

@@ -9,8 +9,12 @@ defmodule Juggernaut.View.Compare do
   Every status change and every unpaired mutant is listed. Only the per-mutant duration
   changes are limited, to the largest ten, and the output says so.
 
-  The JSON document is `{"format": 1, "kind": "compare", "a", "b", "pairing", "paired",
-  "blocking", "changes", "only_a", "only_b", "doubtful", "phases", "durations"}`.
+  Statuses are shown as recorded; a timeout kill that the configuration scores as
+  survived is shown so (`timeouts: :survived`), and the output says how timeouts were
+  scored.
+
+  The JSON document is `{"format": 1, "kind": "compare", "timeouts", "a", "b", "pairing",
+  "paired", "blocking", "changes", "only_a", "only_b", "doubtful", "phases", "durations"}`.
   """
 
   alias Juggernaut.Compare
@@ -31,6 +35,7 @@ defmodule Juggernaut.View.Compare do
     JSON.object([
       {"format", 1},
       {"kind", "compare"},
+      {"timeouts", c.timeouts},
       {"a", side(c.a)},
       {"b", side(c.b)},
       {"pairing", c.pairing},
@@ -80,6 +85,7 @@ defmodule Juggernaut.View.Compare do
       {"variant", e.variant},
       {"replacement", e.replacement},
       {"status", e.status},
+      {"scored", e.scored},
       {"kill_kind", e.kill_kind},
       {"duration_ms", e.duration_ms},
       {"in_doubt", e.doubt?}
@@ -112,6 +118,7 @@ defmodule Juggernaut.View.Compare do
     [
       "Compare A #{name(c.a)} with B #{name(c.b)}\n",
       "Paired #{View.count(c.paired, "mutant", "mutants")} #{pairing(c.pairing)}; only in A: #{length(c.only_a)}, only in B: #{length(c.only_b)}\n",
+      timeouts(c.timeouts),
       doubtful(c.doubtful),
       section(
         "BLOCKING: killed in A, not killed in B, on core (#{c.blocking})",
@@ -137,6 +144,15 @@ defmodule Juggernaut.View.Compare do
   defp pairing(:key), do: "by stable key"
   defp pairing(:location), do: "by file, location, operator family and replacement"
 
+  defp timeouts(:killed), do: []
+
+  defp timeouts(:survived),
+    do: "Timeout kills are scored as survived (configuration: timeouts: :survived)\n"
+
+  # A note line in markdown is its own paragraph.
+  defp md_note([]), do: []
+  defp md_note(line), do: [line, ?\n]
+
   defp doubtful(0), do: []
 
   defp doubtful(n),
@@ -155,6 +171,9 @@ defmodule Juggernaut.View.Compare do
 
   defp ids(%{id: same}, %{id: same}), do: same
   defp ids(a, b), do: "#{a.id} / #{b.id}"
+
+  defp status(%{status: :killed, kill_kind: :timeout, scored: :survived}),
+    do: "killed (timeout), scored as survived"
 
   defp status(%{status: :killed, kill_kind: kind}) when not is_nil(kind), do: "killed (#{kind})"
   defp status(%{status: status}), do: Atom.to_string(status)
@@ -260,7 +279,8 @@ defmodule Juggernaut.View.Compare do
     [
       "## Juggernaut comparison\n\n",
       "A: #{name(c.a)} · B: #{name(c.b)} · paired #{c.paired} #{pairing(c.pairing)}; only in A: #{length(c.only_a)}, only in B: #{length(c.only_b)}\n\n",
-      doubtful(c.doubtful),
+      md_note(timeouts(c.timeouts)),
+      md_note(doubtful(c.doubtful)),
       md_changes("Blocking: killed in A, not killed in B, on core", blocking),
       md_changes("Other status changes", other),
       "### Score\n\n",

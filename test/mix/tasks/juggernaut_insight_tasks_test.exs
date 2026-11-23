@@ -172,6 +172,18 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
       assert output() =~ "## Juggernaut comparison"
     end
 
+    test "scores timeouts as the configuration says, and refuses an invalid one", %{ctx: ctx} do
+      write(ctx.root, ".juggernaut.exs", "[timeouts: :survived]")
+      assert CLI.run(Tasks.Compare, ~w(latest~1 latest --format json), ctx) == 0
+      doc = Jason.decode!(output())
+      assert doc["timeouts"] == "survived"
+      assert doc["a"]["score"]["stryker"] == 25.0
+
+      write(ctx.root, ".juggernaut.exs", "[workers: 0]")
+      assert CLI.run(Tasks.Compare, ~w(latest~1 latest), ctx) == 2
+      assert error() =~ "error: .juggernaut.exs: "
+    end
+
     test "an invalid run reference is exit 2", %{ctx: ctx} do
       assert CLI.run(Tasks.Compare, ~w(latest yesterday), ctx) == 2
       assert error() =~ "invalid RUN: expected latest, latest~N or a run id"

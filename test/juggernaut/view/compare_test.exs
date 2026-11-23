@@ -90,8 +90,46 @@ defmodule Juggernaut.View.CompareTest do
     end
   end
 
+  describe "timeouts scored as survived" do
+    defp timed_out_comparison do
+      run = Fixtures.run()
+      id = "Grant.check/2:relational:4be1c09"
+      b = %{run | results: Map.update!(run.results, id, &%{&1 | kill_kind: :timeout})}
+      Compare.compare(Compare.side(run), Compare.side(b), timeouts: :survived)
+    end
+
+    test "human and markdown say so and show the timeout kill as scored" do
+      output = text(:human, timed_out_comparison())
+
+      assert output =~
+               "Timeout kills are scored as survived (configuration: timeouts: :survived)\n"
+
+      assert output =~
+               "BLOCKING: killed in A, not killed in B, on core (1)\n  Grant.check/2:relational:4be1c09  lib/demo/grant.ex:41  killed (assertion) → killed (timeout), scored as survived  core\n"
+
+      markdown = text(:markdown, timed_out_comparison())
+
+      assert markdown =~
+               "Timeout kills are scored as survived (configuration: timeouts: :survived)\n\n"
+
+      assert markdown =~ "| killed (assertion) | killed (timeout), scored as survived |\n"
+      refute text(:human, comparison()) =~ "Timeout kills are scored"
+    end
+
+    test "json gives the scoring and each entry's scored status" do
+      doc =
+        :json |> View.render(timed_out_comparison()) |> IO.iodata_to_binary() |> Jason.decode!()
+
+      assert doc["timeouts"] == "survived"
+
+      assert [%{"b" => %{"status" => "killed", "kill_kind" => "timeout", "scored" => "survived"}}] =
+               doc["changes"]
+    end
+  end
+
   test "json carries both sides, every change and the duration basis" do
     doc = :json |> View.render(comparison()) |> IO.iodata_to_binary() |> Jason.decode!()
+    assert doc["timeouts"] == "killed"
     assert doc["kind"] == "compare"
     assert doc["pairing"] == "key"
     assert doc["blocking"] == 1
