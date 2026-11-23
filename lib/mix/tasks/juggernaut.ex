@@ -5,8 +5,10 @@ defmodule Mix.Tasks.Juggernaut do
 
   alias Juggernaut.CLI
   alias Juggernaut.Config
+  alias Juggernaut.Engine
   alias Juggernaut.Error
   alias Juggernaut.Plan
+  alias Juggernaut.View.Brief
   alias Juggernaut.View.DryRun
 
   @behaviour Juggernaut.CLI.Task
@@ -97,9 +99,13 @@ defmodule Mix.Tasks.Juggernaut do
     with {:ok, scope} <- scope(opts, args),
          {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env) do
-      if opts[:dry_run],
-        do: dry_run(opts, lane_scope(scope, opts, config), config, ctx),
-        else: CLI.unavailable(__MODULE__, slice(opts))
+      scope = lane_scope(scope, opts, config)
+
+      cond do
+        opts[:dry_run] -> dry_run(opts, scope, config, ctx)
+        opts[:watch] -> CLI.unavailable(__MODULE__, "S1")
+        true -> run(opts, scope, config, ctx)
+      end
     end
   end
 
@@ -118,34 +124,74 @@ defmodule Mix.Tasks.Juggernaut do
 
     with {:ok, plan} <- Plan.resolve(config, scope, Map.get(ctx, :plan_opts, [])),
          {:ok, inventory} <- Plan.inventory(plan, config, lane),
-         :ok <- check_ignores(inventory, strict?) do
+         :ok <- Engine.check_ignores(inventory, strict?) do
       input = %{lane: lane, scope: plan.scope, inventory: inventory}
       DryRun.print(input, Keyword.get(opts, :format, :human))
     end
   end
 
-  # Only ignore-comment issues count here: a route that matched no call (`unused_route`)
-  # stays a warning in the output, even under strict_ignores.
-  defp check_ignores(%{errors: errors, warnings: warnings}, strict?) do
-    ignore_warnings = if strict?, do: Enum.reject(warnings, &(&1.code == :unused_route)), else: []
+  defp run(opts, scope, config, ctx) do
+    format = Keyword.get(opts, :format, :human)
 
-    case errors ++ ignore_warnings do
-      [] -> :ok
-      issues -> ignore_error(issues)
+    with :ok <- supported(format, opts) do
+      lane = Keyword.get(opts, :lane, :gate)
+      print = Map.get(ctx, :progress, fn line -> IO.puts(:stderr, line) end)
+
+      request = %{
+        root: ctx.root,
+        env: ctx.env,
+        config: config,
+        lane: lane,
+        scope: scope,
+        argv: Map.get(ctx, :argv, []),
+        seed: opts[:seed],
+        workers: opts[:workers],
+        max_mutants: opts[:max_mutants],
+        budget_ms: opts[:budget],
+        fail_fast: Keyword.get(opts, :fail_fast, lane == :inner),
+        strict_ignores: opts[:strict_ignores],
+        plan_opts: Map.get(ctx, :plan_opts, []),
+        deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
+        worker_opts: Map.get(ctx, :worker_opts, []),
+        on_event: &progress(&1, print)
+      }
+
+      with {:ok, run} <- Engine.run(request) do
+        view_opts =
+          Keyword.take(opts, [:page, :per_page]) ++
+            [timeouts: config.timeouts, thresholds: config.thresholds]
+
+        output(format, run, view_opts, opts[:output])
+        {:ok, run.summary.exit_code}
+      end
     end
   end
 
-  defp ignore_error(issues) do
-    lines = Enum.map_join(issues, "\n", &"  #{&1.file}:#{&1.line}: #{&1.message}")
-
-    details = %{
-      issues: Enum.map(issues, &Map.update!(&1, :code, fn code -> Atom.to_string(code) end))
-    }
-
-    {:error, Error.usage("invalid ignore comments:\n" <> lines, details)}
+  defp supported(format, opts) do
+    cond do
+      format not in [:human, :agent] -> CLI.unavailable(__MODULE__, "V1 (--format #{format})")
+      opts[:stream] -> CLI.unavailable(__MODULE__, "V1 (--stream)")
+      true -> :ok
+    end
   end
 
-  defp slice(opts), do: if(opts[:watch], do: "S1", else: "E6")
+  defp progress(event, print) do
+    case Brief.progress(event) do
+      nil -> :ok
+      line -> print.(line)
+    end
+  end
+
+  defp output(format, run, view_opts, path) do
+    document =
+      case format do
+        :human -> Brief.human(run, view_opts)
+        :agent -> Jason.encode!(Brief.agent(run, view_opts))
+      end
+
+    Mix.shell().info(document)
+    if path, do: File.write!(path, document <> "\n")
+  end
 
   @doc """
   The scope asked for: `%{kind: :changed | :since | :full | :files, ref: ref | nil,

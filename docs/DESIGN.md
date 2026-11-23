@@ -118,6 +118,11 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 | `--strict-ignores` | config | Ignore warnings (§8.3) become exit 2 before any mutant runs. |
 | `--no-server` | off | Never attach to a running server. |
 
+E6 status: a run prints the interim `View.Brief` output (human summary or agent
+document); `--format json|markdown|github` and `--stream` are exit 2 until V1 lands;
+`--watch` and attaching to a server until S1; `--no-cache` is accepted and there is no
+cache to skip until E7. `--output PATH` writes the human or agent document too.
+
 Examples:
 
 ```
@@ -134,7 +139,15 @@ Re-runs the named mutants now (usually after adding a test), on the server's war
 one is reachable, else on a pool of `min(workers, length(ids))`. The coverage index is
 refreshed only for test files changed since it was written. Cache is not written.
 Flags: `--format human|agent|json`, `--seed N`, `--no-server`. Exit 0 if every named
-mutant is killed (or ignored/equivalent), 1 if any survives, 2 unknown id, 3 harness.
+mutant is killed (or ignored/equivalent, or does not compile), 1 if any survives or has
+no coverage, 2 unknown id, 3 harness.
+
+E6: ids are resolved against the latest recorded run (no run: exit 2); the named
+mutants are found again by key in their files as they are now (a mutant whose code
+changed is exit 2, "run mix juggernaut again"); they run the gate lane's way (control
+on, no reconfirmation, no fail-fast) and the check records no run, so `latest` stays the
+run the ids came from. Until S1 there is no server: every check boots its own pool.
+`--format json` waits for V1 (exit 2).
 
 ```
 mix juggernaut.check 4be1c09 Grant.check/2:relational:91aa0e2 --format agent
@@ -689,11 +702,15 @@ Only in the inner lane, never on core files:
    poison (§10.4).
 6. **Pool** (`Juggernaut.Pool`): boot workers (or reuse the server's), hot-load changed
    beams.
-7. **Baseline and probe** (§10.5): sharded run of the needed tests with the probe on;
-   proves every worker's partition, records per-test durations and the coverage index.
-   Skipped when the index is current for every mutant's file and the tests.
+7. **Probe and baseline** (§10.5): the coverage probe of the test files the index says
+   are stale (the index is written back), then the sharded baseline of every test a job
+   will run; proves every worker's partition and records per-test durations. E6
+   decision: the probe comes first, so the baseline runs exactly the tests the jobs
+   need (the whole suite only when there are boot-lane mutants, whose suite run needs
+   every duration), and no duration a timeout is calibrated from is missing. Both are
+   the `probe` phase.
 8. **Schedule and run** (§10.6-§10.8): order, pack, dispatch jobs; control; reconfirm;
-   boot lane.
+   then, with the pool stopped, the boot lane. `Juggernaut.Engine` drives steps 2-10.
 9. **Verdict** (`Juggernaut.Verdict`): merge reused and fresh results, apply thresholds.
 10. **Record**: run files, history line, cache (gate lane, clean tree), MTE export, views.
 
@@ -1002,8 +1019,9 @@ recycle the worker (§10.7 maps them to kill kinds in E6).
 
 Baseline and probe:
 
-- Tests needed = tests in test files that cover any planned mutant's module per the
-  current index, or every test when the index is missing or invalid.
+- Tests needed (E6) = the union of the tests of every scheduled job, after the probe;
+  every runnable test when any mutant is in the boot set. Nothing when no job needs a
+  test (all mutants ignored, uncovered or not compiling).
 - Sharded across workers (`Pool.Baseline`), longest first by recorded duration (I14),
   each test to the least loaded shard. Every worker runs at least one shard (partition
   check, I19): with fewer tests than workers, tests are repeated. `max_failures:
@@ -1089,56 +1107,89 @@ Baseline and probe:
 
 ### 10.6 Scheduling (I14)
 
-- Tests within a job: the previous killer (cache or last run) first, then ascending
-  recorded duration. `max_failures: 1` ends the job at the first kill.
+`Juggernaut.Runner.Schedule` (pure) and `Juggernaut.Runner` (dispatch), E6.
+
+- Tests within a job: the previous killer (last recorded run; the cache, E7) first, then
+  ascending recorded duration. `max_failures: 1` ends the job at the first kill. E6
+  decision: ExUnit orders the tests of one run itself (modules, shuffled by the seed),
+  so the order is made real by a *strike*, a first run of some tests alone, and the rest
+  only when it does not kill: the previous killer when it is one of the job's tests; else,
+  for a `tests` selection of at least three tests, the cheapest of them; else no strike.
+  A strike costs one extra job when it misses, and saves the rest of the selection when
+  it kills.
 - Jobs: estimated cost = sum of selected tests' recorded durations; dispatched longest
-  first (LPT) to the first idle worker. Boot-lane jobs are queued separately.
-- `--max-mutants N` takes the first N in dispatch order; `--budget` stops dispatch when
-  elapsed. Unrun mutants are `pending`.
+  first (LPT, ties by mutant id) to the first idle worker. Each job runs in its own
+  process, so a crash on the controller's side is that mutant's `harness_error`. A worker
+  that cannot boot again after a recycle takes no more jobs; jobs left with no worker are
+  `harness_error`. Boot-lane jobs are queued separately and run after the pool stops.
+- `--max-mutants N` takes the first N in dispatch order (boot-lane jobs get what is
+  left of N); `--budget` stops dispatch once spent, counted from the start of the run;
+  `--fail-fast` stops dispatch once `Verdict.failed_already?/3` holds: the gate fails
+  even if every mutant still to run were killed (a core survivor; a file whose survivors
+  already exceed what its threshold allows; a NoCoverage under `no_coverage: :fail`).
+  Jobs already running finish. Unrun mutants are `pending` with the reason.
 
 ### 10.7 Statuses, kill kinds, timeouts
 
-- Per-test ExUnit `timeout` = `max(min_ms, multiplier × recorded test time)`. Job
-  deadline = `max(min_ms, multiplier × estimated cost) + 2 s`; past it the controller
-  kills the worker: status killed, kind `timeout`, worker recycled.
-- Kill kind from the first failing test's state (deps:exunit table): `ExUnit.AssertionError`
-  → `assertion`; other exception or throw → `exception`; `ExUnit.TimeoutError` →
-  `timeout`; `{:EXIT, pid}` reason → `crash`; worker death with the switch set
-  (`peer_down: :crash`: `System.halt`, `:init.stop`, VM abort, exit 137, atom table) →
-  `crash`; app start failure in the boot lane → `boot`.
-- A job that raises in the peer outside the tests, a selected-count mismatch, or a
-  worker death with the switch at 0 is `harness_error` (retried twice on a fresh worker
-  first).
+- Per-test ExUnit `timeout` = `max(min_ms, multiplier × the slowest selected test's
+  recorded time)` (ExUnit has one timeout per run). Job deadline = `max(that timeout,
+  multiplier × estimated cost)`, plus the worker's 2 s slack; past it the controller
+  kills the worker: status killed, kind `timeout`, worker recycled. E6: the deadline is
+  never below the test timeout, so a test's own timeout fires first and keeps the worker.
+- Kill kind (`Juggernaut.Runner.Classify`, its table golden-tested in
+  `test/golden/status_table.md`) from the first failing test's state (deps:exunit
+  table): `ExUnit.AssertionError` → `assertion`; other exception, throw or exit →
+  `exception`; a test made invalid by a failing `setup_all` → `exception`;
+  `ExUnit.TimeoutError` → `timeout`; `{:EXIT, pid}` reason → `crash`; worker death with
+  the switch set (`peer_down: :crash`: `System.halt`, `:init.stop`, VM abort, exit 137,
+  atom table) → `crash`; app start failure in the boot lane → `boot`. [M] Each of
+  assertion, exception, throw, test timeout, linked exit, `System.halt` and a passed
+  deadline is produced by a real worker in `test/fixtures/kill_kinds`.
+- A job that raises in the peer outside the tests, or a selected-count mismatch, is
+  `harness_error`, retried twice on a recycled worker first. A worker death while every
+  mutant is off (a control) is a failed control (§10.8).
 - Statuses: `killed`, `survived`, `no_coverage`, `ignored`, `equivalent`,
   `compile_error`, `harness_error`, `pending`. Score = killed / (killed + survived +
   no_coverage) × 100, where `timeouts: :survived` moves timeout kills to survived and
-  `no_coverage: :fail` additionally fails the gate on any NoCoverage.
-- Gate rules (`Juggernaut.Verdict`): every scored core mutant killed (≥ `core`
-  threshold, default 100); each non-core file (`per: :file`) or the run (`per: :run`)
-  at least `changed`; any `pending` → `incomplete`; any `harness_error` → error (exit 3).
+  `no_coverage: :fail` additionally fails the gate on any NoCoverage. Scores are shown
+  rounded down to one decimal; rules compare the exact value.
+- Gate rules (`Juggernaut.Verdict`): each core file's scored mutants at least the `core`
+  threshold (default 100; E6: per file, which at 100 is the same as every core mutant
+  killed); each non-core file (`per: :file`) or all non-core mutants together (`per:
+  :run`) at least `changed`; `no_coverage: :fail`: one failure per NoCoverage; any
+  `pending` → rule `incomplete`. Verdict: any `harness_error` → `error` (exit 3; survivors
+  still reported); else any `pending` → `incomplete` (1); else any failure → `fail` (1);
+  else `pass` (0). The inner lane sets `advisory: true` with the same exit codes.
 
 ### 10.8 Control, reconfirm, boot lane (I7, I17)
 
-- Control (gate, release): after a kill, rerun the killing tests with switch 0 on the same
-  worker and seed. Fails: recycle, rerun mutant then control on a fresh worker; the fresh
-  worker's verdict stands. Control fails there too: `harness_error` "test fails without
-  the mutant".
-- Reconfirm (gate, release): a survivor on a core file is rerun on a fresh worker with
-  every test file that covers its module. Killed there: status killed, selection
-  `reconfirm`, and a selection miss recorded for `profile`.
+- Control (gate, release): after a kill, rerun the killing test (the job's tests when the
+  kill named none: a deadline or a dead worker) with switch 0 on the same worker and
+  seed. Fails: recycle, rerun the mutant (no strike) then control on the fresh worker; the
+  fresh worker's verdict stands (`control: :recovered`). Control fails there too:
+  `harness_error` "test fails without the mutant: FILE:LINE". `control` is `:passed`,
+  `:recovered`, `:skipped` (a kill in the inner lane) or `nil` (no kill, or the boot
+  lane, whose suite passed every test with the mutant off in the baseline).
+- Reconfirm (gate, release): a survivor on a core file is rerun on a fresh worker (its
+  worker recycled first) with every test of the test files whose probe hit its source
+  file. Killed there: status killed, selection `reconfirm`, reason "a selection miss",
+  for `profile`. Survived there: the first result stands. Not run when dispatch stopped
+  early (`--fail-fast`, `--budget`, `--max-mutants`), nor by `check`. [M] Each
+  reconfirmation costs a worker boot (about 1.5-1.8 s on `plain_lib`).
 - Boot lane: each boot-set mutant runs on a fresh worker (partition `{worker}` = `boot`)
   with the switch set before app start. App fails to start: killed `boot`. Otherwise the
-  whole suite runs with `max_failures: 1`. Boot workers count toward `workers`.
+  whole suite runs with `max_failures: 1`. E6: the boot lane runs after the pool has
+  stopped, one mutant at a time, so its worker takes the place of the pool's and two
+  boot workers never share the `boot` partition's database.
   `Juggernaut.Runner.BootLane.run/2` (E5): a boot that fails in the `start` or `tests`
   stage (switch on) is `{:killed, :boot, message}`; a peer lost once the switch is on
   (the boot marks a progress file just before setting it, `Boot.mark_switched/1`) is
   `{:killed, :crash, message}` when it died (`System.halt`, VM abort, exit 137) and
   `{:killed, :timeout, message}` when it hung past `boot_timeout_ms` (the worker's boot
   error says which: `details.lost`); one that fails in `project` or `setup`, or a peer
-  lost before the mark (switch not yet on), is an infrastructure error; otherwise `{:ran, result}`,
-  the suite's job result for E6 to classify. The worker is stopped (unlinked first, so
-  only its peer takes the shutdown). Scheduling boot-lane jobs, and counting them toward
-  `workers`, is E6.
+  lost before the mark (switch not yet on), is an infrastructure error (the mutant's
+  `harness_error`); otherwise `{:ran, result}`, classified as a job. The worker is
+  stopped (unlinked first, so only its peer takes the shutdown).
 
 ### 10.9 Hot loading (server and watch)
 
@@ -1243,7 +1294,9 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env`, `.Pool.Output` (IO device for the peer's output), `.Pool.Baseline` | Warm pool, partition check, sharded baseline. | E4 |
 | `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` (E5) | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
 | `Juggernaut.Coverage`, `.Coverage.Probe`, `.Coverage.Index`, `.Coverage.Selection` | The probe pass, index and selection rules. | E5 |
-| `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Job`, `.Runner.Classify`, `.Runner.Control`, `.Runner.BootLane` (its single-mutant run lands in E5), `.Verdict` | Jobs and verdict. | E6 |
+| `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Classify`, `.Runner.BootLane` (its single-mutant run lands in E5), `.Verdict` | Jobs and verdict. | E6 |
+| `Juggernaut.Engine`, `.Engine.Checkout` | One run end to end (phases, lock, pool, probe, baseline, jobs, boot lane, record) and `check`; the commit and dirty-tree facts. | E6 |
+| `Juggernaut.View.Brief` | Interim human summary and agent document of a run (and of `check`) until the V1 views are merged; then `mix juggernaut` renders through `View.Human`/`View.Agent`. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage` | Reuse and triage. | E7 |
 | `Juggernaut.View.Human`, `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
 | `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.Compare`, `.Import.MTE` | Analysis views. | V2 |
@@ -1253,16 +1306,22 @@ Namespaces (one module per file, no nesting):
 Processes (all in the controller VM unless noted):
 
 ```
-mix juggernaut (task process)
-└── Juggernaut.Run.Supervisor (one_for_all, started per run or by the server)
-    ├── Juggernaut.Store.Writer      (GenServer: serialises events.ndjson, history, cache writes)
-    ├── Juggernaut.Pool              (Supervisor, one_for_one)
-    │   └── Juggernaut.Pool.Worker × N  (GenServer; links its :peer; restarts are recycles)
-    └── Juggernaut.Runner            (GenServer: queue, dispatch, deadlines, control)
-Juggernaut.Server (S1) owns one Run.Supervisor for its lifetime, plus Server.Queue and an
-acceptor; each client connection is a Task.
+mix juggernaut (task process: Juggernaut.Engine runs here, and Runner's dispatch loop)
+├── lock refresher               (linked process; touches the lock every minute)
+├── Juggernaut.Pool              (Supervisor, one_for_one; linked, stopped after the jobs)
+│   └── Juggernaut.Pool.Worker × N  (GenServer; links its :peer; restarts are recycles)
+├── one process per running job  (spawn_monitor; its crash is that mutant's harness_error)
+└── boot-lane worker             (Pool.Worker index :boot, one at a time, after the pool)
 peer node: Juggernaut.Peer.* modules, the project's app, ExUnit server
 ```
+
+E6 decision: the runner is a dispatch loop in the calling process (`Juggernaut.Runner.run/3`
+keeps the queue, the idle workers and the running jobs, and receives each job's
+result), not a GenServer under a `Run.Supervisor`: a run has one caller, and the loop
+needs no state outliving it. `Store.Writer` is not built: the controller writes the run
+files and the history line once, at the end. S1 may wrap the loop in a server process.
+`Runner.Job` and `Runner.Control` are not separate modules: a job and its control are
+`Juggernaut.Runner.execute/3`.
 
 Telemetry handlers attached by Juggernaut are remote captures to `Juggernaut.Telemetry`
 functions that only send a message (to `Store.Writer`, or any pid through
@@ -1617,6 +1676,53 @@ host, one run each):
   hash); test-file hashes of a project with several `test_paths` other than `test`
   (supported, untested); a GenServer started during a probe job is unattributed until
   the next job (above).
+
+E6 notes (slice status and measurements; [M] measured in `juggernaut-dev` on a 20-scheduler
+host, one run each; captures in `docs/captures/e6-*.txt`):
+
+- Done, each with a test: the status table (golden, `test/golden/status_table.md`); every
+  kill kind produced by a real worker (`kill_kinds` fixture: assertion, exception, throw,
+  test timeout, linked exit, `System.halt`, a passed job deadline), each kill controlled
+  with the mutant off; ordering (previous killer first, then the cheapest), strikes, LPT
+  queue, calibrated timeouts (unit); dispatch with control passed, control failed then
+  recovered on a fresh worker, control failed twice → `harness_error`, harness errors
+  retried twice, a worker that cannot boot again, a crashed job process, `--max-mutants`,
+  `--budget`, `--fail-fast` (scripted workers); the gate rules incl. `no_coverage: :fail`,
+  `timeouts: :survived`, `per: :run`, exit precedence (unit); `mix juggernaut` end to end
+  on `plain_lib` (counts, failures, controls, history, paging, progress, `--max-mutants`,
+  `--budget 0`, `--fail-fast`, inner lane advisory) and on `genserver_app`'s greeter (boot
+  kill, boot-lane suite kill); `mix juggernaut.check` on a killed (exit 0) and a surviving
+  (exit 1) mutant and an unknown id (exit 2).
+- `plain_lib --full`, default workers (8) [M]: 72 mutants, killed 27, survived 9,
+  no_coverage 33, ignored 3. Cold checkout: compile 3,721 ms, pool_boot 4,798 ms, probe
+  27 ms, mutants 3,104 ms, wall 11,702 ms. Warm (nothing changed): compile 966 ms,
+  pool_boot 4,611 ms, mutants 3,213 ms, wall 8,875 ms. With 2 workers pool_boot was
+  2,933-3,587 ms in earlier runs; two earlier 8-worker runs took 12,399 and 12,652 ms, but
+  other container work may have overlapped them, so they are not compared. A `check` of
+  two mutants: compile 1,003 ms, pool_boot 1,420 ms, jobs 5 ms.
+- `genserver_app --full --workers 2` [M]: 189 mutants, killed 159 (assertion 42,
+  exception 72, timeout 13, boot 32), survived 24, no_coverage 6; wall 113,647 ms cold
+  and 110,106 ms warm, of which mutants 51,612 / 49,513 ms and boot_lane 56,789 / 58,020
+  ms. Recorded job time by selection (cold run): boot 57 mutants 58,000 ms (each a fresh
+  worker boot), tests 81 mutants 68,630 ms, suite 24 mutants 29,192 ms, file 21 mutants
+  98 ms. Kills of kind exception took 93,985 ms of job time for 72 mutants; a hypothesis
+  [E], not checked: mutants that crash the supervised singletons change the supervision
+  tree, which is drift, so the worker is recycled after the job. To be split in `profile`
+  (V2) from the recycle reasons the run records.
+- Reconfirmation of core survivors costs one worker boot each (5 recycles on `plain_lib`'s
+  core); the boot lane costs one worker boot (with its `worker_setup`) per boot-set
+  mutant, run one at a time.
+- Not done in E6: the result cache and triage (E7: `--no-cache` is accepted and does
+  nothing); the V1 views (`View.Brief` is interim; `--format json|markdown|github` and
+  `--stream` are exit 2); the server and `--watch` (S1; `check` boots its own pool);
+  `mutation.json` and `events.ndjson` are not written; telemetry `worker` and
+  `cache` events are not emitted by runs; canary jobs are not scheduled from the
+  baseline (`Worker.set_canary/2` is never called by a run); a control failure on a
+  real peer is covered only by scripted-worker tests; `ecto_app` is not run end to end
+  through `mix juggernaut` (its pool and probe are tested in E4/E5); no run on notbot
+  (N1; one mutation job at a time on nbdev-db); the `--since` and `--changed` scopes are
+  exercised by the plan tests, not by an end-to-end run; an infrastructure error mid-run
+  records nothing in the history.
 
 Order: E1 first; V1-V3 in parallel on a separate worktree once E1's structs land; E2-E7
 in order; S1 after E6; N1 last.

@@ -1,0 +1,707 @@
+defmodule Juggernaut.Engine do
+  @moduledoc """
+  One mutation run from end to end (`DESIGN.md` §10.1), and `check/1` of named mutants.
+
+  `run/1`, in timed phases (`Juggernaut.Telemetry.span_phase/3`, recorded as
+  `Juggernaut.Phase`s):
+
+    1. `:plan` and `:mutate` - the scope's files and their mutants
+       (`Juggernaut.Plan`); ignore errors (and, under `strict_ignores`, warnings) stop
+       the run with exit 2; ignored mutants are results already;
+    2. `:compile` - the metamutants built and compiled in the sandbox
+       (`Juggernaut.Schemata`); mutants that do not compile are `compile_error`;
+    3. `:pool_boot` - the warm pool (`Juggernaut.Pool`), sized by the config and
+       `--workers` within the connection budget, booted and its partitions proven;
+    4. `:probe` - coverage (`Juggernaut.Coverage`, probing only what the index says is
+       stale; the index is written back), then the baseline (`Juggernaut.Pool.Baseline`)
+       over every test a job will run (the whole suite when there are boot-lane
+       mutants), which proves each worker and records the durations the schedule and
+       the timeouts are calibrated from;
+    5. `:mutants` - the jobs (`Juggernaut.Runner.Schedule`, `Juggernaut.Runner`), with
+       control, and the reconfirmation of core survivors on a fresh worker, in the gate
+       and release lanes;
+    6. `:boot_lane` - after the pool stops, each boot-set mutant on a fresh worker of
+       its own, one at a time (they share the `boot` partition);
+    7. `:report` - the verdict (`Juggernaut.Verdict`); then the run files and the history
+       line are written (`Juggernaut.Store`).
+
+  The checkout lock is held for the whole run and refreshed every minute. A phase that
+  fails with an infrastructure error ends the run (exit 3) and records nothing.
+  `--budget` counts from the start of the run. The previous killer of each mutant comes
+  from the latest recorded run.
+
+  `check/1` runs named mutants of the latest recorded run again, the gate lane's way
+  (control on, no reconfirmation), without recording a run.
+  """
+
+  alias Juggernaut.CLI.ExitCode
+  alias Juggernaut.Config
+  alias Juggernaut.Coverage
+  alias Juggernaut.Coverage.Index
+  alias Juggernaut.Engine.Checkout
+  alias Juggernaut.Error
+  alias Juggernaut.MutantId
+  alias Juggernaut.Phase
+  alias Juggernaut.Plan
+  alias Juggernaut.Pool
+  alias Juggernaut.Pool.Baseline
+  alias Juggernaut.Pool.Env
+  alias Juggernaut.Pool.Worker
+  alias Juggernaut.Result
+  alias Juggernaut.Run
+  alias Juggernaut.Runner
+  alias Juggernaut.Runner.Schedule
+  alias Juggernaut.Sandbox
+  alias Juggernaut.Schemata
+  alias Juggernaut.Store
+  alias Juggernaut.Store.History
+  alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Lock
+  alias Juggernaut.Store.Runs
+  alias Juggernaut.Telemetry
+  alias Juggernaut.TestRef
+  alias Juggernaut.Verdict
+
+  @refresh_ms 60_000
+  @boot_reason "it runs while the app starts or the tests load"
+  @miss_reason "a selection miss: killed on a fresh worker by the tests of every file " <>
+                 "that covers it"
+
+  @typedoc """
+  What to run. Required: `:root`, `:config`, `:lane`, `:scope`. Optional: `:env`
+  (`System.get_env/0`), `:argv`, `:seed` (random), `:workers`, `:max_mutants`,
+  `:budget_ms`, `:fail_fast` (default: on in the inner lane only), `:strict_ignores`,
+  `:plan_opts` (`Juggernaut.Plan.resolve/3`), `:deps_path` (the project's
+  dependencies, default `deps`), `:worker_opts` (extra `Juggernaut.Pool.Worker`
+  options), `:git` (a git runner), `:on_event` (called with `{:phase, name, ms}` and
+  `{:result, result, mutant}` as they happen).
+  """
+  @type request :: %{required(atom()) => term()}
+
+  @doc "Runs mutation testing (see the module doc)."
+  @spec run(request()) :: {:ok, Run.t()} | {:error, Error.t()}
+  def run(request) do
+    request = defaults(request)
+    store = Store.root(request.root)
+    checkout = Checkout.read(request.root, request.git)
+
+    run =
+      Run.new(
+        lane: request.lane,
+        scope: request.scope,
+        env: request.env,
+        argv: request.argv,
+        seed: request.seed,
+        config_fingerprint: request.config.fingerprint,
+        commit: checkout.commit,
+        dirty?: checkout.dirty?,
+        dirty_hash: checkout.dirty_hash
+      )
+
+    locked(store, run.id, fn ->
+      meta = %{run_id: run.id, lane: run.lane, scope: run.scope.kind}
+
+      Telemetry.span_run(meta, fn ->
+        state = %{run: run, request: request, store: store, t0: now(), phases: [], mutants: []}
+        result = pipeline(state)
+        {result, stop_meta(result)}
+      end)
+    end)
+  end
+
+  defp stop_meta({:ok, %Run{summary: summary}}),
+    do: %{verdict: summary.verdict, exit_code: summary.exit_code, counts: summary.counts}
+
+  defp stop_meta({:error, error}),
+    do: %{verdict: :error, exit_code: ExitCode.of(error), counts: %{}}
+
+  defp defaults(request) do
+    Map.merge(
+      %{
+        env: System.get_env(),
+        argv: [],
+        seed: :rand.uniform(999_999),
+        workers: nil,
+        max_mutants: nil,
+        budget_ms: nil,
+        fail_fast: request.lane == :inner,
+        strict_ignores: false,
+        plan_opts: [],
+        deps_path: Path.join(request.root, "deps"),
+        worker_opts: [],
+        git: &Checkout.quiet/2,
+        on_event: fn _event -> :ok end,
+        record?: true,
+        reconfirm?: true,
+        inventory_filter: &{:ok, &1}
+      },
+      Map.reject(request, fn {_key, value} -> is_nil(value) end)
+    )
+  end
+
+  defp locked(store, run_id, fun) do
+    with {:ok, _layout} <- Layout.ensure(store),
+         {:ok, lock} <- Lock.acquire(store, run_id) do
+      refresher = spawn_link(fn -> refresh(lock) end)
+
+      try do
+        fun.()
+      after
+        Process.unlink(refresher)
+        Process.exit(refresher, :kill)
+        Lock.release(lock)
+      end
+    end
+  end
+
+  defp refresh(lock) do
+    Process.sleep(@refresh_ms)
+    Lock.refresh(lock)
+    refresh(lock)
+  end
+
+  defp pipeline(state) do
+    with {:ok, state} <- plan(state),
+         {:ok, outcome, state} <- test_mutants(state.mutants, state) do
+      finish(outcome, state)
+    end
+  end
+
+  defp plan(state) do
+    %{config: config, scope: scope, lane: lane} = request = state.request
+
+    with {{:ok, plan}, state} <-
+           phase(state, :plan, fn -> Plan.resolve(config, scope, request.plan_opts) end),
+         {{:ok, inventory}, state} <-
+           phase(state, :mutate, fn -> inventory(plan, config, lane, request) end) do
+      {:ok, %{state | run: %{state.run | scope: plan.scope}, mutants: inventory.mutants}}
+    else
+      {{:error, error}, _state} -> {:error, error}
+    end
+  end
+
+  defp inventory(plan, config, lane, request) do
+    with {:ok, inventory} <- Plan.inventory(plan, config, lane),
+         :ok <- check_ignores(inventory, request.strict_ignores || config.strict_ignores) do
+      request.inventory_filter.(inventory)
+    end
+  end
+
+  @doc """
+  `:ok`, or the usage error listing ignore-comment errors and, when `strict?`, the
+  ignore warnings (a route that matched no call stays a warning).
+  """
+  @spec check_ignores(Plan.inventory(), boolean()) :: :ok | {:error, Error.t()}
+  def check_ignores(%{errors: errors, warnings: warnings}, strict?) do
+    ignore_warnings =
+      if strict?, do: Enum.reject(warnings, &(&1.code == :unused_route)), else: []
+
+    case errors ++ ignore_warnings do
+      [] -> :ok
+      issues -> {:error, ignore_error(issues)}
+    end
+  end
+
+  defp ignore_error(issues) do
+    lines = Enum.map_join(issues, "\n", &"  #{&1.file}:#{&1.line}: #{&1.message}")
+
+    details = %{
+      issues: Enum.map(issues, &Map.update!(&1, :code, fn code -> Atom.to_string(code) end))
+    }
+
+    Error.usage("invalid ignore comments:\n" <> lines, details)
+  end
+
+  # Everything between the inventory and the boot lane.
+  defp test_mutants(mutants, state) do
+    {ignored, live} = Enum.split_with(mutants, & &1.ignore)
+    state = put_results(state, Enum.map(ignored, &ignored_result/1), true)
+
+    with {:ok, build, state} <- compile(live, state),
+         {:ok, outcome, state} <- pooled(build, state) do
+      {:ok, outcome, %{state | mutants: merge_switches(mutants, build.mutants)}}
+    end
+  end
+
+  defp put_results(state, results, notify?) do
+    if notify? do
+      by_id = Map.new(state.mutants, &{&1.id, &1})
+      Enum.each(results, &notify_result(state, &1, Map.get(by_id, &1.mutant_id)))
+    end
+
+    results = Map.new(results, &{&1.mutant_id, &1})
+    %{state | run: %{state.run | results: Map.merge(state.run.results, results)}}
+  end
+
+  defp notify_result(state, result, mutant) do
+    state.request.on_event.({:result, result, mutant})
+
+    Telemetry.mutant_stop(state.run.id, %{
+      mutant_id: result.mutant_id,
+      operator: mutant && mutant.operator,
+      status: result.status,
+      kill_kind: result.kill_kind,
+      selection: result.selection,
+      worker: result.worker,
+      reused?: result.reused_from != nil,
+      duration_ms: result.duration_ms,
+      tests: length(result.tests)
+    })
+  end
+
+  defp ignored_result(mutant),
+    do: %Result{mutant_id: mutant.id, status: :ignored, reason: mutant.ignore.reason}
+
+  defp merge_switches(mutants, switched) do
+    switches = Map.new(switched, &{&1.id, &1.switch})
+    Enum.map(mutants, &%{&1 | switch: Map.get(switches, &1.id)})
+  end
+
+  defp compile([], state), do: {:ok, %{mutants: [], sites: %{}}, state}
+
+  defp compile(live, state) do
+    request = state.request
+
+    {result, state} =
+      phase(state, :compile, fn ->
+        Schemata.build(request.root, inputs(request.root, live),
+          sandbox: Sandbox.dir(request.root),
+          deps_path: request.deps_path,
+          paths: request.config.paths
+        )
+      end)
+
+    with {:ok, build} <- result do
+      errors =
+        for %{mutant: mutant, reason: reason} <- build.excluded,
+            do: %Result{mutant_id: mutant.id, status: :compile_error, reason: reason}
+
+      {:ok, build, put_results(state, errors, true)}
+    end
+  end
+
+  defp inputs(root, mutants) do
+    mutants
+    |> Enum.group_by(& &1.file)
+    |> Enum.sort()
+    |> Enum.map(fn {file, file_mutants} ->
+      %{file: file, source: File.read!(Path.join(root, file)), mutants: file_mutants}
+    end)
+  end
+
+  defp pooled(%{mutants: []}, state), do: {:ok, %{plan: nil, main: nil, recycles: []}, state}
+
+  defp pooled(build, state) do
+    with {:ok, pool_opts} <- pool_opts(state.request) do
+      {:ok, pool} = Pool.start_link(pool_opts)
+
+      try do
+        with_pool(pool, build, state)
+      after
+        Process.unlink(pool)
+        Supervisor.stop(pool, :shutdown)
+      end
+    end
+  end
+
+  defp pool_opts(request) do
+    with {:ok, opts} <- Pool.options(request.config, System.schedulers_online()) do
+      size = min(request.workers || opts[:size], opts[:size])
+
+      {:ok,
+       Keyword.merge(opts, [size: size, controller_env: request.env] ++ worker_opts(request))}
+    end
+  end
+
+  defp worker_opts(request) do
+    [sandbox: Sandbox.dir(request.root), boot: %{setup: request.config.worker_setup}] ++
+      request.worker_opts
+  end
+
+  defp with_pool(pool, build, state) do
+    {booted, state} = phase(state, :pool_boot, fn -> Pool.await(pool) end)
+
+    with {:ok, infos} <- booted,
+         workers = Pool.workers(pool),
+         {:ok, plan, state} <- probe(build, workers, infos, state) do
+      state = %{state | run: %{state.run | workers: length(workers)}}
+      {state, main} = phase_with_state(state, :mutants, &run_jobs(plan, workers, &1))
+      recycles = Enum.flat_map(workers, fn {_index, pid} -> Worker.stats(pid).recycles end)
+      {:ok, %{plan: plan, main: main, recycles: recycles}, state}
+    end
+  end
+
+  # Coverage, then the baseline over every test the jobs will run.
+  defp probe(build, workers, infos, state) do
+    info = infos |> Enum.min_by(&elem(&1, 0)) |> elem(1)
+    index_file = Layout.coverage_index_file(state.store)
+
+    {result, state} =
+      phase(state, :probe, fn ->
+        with {:ok, coverage} <- coverage(build, workers, info, index_file, state.request),
+             :ok <- Index.write(index_file, coverage.index) do
+          baseline(build, coverage, workers, info, state)
+        end
+      end)
+
+    with {:ok, plan} <- result do
+      {:ok, plan, put_results(state, no_coverage_results(plan), true)}
+    end
+  end
+
+  defp coverage(build, workers, info, index_file, request) do
+    tests = info.tests |> Map.values() |> Enum.map(& &1.file) |> Enum.uniq()
+    sources = build.mutants |> Enum.map(& &1.file) |> Enum.uniq()
+
+    Coverage.run(build.mutants,
+      workers: workers,
+      info: info,
+      sites: build.sites,
+      current: Index.current(request.root, test_paths(request.config), tests, sources),
+      index: Index.read(index_file),
+      seed: request.seed
+    )
+  end
+
+  defp baseline(build, coverage, workers, info, state) do
+    request = state.request
+    runnable = info.tests |> Coverage.inventory() |> Map.values() |> Enum.concat() |> Enum.sort()
+
+    opts = [
+      selections: coverage.selections,
+      tests: runnable,
+      durations: %{},
+      killers: killers(state.store),
+      timeout: request.config.timeout
+    ]
+
+    needed = needed_tests(Schedule.plan(build.mutants, opts), runnable)
+
+    with {:ok, measured} <- run_baseline(workers, needed, request.seed) do
+      opts = Keyword.put(opts, :durations, measured.durations)
+
+      {:ok,
+       build.mutants
+       |> Schedule.plan(opts)
+       |> Map.merge(%{
+         runnable: runnable,
+         inventory: info.tests,
+         durations: measured.durations,
+         coverage: coverage,
+         schedule_opts: opts
+       })}
+    end
+  end
+
+  defp needed_tests(%{boot: [_ | _]}, runnable), do: runnable
+
+  defp needed_tests(%{jobs: jobs}, _runnable),
+    do: jobs |> Enum.flat_map(& &1.tests) |> Enum.uniq()
+
+  defp run_baseline(_workers, [], _seed), do: {:ok, %{durations: %{}}}
+  defp run_baseline(workers, tests, seed), do: Baseline.run(workers, tests, seed: seed)
+
+  defp no_coverage_results(plan) do
+    for {mutant, reason} <- plan.no_coverage,
+        do: %Result{mutant_id: mutant.id, status: :no_coverage, selection: :none, reason: reason}
+  end
+
+  @doc """
+  The previous killer of each mutant key, from the latest recorded run under `store`
+  (`%{}` when there is none).
+  """
+  @spec killers(Path.t()) :: %{String.t() => {module(), atom()}}
+  def killers(store) do
+    case Runs.load(store, {:latest, 0}) do
+      {:ok, run} ->
+        keys = Map.new(run.mutants, &{&1.id, &1.key})
+
+        for {id, %Result{status: :killed, killed_by: %TestRef{module: m, name: n}}} <-
+              run.results,
+            Map.has_key?(keys, id),
+            into: %{},
+            do: {keys[id], {m, n}}
+
+      {:error, _none} ->
+        %{}
+    end
+  end
+
+  @doc "The test paths of a config: `:project` is `test`, as in a Mix project."
+  @spec test_paths(Config.t()) :: [String.t()]
+  def test_paths(%Config{test_paths: :project}), do: ["test"]
+  def test_paths(%Config{test_paths: paths}), do: paths
+
+  # The main jobs, then the reconfirmation of core survivors (gate and release lanes).
+  defp run_jobs(plan, workers, state) do
+    control? = state.request.lane != :inner
+    main = Runner.run(plan.jobs, workers, runner_opts(state, plan, control?))
+    state = put_results(state, Map.values(main.results), false)
+
+    state =
+      if control? and state.request.reconfirm? and main.stopped == nil,
+        do: reconfirm(plan, workers, main.results, state),
+        else: state
+
+    {state, main}
+  end
+
+  defp runner_opts(state, plan, control?) do
+    request = state.request
+
+    [
+      inventory: plan.inventory,
+      seed: request.seed,
+      control?: control?,
+      max_mutants: request.max_mutants,
+      budget_ms: remaining_budget(state),
+      fail_fast: fail_fast(state),
+      on_result: fn {result, job} -> notify_result(state, result, job.mutant) end
+    ]
+  end
+
+  defp fail_fast(%{request: %{fail_fast: true}} = state),
+    do: {state.mutants, state.run.results, state.request.config}
+
+  defp fail_fast(_state), do: nil
+
+  defp remaining_budget(%{request: %{budget_ms: nil}}), do: nil
+  defp remaining_budget(state), do: max(state.request.budget_ms - (now() - state.t0), 0)
+
+  defp reconfirm(plan, workers, results, state) do
+    jobs =
+      for job <- plan.jobs,
+          job.mutant.core?,
+          %Result{status: :survived} <- [results[job.mutant.id]],
+          tests <- [covering_tests(job.mutant.file, plan)],
+          tests != [] do
+        job.mutant
+        |> Schedule.job(%{selection: :reconfirm, tests: tests, reason: nil}, plan.schedule_opts)
+        |> Map.put(:fresh?, true)
+      end
+
+    opts =
+      state
+      |> runner_opts(plan, true)
+      |> Keyword.merge(max_mutants: nil, fail_fast: nil, on_result: fn _ -> :ok end)
+
+    %{results: again} = Runner.run(jobs, workers, opts)
+
+    killed =
+      for {_id, %Result{status: :killed} = result} <- again,
+          do: %{result | reason: @miss_reason}
+
+    put_results(state, killed, true)
+  end
+
+  defp covering_tests(file, plan) do
+    by_file = Coverage.inventory(plan.inventory)
+
+    plan.coverage.index.files
+    |> Enum.filter(fn {_test_file, record} -> file in record.hit_sources end)
+    |> Enum.flat_map(fn {test_file, _record} -> Map.get(by_file, test_file, []) end)
+    |> Enum.sort()
+  end
+
+  # The verdict is the `:report` phase; the run files are written once it is recorded.
+  defp finish(outcome, state) do
+    state = boot_lane(outcome, state)
+    {summary, state} = phase(state, :report, fn -> summarize(state) end)
+    run = finished_run(state, outcome, summary)
+    with :ok <- record(state, run), do: {:ok, run}
+  end
+
+  defp boot_lane(%{plan: %{boot: [_ | _]} = plan, main: main}, state) do
+    {state, _boot} = phase_with_state(state, :boot_lane, &run_boot_lane(plan, main, &1))
+    state
+  end
+
+  defp boot_lane(_outcome, state), do: state
+
+  # Dispatch that stopped in the main jobs stops the boot lane too.
+  defp run_boot_lane(plan, %{stopped: stopped}, state) when is_binary(stopped) do
+    pending =
+      for mutant <- plan.boot,
+          do: %Result{
+            mutant_id: mutant.id,
+            status: :pending,
+            selection: :boot,
+            reason: "not run: #{stopped}"
+          }
+
+    {put_results(state, pending, false), nil}
+  end
+
+  defp run_boot_lane(plan, main, state) do
+    opts =
+      state
+      |> runner_opts(plan, false)
+      |> Keyword.put(:max_mutants, boot_allowance(state.request.max_mutants, main))
+
+    boot = Runner.run(boot_jobs(plan, state.request), [{:boot, :boot}], opts)
+    {put_results(state, Map.values(boot.results), false), boot}
+  end
+
+  defp boot_jobs(plan, request) do
+    {timeout_ms, deadline_ms} =
+      Schedule.timeouts(plan.runnable, plan.durations, request.config.timeout)
+
+    lane = [
+      tests: plan.runnable,
+      worker: boot_worker_opts(request),
+      seed: request.seed,
+      timeout_ms: timeout_ms,
+      deadline_ms: deadline_ms
+    ]
+
+    for mutant <- plan.boot do
+      %{
+        mutant: mutant,
+        selection: :boot,
+        reason: @boot_reason,
+        tests: plan.runnable,
+        strike: nil,
+        cost_ms: 0,
+        timeout_ms: timeout_ms,
+        deadline_ms: deadline_ms,
+        boot: lane
+      }
+    end
+  end
+
+  defp boot_allowance(nil, _main), do: nil
+
+  defp boot_allowance(max, main),
+    do: max - Enum.count(main.results, fn {_id, result} -> result.status != :pending end)
+
+  defp boot_worker_opts(request) do
+    [
+      sandbox: Sandbox.dir(request.root),
+      boot: %{setup: request.config.worker_setup},
+      env: Env.render(request.config.env, :boot, request.env),
+      schedulers: request.config.worker_schedulers
+    ] ++ request.worker_opts
+  end
+
+  defp summarize(state) do
+    Verdict.summarize(state.mutants, state.run.results, state.request.config,
+      lane: state.run.lane,
+      wall_ms: now() - state.t0
+    )
+  end
+
+  defp finished_run(state, outcome, summary) do
+    %{
+      state.run
+      | mutants: state.mutants,
+        summary: summary,
+        finished_at: DateTime.truncate(DateTime.utc_now(), :millisecond),
+        phases: Enum.reverse(state.phases),
+        recycles: Enum.map(outcome.recycles, &Map.take(&1, [:worker, :reason]))
+    }
+  end
+
+  defp record(%{request: %{record?: false}}, _run), do: :ok
+
+  defp record(state, run) do
+    with :ok <- Runs.write(state.store, run), do: History.append(state.store, run)
+  end
+
+  # A phase: `fun`'s result and the state with the phase recorded.
+  defp phase(state, name, fun) do
+    started_ms = now() - state.t0
+    {result, ms} = Telemetry.span_phase(state.run.id, name, fun)
+    state.request.on_event.({:phase, name, ms})
+    phase = %Phase{name: name, started_ms: started_ms, duration_ms: ms}
+    {result, %{state | phases: [phase | state.phases]}}
+  end
+
+  # A phase whose function takes and returns the state: `{state, value}`.
+  defp phase_with_state(state, name, fun) do
+    {{inner, value}, outer} = phase(state, name, fn -> fun.(state) end)
+    {%{inner | phases: outer.phases}, value}
+  end
+
+  defp now, do: System.monotonic_time(:millisecond)
+
+  @doc """
+  Runs the mutants named by `ids` (short ids, hash parts or unique prefixes) of the
+  latest recorded run again, now. Required: `:root`, `:config`, `:ids`; optional as
+  `run/1`. Returns the named mutants as they are now, in the order named, and their
+  results.
+  """
+  @spec check(request()) ::
+          {:ok, %{mutants: [Juggernaut.Mutant.t()], results: %{String.t() => Result.t()}}}
+          | {:error, Error.t()}
+  def check(request) do
+    store = Store.root(request.root)
+
+    with {:ok, previous} <- latest_run(store),
+         {:ok, named} <- find_all(previous.mutants, request.ids) do
+      files = named |> Enum.map(& &1.file) |> Enum.uniq() |> Enum.sort()
+      keys = MapSet.new(named, & &1.key)
+
+      request =
+        Map.merge(request, %{
+          lane: :gate,
+          scope: %{kind: :files, ref: nil, files: files},
+          fail_fast: false,
+          record?: false,
+          reconfirm?: false,
+          workers: min(request[:workers] || length(named), length(named)),
+          inventory_filter: &keep_named(&1, keys, named)
+        })
+
+      with {:ok, run} <- run(request) do
+        by_key = Map.new(run.mutants, &{&1.key, &1})
+        {:ok, %{mutants: Enum.map(named, &by_key[&1.key]), results: run.results}}
+      end
+    end
+  end
+
+  defp latest_run(store) do
+    case Runs.load(store, {:latest, 0}) do
+      {:ok, run} ->
+        {:ok, run}
+
+      {:error, _error} ->
+        {:error,
+         Error.usage("there is no recorded run to check mutants of; run mix juggernaut first")}
+    end
+  end
+
+  defp find_all(mutants, ids) do
+    Enum.reduce_while(ids, {:ok, []}, fn id, {:ok, acc} ->
+      case MutantId.find(mutants, id) do
+        {:ok, mutant} -> {:cont, {:ok, acc ++ [mutant]}}
+        {:error, reason} -> {:halt, {:error, id_error(id, reason)}}
+      end
+    end)
+  end
+
+  defp id_error(id, :unknown), do: Error.usage("unknown mutant id #{inspect(id)}", %{id: id})
+
+  defp id_error(id, {:ambiguous, candidates}) do
+    Error.usage(
+      "ambiguous mutant id #{inspect(id)}: #{Enum.join(candidates, ", ")}",
+      %{id: id, candidates: candidates}
+    )
+  end
+
+  defp keep_named(inventory, keys, named) do
+    found = Enum.filter(inventory.mutants, &MapSet.member?(keys, &1.key))
+    found_keys = MapSet.new(found, & &1.key)
+
+    case Enum.reject(named, &MapSet.member?(found_keys, &1.key)) do
+      [] ->
+        {:ok, %{inventory | mutants: found}}
+
+      gone ->
+        {:error,
+         Error.usage(
+           "#{Enum.map_join(gone, ", ", & &1.id)} no longer exist (their code changed); " <>
+             "run mix juggernaut again"
+         )}
+    end
+  end
+end

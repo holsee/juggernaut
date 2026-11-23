@@ -3,14 +3,16 @@ defmodule Mix.Tasks.JuggernautTasksTest do
   use ExUnit.Case, async: false
 
   alias Juggernaut.CLI
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Runs
   alias Mix.Tasks.Juggernaut.Explain
   alias Mix.Tasks.Juggernaut.Profile
 
   @moduletag :tmp_dir
 
   @tasks [
-    {Mix.Tasks.Juggernaut, [], "E6"},
-    {Mix.Tasks.Juggernaut.Check, ["4be1c09"], "E6"},
+    {Mix.Tasks.Juggernaut, [], nil},
+    {Mix.Tasks.Juggernaut.Check, ["4be1c09"], nil},
     {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], "V2"},
     {Mix.Tasks.Juggernaut.Survivors, [], "V2"},
     {Mix.Tasks.Juggernaut.History, [], "V2"},
@@ -25,7 +27,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     Mix.shell(Mix.Shell.Process)
     on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
     File.mkdir_p!(Path.join(dir, "lib"))
-    %{ctx: %{env: %{}, root: dir}}
+    %{ctx: %{env: %{}, root: dir, progress: fn _line -> :ok end}}
   end
 
   defp errors do
@@ -69,7 +71,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     end
 
     test "valid arguments reach the task, which says which slice it waits for", %{ctx: ctx} do
-      for {task, args, slice} <- @tasks do
+      for {task, args, slice} <- @tasks, slice do
         assert CLI.run(task, args, ctx) == 2
 
         assert errors() == [
@@ -132,6 +134,28 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert errors() == ["error: --since and --full cannot be combined"]
       assert CLI.run(Mix.Tasks.Juggernaut, ~w(lib/a.ex --full), ctx) == 2
       assert errors() == ["error: files cannot be combined with --full"]
+    end
+
+    test "a run with nothing to mutate passes and is recorded", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --format agent), ctx) == 0
+      assert [json] = infos()
+      summary = Jason.decode!(json)["summary"]
+      assert summary["verdict"] == "pass" and summary["counts"]["mutants"] == 0
+      assert [_run] = Runs.list(Store.root(ctx.root))
+    end
+
+    test "check needs a recorded run to find its ids in", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut.Check, ["4be1c09"], ctx) == 2
+
+      assert errors() == [
+               "error: there is no recorded run to check mutants of; run mix juggernaut first"
+             ]
+    end
+
+    test "check offers no json document yet", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut.Check, ~w(4be1c09 --format json), ctx) == 2
+      assert [json] = infos()
+      assert Jason.decode!(json)["error"]["message"] =~ "not yet available"
     end
 
     test "--watch waits for its own slice", %{ctx: ctx} do

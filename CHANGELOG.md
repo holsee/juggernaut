@@ -9,6 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mix juggernaut` runs mutation testing end to end: it plans and mutates the scope,
+  compiles every mutant once in the sandbox, boots the warm pool, probes coverage (only
+  what changed since the last probe), runs a baseline of exactly the tests the mutants
+  need, then runs each mutant's tests with it switched on, and records the run and a
+  history line under `_build/juggernaut/`. It prints each phase's clock and each
+  survivor as they happen, then a summary (or, with `--format agent`, one JSON
+  document with the summary, the paged survivors with their diffs and the tests that
+  ran, and a `verify` command for each), and exits 0 when the gate passes, 1 when it
+  fails or is incomplete, 2 on a usage or configuration error, 3 on an infrastructure
+  error.
+- Every killed mutant says how it died: `assertion`, `exception` (also a throw, an
+  exit or a failing `setup_all`), `timeout` (a test past its timeout, or a job past its
+  deadline), `crash` (a linked process's exit, or the worker dying, as with
+  `System.halt/1`) or `boot` (the app does not start with the mutant on).
+- The gate: core files held to `thresholds.core` (100 by default), every other file (or
+  the run, with `per: :run`) to `thresholds.changed`, `no_coverage: :fail` and
+  `timeouts: :survived` honoured; a run with mutants left unrun is `incomplete`, and a
+  harness error is exit 3 whatever else happened. Scores are shown rounded down, so a
+  score never looks better than it is. The inner lane is advisory and stops at the first
+  failure by default.
+- Faster kills: a mutant first runs alone the test that killed it last time (or, when
+  many tests cover it, the cheapest of them), and the rest only when that test does not
+  kill it; jobs go out longest first to the first idle worker; test timeouts and job
+  deadlines are calibrated from the baseline's measured durations
+  (`timeout: [multiplier:, min_ms:]`).
+- Trustworthy kills: in the gate and release lanes every kill is checked by running the
+  killing test again with the mutant off; a test that fails then gets a fresh worker,
+  whose verdict stands, and a test that fails there too is reported as a harness error
+  rather than a kill. A surviving core mutant is run again on a fresh worker with every
+  test of the files that cover it. A harness error is retried twice on a fresh worker.
+- `--fail-fast` (stop once the gate cannot pass), `--max-mutants N` and `--budget
+  DURATION` stop dispatching early and leave the rest `pending`, with the reason.
+- `mix juggernaut.check ID...` runs named mutants of the latest run again (usually after
+  adding a test) and exits 0 when each is killed, 1 when one survives: the verdict
+  after a fix, without a full run. `--format agent` gives the same mutant objects as a
+  run.
+- `Juggernaut.run/1` and `Juggernaut.check/2`: the same runs as functions.
+
 - Coverage that knows which test ran each mutant's code (`Juggernaut.Coverage`): every
   test file runs once on the warm pool with recording on, and each hit is owed to the
   test whose process made it, to a test whose GenServer call it served, or to the test
@@ -23,8 +61,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   source, or everything after a change to test helpers, test support, `config/` or
   `mix.lock`, are probed again. It also remembers which mutants it was probed for, so a
   run with mutants it has not seen (another operator set, a Juggernaut upgrade) probes
-  again instead of reporting them as having no coverage. Runs do not use it yet: the
-  runner will.
+  again instead of reporting them as having no coverage. Every run uses it.
 - The boot lane (`Juggernaut.Runner.BootLane`): a mutant in code that runs at boot is
   tested on a fresh worker with the mutant on before the app starts; an app that then
   fails to start is a kill of kind `boot`, a worker that dies or hangs while starting
@@ -56,7 +93,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connections all workers may hold together, validated (a budget below one worker is a
   configuration error, exit 2). `Juggernaut.Pool.options/2` turns the configuration
   into the pool's options, sized to fit the budget, with each worker's `env` templates
-  and schedulers. Runs do not start the pool yet; they will start it from these options.
+  and schedulers. Every run starts its pool from these options.
 - The sandbox is compiled by Mix in a subprocess, with type inference and verification
   off, and a mutant whose code does not compile is isolated: it first gets its own copy
   of its function, then, if it still fails, it is reported as a compile error naming
@@ -154,9 +191,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   strict argument checking and shared exit codes: 0 pass, 1 gate failed, 2 usage or
   configuration error, 3 infrastructure error. Errors are printed to stderr, or as one
   JSON document on stdout with `--format agent|json`; `JUGGERNAUT_FORMAT` sets the
-  default format of every task that offers it. In this release the tasks check their
-  arguments (and `mix juggernaut` its configuration and environment) and then report that
-  they are not yet available, except `mix juggernaut --dry-run`.
+  default format of every task that offers it. A task whose slice has not landed checks
+  its arguments and then reports that it is not yet available.
 - `mix juggernaut.install` (run by `mix igniter.install juggernaut`): adds Juggernaut as a
   dev and test dependency, creates `.juggernaut.exs` (keeping an existing one and showing
   the recommended contents instead; Ecto projects get the Ecto compile-time macros as
