@@ -49,7 +49,11 @@ defmodule Juggernaut.Plan.Glob do
   end
 
   # Every member as a code point escape, so no character means anything in the class.
-  defp class([from, "-", to | rest]), do: [escape(from), "-", escape(to) | class(rest)]
+  # A range runs low to high; a reversed one (`[z-a]`) is three listed characters, as
+  # `:filelib` reads it.
+  defp class([from, "-", to | rest]) when from <= to,
+    do: [escape(from), "-", escape(to) | class(rest)]
+
   defp class([char | rest]), do: [escape(char) | class(rest)]
   defp class([]), do: []
 

@@ -30,10 +30,11 @@ defmodule Juggernaut.Plan.GlobTest do
 
   @tag :tmp_dir
   test "[...] classes match as Path.wildcard/1 matches them", %{tmp_dir: dir} do
-    names = ~w(a b c , - x ab) |> Enum.map(&"#{&1}.ex")
+    names = ~w(a b c , - x z ab) |> Enum.map(&"#{&1}.ex")
     for name <- names, do: File.write!(Path.join(dir, name), "")
 
-    for glob <- ~w([ab].ex [a,b].ex [a-c].ex [,].ex [a-].ex [-x].ex [!a].ex [ab.ex) do
+    for glob <-
+          ~w([ab].ex [a,b].ex [a-c].ex [a-a].ex [z-a].ex [c-a-x].ex [,].ex [a-].ex [-x].ex [!a].ex [ab.ex) do
       expected = dir |> Path.join(glob) |> Path.wildcard() |> Enum.map(&Path.basename/1)
       matched = Enum.filter(names, &Glob.match?(glob, &1))
       assert Enum.sort(matched) == Enum.sort(expected), glob
