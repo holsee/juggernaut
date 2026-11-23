@@ -153,6 +153,12 @@ defmodule Juggernaut.ConfigTest do
       assert message =~ "literal"
     end
 
+    test "an empty operators list is refused rather than scoring nothing", %{tmp_dir: dir} do
+      message = error_message(dir, "[operators: []]")
+      assert message =~ "invalid value for :operators option"
+      assert message =~ "an empty list selects no operators"
+    end
+
     test "operators accept families, categories, :default and :all", %{tmp_dir: dir} do
       assert {:ok, %{operators: [:relational, :literal]}} =
                load(project(dir, "[operators: [:relational, :literal]]"))

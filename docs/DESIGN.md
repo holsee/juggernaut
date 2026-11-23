@@ -260,7 +260,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
 | `worker_schedulers` | pos int | `+S` per worker. Also caps pools sized from `schedulers_online` (notbot: pool 4). |
-| `operators` | `:default`, `:all` or list | `:default` = all 47 families. A list holds family atoms or categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). Unknown name: error listing valid names. |
+| `operators` | `:default`, `:all` or list | `:default` = all 47 families. A non-empty list (an empty one is an error) holds family atoms or categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). Unknown name: error listing valid names. |
 | `ignore_prefixes` | list of strings | Comment prefixes recognised (§8.3). |
 | `strict_ignores` | boolean | Ignore warnings are exit 2. |
 | `raw_calls` | list | `{Mod, :fun}`, `{Mod, :fun, arity}`, `{Mod, :fun, arity, [pos]}`: arguments never mutated (Mutare `:raw`). `Mod` may be `:*`. |

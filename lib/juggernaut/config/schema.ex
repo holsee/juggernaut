@@ -62,7 +62,7 @@ defmodule Juggernaut.Config.Schema do
             operators: [
               type: {:custom, __MODULE__, :operators, []},
               default: :default,
-              doc: "`:default`, `:all`, or a list of operator families and categories."
+              doc: "`:default`, `:all`, or a non-empty list of operator families and categories."
             ],
             ignore_prefixes: [
               type: {:custom, __MODULE__, :non_empty_strings, []},
@@ -163,6 +163,12 @@ defmodule Juggernaut.Config.Schema do
 
   @doc false
   def operators(setting) when setting in [:default, :all], do: {:ok, setting}
+
+  def operators([]),
+    do:
+      {:error,
+       "an empty list selects no operators, so nothing would be scored; " <>
+         "use :default, :all or name at least one family or category"}
 
   def operators(names) when is_list(names) do
     known = Catalog.families() ++ Catalog.categories()
