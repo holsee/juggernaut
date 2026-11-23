@@ -143,20 +143,34 @@ defmodule Juggernaut.Peer.Runner do
     )
 
     modules = ids |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
-    probe? = job.switch == Switch.probe()
-    if probe?, do: Recorder.start_job(self(), apps)
-    Switch.set(job.switch)
-
-    try do
-      ExUnit.run(modules)
-    after
-      Switch.set(0)
-    end
-
-    hits = if probe?, do: Recorder.finish_job(), else: []
-
+    {_summary, hits} = switched(job.switch, apps, fn -> ExUnit.run(modules) end)
     {outcomes, stopped?} = collect(ref, [], false)
     {outcomes, stopped?, hits}
+  end
+
+  @doc """
+  Runs `fun` with `switch` on and returns `{fun's result, hits}`. A probe switch runs it
+  between `Juggernaut.Peer.Recorder.start_job/2` (the calling process as the job's
+  root, `apps`' GenServers watched) and `finish_job/0`, whose hits are returned; any
+  other switch gives `[]`. The switch is set back to 0, and a probe's debug functions
+  removed, even when `fun` raises, throws or exits.
+  """
+  @spec switched(integer(), [atom()], (-> result)) :: {result, [{pos_integer(), term()}]}
+        when result: term()
+  def switched(switch, apps, fun) do
+    probe? = switch == Switch.probe()
+    if probe?, do: Recorder.start_job(self(), apps)
+    Switch.set(switch)
+
+    try do
+      result = fun.()
+      Switch.set(0)
+      {result, if(probe?, do: Recorder.finish_job(), else: [])}
+    after
+      # Already done when `fun` returned (finishing again finds nothing); not when it raised.
+      Switch.set(0)
+      if probe?, do: Recorder.finish_job()
+    end
   end
 
   defp collect(ref, outcomes, stopped?) do
