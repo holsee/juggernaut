@@ -12,7 +12,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     {Mix.Tasks.Juggernaut, [], "E6"},
     {Mix.Tasks.Juggernaut.Check, ["4be1c09"], "E6"},
     {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], nil},
-    {Mix.Tasks.Juggernaut.Survivors, [], "V2"},
+    {Mix.Tasks.Juggernaut.Survivors, [], nil},
     {Mix.Tasks.Juggernaut.History, [], "V2"},
     {Mix.Tasks.Juggernaut.Profile, [], "V2"},
     {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], "V2"},

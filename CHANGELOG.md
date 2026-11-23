@@ -88,3 +88,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   be the full id, its hash or a unique hash prefix of 4 or more digits; an ambiguous
   prefix lists the candidates (exit 2). `--format agent` gives the agent mutant object
   with these details added.
+- `mix juggernaut.survivors`: the survivors of a recorded run grouped by file, module or
+  operator (`--group-by`), core groups first, each group with its total; `--core-only`;
+  one page at a time with the number left and the command for the next page, keeping the
+  grouping. Formats: human, agent, markdown and GitHub annotations.

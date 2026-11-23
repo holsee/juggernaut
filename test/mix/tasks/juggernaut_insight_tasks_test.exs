@@ -79,4 +79,29 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
       assert error() == "error: unknown mutant beef in run 20261124T090000Z-0b0b"
     end
   end
+
+  describe "survivors" do
+    test "groups and pages the latest run's survivors", %{ctx: ctx} do
+      assert CLI.run(Tasks.Survivors, ~w(--group-by operator --per-page 1), ctx) == 0
+      text = output()
+
+      assert text =~
+               "Survivors of run 20261124T090000Z-0b0b: 2 survived, 1 not covered, by operator"
+
+      assert text =~ "relational  core  (1 survivor)"
+
+      assert text =~
+               "2 more, see --page 2 (mix juggernaut.survivors --run 20261124T090000Z-0b0b --page 2 --per-page 1 --group-by operator)"
+    end
+
+    test "core only, in the agent format; an invalid config is exit 2", %{ctx: ctx} do
+      assert CLI.run(Tasks.Survivors, ~w(--core-only --format agent), ctx) == 0
+      doc = Jason.decode!(output())
+      assert [%{"key" => "lib/demo/grant.ex", "core" => true, "total" => 1}] = doc["groups"]
+
+      write(ctx.root, ".juggernaut.exs", "[workers: 0]")
+      assert CLI.run(Tasks.Survivors, [], ctx) == 2
+      assert error() =~ "error: .juggernaut.exs: "
+    end
+  end
 end

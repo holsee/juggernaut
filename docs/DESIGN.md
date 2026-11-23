@@ -161,6 +161,15 @@ Lists survivors (and NoCoverage) of a run. Flags: `--run RUN`,
 `--group-by module|file|operator` (default `file`), `--format human|agent|markdown|github`,
 `--page N`, `--per-page N`, `--core-only`. Exit 0 (it reports; it does not gate).
 
+V2 (`Juggernaut.View.Survivors`): groups holding a core mutant first, then by name; one
+page of the whole ordered list is shown and every group heading gives the group's total
+(and how many are on this page when it is split). The next-page command repeats
+`--group-by` and `--core-only` when they differ from the defaults. Agent document:
+`{"format":1,"kind":"survivors","run_id","group_by","core_only","counts":{survived,
+no_coverage,timeout},"groups":[{"key","core","total","survivors"}],"page"}`. `--format
+github` prints every survivor as an annotation, as `mix juggernaut --format github` does;
+grouping and paging do not apply to it (annotations are not paged).
+
 ### `mix juggernaut.history`
 
 One row per run, newest first: id, date, actor, lane, scope, commit (+dirty), mutants,

@@ -135,7 +135,9 @@ defmodule Juggernaut.View.Markdown do
     ["#### `#{file}`\n\n", Enum.map(survivors, &survivor/1)]
   end
 
-  defp survivor({mutant, result, status}) do
+  @doc "One survivor as a markdown list item with its diff fence (also used by `mix juggernaut.survivors`)."
+  @spec survivor(View.survivor()) :: iodata()
+  def survivor({mutant, result, status}) do
     {line, _column} = mutant.location.start
     core = if mutant.core?, do: " (core)", else: ""
     fence = fence(mutant.diff)

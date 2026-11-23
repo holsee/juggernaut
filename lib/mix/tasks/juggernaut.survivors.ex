@@ -4,6 +4,8 @@ defmodule Mix.Tasks.Juggernaut.Survivors do
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.CLI.Inputs
+  alias Juggernaut.View.Survivors
 
   @behaviour Juggernaut.CLI.Task
 
@@ -22,7 +24,8 @@ defmodule Mix.Tasks.Juggernaut.Survivors do
   @moduledoc """
   Lists the survivors (and NoCoverage mutants) of a run, core first. It reports; it does
   not gate. When more survivors exist than fit on the page, the output says so and names
-  the command for the next page: nothing is silently cut.
+  the command for the next page: nothing is silently cut. With `--format github` every
+  survivor is printed as an annotation (no grouping or paging).
 
       mix juggernaut.survivors [--run RUN] [--group-by module|file|operator] [--format ...]
 
@@ -43,5 +46,11 @@ defmodule Mix.Tasks.Juggernaut.Survivors do
   def cli, do: @cli
 
   @impl Juggernaut.CLI.Task
-  def execute(_opts, _args, _ctx), do: CLI.unavailable(__MODULE__, "V2")
+  def execute(opts, [], ctx) do
+    with {:ok, run} <- Inputs.load_run(ctx, opts[:run]),
+         {:ok, view_opts} <- Inputs.view_options(ctx, run, Keyword.take(opts, [:page, :per_page])) do
+      listing = [group_by: opts[:group_by], core_only: opts[:core_only] == true]
+      Inputs.print(Survivors.render(opts[:format], run, view_opts, listing))
+    end
+  end
 end
