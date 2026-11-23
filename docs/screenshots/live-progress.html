@@ -1,0 +1,35 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Juggernaut live progress</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1e1f22; font-family: system-ui, sans-serif; }
+  figure { margin: 0 0 24px; }
+  figcaption { color: #9aa0a6; font-size: 13px; margin-bottom: 6px; }
+  pre { margin: 0; padding: 16px 18px; background: #0d0e10; color: #d7dae0; border-radius: 8px;
+        font: 13px/1.45 "DejaVu Sans Mono", "Liberation Mono", monospace; white-space: pre; }
+  .b { font-weight: bold; } .f { opacity: 0.6; }
+  .red { color: #ff6b6b; } .green { color: #69db7c; } .yellow { color: #ffd43b; }
+  .magenta { color: #da77f2; } .cyan { color: #66d9e8; }
+</style></head><body>
+<figure><figcaption>$ mix juggernaut   (during the run: a survivor printed as found, the progress line below)</figcaption><pre>$ mix juggernaut
+juggernaut: run 20261123T150102Z-7f3a · gate lane · changed vs main (2 files) · 4 workers
+plan: 6 mutants in 2 files, 1 ignored, 1 reused
+<span class="red"><span class="b">SURVIVED</span></span>  <span class="b">Client.backoff/1:integer:0a91c3e</span>
+  lib/demo/client.ex:106:5 in Demo.Client.backoff/1 (integer:pred)
+    <span class="cyan">@@ -106 +106 @@</span>
+    <span class="red">-10</span>
+    <span class="green">+9</span>
+  tests ran: 1, all passed
+    test/demo/client_test.exs:88  test case at line 88  14 ms
+  nearest miss: test/demo/client_test.exs:88 (ran the mutated code 3 times)
+  verify: mix juggernaut.check 0a91c3e
+
+<span class="yellow"><span class="b">NO COVERAGE</span></span>  <span class="b">Client.retry/2:return_value:5c2d7e1</span>
+  lib/demo/client.ex:120:5 in Demo.Client.retry/2 (return_value:empty)
+    <span class="cyan">@@ -120 +120 @@</span>
+    <span class="red">-{:ok, value}</span>
+    <span class="green">+nil</span>
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check 5c2d7e1
+
+<span class="f">mutants · 4/6 mutants · 2 killed · 2 survived · 4 workers · 28.0 s</span></pre></figure>
+</body></html>

@@ -1,0 +1,109 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Juggernaut terminal views</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1e1f22; font-family: system-ui, sans-serif; }
+  figure { margin: 0 0 24px; }
+  figcaption { color: #9aa0a6; font-size: 13px; margin-bottom: 6px; }
+  pre { margin: 0; padding: 16px 18px; background: #0d0e10; color: #d7dae0; border-radius: 8px;
+        font: 13px/1.45 "DejaVu Sans Mono", "Liberation Mono", monospace; white-space: pre; }
+  .b { font-weight: bold; } .f { opacity: 0.6; }
+  .red { color: #ff6b6b; } .green { color: #69db7c; } .yellow { color: #ffd43b; }
+  .magenta { color: #da77f2; } .cyan { color: #66d9e8; }
+</style></head><body>
+<figure><figcaption>$ mix juggernaut   (on a terminal, at the end of the run)</figcaption><pre>$ mix juggernaut
+juggernaut: run 20261123T150102Z-7f3a · gate lane · changed vs main (2 files) · 4 workers
+plan: 6 mutants in 2 files, 1 ignored, 1 reused
+<span class="red"><span class="b">SURVIVED</span></span>  <span class="b">Client.backoff/1:integer:0a91c3e</span>
+  lib/demo/client.ex:106:5 in Demo.Client.backoff/1 (integer:pred)
+    <span class="cyan">@@ -106 +106 @@</span>
+    <span class="red">-10</span>
+    <span class="green">+9</span>
+  tests ran: 1, all passed
+    test/demo/client_test.exs:88  test case at line 88  14 ms
+  nearest miss: test/demo/client_test.exs:88 (ran the mutated code 3 times)
+  verify: mix juggernaut.check 0a91c3e
+
+<span class="yellow"><span class="b">NO COVERAGE</span></span>  <span class="b">Client.retry/2:return_value:5c2d7e1</span>
+  lib/demo/client.ex:120:5 in Demo.Client.retry/2 (return_value:empty)
+    <span class="cyan">@@ -120 +120 @@</span>
+    <span class="red">-{:ok, value}</span>
+    <span class="green">+nil</span>
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check 5c2d7e1
+
+worker 2 recycled: registered names drifted
+warning: mutare:ignore[integer] suppresses nothing (lib/demo/client.ex:140)
+<span class="b">run 20261123T150102Z-7f3a · gate lane · changed vs main (2 files) · commit 84d4297 (dirty) · by agent:builder-3</span>
+Mutants   6: 2 killed, 1 survived, 1 no coverage, 1 ignored, 1 pending
+Kills     1 assertion, 1 timeout
+Score     run 50.0% · core 100.0% (threshold 100) · changed threshold 80 per file
+            lib/demo/client.ex    0.0%
+            lib/demo/grant.ex   100.0%<span class="magenta">  core</span>
+Timings   wall 41.2 s (measured): config 12 ms · plan 210 ms · compile 3.1 s · pool_boot 2.6 s · probe 9.8 s · mutants 24.9 s · report 60 ms
+Reused    1 result (recorded run time 3.0 s; from the recorded durations of the reused results, not measured in this run)
+Ignores   new: lib/demo/client.ex:130 mutare:ignore[string] log text
+Verdict   <span class="yellow"><span class="b">INCOMPLETE</span></span>  exit 1
+  - changed: lib/demo/client.ex scored 0.0%, threshold 80
+  - incomplete: 1 mutant not run
+</pre></figure>
+<figure><figcaption>$ mix juggernaut --format agent --per-page 1   (first lines)</figcaption><pre>{
+  "format": 1,
+  "kind": "run",
+  "summary": {
+    "run_id": "20261123T150102Z-7f3a",
+    "verdict": "incomplete",
+    "exit_code": 1,
+    "advisory": false,
+    "lane": "gate",
+    "scope": {
+      "kind": "changed",
+      "base": "main",
+      "files": 2
+    },
+    "commit": "84d4297",
+    "dirty": true,
+    "counts": {
+      "mutants": 6,
+      "killed": 2,
+      "survived": 1,
+      "no_coverage": 1,
+      "timeout": 1,
+      "ignored": 1,
+      "equivalent": 0,
+      "compile_error": 0,
+      "harness_error": 0,
+      "pending": 1,
+      "reused": 1
+    },
+    "kill_kinds": {
+      "assertion": 1,
+      "exception": 0,
+      "timeout": 1,
+      "crash": 0,
+      "boot": 0
+    },
+    "score": {
+      "run": 50.0,
+      "core": 100.0,
+      "files": {
+        "lib/demo/client.ex": 0.0,
+        "lib/demo/grant.ex": 100.0
+      }
+    },
+    "thresholds": {
+      "core": 100,
+      "changed": 80,
+      "per": "file"
+    },
+    "failures": [
+      {
+        "rule": "changed",
+        "file": "lib/demo/client.ex",
+        "mutant_id": null,
+        "score": 0.0,
+        "threshold": 80
+      },
+      {
+        "rule": "incomplete",
+        "file": null,</pre></figure>
+</body></html>
