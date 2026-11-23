@@ -7,39 +7,53 @@ defmodule Juggernaut.Schemata.Poison do
   file's span map (`Juggernaut.Schemata.Text.blame/2`) to the switches whose code is at
   that position; those mutants become compile errors, and the file is rendered again
   without them. A file gets at most `rounds` such rounds; after that, or when an error
-  maps to no mutant, the file is compiled as written and every mutant left in it is a
-  compile error naming the diagnostic. Errors in files without mutants are ignored while
+  maps to no mutant, its mutants are bisected (`Juggernaut.Schemata.Bisect`): compiled in
+  groups until each poisoned one is found, so the rest stay switched. A file that fails
+  with none of its mutants is compiled as written, every mutant in it a compile error
+  naming the diagnostic. Errors in files without mutants are ignored while
   a metamutant file still has errors (a broken module also fails the modules that need
   it); when nothing can be taken out, the compile failed outside the mutants, which is an
   infrastructure error (exit 3).
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.Schemata.Bisect
   alias Juggernaut.Schemata.Compile
   alias Juggernaut.Schemata.Text
   alias Juggernaut.Schemata.Unit
 
+  @bisect 32
+
   @doc """
   The units after one round of isolation for `errors` (`Compile` diagnostics of severity
-  `:error`), or an infrastructure error when no unit can change.
+  `:error`, none after a compile that passed), or an infrastructure error when no unit
+  can change. A unit whose errors cannot be traced within `rounds` rounds is bisected
+  (`Juggernaut.Schemata.Bisect`), for at most `bisect` compiles; a bisected unit takes
+  one step per compile, whatever the errors.
   """
-  @spec isolate([Unit.t()], [Compile.diagnostic()], pos_integer()) ::
+  @spec isolate([Unit.t()], [Compile.diagnostic()], pos_integer(), pos_integer()) ::
           {:ok, [Unit.t()]} | {:error, Error.t()}
-  def isolate(units, errors, rounds) do
+  def isolate(units, errors, rounds, bisect \\ @bisect) do
     by_file = Enum.group_by(errors, & &1.file)
 
     {units, changed?} =
       Enum.map_reduce(units, false, fn unit, changed? ->
-        case Map.get(by_file, unit.file) do
-          [_ | _] = found when not unit.verbatim? -> {round(unit, found, rounds), true}
-          _none -> {unit, changed?}
+        found = Map.get(by_file, unit.file, [])
+
+        cond do
+          Bisect.active?(unit) -> {Bisect.step(unit, first_error(found)), true}
+          found != [] and not unit.verbatim? -> {round(unit, found, rounds, bisect), true}
+          true -> {unit, changed?}
         end
       end)
 
     if changed?, do: {:ok, units}, else: {:error, outside(errors)}
   end
 
-  defp round(unit, errors, rounds) do
+  defp first_error([]), do: nil
+  defp first_error(errors), do: errors |> without_summaries() |> hd() |> describe()
+
+  defp round(unit, errors, rounds, bisect) do
     errors = without_summaries(errors)
 
     blamed =
@@ -49,14 +63,11 @@ defmodule Juggernaut.Schemata.Poison do
           do: {switch, error}
 
     cond do
-      blamed == [] ->
-        Unit.verbatim(unit, "compile error not traced to one mutant: " <> describe(hd(errors)))
+      unit.live == [] ->
+        Unit.verbatim(unit, "compile error outside its mutants: " <> describe(hd(errors)))
 
-      unit.rounds >= rounds ->
-        Unit.verbatim(
-          unit,
-          "poison isolation stopped after #{rounds} rounds: " <> describe(hd(errors))
-        )
+      blamed == [] or unit.rounds >= rounds ->
+        Bisect.start(unit, describe(hd(errors)), bisect)
 
       true ->
         blamed

@@ -6,6 +6,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
 
   alias Juggernaut.Error
   alias Juggernaut.Schemata
+  alias Juggernaut.Schemata.Bisect
   alias Juggernaut.Schemata.Poison
   alias Juggernaut.Schemata.Text
   alias Juggernaut.Schemata.Unit
@@ -78,18 +79,38 @@ defmodule Juggernaut.Schemata.PoisonTest do
       refute out.verbatim?
     end
 
-    test "an error in code as written compiles the file as written" do
+    test "an error not traced to a mutant is bisected, and with no mutant left the file " <>
+           "is compiled as written" do
       unit = unit()
       {:ok, [after_round]} = Poison.isolate([unit], [error_at({1, 1})], 5)
 
-      assert after_round.verbatim?
+      # The bisection compiles the file with no mutant first.
+      assert Bisect.active?(after_round)
       assert after_round.live == []
-      assert map_size(after_round.excluded) == length(unit.live)
+      refute after_round.verbatim?
+
+      {:ok, [as_written]} = Poison.isolate([after_round], [error_at({1, 1})], 5)
+
+      refute Bisect.active?(as_written)
+      assert as_written.verbatim?
+      assert as_written.live == []
+      assert map_size(as_written.excluded) == length(unit.live)
 
       assert Enum.all?(
-               Map.values(after_round.excluded),
-               &(&1.reason =~ "compile error not traced to one mutant: lib/t.ex:1:")
+               Map.values(as_written.excluded),
+               &(&1.reason =~ "compile error outside its mutants: lib/t.ex:1:")
              )
+
+      assert {:error, %Error{}} = Poison.isolate([as_written], [error_at({1, 1})], 5)
+    end
+
+    test "a bisected unit takes a step after a compile that passed" do
+      {:ok, [started]} = Poison.isolate([unit()], [error_at({1, 1})], 5)
+      {:ok, [stepped]} = Poison.isolate([started], [], 5)
+
+      assert Bisect.active?(stepped)
+      assert stepped.live != []
+      assert stepped.bisect.compiles == 1
     end
 
     test "an error away from its cause is traced by the sites its message prints" do
@@ -139,24 +160,21 @@ defmodule Juggernaut.Schemata.PoisonTest do
 
       assert isolated(unit, after_round) == Unit.keys(unit, [2])
       {:ok, [alone]} = Poison.isolate([unit], [summary], 5)
-      assert alone.verbatim?
+      assert Bisect.active?(alone)
     end
 
     test "an error without a position is not traced to a mutant" do
       {:ok, [after_round]} = Poison.isolate([unit()], [error_at(nil)], 5)
-      assert after_round.verbatim?
+      assert Bisect.active?(after_round)
     end
 
-    test "after the last round the file is compiled as written" do
+    test "after the last round the file's mutants are bisected" do
       unit = %{unit() | rounds: 2}
-      {:ok, [after_round]} = Poison.isolate([unit], [error_at(branch_position(unit, 1))], 2)
+      {:ok, [after_round]} = Poison.isolate([unit], [error_at(branch_position(unit, 1))], 2, 7)
 
-      assert after_round.verbatim?
-
-      assert Enum.all?(
-               Map.values(after_round.excluded),
-               &(&1.reason =~ "poison isolation stopped after 2 rounds")
-             )
+      assert Bisect.active?(after_round)
+      assert after_round.bisect.max == 7
+      assert after_round.live == []
     end
 
     test "errors only outside the metamutants are an infrastructure error" do
@@ -225,6 +243,25 @@ defmodule Juggernaut.Schemata.PoisonTest do
       assert %{status: :ok} = List.last(rest)
       assert result.files == ["lib/t.ex"]
       assert Module.concat(["PoisonT"]).a(1) == 2
+    end
+
+    test "a poisoned mutant left after the last round is found by bisection; the rest compile",
+         %{root: root, opts: opts} do
+      inline = &(&1.original == "x * 2" and &1.replacement == "x / 2")
+      inputs = inputs([{inline, "y * 2"}])
+
+      # One round lifts the poisoned mutant; its copy fails too, so the file is bisected.
+      assert {:ok, result} = Schemata.build(root, inputs, [rounds: 1] ++ opts)
+
+      assert [%{mutant: %{replacement: "y * 2"}, status: :compile_error, reason: reason}] =
+               result.excluded
+
+      assert reason =~ ~r/^compile error: lib\/t.ex:\d+: undefined variable "y"/
+      assert length(result.mutants) == length(hd(inputs).mutants) - 1
+      assert Enum.all?(result.mutants, &is_integer(&1.switch))
+      assert %{status: :ok} = List.last(result.compiles)
+      assert length(result.compiles) > 3
+      assert Module.concat(["PoisonT"]).b(3) == 6
     end
 
     test "a compile that fails with no error diagnostic is an infrastructure error", %{

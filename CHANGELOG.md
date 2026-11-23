@@ -97,8 +97,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The sandbox is compiled by Mix in a subprocess, with type inference and verification
   off, and a mutant whose code does not compile is isolated: it first gets its own copy
   of its function, then, if it still fails, it is reported as a compile error naming
-  the diagnostic, so one bad mutant never blocks a run. A compile that fails outside the
-  mutants is an infrastructure error (exit 3). A project that aliases `compile` is
+  the diagnostic, so one bad mutant never blocks a run. When a file's errors cannot be
+  traced to its mutants within five rounds (an Ecto query macro raises one error per
+  compile, so a file with a few mutants that drop a query binding, `[i]` to `[]`, ran
+  out of rounds), its mutants are compiled in groups until each bad one is found, and
+  the rest stay switched instead of the whole file falling back to its code as written
+  (at most 32 such compiles per file; mutants not proven by then are compile errors). A
+  compile that fails outside the mutants is an infrastructure error (exit 3). A project that aliases `compile` is
   compiled too: the compile task itself runs, not the alias.
 - A persistent sandbox, `_build/juggernaut/sandbox`, that mirrors the project (the
   files git lists for it, plus `lib`, `test`, `config` and `priv`) and is synced

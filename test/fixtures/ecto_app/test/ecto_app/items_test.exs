@@ -20,4 +20,13 @@ defmodule EctoApp.ItemsTest do
     assert Items.restock?(4)
     refute Items.restock?(5)
   end
+
+  test "stocked lists items over the minimum, or every item for :any, by name" do
+    Items.create("washer", 1)
+    Items.create("bolt", 9)
+    Items.create("nut", 5)
+    assert Items.stocked(4) == ["bolt", "nut"]
+    assert Items.stocked(5) == ["bolt"]
+    assert Items.stocked(:any) == ["bolt", "nut", "washer"]
+  end
 end

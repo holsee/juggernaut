@@ -34,6 +34,7 @@ defmodule Juggernaut.Schemata.Unit do
     excluded: %{},
     rounds: 0,
     verbatim?: false,
+    bisect: nil,
     rendered: nil,
     spans: [],
     switches: %{},
@@ -57,6 +58,7 @@ defmodule Juggernaut.Schemata.Unit do
           excluded: %{String.t() => %{mutant: Mutant.t(), reason: String.t()}},
           rounds: non_neg_integer(),
           verbatim?: boolean(),
+          bisect: Juggernaut.Schemata.Bisect.state() | nil,
           rendered: binary() | nil,
           spans: [Text.span()],
           switches: %{String.t() => pos_integer()},
@@ -190,10 +192,14 @@ defmodule Juggernaut.Schemata.Unit do
     keys = MapSet.new(keys)
     {out, live} = Enum.split_with(unit.live, &MapSet.member?(keys, &1.mutant.key))
     unit = Enum.reduce(out, %{unit | live: live}, &exclude_one(&2, &1.mutant, reason))
-    %{unit | lifts: Map.take(unit.lifts, live_lifts(live)), rendered: nil}
+    %{unit | lifts: Map.take(unit.lifts, live_lifts(live ++ parked(unit))), rendered: nil}
   end
 
   defp live_lifts(live), do: for(%{kind: {:lift, key}} <- live, uniq: true, do: key)
+
+  # Mutants a bisection holds back from this compile keep their lift plans.
+  defp parked(%__MODULE__{bisect: nil}), do: []
+  defp parked(%__MODULE__{bisect: %{queue: queue}}), do: List.flatten(queue)
 
   @doc """
   Poison isolation's step for the mutants with `keys`: an inline one is moved into a

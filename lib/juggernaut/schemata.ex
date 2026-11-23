@@ -17,17 +17,20 @@ defmodule Juggernaut.Schemata do
   alias Juggernaut.Error
   alias Juggernaut.Mutant
   alias Juggernaut.Sandbox
+  alias Juggernaut.Schemata.Bisect
   alias Juggernaut.Schemata.Compile
   alias Juggernaut.Schemata.Poison
   alias Juggernaut.Schemata.Unit
 
   @rounds 5
+  @bisect 32
 
   @build_opts NimbleOptions.new!(
                 sandbox: [type: :string],
                 paths: [type: {:list, :string}],
                 deps_path: [type: :string],
                 rounds: [type: :pos_integer, default: @rounds],
+                bisect: [type: :pos_integer, default: @bisect],
                 compile: [type: {:fun, 2}]
               )
 
@@ -62,7 +65,8 @@ defmodule Juggernaut.Schemata do
   `root`. Options: `:sandbox`, `:paths` (as `Juggernaut.Sandbox.sync/2`), `:deps_path`
   (the project's dependencies, default `<root>/deps`, mirrored once per build into
   `Juggernaut.Sandbox.deps_dir/1`, which the compile uses, so the project's own are only
-  read), `:rounds` (poison rounds per file, default 5) and `:compile`
+  read), `:rounds` (poison rounds per file, default 5), `:bisect` (compiles per file when
+  a file's poison is bisected, default 32) and `:compile`
   (a `Compile.run/2`-shaped function, for tests). Unknown options raise.
   """
   @spec build(Path.t(), [input()], keyword()) :: {:ok, result()} | {:error, Error.t()}
@@ -96,22 +100,25 @@ defmodule Juggernaut.Schemata do
     end
   end
 
-  defp next(%{status: :error} = compiled, units, root, opts, log) do
-    case Compile.errors(compiled) do
-      [] ->
+  defp next(compiled, units, root, opts, log) do
+    errors = if compiled.status == :error, do: Compile.errors(compiled), else: []
+
+    cond do
+      compiled.status == :error and errors == [] ->
         {:error,
          Error.infrastructure(
            "the sandbox compile failed without an error diagnostic:\n" <> compiled.output
          )}
 
-      errors ->
-        with {:ok, units} <- Poison.isolate(units, errors, opts[:rounds]) do
+      errors == [] and not Enum.any?(units, &Bisect.active?/1) ->
+        {:ok, result(units, log)}
+
+      true ->
+        with {:ok, units} <- Poison.isolate(units, errors, opts[:rounds], opts[:bisect]) do
           units |> Enum.map(&render_stale/1) |> loop(root, opts, log)
         end
     end
   end
-
-  defp next(_compiled, units, _root, _opts, log), do: {:ok, result(units, log)}
 
   # Only a unit that poison isolation changed is rendered again.
   defp render_stale(%Unit{rendered: nil} = unit), do: Unit.render(unit)

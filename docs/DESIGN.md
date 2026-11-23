@@ -887,17 +887,37 @@ because a file is what is rendered and written).
   argument); a blamed lifted mutant becomes `compile_error` with `compile error:
   file:line: message`. The file is rendered again and the sandbox compiled again.
 - At most 5 rounds per file; after that, or when an error is traced to no mutant, the
-  file is compiled as written and every mutant left in it is `compile_error` with the
-  diagnostic. The run continues.
+  file's mutants are bisected (`Juggernaut.Schemata.Bisect`, `build/3` option `:bisect`,
+  default 32 compiles per file): the file is compiled with no mutant first (an error
+  there is outside the mutants: the file is compiled as written and every mutant in it
+  is `compile_error` with the diagnostic); then each group is compiled together with
+  the mutants already proven. A group that compiles is proven; a failing group with
+  inline mutants has them all lifted and is tried again; a failing group of lifted
+  mutants is split in two; a failing single lifted mutant is `compile_error`. After the
+  budget, the mutants not yet proven are `compile_error` ("poison isolation stopped
+  after N compiles") and the proven stay switched. A bisected file takes one step per
+  compile, whether that compile passed or failed, so the build loops until no file is
+  bisecting. The run continues.
+  E3 review (measured on `ecto_app`, below): the first design compiled the file as
+  written after 5 rounds. An Ecto query macro raises, so a compile reports one error
+  per file, and each binding drop (`[i]` to `[]`) costs two rounds (inline, then its
+  lifted copy); three of them in one file used up the rounds and all 35 mutants of the
+  file became `compile_error`. Raising the round limit would only move the cliff;
+  bisection finds k bad mutants among n in about k·log2(n) compiles and keeps every
+  good one. Lifting a whole failing group trades lifted copies of good mutants (which
+  run under the copy's name while on) for fewer compiles, since inline sites inside a
+  macro's argument are the usual cause.
 - Errors only in files with no metamutant (or already as written) mean the compile
   failed outside the mutants: an infrastructure error (exit 3). While a metamutant file
   has errors, others' errors are ignored (a broken module fails the modules that need
   it).
 - The span map lives in memory for the run (`Unit.spans`); `schemata/<Module>.etf`
   (§7) is written when the server or hot loading needs it (S1).
-- Not yet covered by a fixture: Ecto's `^(case ...)` pin form and the binding-drop case
-  (`[d] -> []`) need the `ecto_app` fixture (E4); notbot's build exercised both kinds
-  of failure (§17 E3 notes).
+- Covered by the `ecto_app` fixture (`EctoApp.Items.stocked/1`, `where/3`, `order_by/3`
+  and `select/3` mutated, `from` raw, as in notbot): the three binding drops (`[i]` to
+  `[]`) are the only compile errors, and the six mutants inside the value pinned with
+  `^(case ...)` are switched and kill the fixture's test when on
+  (`test/juggernaut/schemata/ecto_build_test.exs`).
 
 ### 10.5 Workers, baseline and probe (I1-I3, I5, I7, I18, I19)
 
@@ -1290,7 +1310,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Mutator`, `.Mutator.Context`, `.Mutator.Walk`, `.Mutator.ModuleScan`, `.Mutator.Tails`, `.Mutator.Calls`, `.Mutator.AST`, `.Operator`, `.Operators.<Family>` (47), `.Operators.Registry`, `.Operators.Helpers` | Sites and mutants: modules and clauses of a file, the walk with positions and flags, return paths, call resolution (aliases, imports, pipes), Sourceror literal helpers. | E2 |
 | `Juggernaut.MutantId`, `.Ignore`, `.Ignore.Directive`, `.Routing`, `.Diff`, `.View.DryRun` | Keys and short ids, ignore grammar, raw/skip/arid routing, corrected ranges and a one-hunk unified diff patched over the original lines, the `--dry-run` inventory. | E2 |
 | `Juggernaut.Sandbox`, `.Sandbox.Sync`, `.Sandbox.MixExs` | Mirror, and the sandbox `mix.exs` with path dependencies made absolute. | E3 |
-| `Juggernaut.Schemata`, `.Schemata.Unit`, `.Schemata.Site`, `.Schemata.Lift`, `.Schemata.Text`, `.Schemata.Compile`, `.Schemata.Poison` | Metamutants (one unit per file: classification inline or lifted, switch blocks, text splice with a span map), compile, poison. | E3 |
+| `Juggernaut.Schemata`, `.Schemata.Unit`, `.Schemata.Site`, `.Schemata.Lift`, `.Schemata.Text`, `.Schemata.Compile`, `.Schemata.Poison`, `.Schemata.Bisect` | Metamutants (one unit per file: classification inline or lifted, switch blocks, text splice with a span map), compile, poison (traced rounds, then bisection). | E3 |
 | `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env`, `.Pool.Output` (IO device for the peer's output), `.Pool.Baseline` | Warm pool, partition check, sharded baseline. | E4 |
 | `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` (E5) | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
 | `Juggernaut.Coverage`, `.Coverage.Probe`, `.Coverage.Index`, `.Coverage.Selection` | The probe pass, index and selection rules. | E5 |
@@ -1556,8 +1576,19 @@ E3 notes (slice status and measurements; [M] measured in `juggernaut-dev`, one r
   compiled the dependencies (a cold-deps figure, not comparable with the warm 43.0 s
   above). Not measured: a warm rebuild after the fixes, and why the rounds went from 9
   or 10 to 22.
-- Not done in E3: `ecto_app` fixture (binding-drop and `^(case ...)`), so those cases
-  are covered only by the notbot build below; "a mutant writing under cwd stays in the
+- E3 follow-up (binding drop and `^(case ...)` on `ecto_app`, with the test that found
+  the defect): `EctoApp.Items.stocked/1` has three binding lists (`[i]`) in mutated
+  `where/3`, `order_by/3` and `select/3` calls and a value pinned with `^(case ...)`.
+  Before bisection, all 35 live mutants of `items.ex` became `compile_error`
+  ("poison isolation stopped after 5 rounds": six failing compiles, one raised Ecto
+  error each). With bisection [M]: 32 switched, the three binding drops
+  `compile_error` ("unbound variable `i` in query"), 21 Mix compiles (6 failing traced
+  rounds, then 15 bisection compiles, 0.95 to 1.23 s each, one run); the fixture's 6
+  tests pass with every mutant off, and two pinned mutants (`n + 1` to `n - 1`, `:any`
+  to `:juggernaut`) each fail the `stocked` test on a worker. Not re-measured:
+  notbot's build with bisection (its 33 compile errors may now be fewer; one mutation
+  job at a time on nbdev-db).
+- Not done in E3: "a mutant writing under cwd stays in the
   sandbox" end to end (workers set cwd, E4; the sync side, restoring and deleting what
   was written, is tested); `schemata/<Module>.etf` (S1); mutants in macro bodies (compile errors).
 - Juggernaut's own `lib` (113 files, `lib/juggernaut/peer` excluded) [M]: 12,226 live
@@ -1627,8 +1658,8 @@ host, one run each):
   (not run: notbot needs its `worker_setup` listed and its sandbox built, and a notbot
   peer opens database connections on the shared nbdev-db; to measure in N1, one
   mutation job at a time); `max_connections` on nbdev-db not read, so no budget is set
-  by default; the `^(case ...)` pin form in `ecto_app` (E3 gap, still covered only by the
-  notbot build).
+  by default; the `^(case ...)` pin form in `ecto_app` (E3 gap, since covered: E3
+  follow-up).
 
 E5 notes (slice status and measurements; [M] measured in `juggernaut-dev` on a 20-scheduler
 host, one run each):
