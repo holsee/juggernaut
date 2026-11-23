@@ -16,6 +16,7 @@ defmodule Juggernaut.Sandbox do
   touch the working tree.
   """
 
+  alias Juggernaut.Engine.Checkout
   alias Juggernaut.Plan.Git
   alias Juggernaut.Sandbox.Sync
   alias Juggernaut.Store
@@ -74,13 +75,20 @@ defmodule Juggernaut.Sandbox do
   @spec sync(Path.t(), keyword()) :: {:ok, Sync.report()} | {:error, Juggernaut.Error.t()}
   def sync(root, opts \\ []) do
     opts = NimbleOptions.validate!(opts, @sync_opts)
-    git = Keyword.get(opts, :git, &Git.run/2)
+    git = Keyword.get(opts, :git, &listing/2)
 
     Sync.run(root, Keyword.get(opts, :sandbox, dir(root)),
       dirs: dirs(opts[:paths]),
       files: @files ++ project_files(git, root),
       overrides: opts[:overrides]
     )
+  end
+
+  # Outside a repository git has nothing to list: say so without letting it print
+  # "fatal: not a git repository" on stderr. Inside one, a failure keeps its message.
+  defp listing(args, root) do
+    with {:ok, _git_dir} <- Checkout.quiet(["rev-parse", "--git-dir"], root),
+         do: Git.run(args, root)
   end
 
   # The files git lists for the project; none when git cannot answer.
