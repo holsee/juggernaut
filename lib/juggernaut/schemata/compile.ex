@@ -9,10 +9,12 @@ defmodule Juggernaut.Schemata.Compile do
   (`infer_signatures: false`, when `Code.compiler_options/0` has the option), loads the
   sandbox's `mix.exs`, runs `loadpaths`, loads `Juggernaut.Peer.Switch` from Juggernaut's
   own beam when the project does not provide it (code run at compile time can reach a
-  metamutant), and runs
-  `Mix.Task.run("compile", ["--no-verification", "--return-errors"])`, then writes
-  `{status, diagnostics}` as an external term to a file. A compile that raises with
-  `--no-verification` is run once more without it, and the result says so. A
+  metamutant), and runs the compile task itself,
+  `Mix.Tasks.Compile.run(["--no-verification", "--return-errors"])`, then writes
+  `{status, diagnostics}` as an external term to a file. A project alias of `compile` is
+  not run: `Mix.Task.run("compile")` would return the alias's result instead of the
+  diagnostics, and an alias's extra steps are not needed to run tests. A compile that
+  raises with `--no-verification` is run once more without it, and the result says so. A
   subprocess that leaves no result is an infrastructure error carrying the end of its
   output.
 
@@ -45,7 +47,9 @@ defmodule Juggernaut.Schemata.Compile do
           File.regular?(beam <> ".beam"),
           do: {:module, ^module} = :code.load_abs(String.to_charlist(beam))
 
-      {status, diagnostics} = Mix.Task.run("compile", args ++ ["--return-errors"])
+      # The task itself, not `Mix.Task.run("compile")`: a project alias of `compile`
+      # would return the alias's result instead of the diagnostics.
+      {status, diagnostics} = Mix.Tasks.Compile.run(args ++ ["--return-errors"])
       keep = [:file, :position, :message, :severity]
       {status, Enum.map(diagnostics, &Map.take(Map.from_struct(&1), keep))}
     rescue

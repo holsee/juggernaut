@@ -114,6 +114,11 @@ calls `B.helper/0` (a runtime dependency); `E` builds `%S{}` (an export dependen
   An undefined variable came back as its own error diagnostic plus a summary
   ("cannot compile module ... (errors have been logged)") with position 0; a syntax
   error came back as one diagnostic whose message holds the whole report.
+- [M] **Aliases.** `Mix.Task.run("compile", args)` runs a project alias of `compile` when
+  there is one and returns the alias's result: with `aliases: [compile: ["compile", fn _
+  -> :ok end]]` it returned `:ok`, not `{status, diagnostics}` (E3 review). The sandbox
+  compile calls the task module, `Mix.Tasks.Compile.run(args)`, which returns the
+  diagnostics with or without an alias (and does not run the alias's extra steps).
 - [M] **Dependencies write into their own directory.** Compiling phoenix runs its
   `compile` alias, which `File.cp!`s templates into `deps/phoenix/priv/templates`; with
   the project's `deps/` mounted read-only that failed ("read-only file system", E3

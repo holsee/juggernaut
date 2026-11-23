@@ -50,7 +50,7 @@ defmodule Juggernaut.Schemata.CompileTest do
     assert [%{message: "boom"}, %{message: "summary"}] = Compile.errors(result)
 
     assert_received {:cmd, _elixir, ["-e", script], opts}
-    assert script =~ ~s|Mix.Task.run("compile", args ++ ["--return-errors"])|
+    assert script =~ ~s|Mix.Tasks.Compile.run(args ++ ["--return-errors"])|
     assert script =~ "Code.put_compiler_option(:infer_signatures, false)"
     assert opts[:cd] == sandbox
     env = Map.new(opts[:env])
@@ -93,6 +93,34 @@ defmodule Juggernaut.Schemata.CompileTest do
       assert message =~ "the sandbox compile"
       assert message =~ "compiler output"
     end
+  end
+
+  @tag timeout: 120_000
+  test "a project that aliases compile is compiled, and its diagnostics come back",
+       %{tmp_dir: project} do
+    File.write!(Path.join(project, "mix.exs"), """
+    defmodule AliasedCompile.MixProject do
+      use Mix.Project
+
+      def project do
+        [app: :aliased_compile, version: "0.1.0", aliases: [compile: ["compile", fn _ -> :ok end]]]
+      end
+    end
+    """)
+
+    File.mkdir_p!(Path.join(project, "lib"))
+    source = Path.join(project, "lib/a.ex")
+    File.write!(source, "defmodule AliasedCompile.A do\n  def f, do: 1\nend\n")
+
+    assert {:ok, %{status: :ok}} = Compile.run(project)
+
+    File.write!(source, "defmodule AliasedCompile.A do\n  def f, do: jg_undefined\nend\n")
+    assert {:ok, %{status: :error} = result} = Compile.run(project)
+
+    assert [%{file: "lib/a.ex", position: {2, 14}, message: message} | _summary] =
+             Compile.errors(result)
+
+    assert message =~ "jg_undefined"
   end
 
   test "position/1 keeps a line and column, a line, or nothing" do
