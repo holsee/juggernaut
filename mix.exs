@@ -1,0 +1,81 @@
+defmodule Juggernaut.MixProject do
+  use Mix.Project
+
+  @version "0.1.0-dev"
+  @source_url "https://github.com/holsee/juggernaut"
+
+  def project do
+    [
+      app: :juggernaut,
+      version: @version,
+      elixir: "~> 1.20",
+      elixirc_paths: elixirc_paths(Mix.env()),
+      start_permanent: Mix.env() == :prod,
+      deps: deps(),
+      aliases: aliases(),
+      test_coverage: [
+        # The gate task is orchestration exercised by every run of `mix precommit`.
+        ignore_modules: [Mix.Tasks.Gates.Crap]
+      ],
+      name: "Juggernaut",
+      description: "Fast mutation testing for Elixir, built for people and agents.",
+      source_url: @source_url,
+      package: package(),
+      docs: docs()
+    ]
+  end
+
+  def application do
+    [extra_applications: [:logger]]
+  end
+
+  def cli do
+    [preferred_envs: [precommit: :test, "gates.crap": :test, credo: :test]]
+  end
+
+  # The gates are development tooling: compiled in dev and test, never shipped in the package.
+  defp elixirc_paths(:test), do: ["lib", "gates"]
+  defp elixirc_paths(:dev), do: ["lib", "gates"]
+  defp elixirc_paths(_), do: ["lib"]
+
+  defp deps do
+    [
+      {:sourceror, "~> 1.12"},
+      {:nimble_options, "~> 1.1"},
+      {:telemetry, "~> 1.3"},
+      {:jason, "~> 1.4"},
+      {:igniter, "~> 0.8", optional: true},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:ex_crap, "~> 0.1.1", only: [:dev, :test], runtime: false},
+      {:ex_doc, "~> 0.40", only: :dev, runtime: false}
+    ]
+  end
+
+  defp aliases do
+    [
+      precommit: [
+        "format --check-formatted",
+        "compile --warnings-as-errors --force",
+        "credo --strict",
+        "test --cover --export-coverage default",
+        "gates.crap"
+      ]
+    ]
+  end
+
+  defp package do
+    [
+      licenses: ["MIT"],
+      links: %{"Changelog" => "#{@source_url}/blob/main/CHANGELOG.md"},
+      files: ~w(lib .formatter.exs mix.exs README.md LICENSE CHANGELOG.md)
+    ]
+  end
+
+  defp docs do
+    [
+      main: "readme",
+      source_ref: "v#{@version}",
+      extras: ["README.md", "CHANGELOG.md"]
+    ]
+  end
+end
