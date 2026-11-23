@@ -12,19 +12,30 @@ defmodule Juggernaut.Plan.Git do
 
   @type runner :: ([String.t()], Path.t() -> {:ok, String.t()} | {:error, String.t()})
 
-  @doc "Runs git with `args` in `root`."
+  @doc """
+  Runs git with `args` in `root`. Success returns stdout alone: git writes warnings (such
+  as core.autocrlf's "LF will be replaced by CRLF") to stderr, and merged into stdout they
+  would corrupt the `-z` path listings, so they pass through to the terminal instead. On
+  failure git runs again with stderr captured, for its message.
+  """
   @spec run([String.t()], Path.t()) :: {:ok, String.t()} | {:error, String.t()}
   def run(args, root) do
     case System.find_executable("git") do
-      nil ->
-        {:error, "git is not installed"}
-
-      git ->
-        case System.cmd(git, args, cd: root, stderr_to_stdout: true) do
-          {out, 0} -> {:ok, out}
-          {out, _status} -> {:error, String.trim(out)}
-        end
+      nil -> {:error, "git is not installed"}
+      git -> run(git, args, root)
     end
+  end
+
+  defp run(git, args, root) do
+    case System.cmd(git, args, cd: root) do
+      {out, 0} -> {:ok, out}
+      {_out, _status} -> {:error, failure(git, args, root)}
+    end
+  end
+
+  defp failure(git, args, root) do
+    {out, _status} = System.cmd(git, args, cd: root, stderr_to_stdout: true)
+    String.trim(out)
   end
 
   @doc "The merge base of `ref` and `HEAD`."

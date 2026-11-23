@@ -37,7 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   included; `exclude`, `core` and `paths` read globs the same way), the default `--changed` (files changed since the merge base of `base`
   and `HEAD`, committed or not, plus untracked files) and `--since REF` (only the function
   clauses whose lines changed). Both read git the same whatever the user's diff settings
-  (`diff.noprefix`, `diff.mnemonicPrefix`, `core.quotePath`) and whatever characters the
+  (`diff.noprefix`, `diff.mnemonicPrefix`, `core.quotePath`), whatever warnings git prints
+  (such as `core.autocrlf`'s) and whatever characters the
   file names hold. `--lane inner` keeps one mutant per line outside core
   code, skips `Logger`, `IO`, `:telemetry` and `arid_calls` calls there (core given as
   files or as modules is left whole), and defaults to the changed clauses since `base`;

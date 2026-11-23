@@ -157,6 +157,18 @@ defmodule Juggernaut.PlanTest do
                Plan.resolve(config, %{kind: :changed, ref: "no-such-ref", files: []})
 
       assert message =~ "no-such-ref"
+      assert message =~ "fatal:"
+    end
+
+    test "a git warning on stderr never reaches the changed-file listings", %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}])
+      git!(dir, ["config", "core.autocrlf", "true"])
+      File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x * 2", "x * 3"))
+      File.write!(Path.join(dir, "lib/new.ex"), @a)
+      assert git!(dir, ["diff", "--name-only", "HEAD"]) =~ "LF will be replaced by CRLF"
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :changed, ref: "HEAD", files: []})
+      assert paths(plan) == ["lib/a.ex", "lib/new.ex"]
     end
   end
 
