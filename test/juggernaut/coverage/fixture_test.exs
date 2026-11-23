@@ -1,10 +1,10 @@
 defmodule Juggernaut.Coverage.FixtureTest do
   @moduledoc """
   The coverage probe on a real pool: `test/fixtures/genserver_app`, whose app starts a
-  singleton reached by calls, a delayed cast and a timer, and a singleton that builds a
-  value at boot; its tests reach other functions from a test, from `setup_all` only and
-  from `on_exit` only. One pool and one probe serve the module; the boot lane starts its
-  own workers.
+  singleton reached by calls, a delayed cast and a timer, a subscriber reached by a
+  `Registry` broadcast, and a singleton that builds a value at boot; its tests reach
+  other functions from a test, from `setup_all` only and from `on_exit` only. One pool
+  and one probe serve the module; the boot lane starts its own workers.
   """
   use ExUnit.Case, async: false
 
@@ -20,7 +20,8 @@ defmodule Juggernaut.Coverage.FixtureTest do
   @moduletag :fixture
   @moduletag timeout: 600_000
 
-  @files ~w(lib/genserver_app/counter.ex lib/genserver_app/greeter.ex lib/genserver_app/format.ex)
+  @files ~w(lib/genserver_app/counter.ex lib/genserver_app/greeter.ex
+            lib/genserver_app/format.ex lib/genserver_app/listener.ex)
   @counter_file "test/genserver_app/counter_test.exs"
   @format_file "test/genserver_app/format_test.exs"
   @bump {GenserverApp.CounterTest, :"test bump adds to the total and replies with it"}
@@ -89,7 +90,12 @@ defmodule Juggernaut.Coverage.FixtureTest do
     assert context.coverage.stale == {:all, "there is no coverage index"}
 
     assert context.coverage.probed |> Map.keys() |> Enum.sort() ==
-             [@counter_file, @format_file, "test/genserver_app/greeter_test.exs"]
+             [
+               @counter_file,
+               @format_file,
+               "test/genserver_app/greeter_test.exs",
+               "test/genserver_app/listener_test.exs"
+             ]
   end
 
   test "a call into the singleton selects the calling test only", context do
@@ -127,6 +133,21 @@ defmodule Juggernaut.Coverage.FixtureTest do
 
     assert timer ==
              "it runs outside any test: a message to GenserverApp.Counter " <>
+               "(a timer, a broadcast or another)"
+  end
+
+  test "a Registry broadcast reaches the subscriber from no test: the whole suite", context do
+    assert %{selection: :suite, tests: :all, reason: reason} =
+             selection(
+               context,
+               GenserverApp.Listener,
+               {:handle_info, 2},
+               :arithmetic,
+               "total + n"
+             )
+
+    assert reason ==
+             "it runs outside any test: a message to GenserverApp.Listener " <>
                "(a timer, a broadcast or another)"
   end
 

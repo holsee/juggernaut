@@ -1421,8 +1421,9 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
     a Registry/PubSub-style broadcast, a value read at boot and cached in
     `persistent_term`, `setup_all` and `on_exit` coverage, a module that writes files
     under cwd, a test that leaks a named process. Built in E5: the singleton (call, delayed
-    cast, timer), the boot-cached value, `setup_all` and `on_exit` coverage, and a
-    function no test reaches. Not built yet: the broadcast and the cwd writer; the leaked
+    cast, timer), the boot-cached value, `setup_all` and `on_exit` coverage, a function
+    no test reaches, and a `Registry` broadcast (`Listener`, E5 review fix). Not built
+    yet: the cwd writer; the leaked
     named process lives in `pool_extras` (E4).
   - `ecto_app`: Ecto SQL + Postgrex on `nbdev-db`, database
     `jg_fixture_ecto_test${MIX_TEST_PARTITION}`, `Sandbox` manual mode, async DataCase,
@@ -1586,10 +1587,11 @@ host, one run each):
   labels, read/write round trip, unreadable and other-format files, write failure,
   hashes) and probe planning and job results (unit).
 - `genserver_app` fixture (new: a singleton `Counter` reached by calls, a delayed cast
-  and a timer; a `Greeter` that builds its greeting at boot into `persistent_term`;
-  `Format` reached from a test, from `setup_all` only, from `on_exit` only, and from
-  nothing), pool of 2: a call into the singleton selects the calling test only; the
-  delayed cast and the timer select the suite with their reason; `setup_all` and
+  and a timer; a `Listener` subscribed on a duplicate-key `Registry`; a `Greeter` that
+  builds its greeting at boot into `persistent_term`; `Format` reached from a test,
+  from `setup_all` only, from `on_exit` only, and from nothing), pool of 2: a call into
+  the singleton selects the calling test only; the delayed cast, the timer and the
+  broadcast (`Registry.dispatch/3`) select the suite with their reason; `setup_all` and
   `on_exit` code select the whole file; a test's own hit selects that test; the
   greeting's code is in the boot set; an unreached function has no coverage; two probes
   give the same hits; with the index, an unchanged project probes nothing and the same
@@ -1597,7 +1599,8 @@ host, one run each):
   kills `{:ok, nil}` → `{:error, nil}` in `Greeter.init/1` with kind `boot` (the app
   does not start) and runs the suite with `"hello, "` → `""`, which the greeting test
   kills.
-- Measured [M] (`genserver_app`, 140 mutants on 70 sites, 16 in the boot set, 2 workers):
+- Measured [M] (`genserver_app` before the `Listener` was added, 140 mutants on 70
+  sites, 16 in the boot set, 2 workers):
   the first `Coverage.run` (probe of 3 files, index built, 140 selections) 24.8 ms;
   probe jobs 17.7 ms (`counter_test.exs`, 3 tests, 2 of them waiting on a timer), 7.2 ms
   (`format_test.exs`, 2 tests) and 2.6 ms (`greeter_test.exs`, 1 test); a second run
@@ -1605,9 +1608,8 @@ host, one run each):
   (needs the N1 notbot pool; one mutation job at a time on nbdev-db), the fallback
   counts against Mutare's (plan S5 checkpoint), the hit cost of a label walk in a hot
   loop.
-- Not done in E5: the broadcast (Registry/PubSub) fixture (§16 lists it; a broadcast's
-  handler is a `handle_info` like the timer, so the same rule and reason apply, untested
-  as such); the runner's use of the probe and boot lane (scheduling, kill kinds,
+- Not done in E5: a Phoenix.PubSub broadcast (the `Registry` one is tested; PubSub
+  dispatches through a `Registry` the same way); the runner's use of the probe and boot lane (scheduling, kill kinds,
   `Result.selection`, the `--lane` rules, history `selection` counts: E6); folding the
   baseline into the probe (E6); writing the index from a run (E6 runner; the index
   functions exist); nearest miss from hit counts (the per-site counter is kept, not yet
