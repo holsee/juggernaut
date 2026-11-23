@@ -62,3 +62,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recycle, each mutant, each survivor with the same detail as the agent format,
   warnings), each stamped with the run id and the milliseconds since the run started.
   With `--format agent` the last line holds the agent document.
+- The human view: a quiet progress line on a terminal, each survivor printed as soon as
+  it is found (its diff, the tests that ran and passed, the nearest miss and the command
+  that re-checks it), and a final summary with the counts, scores against the
+  thresholds, measured phase times, the recorded time of reused results (labelled as
+  recorded, not measured), new ignores, triage claims and the gate verdict with the rules
+  that failed. Output to a pipe or file has no control sequences.

@@ -296,6 +296,17 @@ redrawn on stderr; survivors printed as they arrive. Non-TTY: one line per survi
 phase, no redraws. The summary ends with the verdict, the threshold rules that failed, new
 ignores and triage claims, and `Reused N results (recorded run time X s)` when any.
 
+V1 (`Juggernaut.View.Live`, a pure reducer over the §5.3 events, and `View.Human`): the
+progress line shows the current phase, mutants done of the planned total, killed,
+survived, the pool size and elapsed time. It shows the pool size, not "workers busy": the
+events carry no job-dispatch event, so busy workers cannot be derived; a dispatch event can
+be added with the runner (E6) without changing the stream format. Each survivor (diff,
+tests that ran with `file:line` and time, nearest miss, `verify` command) goes to stdout
+when its mutant finishes; progress, phase, plan, recycle and warning lines go to stderr.
+Colour only with the `ansi` option (the task sets it for a TTY), so a pipe or file gets no
+control sequences. The reuse line adds its basis: `Reused 1 result (recorded run time
+3.0 s; from the recorded durations of the reused results, not measured in this run)`.
+
 ### 5.2 Agent JSON (`--format agent`), format 1
 
 One JSON document, keys in this order (built with `Jason.OrderedObject`), UTF-8 only

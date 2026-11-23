@@ -1,0 +1,138 @@
+defmodule Juggernaut.View.HumanTest do
+  use ExUnit.Case, async: true
+
+  import Juggernaut.Golden
+
+  alias Juggernaut.Fixtures
+  alias Juggernaut.Summary
+  alias Juggernaut.View.Human
+
+  @opts [sources: Fixtures.sources(), test_files: Fixtures.test_files()]
+
+  defp run(opts \\ []), do: Fixtures.run(Keyword.merge([version: "0.0.0-test"], opts))
+
+  defp text(iodata), do: IO.iodata_to_binary(iodata)
+
+  test "matches the golden output" do
+    assert_golden("human.txt", Human.render(run(), @opts))
+  end
+
+  test "matches the golden coloured output" do
+    assert_golden("human.ansi", Human.render(run(), Keyword.put(@opts, :ansi, true)))
+  end
+
+  test "has no control sequences without ansi" do
+    refute text(Human.render(run(), @opts)) =~ "\e"
+  end
+
+  test "shows a survivor's diff, the tests that ran and how to verify" do
+    output = text(Human.render(run(), @opts))
+    assert output =~ "SURVIVED  Client.backoff/1:integer:0a91c3e"
+    assert output =~ "lib/demo/client.ex:106:5 in Demo.Client.backoff/1 (integer:pred)"
+    assert output =~ "    -10\n    +9\n"
+
+    assert output =~
+             "tests ran: 1, all passed\n    test/demo/client_test.exs:88  test case at line 88  14 ms"
+
+    assert output =~ "nearest miss: test/demo/client_test.exs:88 (ran the mutated code 3 times)"
+    assert output =~ "verify: mix juggernaut.check 0a91c3e"
+    assert output =~ "NO COVERAGE  Client.retry/2:return_value:5c2d7e1"
+    assert output =~ "tests ran: none (no test executes this code)"
+  end
+
+  test "the summary has the verdict, failed rules, measured timings and labelled reuse" do
+    output = text(Human.summary(run(), @opts))
+    assert output =~ "Mutants   6: 2 killed, 1 survived, 1 no coverage, 1 ignored, 1 pending"
+    assert output =~ "Kills     1 assertion, 1 timeout"
+    assert output =~ "Score     run 50.0% · core 100.0% (threshold 100)"
+    assert output =~ ~r/lib\/demo\/grant.ex\s+100.0%  core/
+    assert output =~ "Timings   wall 41.2 s (measured): config 12 ms · plan 210 ms"
+    assert output =~ "Reused    1 result (recorded run time 3.0 s; from the recorded durations"
+    assert output =~ "Ignores   new: lib/demo/client.ex:130 mutare:ignore[string] log text"
+    assert output =~ "Verdict   INCOMPLETE  exit 1"
+    assert output =~ "  - changed: lib/demo/client.ex scored 0.0%, threshold 80"
+    assert output =~ "  - incomplete: 1 mutant not run"
+    refute output =~ "Triage"
+  end
+
+  test "pages survivors and says how many more there are" do
+    output = text(Human.render(run(), Keyword.put(@opts, :per_page, 1)))
+    assert output =~ "Survivors (2)"
+
+    assert output =~
+             "1 more, see --page 2 (mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2)"
+
+    refute output =~ "NO COVERAGE"
+  end
+
+  test "lists a timeout scored as survived" do
+    output = text(Human.render(run(), timeouts: :survived))
+    assert output =~ "TIMEOUT (scored as survived)  Grant.check/2:boolean:91aa0e2  core"
+    assert output =~ "tests ran: 1, 0 passed"
+  end
+
+  test "a passing run with nothing to list, claims, other failure rules and no commit" do
+    summary = %Summary{
+      verdict: :fail,
+      exit_code: 1,
+      advisory?: true,
+      counts: %{mutants: 1, killed: 1},
+      failures: [
+        %{rule: :core, file: nil, mutant_id: "A.f/1:integer:abc1234", score: 0.0, threshold: 100},
+        %{rule: :no_coverage, file: "lib/a.ex", mutant_id: nil, score: nil, threshold: nil},
+        %{rule: :changed, file: nil, mutant_id: nil, score: 70.0, threshold: 80}
+      ],
+      new_ignores: [%{"file" => "lib/a.ex", "line" => 3, "prefix" => "juggernaut:ignore"}],
+      triage_claims: [
+        %{"id" => "A.f/1:integer:abc1234", "core" => true, "acked" => false},
+        %{"id" => "A.g/1:atom:def5678", "core" => false, "acked" => true}
+      ]
+    }
+
+    run = run(summary: summary, results: %{}, commit: nil, env: %{}, lane: :inner)
+    output = text(Human.render(run, []))
+
+    refute output =~ "Survivors"
+    refute output =~ "Kills"
+    refute output =~ "Reused"
+    refute output =~ "commit"
+    assert output =~ "inner lane (advisory)"
+    assert output =~ "Ignores   new: lib/a.ex:3 juggernaut:ignore\n"
+    assert output =~ "  - core: A.f/1:integer:abc1234 scored 0.0%, threshold 100"
+    assert output =~ "  - no_coverage: lib/a.ex has no covering test"
+    assert output =~ "  - changed: the run scored 70.0%, threshold 80"
+
+    assert output =~
+             "Triage    A.f/1:integer:abc1234: equivalent claim on core, not acknowledged; " <>
+               "A.g/1:atom:def5678: equivalent claim, acknowledged"
+  end
+
+  test "a clean commit, no actor, a pass and a run without a summary" do
+    pass = %Summary{verdict: :pass, exit_code: 0, counts: %{mutants: 0}}
+
+    output =
+      text(Human.summary(run(summary: pass, dirty?: false, env: %{}, phases: []), ansi: true))
+
+    assert output =~ "commit 84d4297\e[0m"
+    refute output =~ "dirty"
+    refute output =~ "by agent"
+    assert output =~ "\e[32m\e[1mPASS"
+    assert output =~ "wall 0 ms (measured)\n"
+
+    assert text(Human.summary(run(summary: nil), [])) =~ "Verdict   none (the run did not finish)"
+  end
+
+  test "a mutant family without a variant" do
+    run = run()
+
+    mutants =
+      Enum.map(run.mutants, fn
+        %{id: "Grant.check/2:boolean:91aa0e2"} = mutant -> %{mutant | variant: nil}
+        mutant -> mutant
+      end)
+
+    output = text(Human.render(%{run | mutants: mutants}, timeouts: :survived))
+    assert output =~ "in Demo.Grant.check/2 (boolean)
+"
+  end
+end
