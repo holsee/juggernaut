@@ -22,6 +22,14 @@ defmodule Juggernaut.ViewTest do
       assert_raise ArgumentError, ~r/invalid view options/, fn -> View.options!(page: 0) end
       assert_raise ArgumentError, ~r/invalid view options/, fn -> View.options!(colour: true) end
     end
+
+    test "validates maps too: a partial map gets its defaults, a bad one raises" do
+      assert View.options!(%{page: 2}) == %{View.options!([]) | page: 2}
+
+      assert_raise ArgumentError, ~r/invalid view options/, fn ->
+        View.options!(%{per_page: 0})
+      end
+    end
   end
 
   describe "next_page_command/3" do

@@ -108,9 +108,12 @@ defmodule Juggernaut.View do
   def render(:markdown, run, opts), do: Markdown.render(run, opts)
   def render(:github, run, opts), do: Github.render(run, opts)
 
-  @doc "Validates view options and fills the defaults. Raises `ArgumentError` when invalid."
+  @doc """
+  Validates view options, a keyword list or a map (such as one this returned), and fills
+  the defaults. Raises `ArgumentError` when invalid.
+  """
   @spec options!(keyword() | options()) :: options()
-  def options!(opts) when is_map(opts), do: opts
+  def options!(opts) when is_map(opts), do: opts |> Map.to_list() |> options!()
 
   def options!(opts) when is_list(opts) do
     case NimbleOptions.validate(opts, @schema) do
