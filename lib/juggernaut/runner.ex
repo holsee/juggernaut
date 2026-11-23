@@ -33,6 +33,7 @@ defmodule Juggernaut.Runner do
 
   alias Juggernaut.Pool.Worker
   alias Juggernaut.Result
+  alias Juggernaut.Runner.BootLane
   alias Juggernaut.Runner.Classify
   alias Juggernaut.TestRef
   alias Juggernaut.Verdict
@@ -52,7 +53,11 @@ defmodule Juggernaut.Runner do
       counting the results of mutants that never get a job (`known_results`);
     * `:clock` - milliseconds now (`System.monotonic_time/1`);
     * `:on_result` - called with each `{result, job}` as it arrives;
-    * `:run_job`, `:recycle` - the worker calls (see the module doc).
+    * `:run_job`, `:recycle`, `:boot_run` - the worker calls (see the module doc).
+
+  A job with a `:boot` key (`Juggernaut.Runner.BootLane.run/2` options) is a boot-lane
+  job: it runs on a fresh worker of its own through `:boot_run` and is not controlled.
+  A job with `fresh?: true` (a reconfirmation) recycles its worker first.
   """
   @spec run([map()], [worker()], keyword()) :: outcome()
   def run(jobs, workers, opts) do
@@ -83,7 +88,8 @@ defmodule Juggernaut.Runner do
       clock: fn -> System.monotonic_time(:millisecond) end,
       on_result: fn _result -> :ok end,
       run_job: &Worker.run/3,
-      recycle: &Worker.recycle/2
+      recycle: &Worker.recycle/2,
+      boot_run: &BootLane.run/2
     ]
   end
 
@@ -193,17 +199,26 @@ defmodule Juggernaut.Runner do
   @doc false
   # One job on one worker: `{result, whether the worker can take another job}`.
   @spec execute(map(), worker(), keyword()) :: {Result.t(), boolean()}
+  def execute(%{boot: boot_opts} = job, worker, opts) do
+    started = opts[:clock].()
+    outcome = opts[:boot_run].(job.mutant.switch, boot_opts)
+
+    runs =
+      case outcome do
+        {:ran, result} -> [{Keyword.fetch!(boot_opts, :tests), result}]
+        _not_run -> []
+      end
+
+    verdict = Classify.boot(outcome)
+    {build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts), true}
+  end
+
   def execute(job, {_index, pid} = worker, opts) do
     started = opts[:clock].()
-
-    case attempt(job, pid, opts, job.strike, @retries) do
-      {:error, message} ->
-        {harness(job, worker, message), false}
-
-      {:ok, verdict, runs} ->
-        {verdict, runs, control} = control(verdict, runs, job, pid, opts)
-        {build(job, worker, verdict, runs, control, opts[:clock].() - started, opts), true}
-    end
+    if Map.get(job, :fresh?, false), do: recycle!(pid, "a fresh worker to reconfirm", opts)
+    {:ok, verdict, runs} = attempt(job, pid, opts, job.strike, @retries)
+    {verdict, runs, control} = control(verdict, runs, job, pid, opts)
+    {build(job, worker, verdict, runs, control, opts[:clock].() - started, opts), true}
   catch
     {:worker, message} -> {harness(job, worker, message), false}
   end

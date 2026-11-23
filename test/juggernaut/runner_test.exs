@@ -330,4 +330,45 @@ defmodule Juggernaut.RunnerTest do
     ref = Runner.test_ref({X, :"test x"}, %{}, nil, nil)
     assert ref.id == "unknown:1" and ref.module == X
   end
+
+  test "a reconfirmation recycles its worker before it runs" do
+    job = job("m", 4, fresh?: true, selection: :reconfirm)
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], scripted(&answer(&1, @b)))
+
+    assert [{:w1, "a fresh worker to reconfirm"}] = recycles()
+    assert result.status == :killed and result.selection == :reconfirm
+  end
+
+  test "a boot-lane job runs through the boot lane and is classified without control" do
+    test = self()
+
+    boot_run = fn switch, opts ->
+      send(test, {:boot, switch, opts[:tests]})
+
+      case switch do
+        1 -> {:killed, :boot, "worker boot failed to boot (start): no"}
+        2 -> {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: 2}, @a)}
+        3 -> {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: 3}, nil)}
+      end
+    end
+
+    jobs =
+      for {id, switch} <- [{"stop", 1}, {"kill", 2}, {"live", 3}],
+          do: job(id, switch, selection: :boot, boot: [tests: [@a, @b]])
+
+    opts = [control?: true, boot_run: boot_run] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(jobs, [{:boot, :boot}], opts)
+
+    assert requests() == []
+    assert_received {:boot, 1, [@a, @b]}
+
+    assert %{status: :killed, kill_kind: :boot, worker: :boot, control: nil, tests: []} =
+             results["stop"]
+
+    assert results["stop"].reason =~ "failed to boot (start)"
+    assert %{status: :killed, kill_kind: :assertion} = results["kill"]
+    assert results["kill"].killed_by.id == "test/t_test.exs:3"
+    assert %{status: :survived, selection: :boot} = results["live"]
+    assert length(results["live"].tests) == 2
+  end
 end
