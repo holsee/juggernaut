@@ -22,6 +22,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   coverage between runs, so only new or changed test files, files covering changed
   source, or everything after a change to test helpers, test support, `config/` or
   `mix.lock`, are probed again. Runs do not use it yet: the runner will.
+- The boot lane (`Juggernaut.Runner.BootLane`): a mutant in code that runs at boot is
+  tested on a fresh worker with the mutant on before the app starts; an app that then
+  fails to start is a kill of kind `boot`, otherwise the whole suite runs.
 - A warm pool of test workers (`Juggernaut.Pool`): each worker is a `:peer` node booted
   once in the sandbox with its own environment (by default its own
   `MIX_TEST_PARTITION`, so its own test database), its `worker_setup` steps (such as

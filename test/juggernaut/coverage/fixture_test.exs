@@ -3,7 +3,8 @@ defmodule Juggernaut.Coverage.FixtureTest do
   The coverage probe on a real pool: `test/fixtures/genserver_app`, whose app starts a
   singleton reached by calls, a delayed cast and a timer, and a singleton that builds a
   value at boot; its tests reach other functions from a test, from `setup_all` only and
-  from `on_exit` only. One pool and one probe serve the module.
+  from `on_exit` only. One pool and one probe serve the module; the boot lane starts its
+  own workers.
   """
   use ExUnit.Case, async: false
 
@@ -12,6 +13,7 @@ defmodule Juggernaut.Coverage.FixtureTest do
   alias Juggernaut.Coverage.Probe
   alias Juggernaut.Pool
   alias Juggernaut.PoolHelpers
+  alias Juggernaut.Runner.BootLane
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
 
@@ -188,5 +190,24 @@ defmodule Juggernaut.Coverage.FixtureTest do
     assert stale == %{@counter_file => "the test file changed"}
     assert Map.keys(probed) == [@counter_file]
     assert selections == context.coverage.selections
+  end
+
+  test "the boot lane kills a mutant that stops the app from starting, " <>
+         "and runs the suite with one that does not",
+       context do
+    tests = context.info.tests |> Map.keys() |> Enum.sort()
+    lane = [tests: tests, worker: context.worker_opts]
+    stopping = mutant(context, GenserverApp.Greeter, {:init, 1}, :convention, "{:ok, nil}")
+
+    assert {:killed, :boot, message} = BootLane.run(stopping.switch, lane)
+    assert message =~ "worker boot failed to boot (start)"
+
+    wrong = mutant(context, GenserverApp.Greeter, {:build, 1}, :string, ~s("hello, "))
+
+    assert {:ran, %{status: :ok, counts: %{failed: 1}, outcomes: outcomes}} =
+             BootLane.run(wrong.switch, lane)
+
+    assert [{GenserverApp.GreeterTest, :"test the greeting is built at boot"}] =
+             for(%{state: :failed, id: id} <- outcomes, do: id)
   end
 end

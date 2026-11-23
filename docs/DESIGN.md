@@ -1117,6 +1117,12 @@ Baseline and probe:
 - Boot lane: each boot-set mutant runs on a fresh worker (partition `{worker}` = `boot`)
   with the switch set before app start. App fails to start: killed `boot`. Otherwise the
   whole suite runs with `max_failures: 1`. Boot workers count toward `workers`.
+  `Juggernaut.Runner.BootLane.run/2` (E5): a boot that fails in the `start` or `tests`
+  stage (switch on) is `{:killed, :boot, message}`; one that fails in `project` or
+  `setup` (switch not yet on) is an infrastructure error; otherwise `{:ran, result}`,
+  the suite's job result for E6 to classify. The worker is stopped (unlinked first, so
+  only its peer takes the shutdown). Scheduling boot-lane jobs, and counting them toward
+  `workers`, is E6.
 
 ### 10.9 Hot loading (server and watch)
 
@@ -1221,7 +1227,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env`, `.Pool.Output` (IO device for the peer's output), `.Pool.Baseline` | Warm pool, partition check, sharded baseline. | E4 |
 | `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` (E5) | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
 | `Juggernaut.Coverage`, `.Coverage.Probe`, `.Coverage.Index`, `.Coverage.Selection` | The probe pass, index and selection rules. | E5 |
-| `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Job`, `.Runner.Classify`, `.Runner.Control`, `.Runner.BootLane`, `.Verdict` | Jobs and verdict. | E6 |
+| `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Job`, `.Runner.Classify`, `.Runner.Control`, `.Runner.BootLane` (its single-mutant run lands in E5), `.Verdict` | Jobs and verdict. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage` | Reuse and triage. | E7 |
 | `Juggernaut.View.Human`, `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
 | `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.Compare`, `.Import.MTE` | Analysis views. | V2 |
@@ -1547,6 +1553,51 @@ host, one run each):
   mutation job at a time); `max_connections` on nbdev-db not read, so no budget is set
   by default; the `^(case ...)` pin form in `ecto_app` (E3 gap, still covered only by the
   notbot build).
+
+E5 notes (slice status and measurements; [M] measured in `juggernaut-dev` on a 20-scheduler
+host, one run each):
+
+- Done, each with a test. Recorder (unit, in the test VM): a test's own hits and a
+  `Task` it starts → the test; a process the job's root started, and its children →
+  the job; a GenServer serving a test's call, and a `Task` it starts → the caller; a
+  singleton's cast and message → unattributed with the kind; a call from a process whose
+  spawner has exited → unattributed `:call`; a server without the debug function →
+  unattributed `:process`; a process whose labelled owner died is resolved again; only an
+  ExUnit test module's label names a test (an Ecto sandbox owner's does not); `watch/1`
+  installs only on idle GenServers (not a `Task`) and `finish_job/0` removes it; boot
+  hits; no table, no raise. Selection, index (`stale/2` for every rule, update, record,
+  labels, read/write round trip, unreadable and other-format files, write failure,
+  hashes) and probe planning and job results (unit).
+- `genserver_app` fixture (new: a singleton `Counter` reached by calls, a delayed cast
+  and a timer; a `Greeter` that builds its greeting at boot into `persistent_term`;
+  `Format` reached from a test, from `setup_all` only, from `on_exit` only, and from
+  nothing), pool of 2: a call into the singleton selects the calling test only; the
+  delayed cast and the timer select the suite with their reason; `setup_all` and
+  `on_exit` code select the whole file; a test's own hit selects that test; the
+  greeting's code is in the boot set; an unreached function has no coverage; two probes
+  give the same hits; with the index, an unchanged project probes nothing and the same
+  selections come back, and a changed test file probes only that file; the boot lane
+  kills `{:ok, nil}` → `{:error, nil}` in `Greeter.init/1` with kind `boot` (the app
+  does not start) and runs the suite with `"hello, "` → `""`, which the greeting test
+  kills.
+- Measured [M] (`genserver_app`, 140 mutants on 70 sites, 16 in the boot set, 2 workers):
+  the first `Coverage.run` (probe of 3 files, index built, 140 selections) 24.8 ms;
+  probe jobs 17.7 ms (`counter_test.exs`, 3 tests, 2 of them waiting on a timer), 7.2 ms
+  (`format_test.exs`, 2 tests) and 2.6 ms (`greeter_test.exs`, 1 test); a second run
+  with the index and nothing changed 0.3 ms. Not measured: the probe's cost on notbot
+  (needs the N1 notbot pool; one mutation job at a time on nbdev-db), the fallback
+  counts against Mutare's (plan S5 checkpoint), the hit cost of a label walk in a hot
+  loop.
+- Not done in E5: the broadcast (Registry/PubSub) fixture (§16 lists it; a broadcast's
+  handler is a `handle_info` like the timer, so the same rule and reason apply, untested
+  as such); the runner's use of the probe and boot lane (scheduling, kill kinds,
+  `Result.selection`, the `--lane` rules, history `selection` counts: E6); folding the
+  baseline into the probe (E6); writing the index from a run (E6 runner; the index
+  functions exist); nearest miss from hit counts (the per-site counter is kept, not yet
+  per test; V2); index refresh from a real file edit end to end (tested with an edited
+  hash); test-file hashes of a project with several `test_paths` other than `test`
+  (supported, untested); a GenServer started during a probe job is unattributed until
+  the next job (above).
 
 Order: E1 first; V1-V3 in parallel on a separate worktree once E1's structs land; E2-E7
 in order; S1 after E6; N1 last.
