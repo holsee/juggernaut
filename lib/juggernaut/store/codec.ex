@@ -8,8 +8,9 @@ defmodule Juggernaut.Store.Codec do
   function names are atoms created from our own run files, which only ever name modules
   and functions of the project under test.
 
-  `decode/2` returns `{:error, reason}` instead of raising, so a reader can skip or
-  rebuild what it cannot read (§7: never crash on old data).
+  `decode/2` returns `{:error, reason}` instead of raising, for a missing field, an unknown
+  value or a value of the wrong type alike, so a reader can skip or rebuild what it cannot
+  read (§7: never crash on old data).
   """
 
   alias Juggernaut.Mutant
@@ -130,8 +131,11 @@ defmodule Juggernaut.Store.Codec do
   def decode(kind, map) when is_map(map) do
     {:ok, decode!(kind, map)}
   rescue
-    e in [ArgumentError, KeyError, MatchError, FunctionClauseError, CaseClauseError] ->
-      {:error, "cannot decode #{kind}: #{Exception.message(e)}"}
+    # `decode!/2` only reads the map it is given, so any exception means the data is not a
+    # record of `kind`: a missing key, an unknown value, or a value of the wrong type (a
+    # string where an object or a list belongs raises BadMapError, Protocol.UndefinedError
+    # and others). Each becomes an error, never a crash (§7).
+    e -> {:error, "cannot decode #{kind}: #{Exception.message(e)}"}
   end
 
   def decode(kind, other), do: {:error, "cannot decode #{kind}: not an object: #{inspect(other)}"}

@@ -1,8 +1,11 @@
 defmodule Juggernaut.Store.CodecTest do
   use ExUnit.Case, async: true
 
+  alias Juggernaut.Error
   alias Juggernaut.Fixtures
   alias Juggernaut.Store.Codec
+  alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Runs
 
   defp round_trip(kind, struct) do
     json = struct |> Codec.encode() |> Jason.encode!() |> Jason.decode!()
@@ -47,6 +50,53 @@ defmodule Juggernaut.Store.CodecTest do
     assert {:error, message} = Codec.decode(:phase, %{"name" => "plan"})
     assert message =~ "cannot decode phase"
     assert {:error, _} = Codec.decode(:run, [1, 2])
+  end
+
+  describe "a field of the wrong type fails the decode instead of raising" do
+    setup do
+      run = Fixtures.run()
+      %{run: Codec.encode(run), mutant: Codec.encode(hd(run.mutants))}
+    end
+
+    test "in a run", %{run: run} do
+      for {key, value} <- [
+            {"scope", "oops"},
+            {"phases", "x"},
+            {"phases", ["x"]},
+            {"summary", 7},
+            {"recycles", "x"},
+            {"started_at", 5},
+            {"lane", 3}
+          ] do
+        assert {:error, "cannot decode run: " <> _} = Codec.decode(:run, Map.put(run, key, value)),
+               "#{key} => #{inspect(value)}"
+      end
+    end
+
+    test "in a mutant or a result", %{mutant: mutant} do
+      for {key, value} <- [{"location", "41:5"}, {"function", 12}, {"module", [1]}] do
+        assert {:error, "cannot decode mutant: " <> _} =
+                 Codec.decode(:mutant, Map.put(mutant, key, value)),
+               "#{key} => #{inspect(value)}"
+      end
+
+      result = Codec.encode(Fixtures.run().results["Grant.check/2:relational:4be1c09"])
+
+      assert {:error, "cannot decode result: " <> _} =
+               Codec.decode(:result, %{result | "tests" => 1})
+    end
+
+    @tag :tmp_dir
+    test "and a run.json holding one is a usage error from Runs.load/2", %{run: run, tmp_dir: dir} do
+      :ok = Runs.write(dir, Fixtures.run())
+      path = Layout.run_file(dir, run["id"])
+      File.write!(path, Jason.encode!(Map.put(run, "scope", "oops")))
+
+      assert {:error, %Error{type: :usage, message: message}} =
+               Runs.load(dir, run["id"])
+
+      assert message =~ "cannot read run #{run["id"]}: cannot decode run"
+    end
   end
 
   test "summary count keys from a newer writer are kept as strings" do
