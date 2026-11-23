@@ -121,4 +121,17 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
       assert error() == "error: invalid value for --since: expected YYYY-MM-DD, got: yesterday"
     end
   end
+
+  describe "profile" do
+    test "profiles a run, and an unknown run is exit 2", %{ctx: ctx} do
+      assert CLI.run(Tasks.Profile, ["latest~1"], ctx) == 0
+      assert output() =~ "Profile of run 20261123T150102Z-7f3a: wall 41.2 s (measured)"
+
+      assert CLI.run(Tasks.Profile, ~w(--format json), ctx) == 0
+      assert Jason.decode!(output())["run_id"] == "20261124T090000Z-0b0b"
+
+      assert CLI.run(Tasks.Profile, ["latest~5"], ctx) == 2
+      assert error() == "error: no run latest~5: fewer than 6 runs recorded"
+    end
+  end
 end

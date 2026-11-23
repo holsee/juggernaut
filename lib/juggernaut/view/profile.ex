@@ -1,0 +1,349 @@
+defmodule Juggernaut.View.Profile do
+  @moduledoc """
+  Where a run's time went (`mix juggernaut.profile`, `DESIGN.md` §3): the phase clocks,
+  the duration of mutant jobs by test selection (p50, p90, p99, max), the fallbacks to a
+  whole file, the whole suite or the boot lane and the functions that caused them, the
+  tests that cost the most across mutant jobs, worker utilisation and recycles, the
+  results reused (recorded time) and the selection misses found by reconfirmation.
+
+  Every duration is measured by the run, except the reused results', which were recorded
+  by the run each came from and are kept apart: they are not in the percentiles, the test
+  costs or the worker times. Percentiles use the nearest-rank method.
+
+  The JSON document is `{"format": 1, "kind": "profile", ...}` with the same sections.
+  """
+
+  alias Juggernaut.Mutant
+  alias Juggernaut.Result
+  alias Juggernaut.Run
+  alias Juggernaut.View
+  alias Juggernaut.View.JSON
+
+  @top 10
+
+  @fallbacks [
+    file:
+      "hits from processes no test could be named for, confined to one test file: the whole file ran",
+    suite:
+      "hits from processes no test could be named for, not confined to one file: the whole suite ran",
+    boot: "the code ran while the application started: a fresh worker per mutant (boot lane)"
+  ]
+
+  @typedoc "The profile of a run, the data both formats render."
+  @type t :: %{
+          run_id: String.t(),
+          wall_ms: non_neg_integer() | nil,
+          phases: [{String.t(), non_neg_integer()}],
+          selection: [map()],
+          fallbacks: [map()],
+          tests: %{top: [map()], total: non_neg_integer()},
+          workers: [map()],
+          recycles: [map()],
+          reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
+          misses: [String.t()]
+        }
+
+  @doc "The profile of `run`."
+  @spec profile(Run.t()) :: t()
+  def profile(%Run{} = run) do
+    jobs = jobs(run)
+    mutants_ms = Enum.find_value(run.phases, fn p -> p.name == :mutants && p.duration_ms end)
+
+    %{
+      run_id: run.id,
+      wall_ms: run.summary && run.summary.wall_ms,
+      phases: View.phases(run),
+      selection: selection(jobs),
+      fallbacks: fallbacks(jobs),
+      tests: tests(jobs),
+      workers: workers(run, jobs, mutants_ms),
+      recycles: recycles(run.recycles),
+      reused: reused(run),
+      misses: for({mutant, %Result{selection: :reconfirm}} <- jobs, do: mutant.id)
+    }
+  end
+
+  # Mutants that ran a job in this run: a selection other than none, not reused.
+  defp jobs(run) do
+    for mutant <- run.mutants,
+        result = View.result(run, mutant),
+        result.selection != :none and is_nil(result.reused_from),
+        do: {mutant, result}
+  end
+
+  defp selection(jobs) do
+    jobs
+    |> Enum.group_by(fn {_m, r} -> r.selection end, fn {_m, r} -> r.duration_ms end)
+    |> Enum.sort_by(fn {selection, _} ->
+      Enum.find_index(Result.selections(), &(&1 == selection))
+    end)
+    |> Enum.map(fn {selection, durations} -> Map.put(stats(durations), :selection, selection) end)
+  end
+
+  @doc "Count, nearest-rank p50/p90/p99, max and total of `durations` (non-empty)."
+  @spec stats([non_neg_integer()]) :: map()
+  def stats(durations) do
+    sorted = Enum.sort(durations)
+    n = length(sorted)
+    rank = fn p -> Enum.at(sorted, max(ceil(p * n / 100) - 1, 0)) end
+
+    %{
+      jobs: n,
+      p50: rank.(50),
+      p90: rank.(90),
+      p99: rank.(99),
+      max: List.last(sorted),
+      total: Enum.sum(sorted)
+    }
+  end
+
+  defp fallbacks(jobs) do
+    by_selection = Enum.group_by(jobs, fn {_m, r} -> r.selection end)
+
+    for {selection, cause} <- @fallbacks, hits = Map.get(by_selection, selection), hits do
+      %{
+        selection: selection,
+        cause: cause,
+        mutants: length(hits),
+        total_ms: total_ms(hits),
+        functions: by_function(hits)
+      }
+    end
+  end
+
+  defp total_ms(jobs), do: jobs |> Enum.map(fn {_m, r} -> r.duration_ms end) |> Enum.sum()
+
+  defp by_function(jobs) do
+    jobs
+    |> Enum.group_by(fn {m, _r} -> Mutant.mfa(m) end)
+    |> Enum.map(fn {mfa, js} -> %{function: mfa, mutants: length(js), total_ms: total_ms(js)} end)
+    |> Enum.sort_by(&{-&1.total_ms, &1.function})
+  end
+
+  defp tests(jobs) do
+    costs =
+      for {_mutant, result} <- jobs, test <- result.tests, reduce: %{} do
+        acc ->
+          kill = if result.killed_by && result.killed_by.id == test.id, do: 1, else: 0
+
+          entry =
+            Map.get(acc, test.id, %{id: test.id, name: test.name, jobs: 0, total_ms: 0, kills: 0})
+
+          Map.put(acc, test.id, %{
+            entry
+            | jobs: entry.jobs + 1,
+              total_ms: entry.total_ms + (test.duration_ms || 0),
+              kills: entry.kills + kill
+          })
+      end
+
+    ranked = costs |> Map.values() |> Enum.sort_by(&{-&1.total_ms, &1.id})
+    %{top: Enum.take(ranked, @top), total: length(ranked)}
+  end
+
+  defp workers(run, jobs, mutants_ms) do
+    busy = Enum.group_by(jobs, fn {_m, r} -> r.worker end)
+    pool = Enum.to_list(1..(run.workers || 0)//1)
+
+    others =
+      busy
+      |> Map.keys()
+      |> Enum.reject(&(&1 in pool or is_nil(&1)))
+      |> Enum.sort_by(&{not is_integer(&1), &1})
+
+    for id <- pool ++ others do
+      worker_jobs = Map.get(busy, id, [])
+      busy_ms = total_ms(worker_jobs)
+
+      %{
+        worker: id,
+        jobs: length(worker_jobs),
+        busy_ms: busy_ms,
+        share: share(busy_ms, mutants_ms)
+      }
+    end
+  end
+
+  defp share(_busy_ms, phase_ms) when not is_integer(phase_ms) or phase_ms == 0, do: nil
+  defp share(busy_ms, phase_ms), do: Float.round(busy_ms * 100 / phase_ms, 1)
+
+  defp recycles(recycles) do
+    recycles
+    |> Enum.group_by(& &1.reason, & &1.worker)
+    |> Enum.map(fn {reason, workers} ->
+      %{reason: reason, count: length(workers), workers: workers}
+    end)
+    |> Enum.sort_by(&{-&1.count, &1.reason})
+  end
+
+  defp reused(%Run{summary: nil}), do: %{results: 0, recorded_ms: 0}
+  defp reused(%Run{summary: summary}), do: summary.reused
+
+  @doc "The profile of `run` in `format` (`:human` or `:json`)."
+  @spec render(:human | :json, Run.t()) :: iodata()
+  def render(:json, %Run{} = run), do: [JSON.encode!(document(profile(run))), ?\n]
+  def render(:human, %Run{} = run), do: human(profile(run))
+
+  defp document(profile) do
+    JSON.object([
+      {"format", 1},
+      {"kind", "profile"},
+      {"run_id", profile.run_id},
+      {"basis", "measured by this run; reused results excluded except under reused (recorded)"},
+      {"wall_ms", profile.wall_ms},
+      {"phases",
+       Enum.map(profile.phases, fn {name, ms} -> JSON.object([{"name", name}, {"ms", ms}]) end)},
+      {"selection",
+       Enum.map(
+         profile.selection,
+         &object(&1, [:selection, :jobs, :p50, :p90, :p99, :max, :total])
+       )},
+      {"fallbacks", Enum.map(profile.fallbacks, &fallback_object/1)},
+      {"tests",
+       JSON.object([
+         {"total", profile.tests.total},
+         {"top",
+          Enum.map(
+            profile.tests.top,
+            &object(%{&1 | name: Atom.to_string(&1.name)}, [:id, :name, :jobs, :total_ms, :kills])
+          )}
+       ])},
+      {"workers", Enum.map(profile.workers, &object(&1, [:worker, :jobs, :busy_ms, :share]))},
+      {"recycles", Enum.map(profile.recycles, &object(&1, [:reason, :count, :workers]))},
+      {"reused",
+       JSON.object([
+         {"results", profile.reused.results},
+         {"recorded_ms", profile.reused.recorded_ms},
+         {"basis", "recorded durations of the reused results"}
+       ])},
+      {"selection_misses", profile.misses}
+    ])
+  end
+
+  defp object(map, keys),
+    do: JSON.object(Enum.map(keys, &{Atom.to_string(&1), Map.fetch!(map, &1)}))
+
+  defp fallback_object(fallback) do
+    JSON.object([
+      {"selection", fallback.selection},
+      {"cause", fallback.cause},
+      {"mutants", fallback.mutants},
+      {"total_ms", fallback.total_ms},
+      {"functions", Enum.map(fallback.functions, &object(&1, [:function, :mutants, :total_ms]))}
+    ])
+  end
+
+  defp human(profile) do
+    [
+      "Profile of run #{profile.run_id}: wall #{maybe(profile.wall_ms)} (measured)\n",
+      section("Phases (measured)", phase_rows(profile)),
+      section(
+        "Mutant jobs by test selection (measured; reused results excluded)",
+        selection_rows(profile.selection)
+      ),
+      section("Fallbacks", fallback_rows(profile.fallbacks)),
+      section(tests_title(profile.tests), test_rows(profile.tests.top)),
+      section(
+        "Workers (busy time in mutant jobs, share of the mutants phase)",
+        worker_rows(profile.workers)
+      ),
+      section("Recycles", recycle_rows(profile.recycles)),
+      section("Reused", [View.reused(profile.reused) || "none"]),
+      section("Selection misses", miss_rows(profile.misses))
+    ]
+  end
+
+  defp maybe(nil), do: "unknown"
+  defp maybe(ms), do: View.duration(ms)
+
+  defp section(title, rows), do: ["\n", title, "\n", Enum.map(rows, &["  ", &1, "\n"])]
+
+  defp phase_rows(%{phases: []}), do: ["none recorded"]
+
+  defp phase_rows(%{phases: phases, wall_ms: wall}) do
+    View.columns(
+      for {name, ms} <- phases do
+        share =
+          if wall && wall > 0,
+            do: :erlang.float_to_binary(ms * 100 / wall, decimals: 1) <> "%",
+            else: ""
+
+        [name, View.duration(ms), share]
+      end
+    )
+  end
+
+  defp selection_rows([]), do: ["no mutant job ran"]
+
+  defp selection_rows(rows) do
+    View.columns([
+      ["selection", "jobs", "p50", "p90", "p99", "max", "total"]
+      | Enum.map(rows, fn row ->
+          [
+            to_string(row.selection),
+            to_string(row.jobs)
+            | Enum.map([row.p50, row.p90, row.p99, row.max, row.total], &View.duration/1)
+          ]
+        end)
+    ])
+  end
+
+  defp fallback_rows([]), do: ["none: every job ran only the tests that reached its mutant"]
+
+  defp fallback_rows(fallbacks) do
+    Enum.flat_map(fallbacks, fn f ->
+      [
+        "#{f.selection}: #{View.count(f.mutants, "mutant", "mutants")}, #{View.duration(f.total_ms)} (#{f.cause})"
+        | Enum.map(
+            f.functions,
+            &"  #{&1.function}  #{View.count(&1.mutants, "mutant", "mutants")}, #{View.duration(&1.total_ms)}"
+          )
+      ]
+    end)
+  end
+
+  defp tests_title(%{top: top, total: total}) when length(top) < total,
+    do: "Tests by cost across mutant jobs (measured; #{length(top)} costliest of #{total})"
+
+  defp tests_title(_tests), do: "Tests by cost across mutant jobs (measured)"
+
+  defp test_rows([]), do: ["no test ran"]
+
+  defp test_rows(tests) do
+    View.columns(
+      Enum.map(tests, fn t ->
+        [
+          t.id,
+          View.duration(t.total_ms),
+          View.count(t.jobs, "job", "jobs"),
+          View.count(t.kills, "kill", "kills"),
+          Atom.to_string(t.name)
+        ]
+      end)
+    )
+  end
+
+  defp worker_rows([]), do: ["none recorded"]
+
+  defp worker_rows(workers) do
+    View.columns(
+      Enum.map(workers, fn w ->
+        share = if w.share, do: "#{w.share}%", else: "-"
+        ["worker #{w.worker}", View.count(w.jobs, "job", "jobs"), View.duration(w.busy_ms), share]
+      end)
+    )
+  end
+
+  defp recycle_rows([]), do: ["none"]
+
+  defp recycle_rows(recycles),
+    do: Enum.map(recycles, &"#{&1.count} × #{&1.reason} (workers #{Enum.join(&1.workers, ", ")})")
+
+  defp miss_rows([]), do: ["none found by reconfirmation"]
+
+  defp miss_rows(ids),
+    do: [
+      "#{View.count(length(ids), "survivor", "survivors")} killed only when reconfirmed with every covering file:"
+      | ids
+    ]
+end

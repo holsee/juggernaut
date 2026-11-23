@@ -98,3 +98,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   newest. `--lane`, `--since DATE` and `--limit` filter; runs a limit hides are counted
   with the command that shows them; unreadable history lines are listed with the reason.
   `--format json` for scripts.
+- `mix juggernaut.profile [RUN]`: where a run's time went: the phase clocks; mutant job
+  durations (p50, p90, p99, max, total) by test selection; fallbacks to a whole test file,
+  the whole suite or the boot lane, with their cause and the functions behind them; the
+  tests that cost the most across mutant jobs; each worker's busy time and share;
+  recycles by reason; reused results with their recorded time (kept out of every measured
+  figure); and survivors only caught by reconfirmation. `--format json` for scripts.

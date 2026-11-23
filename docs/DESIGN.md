@@ -193,6 +193,16 @@ reason (`tests`, `file`, `suite`, `boot`); slowest tests by recorded time; worke
 utilisation and recycles (count and reason); cache reuse; selection misses found by cold
 reconfirmation. Flags: `--format human|json`. Exit 0, or 2 unknown run.
 
+V2 (`Juggernaut.View.Profile`): a "job" is a mutant whose result has a selection other
+than `none` and no `reused_from`; reused results are reported only under reuse, with
+their recorded time, never in the percentiles, test costs or worker times. Percentiles
+use the nearest rank. Fallbacks: for `file`, `suite` and `boot`, the number of mutants,
+their time, the cause (the §10.5 selection rule that applies) and the functions whose
+mutants fell back, costliest first; `Result` records no finer cause than its selection.
+Tests are ranked by their summed duration across jobs, with their job and kill counts
+(the ten costliest, and the output says of how many). Worker share = busy time / the
+`mutants` phase. Selection misses are the results with selection `reconfirm`.
+
 ### `mix juggernaut.compare RUN_A RUN_B` and `--mutare REPORT.json`
 
 Pairs mutants by stable key and reports status changes (with the blocking class

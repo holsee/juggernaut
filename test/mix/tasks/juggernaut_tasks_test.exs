@@ -14,7 +14,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], nil},
     {Mix.Tasks.Juggernaut.Survivors, [], nil},
     {Mix.Tasks.Juggernaut.History, [], nil},
-    {Mix.Tasks.Juggernaut.Profile, [], "V2"},
+    {Mix.Tasks.Juggernaut.Profile, [], nil},
     {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], "V2"},
     {Mix.Tasks.Juggernaut.Report, [], "V3"},
     {Mix.Tasks.Juggernaut.Triage, ["--list"], "E7"},
