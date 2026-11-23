@@ -428,8 +428,20 @@ Elixir.Notbot.Approvals.Grant|check/2|c1|p2.0.1|relational:>=|r3fa9c1d2e4b5
 - Code outside any function (the module body) runs at compile time and is never mutated
   (§10.3); `--dry-run` lists such sites as `compile_time`. No key exists for them.
 - `variant`: the Mutare variant label, or `-` for families without labels.
-- `rhash`: first 12 hex of SHA-256 of the replacement rendered with
-  `Sourceror.to_string(locals_without_parens: [])`, comments stripped.
+- `rhash`: first 12 hex of SHA-256 of the replacement text (E2: the text that replaces the
+  site in the diff; for most sites that is the node rendered with
+  `Sourceror.to_string(locals_without_parens: [])`, comments stripped).
+- Sites that are not one node (E2): a whole clause (`clause_drop`) has the empty path `p`;
+  a pipe whose call changes only in its last stage is narrowed to that stage (the path
+  gains `.1`, the diff shows `|> Enum.filter(f)` for `|> Enum.reject(f)`); a removed pipe
+  stage (`call_removal`) spans from its `|>` to the stage's end. Both start on the
+  stage's line, which is where Mutare reads an ignore comment for a stage.
+- Location (E2, `Juggernaut.Diff`): Sourceror's range, corrected for a string or sigil
+  with escaped delimiters, a heredoc (to its closing delimiter), `a not in b` (from `a`),
+  an operand written in parentheses (`a and (b)`, `(not x) or y`, whose parentheses
+  Sourceror ranges outside the operator) and a parenthesised node (whose replacement is
+  wrapped in the same parentheses). Not corrected: an anonymous call such as
+  `(fn x -> x end).(1)`, ranged from inside the callee's parentheses.
 
 Short id (shown everywhere): `<Alias>.<fun>/<arity>:<operator>:<h7>`, where `Alias` is
 the module's last segment and `h7` the first 7 hex of SHA-256 of the canonical key.
@@ -587,7 +599,26 @@ All 47 Mutare families, with Mutare's names and variant labels exactly
 `ctx` gives the position (runtime, pattern, guard), enclosing module/function/clause,
 whether the module uses GenServer, raw/skip routing, and argument marks (timeouts).
 Sentinels: `"juggernaut"` for strings/charlists/words, `:juggernaut` for atoms,
-`Juggernaut.Mutant` for aliases. Parity compares by family and variant, not sentinel text.
+`Juggernaut.Sentinel` for aliases. Parity compares by family and variant, not sentinel
+text. (E2 decision: the alias sentinel was `Juggernaut.Mutant`, but that module exists
+and workers load Juggernaut's code, so a mutant using it could behave as a real module;
+`Juggernaut.Sentinel` is guaranteed not to exist.)
+
+Decisions taken in E2, each pinned by a golden test (`test/juggernaut/operators_test.exs`)
+and listed with every difference from Mutare in `docs/research/mutare-operators.md`,
+"Juggernaut E2 differences":
+
+- Mutare's "runtime" positions include guards: the literal families (`integer`, `float`,
+  `boolean`, `string`, `atom`, `convention`, `tuple`, `map`, `bitstring`, the sigils)
+  mutate inside `when` too. notbot ignores an `integer` mutant in a guard.
+- Keyword keys are `atom` sites (`open?:` in a map, `timeout:` in an option list →
+  `juggernaut:`), as in Mutare; block keys (`do:`, `else:`, ...) and struct fields are
+  not. Only `atom` is offered a key.
+- A module attribute read (`@limit`) is a value: a return path for `return_value`.
+- In the body of a capture (`&(&1 + 1)`), a replacement that drops a `&N` is not made
+  (it would not compile).
+- `integer` and `float` label a step that lands on zero `zero`, not `pred` (`1` → `0` is
+  `integer:zero`), as Mutare does.
 
 ### 8.2 Raw and skip calls
 
@@ -607,6 +638,12 @@ malformed filter, misspelt verb such as `mutare:ingore`) are reported and become
 under `strict_ignores`. Ignored mutants stay in results with their reason and are not
 compiled. New ignores (lines not present at the merge base) are listed in the summary.
 
+E2 decision: a `juggernaut:ignore` directive (line, `-start` or `-file`) without a reason
+after its filter is an error (exit 2), so every new ignore says why; `mutare:ignore` keeps
+Mutare's rule (reason optional) so notbot's existing comments stay valid. A comment on a
+code line covers that line; on its own line it covers the next code line. Matching is by
+the mutant's first line.
+
 ### 8.4 Inner-lane reductions (I21)
 
 Only in the inner lane, never on core files:
@@ -614,6 +651,10 @@ Only in the inner lane, never on core files:
 - Arid calls skipped: `Logger.*`, `IO.*`, `:telemetry.*`, `Kernel.raise/1,2` message
   arguments, `@doc`/`@moduledoc`, plus `arid_calls`.
 - One mutant per line: the first by family order in the registry, ties broken by key.
+  Chosen among the mutants not ignored; ignored mutants stay listed.
+- E2: arid calls are a routing (`Juggernaut.Routing.new(opts, true)`): `Logger`, `IO`,
+  `:telemetry` and `arid_calls` are skipped like `skip_calls`; the message argument of
+  `raise/1,2` is raw. `@doc`/`@moduledoc` are module-body code and never mutated anyway.
 
 ## 9. Lanes
 
@@ -909,8 +950,8 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Telemetry` | Event names, span and event helpers, a forwarding handler (§15). The NDJSON/history handler feeding `Store.Writer` lands with the runner. | E1, E6 |
 | `Juggernaut.Run`, `.Mutant`, `.Result`, `.TestRef`, `.Summary`, `.Phase` | Data structs (§14.1). | E1 |
 | `Juggernaut.Plan`, `.Plan.Git`, `.Plan.Hunks` | Scope resolution; git via `System.cmd` behind a behaviour for tests. | E2 |
-| `Juggernaut.Mutator`, `.Mutator.Context`, `.Mutator.Walk`, `.Operator`, `.Operators.<Family>` (47), `.Operators.Registry` | Sites and mutants. | E2 |
-| `Juggernaut.MutantId`, `.Ignore`, `.Routing`, `.Diff` | Keys and short ids, ignore grammar, raw/skip, unified diff over the original text (`Sourceror.patch_string/2`). | E2 |
+| `Juggernaut.Mutator`, `.Mutator.Context`, `.Mutator.Walk`, `.Mutator.ModuleScan`, `.Mutator.Tails`, `.Mutator.Calls`, `.Mutator.AST`, `.Operator`, `.Operators.<Family>` (47), `.Operators.Registry`, `.Operators.Helpers` | Sites and mutants: modules and clauses of a file, the walk with positions and flags, return paths, call resolution (aliases, imports, pipes), Sourceror literal helpers. | E2 |
+| `Juggernaut.MutantId`, `.Ignore`, `.Ignore.Directive`, `.Routing`, `.Diff` | Keys and short ids, ignore grammar, raw/skip/arid routing, corrected ranges and a one-hunk unified diff patched over the original lines. | E2 |
 | `Juggernaut.Sandbox`, `.Sandbox.Sync` | Mirror. | E3 |
 | `Juggernaut.Schemata`, `.Schemata.Render`, `.Schemata.Lift`, `.Schemata.Compile`, `.Schemata.Poison` | Metamutants, compile, poison. | E3 |
 | `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env` | Warm pool. | E4 |

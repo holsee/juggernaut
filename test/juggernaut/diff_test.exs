@@ -1,0 +1,107 @@
+defmodule Juggernaut.DiffTest do
+  use ExUnit.Case, async: true
+
+  import Juggernaut.MutatorHelpers
+
+  alias Juggernaut.Diff
+
+  defp node_at(source, fun) do
+    {:ok, ast} = Sourceror.parse_string(source)
+
+    {_ast, found} =
+      Macro.prewalk(ast, nil, fn node, acc -> {node, acc || if(fun.(node), do: node)} end)
+
+    {found, String.split(source, "\n")}
+  end
+
+  defp range_of(source, fun) do
+    {node, lines} = node_at(source, fun)
+    {:ok, range} = Diff.range(node, lines)
+    {range, Diff.slice(lines, range)}
+  end
+
+  defp heredoc?({:__block__, meta, [text]}) when is_binary(text),
+    do: Keyword.get(meta, :delimiter) == ~s(""")
+
+  defp heredoc?(_node), do: false
+
+  describe "range/2 corrects Sourceror's literal ranges" do
+    test "a string with an escaped closing delimiter after an interpolation" do
+      source = ~S|x = "a#{b}\""|
+      {range, text} = range_of(source, &match?({:<<>>, _, _}, &1))
+      assert text == ~S|"a#{b}\""|
+      assert range == %{start: {1, 5}, end: {1, 14}}
+    end
+
+    test "a sigil with an escaped delimiter keeps its modifiers" do
+      source = ~S|x = ~r/a\/b/iu|
+      {_range, text} = range_of(source, &match?({:sigil_r, _, _}, &1))
+      assert text == ~S|~r/a\/b/iu|
+    end
+
+    test "a heredoc spans to its closing delimiter" do
+      source = "x = \"\"\"\n  one\n  two\n  \"\"\"\ny = 1"
+      {range, text} = range_of(source, &heredoc?/1)
+      assert range.start == {1, 5}
+      assert range.end == {4, 6}
+      assert text == "\"\"\"\n  one\n  two\n  \"\"\""
+    end
+
+    test "`a not in b` starts at `a`" do
+      {_range, text} = range_of("x = a not in b", &match?({:not, _, _}, &1))
+      assert text == "a not in b"
+    end
+  end
+
+  describe "replacement_text/3" do
+    test "keeps parentheses written around the node" do
+      {node, lines} = node_at("x = (a + b) * 2", &match?({:+, _, _}, &1))
+      {:ok, range} = Diff.range(node, lines)
+      original = Diff.slice(lines, range)
+      assert original == "(a + b)"
+      assert Diff.replacement_text(node, original, "a - b") == "(a - b)"
+    end
+
+    test "leaves other nodes and deletions as rendered" do
+      {node, _lines} = node_at("x = a + b", &match?({:+, _, _}, &1))
+      assert Diff.replacement_text(node, "a + b", "a - b") == "a - b"
+      assert Diff.replacement_text(:atom, "x", "") == ""
+    end
+  end
+
+  describe "slice/2, patch/3 and unified/3" do
+    @lines ["def f(a) do", "  a +", "    1", "end"]
+    @range %{start: {2, 3}, end: {3, 6}}
+
+    test "slice spans lines" do
+      assert Diff.slice(@lines, @range) == "a +\n    1"
+    end
+
+    test "patch replaces the range and re-indents later lines" do
+      assert Diff.patch(@lines, @range, "g(\n  a)") == ["def f(a) do", "  g(", "    a)", "end"]
+    end
+
+    test "a deletion that leaves only blanks removes the lines" do
+      assert Diff.patch(["a", "  def f, do: 1", "b"], %{start: {2, 3}, end: {2, 16}}, "") == [
+               "a",
+               "b"
+             ]
+    end
+
+    test "unified shows one hunk; a one-line change is `@@ -L +L @@`" do
+      assert Diff.unified(["x = a + b"], %{start: {1, 5}, end: {1, 10}}, "a - b") ==
+               "@@ -1 +1 @@\n-x = a + b\n+x = a - b\n"
+
+      assert Diff.unified(@lines, @range, "2") == "@@ -2,2 +2 @@\n-  a +\n-    1\n+  2\n"
+
+      assert Diff.unified(["a", "  def f, do: 1"], %{start: {2, 3}, end: {2, 16}}, "") ==
+               "@@ -2 +2,0 @@\n-  def f, do: 1\n"
+    end
+  end
+
+  test "a mutant's diff patches only its site, keeping the file's own spelling" do
+    source = module("def f(a),   do: a + 0x10")
+    [mutant | _rest] = mutate(source, families: [:arithmetic]).mutants
+    assert mutant.diff == "@@ -2 +2 @@\n-def f(a),   do: a + 0x10\n+def f(a),   do: a - 0x10\n"
+  end
+end

@@ -74,7 +74,7 @@ defmodule Juggernaut.MixProject do
     [
       licenses: ["MIT"],
       links: %{"Changelog" => "#{@source_url}/blob/main/CHANGELOG.md"},
-      files: ~w(lib .formatter.exs mix.exs README.md LICENSE CHANGELOG.md)
+      files: ~w(lib .formatter.exs mix.exs README.md LICENSE NOTICE CHANGELOG.md)
     ]
   end
 

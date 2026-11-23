@@ -205,3 +205,36 @@ kinds are in `docs/dependencies/mutation-testing-elements.md`. In short:
 - Exit 3 and the `RuntimeError` schema status replace `harness_error`.
 - `atom_exhausted` becomes a `crash` kill kind with its reason.
 - Unlike Mutare, `no_coverage` counts against the score (Stryker's definition).
+
+## Juggernaut E2 differences
+
+What slice E2 builds differently from Mutare 0.5.1, family by family. Everything else
+follows the tables above; each family has a golden test in
+`test/juggernaut/operators_test.exs`. Measured on a copy of notbot at 84d4297 with the
+`.juggernaut.exs` of `DESIGN.md` §13: `mix juggernaut --dry-run --full` lists 30,435
+mutants over 286 files in 10.3 s [M] (inventory only, in the `juggernaut-dev` image; the
+inner lane, one mutant per line outside core files, lists 10,203 in 8.9 s [M]), and every
+one of notbot's 36 `mutare:ignore` comments ignores at least one mutant (70 in all),
+with no ignore warning. A per-family count against a Mutare report is slice N1.
+
+| Family | Difference | Why |
+| --- | --- | --- |
+| `regex` | Reduced: whole pattern, anchor removal, `\d`/`\w`/`\s`/`\b` complements and class negation, `.`↔`\.`, `+`↔`*` and quantifier removal, `?` → `+`/`*`/none, added lazy suffix, top-level alternation, modifier removal. Not made: anchor exchanges, range endpoints, scoped dotall, bound changes, branches inside groups. | Mutare's 690-line family; the rest is follow-up work. Every candidate still compiles with `Regex.compile/2`. |
+| `mode_swap` | Reduced: time units in `System`, `DateTime`, `NaiveDateTime`, `Time` calls, and `:asc`↔`:desc` in `Enum.sort/2`, `Enum.sort_by/3`. Not made: `String` case/normalise modes, ISO 8601 formats, `URI` encodings, `Base` and `Regex` options, shift keys, week starts. | Follow-up work. |
+| `bitstring_spec` | A candidate whose bytes equal the original's for a literal value is not dropped. | Equivalent mutants; triage them. |
+| `pattern_wildcard` | Always one mutant per occurrence (Mutare makes one two-occurrence mutant when the variable appears twice and nowhere else). | One site per mutant keeps the key and the switch simple (E3). |
+| `pattern_swap` | Bitstring segment values are not swapped. | Follow-up work. |
+| `if_condition` | A condition that binds (`if x = f()`) is not mutated (Mutare hoists the binding). | A replacement there leaves the variable unbound. |
+| `relational` | Equality under `not`/`!` is still mutated. | Mutare leaves it to `logical`; a duplicate at worst. |
+| `alias` | Sentinel `Juggernaut.Sentinel` (not `Juggernaut.Mutant`, which exists). | `DESIGN.md` §8.1. |
+| `rescue_type` | `e in [A, B]` narrows to `e in A` (Mutare's spelling may differ). | Same family and site; parity compares by family. |
+| `guard_drop` | A clause with several patterns (`fn a, b when g ->`) is not offered. | Its replacement is not one node. |
+| all literal families | Also in guards (as Mutare, whose "runtime" includes guards). | notbot ignores an `integer` mutant in a guard. |
+| `atom` | Keyword keys are sites (`open?:` → `juggernaut:`), except block keys and struct fields. | As Mutare; notbot ignores an `atom` mutant on a map key. |
+| capture bodies | A replacement that drops a `&N` from a capture body is not made. | It would not compile. |
+| `call_removal` and call renames on a pipe | Reported at the stage (`|> Enum.sort()`), not the whole pipe. | Where Mutare reads the stage's ignore comment. |
+| `integer`, `float` | A step that lands on zero is labelled `zero`. | Mutare's labelling; `[integer:zero]` on a literal `1` must match. |
+
+Not built in E2 (any family): Mutare's `argument_marks:` and `call_option_keys:`
+options, `:lazy_expression`/`:interior`/`:pattern` call-route treatments (DESIGN keeps
+`raw_calls`/`skip_calls` only), and Mutare's custom-mutator API.

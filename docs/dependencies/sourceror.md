@@ -142,3 +142,29 @@ Sources: <https://hexdocs.pm/sourceror/1.13.0/Sourceror.html>,
   that compiled Juggernaut and the target project's. We run both on Elixir 1.20.5.
 - It is a pure library, with no processes and no application to start. It is safe to call
   from any node.
+
+## Found while building the mutator (E2, checked in the `juggernaut-dev` image)
+
+- A **literal or variable written in parentheses** (`(true)`, `(y)`) carries `parens:`
+  metadata but `get_range/2` ranges it *inside* the parentheses; an operator in
+  parentheses (`(a + b)`) is ranged over them. An operator whose last operand is such a
+  node (`a and (true)`) is ranged short of the closing parenthesis. `Juggernaut.Diff`
+  widens both to the parentheses.
+- A **parenthesised unary operator** (`(not y) or z`) becomes `{:__block__, [], [not_node]}`
+  with no position or `parens:` metadata at all; the parentheses are only in the text.
+  `Juggernaut.Diff` finds them there.
+- `a not in b` is `{:not, _, [{:in, _, [a, b]}]}`, ranged from the `not`.
+- A **heredoc**'s range does not reach its closing delimiter; it is found in the text.
+- A **keyword key** (`open?:`, `"a b":`) is `{:__block__, [format: :keyword], [atom]}`
+  and its range includes the colon. Rendering such a node alone gives `:atom`, so a key
+  replacement is rendered with `Macro.inspect_atom(:key, atom)`. A `do ... end` block's
+  keys have no `format:`.
+- The **escaped delimiter** inside a string or sigil is unescaped in the AST:
+  `~r/a\/b/` has the content `"a/b"`. Rendering that content with the same delimiter is
+  wrong, so generated sigils pick a delimiter the content does not contain
+  (`Juggernaut.Operators.Helpers.sigil/3`).
+- `x |> case do ... end` is `{:case, _, [[do: clauses]]}`: one argument, the subject being
+  the piped value.
+- Single-quoted charlists parse (as `{:__block__, [delimiter: "'"], [charlist]}`) but
+  `Sourceror.to_string/2` renders them as `~c"..."`; Elixir 1.20 warns about the quoted
+  form, so the mutator parses comments with `emit_warnings: false`.

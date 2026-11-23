@@ -9,6 +9,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Mutant generation from source (`Juggernaut.Mutator`): every function clause of a file
+  is walked once, and all 47 of Mutare 0.5.1's operator families make their mutants under
+  Mutare's family names and variant labels, in runtime, guard and pattern positions as
+  Mutare does (the few differences are listed in
+  `docs/research/mutare-operators.md`). Each mutant has a stable key that an edit
+  outside its function does not change, a short id (`Cart.total/1:integer:4be1c09`), its
+  place in the file, and a diff patched over the file's own text. Code in a module body
+  runs at compile time and is counted, never mutated.
+- Ignore comments: `# juggernaut:ignore` and `# mutare:ignore` (both configurable in
+  `ignore_prefixes`) with Mutare's line, `-start`/`-end` region and `-file` forms and
+  `[family, family:label]` filters, so existing `mutare:ignore` comments keep working. A
+  `juggernaut:ignore` directive needs a reason. Unpaired or nested regions and unknown
+  labels are errors; a directive that ignores nothing, an unknown family, a malformed
+  filter or a misspelt verb is a warning.
+- `raw_calls` and `skip_calls` take effect: the arguments of a raw call (such as the Ecto
+  `from`, `schema` and `embedded_schema` macros) are never mutated, and a skipped call is
+  left alone with what is piped into it.
+
 - The `juggernaut` Mix project: an Elixir 1.20 library with package metadata, HexDocs
   configuration and `Juggernaut.version/0`. Runtime dependencies are sourceror,
   nimble_options, telemetry and jason, with igniter optional for the installer; the
