@@ -87,6 +87,26 @@ defmodule Juggernaut.InstallTest do
       assert Install.agents(replaced) == replaced
     end
 
+    test "a start marker without an end marker is completed once, then left alone" do
+      broken = "# Agents\n\n<!-- juggernaut:start -->\n## Mutation testing (Juggernaut)\n"
+      fixed = Install.agents(broken)
+      assert fixed == "# Agents\n\n" <> Install.agents_section() <> "\n"
+      assert Install.agents(fixed) == fixed
+    end
+
+    test "only the first marked section is replaced; text after it is kept" do
+      contents =
+        "<!-- juggernaut:start -->\nold\n<!-- juggernaut:end -->\nmiddle\n" <>
+          "<!-- juggernaut:end -->\ntail\n"
+
+      updated = Install.agents(contents)
+
+      assert updated ==
+               Install.agents_section() <> "\nmiddle\n<!-- juggernaut:end -->\ntail\n"
+
+      assert Install.agents(updated) == updated
+    end
+
     test "the section tells agents the loop, the exit codes and never to acknowledge" do
       section = Install.agents_section()
       assert section =~ "<!-- juggernaut:start -->"

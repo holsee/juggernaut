@@ -76,16 +76,24 @@ defmodule Juggernaut.Install do
   end
 
   @doc """
-  `AGENTS.md` with the Juggernaut section: replaced in place between its markers when
-  present, appended otherwise, or the whole file when there is none (`nil`).
+  `AGENTS.md` with the Juggernaut section: replaced in place from its start marker to the
+  first end marker after it, or to the end of the file when that end marker is missing;
+  appended when there is no start marker; or the whole file when there is none (`nil`).
   """
   @spec agents(String.t() | nil) :: String.t()
   def agents(nil), do: agents_section() <> "\n"
 
   def agents(contents) do
-    case String.split(contents, [@start, @stop]) do
-      [before, _old, rest] -> before <> agents_section() <> rest
-      _ -> ensure_newline(contents) <> "\n" <> agents_section() <> "\n"
+    case :binary.split(contents, @start) do
+      [before, section] -> before <> agents_section() <> after_section(section)
+      [_none] -> ensure_newline(contents) <> "\n" <> agents_section() <> "\n"
+    end
+  end
+
+  defp after_section(section) do
+    case :binary.split(section, @stop) do
+      [_old, rest] -> rest
+      [_unterminated] -> "\n"
     end
   end
 
