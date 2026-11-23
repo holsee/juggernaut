@@ -69,7 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that re-checks it), and a final summary with the counts, scores against the
   thresholds, measured phase times, the recorded time of reused results (labelled as
   recorded, not measured), new ignores, triage claims and the gate verdict with the rules
-  that failed. Output to a pipe or file has no control sequences.
+  that failed. A page of survivors past the end names the last page. Output to a pipe or
+  file has no control sequences.
 - The markdown format (`--format markdown`), for pull requests and CI step summaries:
   counts table, failed rules, the score of each file against its threshold, survivors
   grouped by file with their diffs, and the measured timings.

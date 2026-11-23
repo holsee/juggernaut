@@ -65,6 +65,21 @@ defmodule Juggernaut.View.HumanTest do
     refute output =~ "NO COVERAGE"
   end
 
+  test "a page past the end names the last page instead of showing nothing" do
+    output = text(Human.render(run(), Keyword.merge(@opts, page: 9, per_page: 1)))
+
+    assert output =~
+             "Page 9 is past the end: 2 survivors fill 2 pages of 1, the last is --page 2 " <>
+               "(mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2 --per-page 1)"
+
+    refute output =~ "SURVIVED"
+    refute output =~ "more, see"
+  end
+
+  test "a page within the list has no past-the-end note" do
+    refute text(Human.render(run(), @opts)) =~ "past the end"
+  end
+
   test "lists a timeout scored as survived" do
     output = text(Human.render(run(), timeouts: :survived))
     assert output =~ "TIMEOUT (scored as survived)  Grant.check/2:boolean:91aa0e2  core"

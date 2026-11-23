@@ -167,10 +167,22 @@ defmodule Juggernaut.View do
   whatever page size the current output used.
   """
   @spec next_page_command(String.t(), page(), atom() | nil) :: String.t()
-  def next_page_command(run_id, page, format) do
-    "mix juggernaut.survivors --run #{run_id} --page #{page.page + 1} " <>
-      "--per-page #{page.per_page}" <> format_flag(format)
+  def next_page_command(run_id, page, format),
+    do: page_command(run_id, page.page + 1, page.per_page, format)
+
+  @doc """
+  The command that shows page `number` of `run_id`'s survivors at `per_page` a page, in
+  `format` (`nil` for human output).
+  """
+  @spec page_command(String.t(), pos_integer(), pos_integer(), atom() | nil) :: String.t()
+  def page_command(run_id, number, per_page, format) do
+    "mix juggernaut.survivors --run #{run_id} --page #{number} --per-page #{per_page}" <>
+      format_flag(format)
   end
+
+  @doc "The number of the last page of `page`'s list; `0` when the list is empty."
+  @spec last_page(page()) :: non_neg_integer()
+  def last_page(%{total: total, per_page: per_page}), do: div(total + per_page - 1, per_page)
 
   defp format_flag(nil), do: ""
   defp format_flag(format), do: " --format #{format}"

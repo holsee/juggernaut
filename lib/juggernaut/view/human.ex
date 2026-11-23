@@ -40,9 +40,21 @@ defmodule Juggernaut.View.Human do
     [
       format([:bright, "Survivors (#{page.total})", :reset, "\n\n"], opts),
       blocks,
+      past_end(run, shown, page),
       more(run, page)
     ]
   end
+
+  # A page past the last one names the last page rather than show an empty list.
+  defp past_end(run, [], page) do
+    last = View.last_page(page)
+
+    "Page #{page.page} is past the end: #{View.count(page.total, "survivor", "survivors")} fill " <>
+      "#{View.count(last, "page", "pages")} of #{page.per_page}, " <>
+      "the last is --page #{last} (#{View.page_command(run.id, last, page.per_page, nil)})\n\n"
+  end
+
+  defp past_end(_run, _shown, _page), do: []
 
   defp more(_run, %{more: 0}), do: []
 

@@ -146,7 +146,7 @@ defmodule Juggernaut.View.Survivors do
     ])
   end
 
-  defp pages(%{total: total, per_page: per_page}), do: div(total + per_page - 1, per_page)
+  defp pages(page), do: View.last_page(page)
 
   # Past the end when the page starts after the last survivor; with no survivors there is
   # no last page, so no page is past it.
