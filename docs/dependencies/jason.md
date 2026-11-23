@@ -15,3 +15,9 @@ Behaviour that matters:
 - `decode/2` gives string keys unless `keys: :atoms`. Never use `:atoms` on files we did not
   write (atoms are never garbage collected); `keys: :atoms!` accepts only existing atoms.
 - `pretty: true` pretty-prints; NDJSON lines must not be pretty-printed.
+- `escape: :html_safe` (checked in `deps/jason/lib/encode.ex`, 1.4.5) escapes `/` as `\/`
+  and U+2028/U+2029, so `</script>` cannot appear in the output. It leaves `<` as is, so a
+  string holding `<!--<script>` could still switch an HTML parser into the "script data
+  double escaped" state; the dashboard (`Juggernaut.Report.Html.encode/1`) therefore also
+  writes every `<` as `<`. JSON has `<` only inside strings, so the result decodes to
+  the same document.

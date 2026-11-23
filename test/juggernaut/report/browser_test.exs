@@ -1,0 +1,108 @@
+defmodule Juggernaut.Report.BrowserTest do
+  # Renders the page in headless chromium (in the dev image) and reads the DOM its script
+  # built: the pages draw from the embedded data, so this is where the script is checked.
+  use ExUnit.Case, async: true
+
+  alias Juggernaut.Fixtures
+  alias Juggernaut.Report.Data
+  alias Juggernaut.Report.Html
+  alias Juggernaut.Store.History
+
+  @moduletag :chromium
+  @moduletag :tmp_dir
+
+  setup %{tmp_dir: dir} do
+    history =
+      Enum.map([Fixtures.run(), Fixtures.later_run()], fn run ->
+        run |> History.record() |> Jason.encode!() |> Jason.decode!()
+      end)
+
+    data =
+      Data.build(%{
+        run: Fixtures.later_run(),
+        previous: Fixtures.run(),
+        history: history,
+        options: Juggernaut.View.options!(sources: Fixtures.sources())
+      })
+
+    path = Path.join(dir, "index.html")
+    File.write!(path, Html.render(data))
+    %{path: path}
+  end
+
+  # The DOM after the script ran, with the page that `suffix` (query and hash) selects.
+  defp dom(path, suffix) do
+    # Chromium logs D-Bus noise on stderr in a container; only the DOM (stdout) matters.
+    args =
+      ~w(--headless --no-sandbox --disable-gpu --virtual-time-budget=3000 --dump-dom) ++
+        ["file://#{path}#{suffix}"]
+
+    {out, 0} = System.cmd("sh", ["-c", ~s(exec chromium "$@" 2>/dev/null), "sh" | args])
+
+    assert out =~ ~s(data-ready="true"), "the script did not finish"
+    out
+  end
+
+  defp section(html, id) do
+    [_, body] = Regex.run(~r{<section id="#{id}"[^>]*>(.*?)</section>}s, html)
+    body
+  end
+
+  defp shown?(html, id), do: html =~ ~r{<section id="#{id}" class="page" aria-label="[^"]+">}
+
+  test "the overview shows the verdict, the gate rules and the new survivors first", %{
+    path: path
+  } do
+    html = dom(path, "")
+    assert shown?(html, "overview")
+    refute shown?(html, "codemap")
+
+    overview = section(html, "overview")
+    assert overview =~ ~s(<div class="verdict incomplete"><span class="dot"></span>incomplete)
+    assert overview =~ "2 new since run 20261123T150102Z-7f3a"
+    assert overview =~ ~s(<span class="chip fail"><i></i>failed</span>)
+    assert overview =~ "20.0 s"
+
+    survivors =
+      Regex.scan(~r{data-go="#inspector/([0-9a-f]+)"}, overview, capture: :all_but_first)
+
+    assert survivors == [["4be1c09"], ["9999999"], ["5c2d7e1"]]
+  end
+
+  test "a mutant opens in the inspector with its source and markers", %{path: path} do
+    inspector = path |> dom("#inspector/4be1c09") |> section("inspector")
+
+    assert inspector =~ ~s(<span class="id">Grant.check/2:relational:4be1c09</span>)
+    assert inspector =~ ~s(<tr id="L41" class="cur">)
+    assert inspector =~ "<mark>a &gt; b</mark>"
+    assert inspector =~ ~s(<span class="del">-a &gt; b</span>)
+    assert inspector =~ "mix juggernaut.check 4be1c09"
+    assert inspector =~ ~s(data-id="91aa0e2")
+  end
+
+  test "the code map links functions to the inspector, filtered", %{path: path} do
+    codemap = path |> dom("#codemap") |> section("codemap")
+    assert codemap =~ ~s(data-go="#inspector?fn=Demo.Client.retry%2F2")
+    assert codemap =~ ~s(class="fn d5")
+
+    inspector = path |> dom("#inspector?fn=Demo.Client.retry%2F2") |> section("inspector")
+    assert inspector =~ "1 of 6"
+    assert inspector =~ "function Demo.Client.retry/2"
+    assert inspector =~ ~s(<span class="id">Client.retry/2:return_value:5c2d7e1</span>)
+  end
+
+  test "the tests and performance pages draw their tables and charts", %{path: path} do
+    tests = path |> dom("#tests") |> section("tests")
+    assert tests =~ "Tests that never kill"
+    assert tests =~ "test/demo/client_test.exs:88"
+
+    perf = path |> dom("#performance") |> section("performance")
+    assert perf =~ "Phase clocks over runs"
+    assert length(Regex.scan(~r{<rect class="col}, perf)) >= 8
+  end
+
+  test "a forced theme is applied", %{path: path} do
+    assert dom(path, "?theme=dark") =~ ~s(<html lang="en" data-theme="dark">)
+    assert dom(path, "?theme=light#tests") =~ ~s(<html lang="en" data-theme="light">)
+  end
+end

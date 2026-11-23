@@ -240,9 +240,11 @@ V2 decisions (`Juggernaut.Compare`, `Juggernaut.Import.MTE`, `Juggernaut.View.Co
 ### `mix juggernaut.report`
 
 Writes the self-contained HTML dashboard (§11) to `_build/juggernaut/report/index.html`
-(or `--output PATH`) from the history: `--run RUN` selects the run shown first,
-`--limit N` (default 50) how many runs feed the trends. Prints the path. No network
-requests in the page: inline CSS/JS, data embedded as JSON. Exit 0.
+(or `--output PATH`, relative to the project) from the store: `--run RUN` selects the run
+shown (compared with the run recorded before it), `--limit N` (default 50) how many history
+records feed the trends, ending with the selected run when the history holds it. Prints the
+path. No network requests in the page: inline CSS/JS, data embedded as JSON. Exit 0; 2 for
+an unknown run or invalid config; 3 when the page cannot be written.
 
 ### `mix juggernaut.triage ID --equivalent --reason TEXT`
 
@@ -927,16 +929,34 @@ internals.
 
 - **CLI** (V1/V2): §5 formats; `explain`, `survivors`, `history`, `profile`, `compare`.
 - **HTML dashboard** (V3), one file, inline CSS and JS, data embedded as a JSON
-  `<script type="application/json">`, no external requests, light and dark themes,
-  usable at 360 px wide:
-  1. Overview: verdict, counts, scores vs thresholds, kill kinds, reuse, wall time.
-  2. Code map: files → functions, coloured by score; core marked.
-  3. Mutant inspector: filter by status/operator/file; diff, excerpt, tests, kill kind.
-  4. Test effectiveness: kills per test, tests that cover but never kill, slowest tests.
-  5. Performance: phase clocks, per-mutant percentiles by selection, worker timeline,
-     recycles.
-  6. Trends: per run score, mutants, wall, reuse (from history), labelled with commit and
-     lane.
+  `<script type="application/json">`, no external requests (a Content Security Policy
+  with `default-src 'none'` forbids them), light and dark themes, usable at 360 px wide.
+  Five pages, each a `<section>` by id:
+  1. `overview`: the recorded verdict against each gate rule (a rule shows failed exactly
+     when the summary lists a failure for it; the page never re-judges), counts, scores,
+     survivors with the new ones (not survivors of the run recorded before, paired by key)
+     first, kill kinds, new ignores, triage claims, reuse, wall time, and trends of score,
+     mutants, wall and reuse over the history, labelled with commit and lane.
+  2. `codemap`: files → functions, coloured by the share of scored mutants that survived
+     (a one-hue ramp; nothing scored is hatched); core marked; a function opens the
+     inspector filtered to it.
+  3. `inspector`: filter by status/operator/file/function/text; the source as the file
+     reads now with a margin marker per mutant; the selected mutant's diff, status, kill
+     kind, selection, tests with outcomes and times, killer, nearest miss and re-check
+     command. `#inspector/<hash>` opens one mutant.
+  4. `tests`: from this run's jobs (reused results apart): tests that ran but never
+     killed, sole killers (the only failing test among those a job ran), slow killers
+     (mean recorded time where they killed), every test.
+  5. `performance`: phase clocks, per-mutant percentiles by selection
+     (`View.Profile`), fallbacks, worker busy share, recycles, selection misses, phase
+     clocks over the history (small multiples, one per phase), reuse over runs.
+
+  V3 decisions: trends are not a page of their own; they sit where they are read (run
+  trends on the overview, phase and reuse trends under performance), so five pages, not
+  six. A worker timeline needs per-job start times, which `Result` does not record; the
+  page shows busy time and share instead. Every figure is recorded or counted from
+  recorded statuses (`Juggernaut.Report.Data` computes them; the script only lays them
+  out) and each section names its basis: measured, recorded or counted.
 
 ## 12. Server and watch (S1)
 
@@ -1020,7 +1040,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage` | Reuse and triage. | E7 |
 | `Juggernaut.View` (options, survivor listing, paging, excerpts, shared text), `.View.JSON` (ordered objects, UTF-8 scrub), `.View.Human`, `.View.Live` (the live terminal view, a reducer over run events), `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
 | `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.View.Compare`, `.Compare`, `.Import.MTE`, `.CLI.Inputs` | Analysis views; `Compare` pairs and scores two sides; `Import.MTE` reads a report as a side; `CLI.Inputs` loads a run and the view options (config, sources, test files) for the tasks. | V2 |
-| `Juggernaut.Report.Html` (+ inline asset modules) | Dashboard. | V3 |
+| `Juggernaut.Report` (reads the store, writes the page), `.Report.Data` (the embedded document), `.Report.Overview`, `.Report.CodeMap`, `.Report.Tests`, `.Report.Trends`, `.Report.Html`, `.Report.Assets` (`assets/report.css`, `report.js`, read at compile time) | Dashboard. | V3 |
 | `Juggernaut.Server`, `.Server.Queue`, `.Server.Protocol`, `.Server.Client`, `.Watch` | Daemon. | S1 |
 
 Processes (all in the controller VM unless noted):
@@ -1228,7 +1248,7 @@ user-facing changes). A slice is done when its acceptance tests pass in `mix pre
 | **E7** cache, triage, weakening | §7.3, §7.4 | Property tests of plan S7: edit outside a function keeps entries; edit in a footprint function invalidates that kill only; killer test change invalidates; weakening patch, `priv/`, config, `mix.lock` or fingerprint invalidates all; deleted test removes its kills; inner lane never writes; dirty tree never writes; triage entry lapses on function change; unacked core claim does not change status and is surfaced; reuse counts and recorded time reported. |
 | **V1** human live view, agent JSON, NDJSON, markdown, github, MTE | §5 | Agent JSON key order and paging (`more`/`next`, never a silent cap); invalid UTF-8 replaced; NDJSON one compact object per line, `v`/`event`/`run_id`/`t_ms` on every line; github annotation lines; MTE export passes the schema checks; non-TTY output has no control sequences. All against `Juggernaut.Fixtures.run/1`. |
 | **V2** explain, survivors, history, profile, compare (+ Mutare import) | §3 analysis tasks | Explain shows killing test file:line or nearest miss; survivors grouping and paging; history from a fixture `runs.ndjson` incl. an unknown-version line skipped; profile percentiles by selection; compare pairs by key and flags the blocking class; `--mutare` on a copy of notbot's `cover/mutation.json` pairs by location, family and replacement, shows both score formulas, refuses `Pending`. |
-| **V3** HTML dashboard | §11 | One file, no `http(s)://` references in output (asserted), embedded JSON parses, six views present by id, works with one run and with 50; screenshot at 360 px and 1280 px in light and dark (chromium in the image) attached to the slice. |
+| **V3** HTML dashboard | §11 | One file, no `http(s)://` references in output (asserted), embedded JSON parses, five pages present by id (six first written; see §11), the script draws them in headless chromium (`:chromium` tests), works with one run and with 50; screenshot at 360 px and 1280 px in light and dark (chromium in the image) attached to the slice. |
 | **S1** server and watch | §12 | One pool only (a second server exits 2); an attached run equals a standalone run on `plain_lib`; token required; `refuse_env` re-checked per request; FIFO queue; idle timeout releases the pool; watch runs the inner lane on a saved change. |
 | **N1** notbot parity (verification, no notbot commits) | run in notbot's `bin/dev` with Juggernaut as a path dependency in a scratch copy | `--dry-run --full` inventory per family against Mutare on notbot's 10 core files (differences explained); all 35 ignores resolve; a gate run on the core at a recorded commit: no "Mutare killed, Juggernaut survived" on core; `compare --mutare` against a same-commit Mutare report; phase clocks recorded in history. One mutation job at a time. |
 

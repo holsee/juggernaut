@@ -121,3 +121,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   output says how timeouts were scored. Formats: human, JSON and markdown; the markdown
   for pull requests holds the same lists and tables as the human output, including every
   unpaired mutant and the largest per-mutant duration changes.
+- `mix juggernaut.report`: one self-contained HTML dashboard of a recorded run (`--run`,
+  default the latest; `--output`, default `_build/juggernaut/report/index.html`), with its
+  styles, script and data inline and a Content Security Policy that forbids network
+  requests, in light and dark themes (following the system, or a toggle) and usable on a
+  phone. Pages: an overview (the verdict against each gate rule as the run judged it,
+  counts, survivors with the ones new since the run before first, kill kinds, new
+  ignores, triage claims, and trends of score, mutants, wall time and reuse over the last
+  `--limit` history records); a code map of files and functions coloured by their share
+  of survivors, core marked; a mutant inspector (filters, the source with a marker per
+  mutant, and for the selected mutant its diff, status, kill kind, tests, killer and
+  re-check command; `#inspector/<hash>` links to one); tests that never kill, sole
+  killers and slow killers; and performance (phase clocks for the run and over the
+  history, per-mutant percentiles by test selection, fallbacks, workers, recycles and
+  reuse). Every figure is recorded or counted from the recorded results, and each
+  section says which; reused time is labelled as recorded, never measured.

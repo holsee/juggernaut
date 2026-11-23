@@ -189,4 +189,27 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
       assert error() =~ "invalid RUN: expected latest, latest~N or a run id"
     end
   end
+
+  describe "report" do
+    test "writes the dashboard and prints its path", %{ctx: ctx} do
+      assert CLI.run(Tasks.Report, [], ctx) == 0
+      path = output()
+      assert path == Path.join(ctx.root, "_build/juggernaut/report/index.html")
+      html = File.read!(path)
+      assert html =~ ~s(<section id="inspector")
+      refute html =~ "https://"
+
+      assert CLI.run(Tasks.Report, ~w(--run latest~1 --output site/jg.html --limit 1), ctx) == 0
+      assert output() == Path.join(ctx.root, "site/jg.html")
+    end
+
+    test "an unknown run or an invalid configuration is exit 2", %{ctx: ctx} do
+      assert CLI.run(Tasks.Report, ~w(--run latest~5), ctx) == 2
+      assert error() =~ "error: "
+
+      write(ctx.root, ".juggernaut.exs", "[workers: 0]")
+      assert CLI.run(Tasks.Report, [], ctx) == 2
+      assert error() =~ "error: .juggernaut.exs: "
+    end
+  end
 end
