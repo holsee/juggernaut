@@ -12,6 +12,10 @@ defmodule Juggernaut.Schemata.Bisect do
   lifted mutants is split in two; a failing single lifted mutant is a compile error.
   After `max` compiles the mutants not yet proven are compile errors with that reason,
   and the proven ones stay.
+
+  The budget is the file's, not one bisection's: a file whose proven mutants fail again
+  later is bisected again with the compiles it has left (`Unit.bisected` counts those
+  spent), and a file with none left is compiled as written.
   """
 
   alias Juggernaut.Schemata.Unit
@@ -26,23 +30,33 @@ defmodule Juggernaut.Schemata.Bisect do
 
   @doc """
   Starts bisecting `unit`, whose live mutants failed to compile with `error` (described),
-  for at most `max` compiles. The failure of all of them counts as the first group's.
+  for at most `max` compiles of the file, counting those earlier bisections of it spent.
+  The failure of all of them counts as the first group's. A file with no compiles left
+  is compiled as written.
   """
   @spec start(Unit.t(), String.t(), pos_integer()) :: Unit.t()
+  def start(%Unit{bisected: spent} = unit, error, max) when spent >= max,
+    do: Unit.verbatim(unit, stopped(max, error))
+
   def start(%Unit{live: live} = unit, error, max) do
     order = live |> Enum.with_index() |> Map.new(fn {entry, i} -> {entry.mutant.key, i} end)
     {unit, groups} = failed(unit, live, "compile error: " <> error)
-    state = %{proven: [], queue: [[] | groups], order: order, compiles: 0, max: max}
+    state = %{proven: [], queue: [[] | groups], order: order, compiles: unit.bisected, max: max}
     activate(%{unit | bisect: state})
   end
+
+  defp stopped(max, nil),
+    do: "poison isolation stopped after #{max} compiles of the file's mutants"
+
+  defp stopped(max, error), do: stopped(max, nil) <> ": " <> error
 
   @doc "Whether `unit` is being bisected."
   @spec active?(Unit.t()) :: boolean()
   def active?(%Unit{bisect: state}), do: state != nil
 
   @doc """
-  One step after a compile: `error` is `nil` when the unit's file compiled, else the
-  description of its first error.
+  One step after a compile: `error` is `nil` when the compile passed (the current group
+  is proven), else the description of the error the group is failed with.
   """
   @spec step(Unit.t(), String.t() | nil) :: Unit.t()
   def step(%Unit{bisect: %{queue: [group | rest]} = state} = unit, nil),
@@ -86,22 +100,19 @@ defmodule Juggernaut.Schemata.Bisect do
   defp non_empty(groups), do: Enum.reject(groups, &(&1 == []))
 
   defp advance(unit, %{queue: []} = state, _error),
-    do: %{unit | live: sorted(state.proven, state), bisect: nil, rendered: nil}
+    do: %{unit | live: sorted(state.proven, state), bisect: nil, rendered: nil} |> spent(state)
 
   defp advance(unit, %{compiles: compiles, max: max} = state, error) when compiles + 1 >= max do
     parked = List.flatten(state.queue)
-    unit = %{unit | live: sorted(state.proven ++ parked, state), bisect: nil}
-    last = if error, do: ": " <> error, else: ""
-
-    Unit.exclude(
-      unit,
-      Enum.map(parked, & &1.mutant.key),
-      "poison isolation stopped after #{max} compiles of the file's mutants#{last}"
-    )
+    unit = %{unit | live: sorted(state.proven ++ parked, state), bisect: nil} |> spent(state)
+    Unit.exclude(unit, Enum.map(parked, & &1.mutant.key), stopped(max, error))
   end
 
   defp advance(unit, state, _error),
     do: activate(%{unit | bisect: %{state | compiles: state.compiles + 1}})
+
+  # The compile that ended a bisection counts.
+  defp spent(unit, state), do: %{unit | bisected: state.compiles + 1}
 
   # The proven mutants and the next group are live; the rest wait.
   defp activate(%Unit{bisect: %{queue: [group | _rest]} = state} = unit),

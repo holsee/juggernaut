@@ -102,9 +102,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compile, so a file with a few mutants that drop a query binding, `[i]` to `[]`, ran
   out of rounds), its mutants are compiled in groups until each bad one is found, and
   the rest stay switched instead of the whole file falling back to its code as written
-  (at most 32 such compiles per file; mutants not proven by then are compile errors). A
-  compile that fails outside the mutants is an infrastructure error (exit 3). A project that aliases `compile` is
-  compiled too: the compile task itself runs, not the alias.
+  (at most 32 such compiles per file, however often it is searched; mutants not proven
+  by then are compile errors). A group counts as compiling only when the whole compile
+  passed, so a file Mix skipped because another file failed is never taken as proof. A
+  compile that fails outside the mutants is an infrastructure error (exit 3). A project
+  that aliases `compile` is compiled too: the compile task itself runs, not the alias.
 - A persistent sandbox, `_build/juggernaut/sandbox`, that mirrors the project (the
   files git lists for it, plus `lib`, `test`, `config` and `priv`) and is synced
   incrementally: only files whose content changed are written, so Mix recompiles only

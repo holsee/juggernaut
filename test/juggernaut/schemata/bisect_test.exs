@@ -5,6 +5,7 @@ defmodule Juggernaut.Schemata.BisectTest do
 
   alias Juggernaut.Schemata
   alias Juggernaut.Schemata.Bisect
+  alias Juggernaut.Schemata.Poison
   alias Juggernaut.Schemata.Unit
 
   @source """
@@ -111,5 +112,94 @@ defmodule Juggernaut.Schemata.BisectTest do
              stopped,
              &(&1 =~ ~r/^poison isolation stopped after 3 compiles of the file's mutants/)
            )
+  end
+
+  test "a file bisected again gets only the compiles it has left, then is compiled as written" do
+    unit = unit()
+
+    [first_bad, second_bad | _] =
+      for %{kind: {:lift, _}} = entry <- unit.live, do: entry.mutant.key
+
+    {done, first} =
+      drive(Bisect.start(unit, "boom", 32), &Enum.any?(&1, fn e -> e.mutant.key == first_bad end))
+
+    assert done.bisected == first
+    # Its proven mutants fail again later: the second bisection has two compiles left.
+    {again, second} =
+      drive(
+        Bisect.start(done, "boom", first + 2),
+        &Enum.any?(&1, fn entry -> entry.mutant.key == second_bad end)
+      )
+
+    assert second == 2
+    assert again.bisected == first + 2
+
+    [proven | _] = again.live
+    out = Bisect.start(again, "lib/t.ex:3: boom", first + 2)
+    refute Bisect.active?(out)
+    assert out.verbatim?
+    assert out.live == []
+
+    assert out.excluded[proven.mutant.key].reason ==
+             "poison isolation stopped after #{first + 2} compiles of the file's mutants: " <>
+               "lib/t.ex:3: boom"
+  end
+
+  # Two files, each with one poisoned lifted mutant (the key per file).
+  defp two_files do
+    inputs =
+      for name <- ["B", "C"] do
+        source = String.replace(@source, "defmodule T", "defmodule " <> name)
+
+        %{
+          file: "lib/#{String.downcase(name)}.ex",
+          source: source,
+          mutants: mutate(source).mutants
+        }
+      end
+
+    units = Schemata.units(inputs)
+    {units, Map.new(units, &{&1.file, last_lifted(&1)})}
+  end
+
+  defp last_lifted(unit),
+    do: List.last(for %{kind: {:lift, _}} = e <- unit.live, do: e.mutant.key)
+
+  # Like Mix, the stand-in compile reports one failing file (alternating which) and
+  # nothing for a file it did not compile because another failed.
+  defp reported(units, bad, compiles) do
+    order = if rem(compiles, 2) == 0, do: units, else: Enum.reverse(units)
+
+    case Enum.find(order, fn unit -> Enum.any?(unit.live, &(&1.mutant.key == bad[unit.file])) end) do
+      nil -> []
+      unit -> [%{file: unit.file, position: nil, message: "boom", severity: :error}]
+    end
+  end
+
+  # Compiles and isolates the way `Schemata.build/3` does, counting the compiles.
+  defp build(units, bad, compiles \\ 1) do
+    errors = reported(units, bad, compiles)
+
+    if errors == [] and not Enum.any?(units, &Bisect.active?/1) do
+      {units, compiles}
+    else
+      {:ok, units} = Poison.isolate(units, errors, 5, 32)
+      build(units, bad, compiles + 1)
+    end
+  end
+
+  test "two files bisected in the same compiles each lose only their poisoned mutant" do
+    {units, bad} = two_files()
+    {done, compiles} = build(units, bad)
+
+    for {unit, before} <- Enum.zip(done, units) do
+      refute unit.verbatim?
+      assert Map.keys(unit.excluded) == [bad[unit.file]]
+      assert keys(unit.live) == keys(before.live) -- [bad[unit.file]]
+    end
+
+    # One bisection per file: a compile in which the other file failed proves nothing.
+    n = units |> Enum.map(&length(&1.live)) |> Enum.max()
+    assert compiles <= 2 * (2 * Float.ceil(:math.log2(n)) + 2) + 1
   end
 end

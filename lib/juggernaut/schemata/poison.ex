@@ -22,38 +22,65 @@ defmodule Juggernaut.Schemata.Poison do
   alias Juggernaut.Schemata.Text
   alias Juggernaut.Schemata.Unit
 
-  @bisect 32
-
   @doc """
   The units after one round of isolation for `errors` (`Compile` diagnostics of severity
   `:error`, none after a compile that passed), or an infrastructure error when no unit
   can change. A unit whose errors cannot be traced within `rounds` rounds is bisected
-  (`Juggernaut.Schemata.Bisect`), for at most `bisect` compiles; a bisected unit takes
-  one step per compile, whatever the errors.
+  (`Juggernaut.Schemata.Bisect`), for at most `bisect` compiles of its file.
+
+  A bisected unit's group is proven only by a compile that passed: Mix reports nothing
+  for a file it never compiled (one that requires a module that failed), so a failed
+  compile without an error in the unit's file proves nothing and the unit waits for the
+  next. It fails when its file has an error, or when no other unit can act on the errors
+  (the first waiting unit then takes them, as the likeliest cause).
   """
   @spec isolate([Unit.t()], [Compile.diagnostic()], pos_integer(), pos_integer()) ::
           {:ok, [Unit.t()]} | {:error, Error.t()}
-  def isolate(units, errors, rounds, bisect \\ @bisect) do
-    by_file = Enum.group_by(errors, & &1.file)
+  def isolate(units, errors, rounds, bisect) do
+    context = %{
+      by_file: Enum.group_by(errors, & &1.file),
+      passed?: errors == [],
+      rounds: rounds,
+      bisect: bisect
+    }
 
     {units, changed?} =
       Enum.map_reduce(units, false, fn unit, changed? ->
-        found = Map.get(by_file, unit.file, [])
-
-        cond do
-          Bisect.active?(unit) -> {Bisect.step(unit, first_error(found)), true}
-          found != [] and not unit.verbatim? -> {round(unit, found, rounds, bisect), true}
-          true -> {unit, changed?}
+        case visit(unit, context) do
+          {:changed, unit} -> {unit, true}
+          :same -> {unit, changed?}
         end
       end)
 
-    if changed?, do: {:ok, units}, else: {:error, outside(errors)}
+    cond do
+      changed? -> {:ok, units}
+      Enum.any?(units, &Bisect.active?/1) -> {:ok, fail_first_waiting(units, errors)}
+      true -> {:error, outside(errors)}
+    end
   end
 
-  defp first_error([]), do: nil
+  defp visit(unit, context) do
+    found = Map.get(context.by_file, unit.file, [])
+
+    cond do
+      Bisect.active?(unit) -> bisect_step(unit, found, context.passed?)
+      found != [] and not unit.verbatim? -> {:changed, round(unit, found, context)}
+      true -> :same
+    end
+  end
+
+  defp bisect_step(unit, _found, true), do: {:changed, Bisect.step(unit, nil)}
+  defp bisect_step(_unit, [], false), do: :same
+  defp bisect_step(unit, found, false), do: {:changed, Bisect.step(unit, first_error(found))}
+
+  defp fail_first_waiting(units, errors) do
+    index = Enum.find_index(units, &Bisect.active?/1)
+    List.update_at(units, index, &Bisect.step(&1, first_error(errors)))
+  end
+
   defp first_error(errors), do: errors |> without_summaries() |> hd() |> describe()
 
-  defp round(unit, errors, rounds, bisect) do
+  defp round(unit, errors, %{rounds: rounds, bisect: bisect}) do
     errors = without_summaries(errors)
 
     blamed =

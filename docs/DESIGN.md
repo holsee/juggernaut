@@ -895,9 +895,20 @@ because a file is what is rendered and written).
   inline mutants has them all lifted and is tried again; a failing group of lifted
   mutants is split in two; a failing single lifted mutant is `compile_error`. After the
   budget, the mutants not yet proven are `compile_error` ("poison isolation stopped
-  after N compiles") and the proven stay switched. A bisected file takes one step per
-  compile, whether that compile passed or failed, so the build loops until no file is
-  bisecting. The run continues.
+  after N compiles") and the proven stay switched. A group is proven only by a compile
+  that passed: Mix gives no diagnostic to a file it never compiled (one that requires a
+  module that failed), so a failed compile with no error in a bisected file proves
+  nothing and its group waits for the next compile. The group fails when its file has
+  an error, or when no other file's errors can be acted on (the first waiting file then
+  takes them). The budget is the file's: a file bisected again (its proven mutants
+  failed later) gets only the compiles it has left, and with none left it is compiled
+  as written. The build loops until no file is bisecting. The run continues.
+  E3 review: the first bisection proved a group whenever its own file had no
+  diagnostic. With two files poisoned at once and one failing file reported per compile
+  (a stand-in compile, 2 files of 31 live mutants with 1 poisoned lifted mutant each), it
+  took 62 compiles, restarted bisection 6 and 8 times and excluded 5 mutants per file (4
+  good). With the fix, the same stand-in run [M]: 21 compiles, one bisection per file,
+  and each file loses only its poisoned mutant (one file alone took 14 compiles).
   E3 review (measured on `ecto_app`, below): the first design compiled the file as
   written after 5 rounds. An Ecto query macro raises, so a compile reports one error
   per file, and each binding drop (`[i]` to `[]`) costs two rounds (inline, then its
