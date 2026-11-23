@@ -252,11 +252,19 @@ defmodule Juggernaut.View do
   @spec test_file(String.t()) :: String.t()
   def test_file(test_id), do: String.replace(test_id, ~r/:\d+\z/, "")
 
-  @doc "The conventional test file of a source file: `lib/a/b.ex` → `test/a/b_test.exs`."
+  @doc """
+  The conventional test file of a source file: `lib/a/b.ex` → `test/a/b_test.exs`, and in
+  an umbrella `apps/x/lib/a.ex` → `apps/x/test/a_test.exs`. The first `lib` segment becomes
+  `test`; a path without one has its first segment replaced (`gates/x.ex` → `test/x_test.exs`).
+  """
   @spec conventional_test_file(String.t()) :: String.t()
   def conventional_test_file(file) do
-    [_root | rest] = Path.split(file)
-    Path.join(["test" | rest]) |> String.replace_suffix(".ex", "_test.exs")
+    parts = Path.split(file)
+
+    parts
+    |> List.replace_at(Enum.find_index(parts, &(&1 == "lib")) || 0, "test")
+    |> Path.join()
+    |> String.replace_suffix(".ex", "_test.exs")
   end
 
   @doc """

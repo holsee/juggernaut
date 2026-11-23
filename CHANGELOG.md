@@ -54,7 +54,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first (verdict, counts, kill kinds, scores against the thresholds, failed rules, new
   ignores, triage claims, measured phase times and the recorded time of reused results),
   then a page of survivors, each with its diff, a source excerpt, the tests that ran and
-  passed, the nearest miss, a suggested test file and the command that re-checks it.
+  passed, the nearest miss, a suggested test file (umbrella
+  apps included) and the command that re-checks it.
   Pages say how many survivors are left and give the command for the next page, with
   the page size, in every paged format; invalid UTF-8 is replaced rather than failing
   the document.

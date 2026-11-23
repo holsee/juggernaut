@@ -171,6 +171,8 @@ defmodule Juggernaut.ViewTest do
   test "conventional_test_file/1 and test_file/1" do
     assert View.conventional_test_file("lib/a/b.ex") == "test/a/b_test.exs"
     assert View.conventional_test_file("gates/x.ex") == "test/x_test.exs"
+    assert View.conventional_test_file("apps/x/lib/a.ex") == "apps/x/test/a_test.exs"
+    assert View.conventional_test_file("apps/x/lib/lib/a.ex") == "apps/x/test/lib/a_test.exs"
     assert View.test_file("test/a_test.exs:42") == "test/a_test.exs"
     assert View.test_file("test/a_test.exs") == "test/a_test.exs"
   end
