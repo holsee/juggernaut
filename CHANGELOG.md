@@ -25,3 +25,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   version that moves an incompatible store aside rather than misreading it, and a
   checkout lock (a lock held by a live run is exit 3 naming the holder; a stale one is
   replaced). Each run records who started it from `JUGGERNAUT_ACTOR`.
+- `:telemetry` events for runs and phases (spans), each mutant's outcome, worker
+  lifecycle and result-cache lookups, under the `[:juggernaut, ...]` prefix, with
+  `Juggernaut.Telemetry.attach_forwarder/2` to receive them as messages.
