@@ -43,6 +43,31 @@ defmodule Juggernaut.Runner do
   @type worker :: {pos_integer(), term()}
   @type outcome :: %{results: %{String.t() => Result.t()}, stopped: String.t() | nil}
 
+  @options NimbleOptions.new!(
+             inventory: [type: {:map, :any, :any}, required: true],
+             seed: [type: :non_neg_integer, default: 0],
+             control?: [type: :boolean, default: false],
+             max_mutants: [type: {:or, [:non_neg_integer, nil]}, default: nil],
+             budget_ms: [type: {:or, [:non_neg_integer, nil]}, default: nil],
+             fail_fast: [
+               type: {:or, [{:tuple, [{:list, :any}, {:map, :any, :any}, :any]}, nil]},
+               default: nil
+             ],
+             clock: [type: {:fun, 0}, default: &__MODULE__.monotonic_ms/0],
+             on_result: [type: {:fun, 1}, default: &__MODULE__.ignore/1],
+             run_job: [type: {:fun, 3}, default: &Worker.run/3],
+             recycle: [type: {:fun, 2}, default: &Worker.recycle/2],
+             boot_run: [type: {:fun, 2}, default: &BootLane.run/2]
+           )
+
+  @doc false
+  @spec monotonic_ms() :: integer()
+  def monotonic_ms, do: System.monotonic_time(:millisecond)
+
+  @doc false
+  @spec ignore(term()) :: :ok
+  def ignore(_term), do: :ok
+
   @doc """
   Runs `jobs` (in dispatch order) on `workers`. Options:
 
@@ -57,11 +82,12 @@ defmodule Juggernaut.Runner do
 
   A job with a `:boot` key (`Juggernaut.Runner.BootLane.run/2` options) is a boot-lane
   job: it runs on a fresh worker of its own through `:boot_run` and is not controlled.
-  A job with `fresh?: true` (a reconfirmation) recycles its worker first.
+  A job with `fresh?: true` (a reconfirmation) recycles its worker first. Unknown or
+  mistyped options raise `NimbleOptions.ValidationError`.
   """
   @spec run([map()], [worker()], keyword()) :: outcome()
   def run(jobs, workers, opts) do
-    opts = Keyword.merge(defaults(), opts)
+    opts = NimbleOptions.validate!(opts, @options)
     {queue, cut} = limit(jobs, opts[:max_mutants])
 
     state = %{
@@ -76,21 +102,6 @@ defmodule Juggernaut.Runner do
 
     state = loop(state, opts)
     %{results: state.results, stopped: state.stopped || state.limited}
-  end
-
-  defp defaults do
-    [
-      seed: 0,
-      control?: false,
-      max_mutants: nil,
-      budget_ms: nil,
-      fail_fast: nil,
-      clock: fn -> System.monotonic_time(:millisecond) end,
-      on_result: fn _result -> :ok end,
-      run_job: &Worker.run/3,
-      recycle: &Worker.recycle/2,
-      boot_run: &BootLane.run/2
-    ]
   end
 
   defp limit(jobs, nil), do: {jobs, []}

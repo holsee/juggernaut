@@ -371,4 +371,20 @@ defmodule Juggernaut.RunnerTest do
     assert %{status: :survived, selection: :boot} = results["live"]
     assert length(results["live"].tests) == 2
   end
+
+  test "an unknown or mistyped option, or a missing inventory, raises" do
+    opts = scripted(&answer(&1, nil))
+
+    assert_raise NimbleOptions.ValidationError, ~r/unknown options \[:max_mutant\]/, fn ->
+      Runner.run([job("m", 1)], [{1, :w1}], [max_mutant: 1] ++ opts)
+    end
+
+    assert_raise NimbleOptions.ValidationError, ~r/:budget_ms/, fn ->
+      Runner.run([job("m", 1)], [{1, :w1}], [budget_ms: -1] ++ opts)
+    end
+
+    assert_raise NimbleOptions.ValidationError, ~r/required :inventory option/, fn ->
+      Runner.run([job("m", 1)], [{1, :w1}], Keyword.delete(opts, :inventory))
+    end
+  end
 end
