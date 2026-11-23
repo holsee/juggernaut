@@ -12,12 +12,16 @@ defmodule Juggernaut.Sandbox.Sync do
   `prune: false`), so a lost manifest, or a file a test or a mutant wrote, never stays
   behind.
 
-  The manifest (`<sandbox>.json`, format 2) records, per file, the hash of the content
-  written, the size and mtime of its input, and the size and mtime the sandbox file had
-  after the sync. An input with the same size and mtime and no override, whose sandbox
-  file still has its recorded size and mtime, is not read again. A sandbox file changed
-  since (by a test or a mutant run with the sandbox as working directory) is read,
-  compared and restored. Known limit: a same-size change within the second of the sync
+  Every mirrored file gets its input's permission bits (an override gets the bits of
+  the file it replaces), so a script a test runs stays executable, and a change of mode
+  alone is mirrored too.
+
+  The manifest (`<sandbox>.json`, format 3) records, per file, the hash of the content
+  written, the size, mtime and mode of its input, and the size, mtime and mode the
+  sandbox file had after the sync. An input with the same size, mtime and mode and no
+  override, whose sandbox file still has its recorded size, mtime and mode, is not read
+  again. A sandbox file changed since (by a test or a mutant run with the sandbox as
+  working directory) is read, compared and restored. Known limit: a same-size change within the second of the sync
   is not seen, because mtimes are in seconds.
 
   Reads come from the source directory; every write is under the sandbox, which may not
@@ -29,7 +33,7 @@ defmodule Juggernaut.Sandbox.Sync do
   alias Juggernaut.Store
 
   @skip ~w(_build deps .git node_modules .elixir_ls)
-  @format 2
+  @format 3
 
   @type report :: %{written: [String.t()], deleted: [String.t()], kept: non_neg_integer()}
 
@@ -146,6 +150,7 @@ defmodule Juggernaut.Sandbox.Sync do
       entry = Map.merge(%{"hash" => hash(content), "override" => override_hash}, stat)
       held? = if target_kept?, do: old["hash"] == entry["hash"], else: holds?(target, content)
       written = if held?, do: written, else: write!(target, content, rel, written)
+      :ok = keep_mode(target, stat["mode"])
       {{rel, Map.put(entry, "target", target_stat(target))}, written}
     end
   end
@@ -154,21 +159,37 @@ defmodule Juggernaut.Sandbox.Sync do
   defp holds?(target, content), do: File.read(target) == {:ok, content}
 
   defp unchanged_input?(old, stat, override_hash) do
-    old["size"] == stat["size"] and old["mtime"] == stat["mtime"] and
+    old["size"] == stat["size"] and old["mtime"] == stat["mtime"] and old["mode"] == stat["mode"] and
       old["override"] == override_hash and (override_hash == nil or old["hash"] == override_hash)
   end
 
   defp stat(path) do
     case File.stat(path, time: :posix) do
-      {:ok, %{size: size, mtime: mtime}} -> %{"size" => size, "mtime" => mtime}
-      {:error, _reason} -> %{"size" => nil, "mtime" => nil}
+      {:ok, %{size: size, mtime: mtime, mode: mode}} ->
+        %{"size" => size, "mtime" => mtime, "mode" => permissions(mode)}
+
+      {:error, _reason} ->
+        %{"size" => nil, "mtime" => nil, "mode" => nil}
     end
   end
 
   defp target_stat(path) do
     case File.stat(path, time: :posix) do
-      {:ok, %{size: size, mtime: mtime}} -> [size, mtime]
+      {:ok, %{size: size, mtime: mtime, mode: mode}} -> [size, mtime, permissions(mode)]
       {:error, _reason} -> nil
+    end
+  end
+
+  defp permissions(mode), do: Bitwise.band(mode, 0o7777)
+
+  # The sandbox file gets its input's permission bits; an override with no input file
+  # keeps the default.
+  defp keep_mode(_target, nil), do: :ok
+
+  defp keep_mode(target, mode) do
+    case target_stat(target) do
+      [_size, _mtime, ^mode] -> :ok
+      _other -> File.chmod(target, mode)
     end
   end
 

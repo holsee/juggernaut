@@ -32,6 +32,8 @@ defmodule Juggernaut.SandboxTest do
     File.write!(path, content)
   end
 
+  defp mode(path), do: Bitwise.band(File.stat!(path).mode, 0o7777)
+
   defp tree(dir) do
     for path <- Path.wildcard(Path.join(dir, "**/*"), match_dot: true),
         File.regular?(path),
@@ -125,6 +127,33 @@ defmodule Juggernaut.SandboxTest do
 
       assert message =~ "outside the mirrored sources"
     end
+  end
+
+  test "permission bits are mirrored, and a change of mode alone is mirrored too",
+       %{root: root, sandbox: sandbox} do
+    script = "test/support/fake_tool"
+    write(root, script, "#!/bin/sh\necho ran\n")
+    File.chmod!(Path.join(root, script), 0o755)
+    target = Path.join(sandbox, script)
+
+    {:ok, _first} = Sandbox.sync(root, sandbox: sandbox)
+    assert mode(target) == 0o755
+    assert {"ran\n", 0} = System.cmd(target, [])
+
+    # A chmod alone in the project, and one a test made in the sandbox.
+    File.chmod!(Path.join(root, script), 0o644)
+    assert {:ok, %{written: []}} = Sandbox.sync(root, sandbox: sandbox)
+    assert mode(target) == 0o644
+    File.chmod!(target, 0o600)
+    assert {:ok, %{written: []}} = Sandbox.sync(root, sandbox: sandbox)
+    assert mode(target) == 0o644
+
+    # Dependencies keep theirs too (build scripts under priv).
+    deps = Path.join(root, "deps")
+    write(deps, "a/priv/build.sh", "#!/bin/sh\n")
+    File.chmod!(Path.join(deps, "a/priv/build.sh"), 0o750)
+    {:ok, _deps} = Sandbox.sync_deps(deps, sandbox)
+    assert mode(Path.join(Sandbox.deps_dir(sandbox), "a/priv/build.sh")) == 0o750
   end
 
   test "files git lists for the project are mirrored, build directories excepted",

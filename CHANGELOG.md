@@ -18,8 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A persistent sandbox, `_build/juggernaut/sandbox`, that mirrors the project (the
   files git lists for it, plus `lib`, `test`, `config` and `priv`) and is synced
   incrementally: only files whose content changed are written, so Mix recompiles only
-  them; a sandbox file a test or a mutant changed is restored, and any sandbox file with
-  no input in the project is deleted, even after the manifest is lost; relative path
+  them, and every file keeps its permission bits, so scripts tests run stay
+  executable; a sandbox file a test or a mutant changed is restored, and any sandbox
+  file with no input in the project is deleted, even after the manifest is lost; relative path
   dependencies in `mix.exs` are made absolute; dependencies are mirrored next to the
   sandbox (`_build/juggernaut/sandbox_deps`) and compiled from there, so the project's
   `deps/` is only read and may be read-only or shared; and nothing is ever written to

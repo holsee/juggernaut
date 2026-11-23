@@ -720,10 +720,10 @@ events (§15).
   alone is no change), and deletes every sandbox file with no input, found by walking
   the sandbox with the same skips as the inputs (E3 review: deletions taken from the
   manifest alone left stale files after a lost manifest). The manifest,
-  `_build/juggernaut/sandbox.json` (format 2), records per file the hash written, the
-  input's size and mtime, and the sandbox file's size and mtime after the sync. An input
-  with the same size and mtime and no override, whose sandbox file still has its
-  recorded size and mtime, is not read again; a sandbox file changed since (a test or a
+  `_build/juggernaut/sandbox.json` (format 3), records per file the hash written, the
+  input's size, mtime and mode, and the sandbox file's size, mtime and mode after the
+  sync. An input with the same size, mtime and mode and no override, whose sandbox file
+  still has its recorded size, mtime and mode, is not read again; a sandbox file changed since (a test or a
   mutant writing under cwd = sandbox) is read, compared and restored, and a file a test
   wrote is deleted, so one bad write never carries into later runs. Known limit: a
   same-size change within the second of the sync is not seen (mtimes are in seconds).
@@ -734,6 +734,11 @@ events (§15).
   Mix looks at a file again only when its mtime or size differs from what it recorded;
   a same-size rewrite in the same second was not recompiled (deps:mix-compile). Copying
   source mtimes (the first design) has the same hazard.
+- Every mirrored file (project and deps) gets its input's permission bits, and a change
+  of mode alone is mirrored (an override takes the bits of the file it replaces). E3
+  review: files were written with the default mode, so executables a test runs
+  (notbot's `test/support/fake_claude`, `bin/claude-bridge`) or a dependency's build
+  script came out 644 and failed with `:eacces`.
 - The sandbox may not be the project root, above it, or inside a mirrored directory
   (usage error); every write is under it. The fixture tests snapshot the project tree
   before and after a build, and the notbot verification mounted notbot read-only.
