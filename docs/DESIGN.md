@@ -955,7 +955,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Sandbox`, `.Sandbox.Sync` | Mirror. | E3 |
 | `Juggernaut.Schemata`, `.Schemata.Render`, `.Schemata.Lift`, `.Schemata.Compile`, `.Schemata.Poison` | Metamutants, compile, poison. | E3 |
 | `Juggernaut.Pool` (Supervisor), `.Pool.Worker` (GenServer, owns one `:peer`), `.Pool.Env` | Warm pool. | E4 |
-| `Juggernaut.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder`, `.Peer.Switch` | Code that runs inside workers. Never mutated (excluded by default even when Juggernaut tests itself). | E4-E5 |
+| `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
 | `Juggernaut.Coverage`, `.Coverage.Index`, `.Coverage.Selection` | Index and selection rules. | E5 |
 | `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Job`, `.Runner.Classify`, `.Runner.Control`, `.Runner.BootLane`, `.Verdict` | Jobs and verdict. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage` | Reuse and triage. | E7 |
