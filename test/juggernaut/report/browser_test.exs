@@ -43,6 +43,14 @@ defmodule Juggernaut.Report.BrowserTest do
     out
   end
 
+  # A copy of the page that runs `js` once the report's own script has drawn it.
+  defp driven(path, js) do
+    copy = Path.join(Path.dirname(path), "driven.html")
+    driver = "<script>\nsetTimeout(function () {\n#{js}\n}, 0);\n</script>\n</body>"
+    File.write!(copy, String.replace(File.read!(path), "</body>", driver))
+    copy
+  end
+
   defp section(html, id) do
     [_, body] = Regex.run(~r{<section id="#{id}"[^>]*>(.*?)</section>}s, html)
     body
@@ -89,6 +97,33 @@ defmodule Juggernaut.Report.BrowserTest do
     assert inspector =~ "1 of 6"
     assert inspector =~ "function Demo.Client.retry/2"
     assert inspector =~ ~s(<span class="id">Client.retry/2:return_value:5c2d7e1</span>)
+  end
+
+  test "a code map link replaces the inspector filters the viewer set before", %{path: path} do
+    # The viewer picks another file and types a search, then follows a function link.
+    driver = """
+    var s = document.getElementById("f-file");
+    s.value = "lib/demo/grant.ex";
+    s.dispatchEvent(new Event("change", {bubbles: true}));
+    var q = document.getElementById("f-q");
+    q.value = "nothing matches this";
+    q.dispatchEvent(new Event("input", {bubbles: true}));
+    location.hash = "#inspector?fn=Demo.Client.retry%2F2";
+    """
+
+    inspector = path |> driven(driver) |> dom("#inspector") |> section("inspector")
+    assert inspector =~ "1 of 6"
+    assert inspector =~ ~s(<span class="id">Client.retry/2:return_value:5c2d7e1</span>)
+    refute inspector =~ "no mutant matches"
+  end
+
+  test "a malformed mutant link still draws the inspector", %{path: path} do
+    html = dom(path, "#inspector/%E0")
+    assert shown?(html, "inspector")
+    # Nothing is named, so the inspector selects its first survivor, as on a bare #inspector.
+    inspector = section(html, "inspector")
+    assert inspector =~ "6 of 6"
+    assert inspector =~ ~s(<span class="id">Client.backoff/1:integer:9999999</span>)
   end
 
   test "the tests and performance pages draw their tables and charts", %{path: path} do
