@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- The sandbox is compiled by Mix in a subprocess, with type inference and verification
+  off, and a mutant whose code does not compile is isolated: it first gets its own copy
+  of its function, then, if it still fails, it is reported as a compile error naming
+  the diagnostic, so one bad mutant never blocks a run. A compile that fails outside the
+  mutants is an infrastructure error (exit 3).
 - A persistent sandbox, `_build/juggernaut/sandbox`, that mirrors the project (the
   files git lists for it, plus `lib`, `test`, `config` and `priv`) and is synced
   incrementally: only files whose content changed are written, so Mix recompiles only

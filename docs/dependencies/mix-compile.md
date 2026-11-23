@@ -102,3 +102,31 @@ calls `B.helper/0` (a runtime dependency); `E` builds `%S{}` (an export dependen
   again when its mtime or size differs from what it recorded, not only when it is
   newer, and then compares the digest. The sandbox sync therefore moves a rewritten
   file's mtime whenever writing left it unchanged.
+- [M] `Code.compiler_options/0` returns a **map** in 1.20.5 (the defaults table above
+  was read from it); code that expects a keyword list fails.
+- [M] `mix compile --no-verification` prints "--no-verification flag is only
+  recommended with MIX_DEBUG=1" and otherwise works.
+- [M] Scripted compile: `elixir -e <script>` that calls `Mix.start/0`,
+  `Mix.Local.append_archives/0`, `Mix.Local.append_paths/0`,
+  `Code.compile_file("mix.exs")` and `Mix.Task.run("compile", [..., "--return-errors"])`
+  returns `{:ok | :noop | :error, [%Mix.Task.Compiler.Diagnostic{}]}`, with `file`
+  (absolute), `position` (`{line, column}`, a line, or `0`), `message` and `severity`.
+  An undefined variable came back as its own error diagnostic plus a summary
+  ("cannot compile module ... (errors have been logged)") with position 0; a syntax
+  error came back as one diagnostic whose message holds the whole report.
+- [M] A second `compile` with nothing stale returned `:ok` (not always `:noop`) while
+  re-printing earlier warnings; "Compiling N files" in the output is what shows work.
+- [M] **Code path pruning.** A path added with `Code.append_path/1` or `elixir -pa`
+  before Mix loads the project is gone by the time the project compiles or tests run
+  (`Juggernaut.Peer.Switch` was "not available"). A module loaded explicitly with
+  `:code.load_abs/1` after `Mix.Task.run("loadpaths")` (or before `mix test` starts)
+  stays loaded.
+- [M] Compile-time code reaches project functions: notbot's compile evaluated
+  `Notbot.Engine.outcomes/0` from a module body, so a metamutant's switch module must be
+  loadable in the compiling VM.
+- [M] A test config that reads an environment variable (notbot's
+  `MIX_TEST_PARTITION`) makes `mix test` recompile the project when that variable
+  differs from the compile's.
+- [M] Cold compile of the `plain_lib` sandbox with its dependencies (Juggernaut,
+  Sourceror, Jason, NimbleOptions, Telemetry) took about 3 s; a new plain sandbox of
+  notbot (1,286 files mirrored, its dependencies compiled into it) about 19.5 s.

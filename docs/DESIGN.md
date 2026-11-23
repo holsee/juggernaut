@@ -461,7 +461,7 @@ _build/juggernaut/
   lock                        checkout lock (§7.1)
   sandbox/                    persistent mirror, compiled in place (§10.2)
   sandbox.json                per-file {hash, override, size, mtime} of synced files (§10.2)
-  schemata/<Module>.etf       switch ↔ key map, line ranges per switch (poison map)
+  schemata/<Module>.etf       switch ↔ key map and span map (poison map); written from S1 (§10.4)
   coverage/index.etf          coverage index (§10.5)
   cache/results.json          per-mutant result cache (§7.3)
   history/runs.ndjson         one summary line per finished run, append-only
@@ -799,18 +799,47 @@ events (§15).
   formatter workarounds to maintain (the first design rendered the AST). Each output
   chunk carries its owner (code as written, a site's or lifted function's wrapping, or
   one mutant's branch), giving the span map that poison isolation reads.
+- Compile (`Schemata.Compile`): a subprocess `elixir -e <script>` in the sandbox with
+  `MIX_ENV=test` and `MIX_DEPS_PATH`; the script sets `infer_signatures: false` when
+  `Code.compiler_options/0` has it, loads `mix.exs`, runs `loadpaths`, loads
+  `Juggernaut.Peer.Switch` from Juggernaut's own beam unless the project provides it,
+  and runs `Mix.Task.run("compile", ["--no-verification", "--return-errors"])`, writing
+  `{status, diagnostics}` as an external term. If `--no-verification` raises, it runs
+  once more without it. The switch is loaded because code run at compile time
+  (a module attribute, a template, a macro calling a function) reaches metamutants:
+  notbot has no Juggernaut dependency, and appending the path did not survive Mix's code
+  path pruning [M]. In-VM compile in the server is a later optimisation, measured first.
 - Only files with switchable mutants get a metamutant; others are copied verbatim.
   Ignored mutants are not compiled.
 
 ### 10.4 Poison isolation (I10)
 
-A compile error's `file:line` maps to switches through `schemata/<Module>.etf` line
-ranges; those mutants become `compile_error` and the module is re-rendered without them.
-When no line maps (an inline DSL macro rejecting the selector), attribute by the macro
-name on the error line. At most 5 rounds per module; then every mutant of that module is
-`compile_error` with the diagnostic, and the run continues. Only error diagnostics are
-read, never warnings. Ecto's `^(case ...)` pin form and the binding-drop case
-(`[d] -> []`) are fixtures.
+`Juggernaut.Schemata.Poison` (E3), per file (E3 decision: per file, not per module,
+because a file is what is rendered and written).
+
+- Only error diagnostics are read. Mix's summary ("cannot compile ... (errors have been
+  logged)") is ignored next to the errors it repeats.
+- Each error in a metamutant file is blamed, in order, on: the mutant branch at its
+  position; else the sites its message names (`Juggernaut.Peer.Switch.site(N, k)` and
+  `__jg_N_` helper names, which errors raised away from their cause print, such as a
+  comprehension option or an Ecto macro given generated code); else the site or lifted
+  function whose wrapping is at the position.
+- A blamed inline mutant is first moved into a lifted copy of its function (its place
+  could not take a `case`, but the mutant alone may compile, as in an Ecto `where`
+  argument); a blamed lifted mutant becomes `compile_error` with `compile error:
+  file:line: message`. The file is rendered again and the sandbox compiled again.
+- At most 5 rounds per file; after that, or when an error is traced to no mutant, the
+  file is compiled as written and every mutant left in it is `compile_error` with the
+  diagnostic. The run continues.
+- Errors only in files with no metamutant (or already as written) mean the compile
+  failed outside the mutants: an infrastructure error (exit 3). While a metamutant file
+  has errors, others' errors are ignored (a broken module fails the modules that need
+  it).
+- The span map lives in memory for the run (`Unit.spans`); `schemata/<Module>.etf`
+  (§7) is written when the server or hot loading needs it (S1).
+- Not yet covered by a fixture: Ecto's `^(case ...)` pin form and the binding-drop case
+  (`[d] -> []`) need the `ecto_app` fixture (E4); notbot's build exercised both kinds
+  of failure (§17 E3 notes).
 
 ### 10.5 Workers, baseline and probe (I1-I3, I5, I7, I18, I19)
 
@@ -1235,6 +1264,41 @@ user-facing changes). A slice is done when its acceptance tests pass in `mix pre
 | **V3** HTML dashboard | §11 | One file, no `http(s)://` references in output (asserted), embedded JSON parses, six views present by id, works with one run and with 50; screenshot at 360 px and 1280 px in light and dark (chromium in the image) attached to the slice. |
 | **S1** server and watch | §12 | One pool only (a second server exits 2); an attached run equals a standalone run on `plain_lib`; token required; `refuse_env` re-checked per request; FIFO queue; idle timeout releases the pool; watch runs the inner lane on a saved change. |
 | **N1** notbot parity (verification, no notbot commits) | run in notbot's `bin/dev` with Juggernaut as a path dependency in a scratch copy | `--dry-run --full` inventory per family against Mutare on notbot's 10 core files (differences explained); all 35 ignores resolve; a gate run on the core at a recorded commit: no "Mutare killed, Juggernaut survived" on core; `compare --mutare` against a same-commit Mutare report; phase clocks recorded in history. One mutation job at a time. |
+
+E3 notes (slice status and measurements; [M] measured in `juggernaut-dev`, one run each):
+
+- Done, each with a test: sync writes only changed content, deletes removed inputs and
+  never writes the project tree (snapshot before and after); switch 0 passes the
+  `plain_lib` suite (`mix test` in the sandbox, real Mix compile); every switch value of
+  the 69 switched `plain_lib` mutants gives exactly the outcomes of that mutant applied
+  alone (compiled in the VM, 18 calls per switch); exports unchanged; lifted pattern,
+  guard, clause and pipe-stage mutants; default arguments; a second build writes and
+  compiles nothing, and a one-file edit writes and compiles only that file (`Compiling 1
+  file`); an injected poisoned mutant (inline and lifted) is isolated, the rest compile.
+- Not done in E3: `ecto_app` fixture (binding-drop and `^(case ...)`), so those cases
+  are covered only by the notbot build below; compile-time dependents recompiling (Mix
+  decides; not asserted); "a mutant writing under cwd stays in the sandbox" (workers set
+  cwd, E4); `schemata/<Module>.etf` (S1); mutants in macro bodies (compile errors).
+- Juggernaut's own `lib` (113 files, `lib/juggernaut/peer` excluded) [M]: 12,226 live
+  mutants, 12,208 switched, 18 compile errors (7 in macro bodies, 11 that do not compile
+  on their own); build 16.1 s including 10 Mix compiles (about 0.43 s per failing round,
+  2.0 s for the last); rendering every unit 1.7 s; a sync with no change about 120 ms.
+  Juggernaut's suite in that sandbox, every mutant off: 416 of 418 pass; the 2 failures
+  are corpus tests whose corpus is the sandbox's own (metamutant) `lib`.
+- notbot (298 files of `lib`, `credo`, `gates`, notbot mounted read-only) [M]: 30,916
+  live mutants, 30,883 switched (99.89%), 33 compile errors (3 in macro bodies, 30 that
+  do not compile on their own); 9 or 10 Mix compiles; build 43.0 s with a warm sandbox
+  (102.3 s on the run that first mirrored the git-listed files). notbot's suite in that
+  sandbox, every mutant off, on its own test partition: 1,857 of 1,943 tests and 27 of 27
+  properties pass; the 86 failures are all in 7 files that drive external processes
+  (Claude bridge, launcher, account checks), and the same 7 files fail the same count
+  (86 of 120) on a plain sandbox in the same container, so they are environmental.
+- Mutants that never compile on their own, found by these builds, are mutator (E2)
+  gaps to fix there: `conditional` turning `&(not f(&1))` into `&(true)`;
+  `relational`/`conditional` on a `rescue` spec (`e not in [A]`, `true`); `map`/`tuple`
+  dropping a binding a guard or later code uses; `atom` on a `for` option key
+  (`uniq:` → `juggernaut:`); `operand_swap` on a `<>` pattern; `list` on an Ecto
+  binding list.
 
 Order: E1 first; V1-V3 in parallel on a separate worktree once E1's structs land; E2-E7
 in order; S1 after E6; N1 last.

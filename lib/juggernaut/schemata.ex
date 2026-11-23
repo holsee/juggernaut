@@ -1,16 +1,39 @@
 defmodule Juggernaut.Schemata do
   @moduledoc """
-  Metamutant schemata (`DESIGN.md` §10.3): every mutant of a run compiled once, each
-  turned on by its switch (`Juggernaut.Peer.Switch`).
+  Metamutant schemata (`DESIGN.md` §10.3, §10.4): every mutant of a run compiled once,
+  each turned on by its switch (`Juggernaut.Peer.Switch`).
 
-  `units/1` renders one metamutant per file with mutants (`Juggernaut.Schemata.Unit`).
-  Switch `0` runs every file as written.
+  `build/3` renders one metamutant per file with mutants (`Juggernaut.Schemata.Unit`),
+  syncs the sandbox with them (`Juggernaut.Sandbox`), compiles it
+  (`Juggernaut.Schemata.Compile`) and, while the compile fails in mutants, takes the
+  poisoned ones out (`Juggernaut.Schemata.Poison`) and compiles again. Files without
+  mutants are mirrored as written. Switch `0` runs every file as written.
+
+  The result lists the switched mutants, the mutants that cannot run (status
+  `compile_error`, with the reason), each site's switches (keyed by the first, the
+  number a probe hit records) and the compiles it took.
   """
 
+  alias Juggernaut.Error
   alias Juggernaut.Mutant
+  alias Juggernaut.Sandbox
+  alias Juggernaut.Schemata.Compile
+  alias Juggernaut.Schemata.Poison
   alias Juggernaut.Schemata.Unit
 
+  @rounds 5
+
   @type input :: %{file: String.t(), source: String.t(), mutants: [Mutant.t()]}
+  @type result :: %{
+          mutants: [Mutant.t()],
+          excluded: [%{mutant: Mutant.t(), status: :compile_error, reason: String.t()}],
+          sites: %{pos_integer() => [pos_integer()]},
+          files: [String.t()],
+          compiles: [
+            %{status: atom(), ms: non_neg_integer(), verification?: boolean(), output: String.t()}
+          ],
+          written: [String.t()]
+        }
 
   @doc """
   The rendered units of `inputs`: each file gets a block of switches, in input order,
@@ -24,5 +47,73 @@ defmodule Juggernaut.Schemata do
       {Unit.render(unit), base + unit.size}
     end)
     |> elem(0)
+  end
+
+  @doc """
+  Builds and compiles the metamutants of `inputs` in the sandbox of the project at
+  `root`. Options: `:sandbox`, `:paths` (as `Juggernaut.Sandbox.sync/2`), `:deps_path`
+  (default `<root>/deps`), `:rounds` (poison rounds per file, default 5) and `:compile`
+  (a `Compile.run/2`-shaped function, for tests).
+  """
+  @spec build(Path.t(), [input()], keyword()) :: {:ok, result()} | {:error, Error.t()}
+  def build(root, inputs, opts \\ []) do
+    opts = Keyword.put_new(opts, :deps_path, Path.join(Path.expand(root), "deps"))
+    loop(units(inputs), root, opts, %{compiles: [], written: []})
+  end
+
+  defp loop(units, root, opts, log) do
+    overrides =
+      for unit <- units, Unit.metamutant?(unit), into: %{}, do: {unit.file, unit.rendered}
+
+    sync_opts = [overrides: overrides] ++ Keyword.take(opts, [:sandbox, :paths])
+    sandbox = Keyword.get(opts, :sandbox, Sandbox.dir(root))
+    compile = Keyword.get(opts, :compile, &Compile.run/2)
+
+    with {:ok, report} <- Sandbox.sync(root, sync_opts),
+         {:ok, compiled} <- compile.(sandbox, deps_path: opts[:deps_path]) do
+      log = %{
+        compiles: log.compiles ++ [Map.take(compiled, [:status, :ms, :verification?, :output])],
+        written: Enum.uniq(log.written ++ report.written)
+      }
+
+      next(compiled, units, root, opts, log)
+    end
+  end
+
+  defp next(%{status: :error} = compiled, units, root, opts, log) do
+    case Compile.errors(compiled) do
+      [] ->
+        {:error,
+         Error.infrastructure(
+           "the sandbox compile failed without an error diagnostic:\n" <> compiled.output
+         )}
+
+      errors ->
+        with {:ok, units} <- Poison.isolate(units, errors, Keyword.get(opts, :rounds, @rounds)) do
+          units |> Enum.map(&render_stale/1) |> loop(root, opts, log)
+        end
+    end
+  end
+
+  defp next(_compiled, units, _root, _opts, log), do: {:ok, result(units, log)}
+
+  # Only a unit that poison isolation changed is rendered again.
+  defp render_stale(%Unit{rendered: nil} = unit), do: Unit.render(unit)
+  defp render_stale(unit), do: unit
+
+  defp result(units, log) do
+    excluded =
+      for unit <- units,
+          {_key, %{mutant: mutant, reason: reason}} <- Enum.sort(unit.excluded),
+          do: %{mutant: mutant, status: :compile_error, reason: reason}
+
+    %{
+      mutants: Enum.flat_map(units, &Unit.switched/1),
+      excluded: excluded,
+      sites: units |> Enum.map(& &1.sites) |> Enum.reduce(%{}, &Map.merge/2),
+      files: for(unit <- units, Unit.metamutant?(unit), do: unit.file),
+      compiles: log.compiles,
+      written: log.written
+    }
   end
 end
