@@ -1,4 +1,23 @@
 defmodule Juggernaut.Pool do
+  @default_templates [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}]
+
+  @opts NimbleOptions.new!(
+          size: [
+            type: :pos_integer,
+            required: true,
+            doc: "The number of workers (a run sizes it with `Juggernaut.Pool.Env.size/2`)."
+          ],
+          templates: [
+            type: {:list, {:tuple, [:string, :string]}},
+            default: @default_templates,
+            doc: "The `env` templates, rendered per worker."
+          ],
+          controller_env: [
+            type: {:map, :string, :string},
+            doc: "The controller's environment the templates read (default `System.get_env/0`)."
+          ]
+        )
+
   @moduledoc """
   The warm pool: a supervisor of `Juggernaut.Pool.Worker`s, one `:peer` each, all booted
   in the sandbox at once (`DESIGN.md` §10.5).
@@ -10,13 +29,13 @@ defmodule Juggernaut.Pool do
   environment it was given, and no two workers may use the same database. A boot that
   fails, or a partition that does not hold, is an infrastructure error (exit 3).
 
-  Options of `start_link/1`:
+  Options of `start_link/1` (validated; a wrong one raises `NimbleOptions.ValidationError`
+  naming it):
 
-    * `:size` (required) - the number of workers (`Juggernaut.Pool.Env.size/2`);
-    * `:templates` - the `env` templates (default: the config default);
-    * `:controller_env` - the controller's environment the templates read (default
-      `System.get_env/0`);
-    * every other option is passed to each worker (`Juggernaut.Pool.Worker`).
+  #{NimbleOptions.docs(@opts)}
+
+  Every other option is passed to each worker (`Juggernaut.Pool.Worker`), which
+  validates it.
   """
 
   use Supervisor
@@ -25,17 +44,17 @@ defmodule Juggernaut.Pool do
   alias Juggernaut.Pool.Env
   alias Juggernaut.Pool.Worker
 
-  @default_templates [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}]
-
   @doc "Starts the pool and every worker's boot. Use `await/2` before running jobs."
   @spec start_link(keyword()) :: Supervisor.on_start()
-  def start_link(opts), do: Supervisor.start_link(__MODULE__, opts)
+  def start_link(opts) do
+    {pool_opts, worker_opts} = Keyword.split(opts, Keyword.keys(@opts.schema))
+    pool_opts = NimbleOptions.validate!(pool_opts, @opts)
+    Supervisor.start_link(__MODULE__, {Map.new(pool_opts), worker_opts})
+  end
 
   @impl Supervisor
-  def init(opts) do
-    {size, opts} = Keyword.pop!(opts, :size)
-    {templates, opts} = Keyword.pop(opts, :templates, @default_templates)
-    {env, opts} = Keyword.pop_lazy(opts, :controller_env, &System.get_env/0)
+  def init({%{size: size, templates: templates} = pool_opts, opts}) do
+    env = Map.get_lazy(pool_opts, :controller_env, &System.get_env/0)
 
     children =
       for index <- 1..size do

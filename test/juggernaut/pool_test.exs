@@ -40,6 +40,36 @@ defmodule Juggernaut.PoolTest do
     end
   end
 
+  describe "start_link/1 options" do
+    test "a size that is not a positive integer is a validation error naming it" do
+      for size <- [0, -1, :auto] do
+        error =
+          assert_raise NimbleOptions.ValidationError, fn ->
+            Pool.start_link(size: size, sandbox: "/nowhere")
+          end
+
+        assert error.key == :size
+        assert error.message =~ "expected positive integer"
+      end
+    end
+
+    test "size is required; templates and controller_env are type-checked" do
+      assert_raise NimbleOptions.ValidationError, ~r/required :size option not found/, fn ->
+        Pool.start_link(sandbox: "/nowhere")
+      end
+
+      assert %{key: :templates} =
+               assert_raise(NimbleOptions.ValidationError, fn ->
+                 Pool.start_link(size: 1, templates: [{"A", 1}])
+               end)
+
+      assert %{key: :controller_env} =
+               assert_raise(NimbleOptions.ValidationError, fn ->
+                 Pool.start_link(size: 1, controller_env: [{"A", "b"}])
+               end)
+    end
+  end
+
   describe "Worker decisions" do
     test "canary_reason/1 lets only a clean, drift-free pass prove the worker" do
       ok = %{status: :ok, counts: %{failed: 0}, drift: []}
