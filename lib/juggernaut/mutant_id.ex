@@ -54,7 +54,7 @@ defmodule Juggernaut.MutantId do
           %{String.t() => String.t()}
   def short_ids(entries, digits \\ @short) do
     hashes = entries |> Enum.map(fn {key, _m, _f, _o} -> {key, sha(key)} end) |> Map.new()
-    widths = widen(Map.to_list(hashes), digits, %{})
+    widths = hashes |> Map.to_list() |> widen(digits) |> Map.new()
 
     Map.new(entries, fn {key, module, {fun, arity}, operator} ->
       hash = binary_part(Map.fetch!(hashes, key), 0, Map.fetch!(widths, key))
@@ -62,15 +62,14 @@ defmodule Juggernaut.MutantId do
     end)
   end
 
-  defp widen([], _n, acc), do: acc
-
-  defp widen(entries, n, acc) do
+  # `{key, width}` for each entry. The keys are distinct, so their SHA-256 hashes differ
+  # within their 64 hex digits and the widening always ends.
+  defp widen(entries, n) do
     entries
     |> Enum.group_by(fn {_key, hash} -> binary_part(hash, 0, n) end)
-    |> Enum.reduce(acc, fn
-      {_prefix, [{key, _hash}]}, acc -> Map.put(acc, key, n)
-      {_prefix, group}, acc when n < 64 -> widen(group, n + 1, acc)
-      {_prefix, group}, acc -> Enum.reduce(group, acc, fn {key, _h}, a -> Map.put(a, key, n) end)
+    |> Enum.flat_map(fn
+      {_prefix, [{key, _hash}]} -> [{key, n}]
+      {_prefix, group} -> widen(group, n + 1)
     end)
   end
 
@@ -80,8 +79,8 @@ defmodule Juggernaut.MutantId do
 
   @doc """
   Finds the one mutant `query` names among `mutants` (anything with `:id` and `:key`): a
-  full short id, a canonical key, its hash part, or a unique hex prefix of the hash part of
-  4 or more digits.
+  full short id, a canonical key, its hash part, or a unique prefix of the hash part of 4
+  or more characters (hash parts are hex, so anything else names nothing).
   """
   @spec find([%{id: String.t(), key: String.t()}], String.t()) ::
           {:ok, map()} | {:error, :unknown} | {:error, {:ambiguous, [String.t()]}}
@@ -97,7 +96,7 @@ defmodule Juggernaut.MutantId do
   end
 
   defp by_prefix(mutants, query) do
-    if String.length(query) >= 4 and String.match?(query, ~r/\A[0-9a-f]+\z/) do
+    if String.length(query) >= 4 do
       mutants
       |> Enum.filter(&String.starts_with?(hash_part(&1.id), query))
       |> one()

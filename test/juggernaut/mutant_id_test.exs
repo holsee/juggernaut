@@ -80,6 +80,10 @@ defmodule Juggernaut.MutantIdTest do
       end
     end
 
+    test "no entries give no ids" do
+      assert MutantId.short_ids([]) == %{}
+    end
+
     test "the same keys always get the same ids" do
       entries = for n <- 1..20, do: {"k#{n}", M, {:f, 1}, :integer}
       assert MutantId.short_ids(entries, 1) == MutantId.short_ids(Enum.reverse(entries), 1)
@@ -114,6 +118,32 @@ defmodule Juggernaut.MutantIdTest do
       assert MutantId.find(mutants, "012") == {:error, :unknown}
       assert MutantId.find(mutants, "zzzz") == {:error, :unknown}
       assert MutantId.find(mutants, "fff0") == {:error, :unknown}
+    end
+
+    test "a prefix counts characters, not bytes" do
+      mutants = [%{id: "A.f/1:integer:ééé12", key: "k"}]
+      # Two characters in four bytes.
+      assert MutantId.find(mutants, "éé") == {:error, :unknown}
+      assert {:ok, %{key: "k"}} = MutantId.find(mutants, "ééé1")
+    end
+
+    test "a hash part that is also a prefix of another names only its own mutant" do
+      mutants = [
+        %{id: "A.f/1:integer:abcd123", key: "ka"},
+        %{id: "A.f/1:integer:abcd1234", key: "kb"}
+      ]
+
+      assert {:ok, %{key: "ka"}} = MutantId.find(mutants, "abcd123")
+    end
+
+    test "a query naming two mutants exactly lists them both" do
+      mutants = [
+        %{id: "A.f/1:integer:abcd123", key: "kb"},
+        %{id: "B.g/1:atom:ffff000", key: "abcd123"}
+      ]
+
+      assert MutantId.find(mutants, "abcd123") ==
+               {:error, {:ambiguous, ["A.f/1:integer:abcd123", "B.g/1:atom:ffff000"]}}
     end
   end
 
