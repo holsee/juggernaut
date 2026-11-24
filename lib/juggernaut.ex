@@ -26,5 +26,6 @@ defmodule Juggernaut do
   @spec check([String.t()], Engine.request()) ::
           {:ok, %{mutants: [Juggernaut.Mutant.t()], results: map()}}
           | {:error, Juggernaut.Error.t()}
-  def check(ids, request), do: Engine.check(Map.put(request, :ids, ids))
+  def check(ids, request) when is_map(request), do: Engine.check(Map.put(request, :ids, ids))
+  def check(_ids, request), do: Engine.check(request)
 end

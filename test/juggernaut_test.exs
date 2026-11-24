@@ -54,4 +54,13 @@ defmodule JuggernautTest do
     assert check_missing =~ "required :root option not found"
     refute File.exists?(Path.join(dir, "_build"))
   end
+
+  test "check/2 answers a usage error for a request that is not a map" do
+    for request <- [[root: "."], nil] do
+      assert {:error, %Juggernaut.Error{type: :usage, message: message}} =
+               Juggernaut.check(["abcd"], request)
+
+      assert message == "invalid request: expected a map, got: #{inspect(request)}"
+    end
+  end
 end
