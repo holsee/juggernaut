@@ -10,6 +10,13 @@ defmodule Juggernaut.Peer.Snapshot do
   Values a job changed are set back, keys it added are deleted, keys it deleted come
   back.
 
+  A module a job loaded from memory (no file on disk: a module a test defines, a fixture
+  a test compiles into the VM, the `:elixir_compiler_N` modules `Code` leaves loaded) is
+  deleted and purged, so it neither reaches the next job nor reads as drift in
+  `Juggernaut.Peer.Health` (a suite that defines modules would otherwise recycle every
+  worker after every job). A module of the boot set that a job removed is not put back:
+  the health check reports it.
+
   A `persistent_term` key is the project's when it is one of the `owners` atoms (the
   project's application names and modules) or a tuple whose first element is one. Other
   keys belong to libraries (`telemetry`, Elixir itself) or to Juggernaut and are never
@@ -24,7 +31,8 @@ defmodule Juggernaut.Peer.Snapshot do
           app_env: %{atom() => %{atom() => term()}},
           os_env: %{String.t() => String.t()},
           owners: MapSet.t(atom()),
-          terms: %{term() => term()}
+          terms: %{term() => term()},
+          modules: MapSet.t(module())
         }
 
   @harness [
@@ -37,7 +45,12 @@ defmodule Juggernaut.Peer.Snapshot do
     Juggernaut.Peer.Switch
   ]
 
-  @type restored :: %{app_env: [{atom(), atom()}], os_env: [String.t()], terms: [term()]}
+  @type restored :: %{
+          app_env: [{atom(), atom()}],
+          os_env: [String.t()],
+          terms: [term()],
+          modules: [module()]
+        }
 
   @doc "Records the state; `owners` are the atoms whose `persistent_term` keys are put back."
   @spec take([atom()]) :: t()
@@ -48,7 +61,8 @@ defmodule Juggernaut.Peer.Snapshot do
       app_env: app_env(),
       os_env: System.get_env(),
       owners: owners,
-      terms: terms(owners)
+      terms: terms(owners),
+      modules: memory_modules()
     }
   end
 
@@ -58,7 +72,8 @@ defmodule Juggernaut.Peer.Snapshot do
     %{
       app_env: restore_app_env(snapshot.app_env, app_env()),
       os_env: restore_os_env(snapshot.os_env, System.get_env()),
-      terms: restore_terms(snapshot.terms, terms(snapshot.owners))
+      terms: restore_terms(snapshot.terms, terms(snapshot.owners)),
+      modules: restore_modules(snapshot.modules, memory_modules())
     }
   end
 
@@ -143,5 +158,19 @@ defmodule Juggernaut.Peer.Snapshot do
   defp apply_term({:delete, key}) do
     :persistent_term.erase(key)
     key
+  end
+
+  # Modules compiled in memory are loaded with an empty file name (as in
+  # `Juggernaut.Peer.Health`).
+  defp memory_modules, do: for({module, []} <- :code.all_loaded(), into: MapSet.new(), do: module)
+
+  defp restore_modules(wanted, now) do
+    for module <- now |> MapSet.difference(wanted) |> Enum.sort() do
+      # Old code first, so that the delete has a slot to move the current code into.
+      :code.purge(module)
+      :code.delete(module)
+      :code.purge(module)
+      module
+    end
   end
 end

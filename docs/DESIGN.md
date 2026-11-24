@@ -1103,7 +1103,12 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
    deleted), `System.get_env`, and the project's `persistent_term` keys (a key that is
    one of the app's name and modules, or a tuple led by one); never `telemetry`'s,
    other libraries' or Juggernaut's keys (deps:telemetry). ExUnit's own env is part of
-   it, so `after_suite` callbacks and settings never pile up.
+   it, so `after_suite` callbacks and settings never pile up. Modules loaded from memory
+   since boot (modules a test defines, fixtures a test compiles, the `:elixir_compiler_N`
+   modules `Code.compile_string/2` leaves loaded) are deleted and purged. Self-run
+   finding: Juggernaut's own suite compiles code in tests, so every job drifted, and the
+   baseline, recycling on the first run and drifting again on the fresh worker, failed
+   with exit 3.
 6. Health check (`Peer.Health`) against the boot fingerprint, compared up to 5 times 20 ms
    apart (processes a test left can take a moment to exit): registered names, named ETS
    tables, Logger level and handler ids, the app's supervision tree (each child with an

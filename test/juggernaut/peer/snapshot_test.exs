@@ -42,7 +42,7 @@ defmodule Juggernaut.Peer.SnapshotTest do
     :persistent_term.put(@owned, :before)
     snapshot = Snapshot.take([Juggernaut.Peer.SnapshotTest])
 
-    assert Snapshot.restore(snapshot) == %{app_env: [], os_env: [], terms: []}
+    assert Snapshot.restore(snapshot) == %{app_env: [], os_env: [], terms: [], modules: []}
 
     Application.put_env(:juggernaut, :jg_snapshot_changed, :during)
     Application.put_env(:juggernaut, :jg_snapshot_added, :during)
@@ -114,5 +114,34 @@ defmodule Juggernaut.Peer.SnapshotTest do
       ],
       &:persistent_term.erase/1
     )
+  end
+
+  test "a module a job compiled in memory is deleted, and the boot set is kept" do
+    snapshot = Snapshot.take([])
+    assert MapSet.member?(snapshot.modules, __MODULE__)
+
+    [{defined_module, _binary}] =
+      Code.compile_string("defmodule JgSnapshotDefined, do: def(value, do: :defined)")
+
+    assert defined_module.value() == :defined
+
+    # `Code` also leaves the `:elixir_compiler_N` module of the compiled file loaded.
+    {defined, compilers} =
+      Enum.split_with(Snapshot.restore(snapshot).modules, &(&1 == JgSnapshotDefined))
+
+    assert defined == [JgSnapshotDefined]
+    assert compilers != []
+    assert Enum.all?(compilers, &String.starts_with?(Atom.to_string(&1), "elixir_compiler_"))
+    refute Enum.any?([JgSnapshotDefined | compilers], &:code.is_loaded/1)
+    assert :code.is_loaded(__MODULE__)
+    # Nothing is left to delete, and the module can be defined again without a clash.
+    assert Snapshot.restore(snapshot).modules == []
+
+    assert [{JgSnapshotDefined, _binary}] =
+             Code.compile_string("defmodule JgSnapshotDefined, do: nil")
+  after
+    :code.purge(JgSnapshotDefined)
+    :code.delete(JgSnapshotDefined)
+    :code.purge(JgSnapshotDefined)
   end
 end

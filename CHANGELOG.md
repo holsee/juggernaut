@@ -241,3 +241,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with `--agents` writes a marked `AGENTS.md` section for coding agents. `--from-mutare`
   converts `.mutare.exs` call routes. A second run changes nothing. Without Igniter the
   task says how to add it and exits 2; Juggernaut itself compiles and runs without it.
+
+### Fixed
+
+- A suite whose tests define modules or compile code at run time (`Code.compile_string/2`,
+  a fixture compiled into the VM) no longer fails the baseline with exit 3: after each
+  job a worker deletes the modules the job loaded from memory, as it puts back the
+  application and OS environment, instead of reading them as drift.
