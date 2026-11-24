@@ -293,7 +293,7 @@ pre.diff { margin: 0; padding: 10px 12px; background: var(--sunk); border-radius
 pre.diff .del { color: var(--critical-ink); }
 pre.diff .add { color: var(--good-ink); }
 pre.diff .hunk { color: var(--muted); }
-.src { border: 1px solid var(--border); border-radius: 8px; overflow: auto; max-height: 60vh; background: var(--card); }
+.src { position: relative; border: 1px solid var(--border); border-radius: 8px; overflow: auto; max-height: 60vh; background: var(--card); }
 .src table { font: 12.5px/1.55 var(--mono); width: max-content; min-width: 100%; }
 .src td { border: 0; padding: 0 10px 0 0; white-space: pre; }
 .src td.gut { width: 1%; padding: 0 6px; text-align: right; color: var(--muted); user-select: none; position: sticky; left: 0; background: var(--card); }

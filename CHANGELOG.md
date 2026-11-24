@@ -344,6 +344,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The dashboard's mutant inspector centres the source view on the mutant's line from the
+  row's own position in the box, and again once fonts and the page have loaded, so a
+  late layout change no longer leaves the source scrolled to its top.
 - `mix juggernaut.check` scores a mutant killed only by a timeout as a survivor under
   `timeouts: :survived`, as the gate does, so a survivor's `verify` command no longer
   reports it killed while the gate still fails on it. Its output says so too: the human

@@ -96,6 +96,28 @@ defmodule Juggernaut.Report.BrowserTest do
     refute inspector =~ ~s(<i></i>failed</span>)
   end
 
+  test "the source view opens scrolled to the mutant's line", %{path: path} do
+    driver = """
+    setTimeout(function () {
+      var box = document.querySelector("#inspector .src");
+      var cur = document.querySelector("#inspector .src tr.cur");
+      var top = cur.getBoundingClientRect().top - box.getBoundingClientRect().top;
+      document.body.setAttribute("data-src", box.scrollTop + ":" + Math.round(top) + ":" + box.clientHeight);
+    }, 500);
+    """
+
+    html = path |> driven(driver) |> dom("#inspector/5c2d7e1")
+    [_, scroll, top, height] = Regex.run(~r{data-src="(\d+):(-?\d+):(\d+)"}, html)
+
+    {scroll, top, height} =
+      {String.to_integer(scroll), String.to_integer(top), String.to_integer(height)}
+
+    # Line 122 of client.ex is far below the box's first screen: the box scrolled, and the
+    # line sits inside it.
+    assert scroll > 0
+    assert top >= 0 and top < height
+  end
+
   test "the code map links functions to the inspector, filtered", %{path: path} do
     codemap = path |> dom("#codemap") |> section("codemap")
     assert codemap =~ ~s(data-go="#inspector?fn=Demo.Client.retry%2F2")
