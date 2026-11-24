@@ -1246,7 +1246,13 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
    with exit 3.
    R1 decision (a review reproduced false survivors from a memo): the ETS tables of the
    project's applications (owner's application is the project's), public and protected,
-   are recorded at boot with their contents; after a job a public table whose contents
+   are recorded at boot with their contents; F0 decision (B3: Ecto's pool queue,
+   `DBConnection.ConnectionPool.Queue`, a protected table in the app's tree whose contents
+   change with every checkout, made 68 of notbot's probe jobs "cold" and recycled their
+   workers): only tables whose owner runs the project's code count (its initial-call
+   module is one of the project's, or it is the application's start process); a library
+   process in the app's tree (Ecto's pool, a `Registry` partition) owns state its
+   library manages, never a memo, and is neither put back nor residue; after a job a public table whose contents
    differ is put back (objects deleted, the boot objects inserted). A protected table
    (only its owner may write) and the state of a project server (a worker of the app's
    supervision tree whose initial-call module is one of the project's, read with

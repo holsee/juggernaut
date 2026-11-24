@@ -24,8 +24,10 @@ defmodule Juggernaut.Peer.Snapshot do
   so when the project is Juggernaut itself a restore never erases the boot state that
   `Juggernaut.Peer.Boot` writes after the snapshot.
 
-  ETS tables of the project's applications (owned by a process whose application is one
-  of `apps`) are recorded with their contents. After a job, a public table whose
+  ETS tables of the project (owned by a process of one of `apps` that runs one of the
+  `owners` modules, or by the application's start process) are recorded with their
+  contents; a library process in the app's tree (Ecto's pool queue, a `Registry`
+  partition) owns state its library manages, which is left out. After a job, a public table whose
   contents differ is put back as it was at boot (every object deleted, the boot objects
   inserted again): a memo a test filled, or a wrong value a mutant wrote, never reaches
   the next job. A protected table can be written only by its owner, so it is not put
@@ -86,7 +88,7 @@ defmodule Juggernaut.Peer.Snapshot do
       owners: owners,
       terms: terms(owners),
       modules: memory_modules(),
-      tables: tables(apps),
+      tables: tables(apps, owners),
       servers: servers(apps, owners)
     }
   end
@@ -131,11 +133,11 @@ defmodule Juggernaut.Peer.Snapshot do
   defp server_change({:ok, _state}), do: "differs from boot"
 
   # The applications' tables that can be read: public and protected ones.
-  defp tables(apps) do
+  defp tables(apps, owners) do
     apps = MapSet.new(apps)
 
     for table <- :ets.all(),
-        app_table?(table, apps),
+        app_table?(table, apps, owners),
         protection <- [:ets.info(table, :protection)],
         protection in [:public, :protected],
         objects <- [objects(table)],
@@ -144,10 +146,22 @@ defmodule Juggernaut.Peer.Snapshot do
         do: {table, %{protection: protection, objects: objects}}
   end
 
-  defp app_table?(table, apps) do
+  # A table of the project: its owner is a process of one of `apps` that runs the
+  # project's code (its initial-call module is one of `owners`) or is the application's
+  # start process. A library's process in the app's tree (Ecto's pool queue, a Registry
+  # partition) owns state the library manages, which is neither a memo nor ours to put
+  # back.
+  defp app_table?(table, apps, owners) do
     case :ets.info(table, :owner) do
-      owner when is_pid(owner) -> owner_app(owner) in apps
+      owner when is_pid(owner) -> owner_app(owner) in apps and project_code?(owner, owners)
       :undefined -> false
+    end
+  end
+
+  defp project_code?(owner, owners) do
+    case :proc_lib.translate_initial_call(owner) do
+      {:application_master, _fun, _arity} -> true
+      {module, _fun, _arity} -> MapSet.member?(owners, module)
     end
   end
 

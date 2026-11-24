@@ -157,15 +157,16 @@ defmodule Juggernaut.Peer.SnapshotTest do
     :code.purge(JgSnapshotDefined)
   end
 
-  # A process of the :jg_snapshot_app application (its group leader is the app's master) that
-  # owns a public and a protected table, each holding {:seed, 1}, and writes into the
-  # protected one on request.
-  defp app_owner! do
+  # A process of the :jg_snapshot_app application (its group leader is the app's master)
+  # running `initial_call` (as `:proc_lib` records it) that owns a public and a protected
+  # table, each holding {:seed, 1}, and writes into the protected one on request.
+  defp app_owner!(initial_call \\ {Map, :new, 0}) do
     test = self()
 
     pid =
       spawn_link(fn ->
         Process.group_leader(self(), :application_controller.get_master(:jg_snapshot_app))
+        Process.put(:"$initial_call", initial_call)
         :ets.new(:jg_snapshot_public, [:named_table, :public, :set])
         :ets.new(:jg_snapshot_protected, [:named_table, :protected, :set])
         :ets.insert(:jg_snapshot_public, {:seed, 1})
@@ -199,7 +200,7 @@ defmodule Juggernaut.Peer.SnapshotTest do
     owner = app_owner!()
     # A table of no application of the project is not recorded.
     :ets.new(:jg_snapshot_foreign, [:named_table, :public])
-    snapshot = Snapshot.take([], [:jg_snapshot_app])
+    snapshot = Snapshot.take([Map], [:jg_snapshot_app])
 
     assert snapshot.tables |> Map.keys() |> Enum.sort() ==
              [:jg_snapshot_protected, :jg_snapshot_public]
@@ -228,6 +229,29 @@ defmodule Juggernaut.Peer.SnapshotTest do
 
     # Nothing differs any more in the public table, so nothing is written again.
     assert Snapshot.restore(snapshot).tables == []
+  end
+
+  test "a table a library process owns in the app's tree is neither put back nor residue" do
+    start_app!()
+    # Ecto's pool queue is such a table: DBConnection.ConnectionPool runs under the app's
+    # repo, and the queue's contents change with every checkout.
+    _owner = app_owner!({DBConnection.ConnectionPool, :init, 1})
+    snapshot = Snapshot.take([Map], [:jg_snapshot_app])
+    assert snapshot.tables == %{}
+
+    :ets.insert(:jg_snapshot_public, {:checkout, 1})
+    assert Snapshot.residue(snapshot) == []
+    assert Snapshot.restore(snapshot).tables == []
+    assert {:checkout, 1} in :ets.tab2list(:jg_snapshot_public)
+  end
+
+  test "a table the app's start process owns is the project's" do
+    start_app!()
+    _owner = app_owner!({:application_master, :start_it, 4})
+    snapshot = Snapshot.take([Map], [:jg_snapshot_app])
+
+    assert snapshot.tables |> Map.keys() |> Enum.sort() ==
+             [:jg_snapshot_protected, :jg_snapshot_public]
   end
 
   test "a project server whose state changed since boot is residue, never put back" do

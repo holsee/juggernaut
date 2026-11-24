@@ -408,3 +408,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   placeholders (`&(true)`), which never compiled and were reported as compile errors.
 - Weakened-test detection reads the test helper's `exclude:` lists as code, so the keyword
   form (`exclude: [slow: true]`) counts as well as atoms.
+- A probe job or a survivor is no longer re-run on a fresh worker because Ecto's pool
+  queue changed: only ETS tables owned by processes running the project's own code (or
+  the application's start process) count as state a job may leave behind. Library tables
+  in the app's tree (`DBConnection.ConnectionPool.Queue`, `Registry` partitions) are
+  neither restored nor reported. On notbot this state recycled a worker after almost
+  every probe job (68 recycles in one 3-file run).

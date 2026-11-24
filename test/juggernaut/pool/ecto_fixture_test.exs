@@ -114,6 +114,9 @@ defmodule Juggernaut.Pool.EctoFixtureTest do
     for {switch, result} <- results do
       assert result.status == :ok
       assert result.drift == []
+      # Ecto's pool queue (a protected table of DBConnection in the app's tree) changes
+      # with every checkout: it is no memo, so it never makes a job cold.
+      assert result.residue == []
       assert result.counts.failed > 0 == (switch != 0)
     end
 
