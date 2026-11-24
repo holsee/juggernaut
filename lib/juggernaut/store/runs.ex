@@ -100,10 +100,13 @@ defmodule Juggernaut.Store.Runs do
   end
 
   @doc """
-  Loads the newest run that was scored: one whose verdict is not `error`. A run that
-  ended in an infrastructure error (exit 3) is recorded for `profile`, `history` and
-  `report`, but it holds few or no results, so the previous killers, `check` and `triage`
-  read the last scored run instead (`DESIGN.md` §7.2). None: a usage error (exit 2).
+  Loads the newest run that was scored: one that was not ended by an infrastructure
+  error (its `summary.error` is `null`). A run ended that way (exit 3) is recorded for
+  `profile`, `history` and `report`, but it stopped part way and holds few or no results,
+  so the previous killers, `check` and `triage` read the last scored run instead
+  (`DESIGN.md` §7.2). A run that finished with verdict `error` because some mutants are
+  `harness_error` is scored: it holds all its results, and its ids are the ones the user
+  just saw. None: a usage error (exit 2).
   """
   @spec load_scored(Path.t()) :: {:ok, Run.t()} | {:error, Error.t()}
   def load_scored(root) do
@@ -115,7 +118,7 @@ defmodule Juggernaut.Store.Runs do
 
   defp scored?(root, id) do
     case read_run(root, id) do
-      {:ok, %{"summary" => %{"verdict" => "error"}}} -> false
+      {:ok, %{"summary" => %{"error" => message}}} -> is_nil(message)
       {:ok, _run} -> true
       {:error, _unreadable} -> false
     end

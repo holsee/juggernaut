@@ -232,6 +232,37 @@ defmodule Juggernaut.StoreTest do
       assert Runs.load_scored(dir) == {:ok, scored}
     end
 
+    test "load_scored/1 reads a complete run whose verdict is error from a harness_error",
+         %{tmp_dir: dir} do
+      older = Fixtures.run(id: "20261122T000000Z-0001")
+      broken = "Grant.check/2:relational:4be1c09"
+
+      results =
+        Map.update!(older.results, broken, &%{&1 | status: :harness_error, killed_by: nil})
+
+      summary = %{older.summary | verdict: :error, exit_code: 3, error: nil}
+      newer = Fixtures.run(id: "20261123T000000Z-0002", summary: summary, results: results)
+
+      :ok = Runs.write(dir, older)
+      :ok = Runs.write(dir, newer)
+
+      assert {:ok, %{id: "20261123T000000Z-0002", results: loaded}} = Runs.load_scored(dir)
+      assert loaded[broken].status == :harness_error
+      assert map_size(loaded) == map_size(older.results)
+    end
+
+    test "load_scored/1 passes over a newer run whose run.json cannot be read", %{tmp_dir: dir} do
+      scored = Fixtures.run(id: "20261122T000000Z-0001")
+      :ok = Runs.write(dir, scored)
+
+      broken = Layout.run_file(dir, "20261123T000000Z-0002")
+      File.mkdir_p!(Path.dirname(broken))
+      File.write!(broken, "{not json")
+
+      assert {:ok, "20261123T000000Z-0002"} = Runs.resolve(dir, {:latest, 0})
+      assert Runs.load_scored(dir) == {:ok, scored}
+    end
+
     test "a run of another format is refused with both formats named", %{tmp_dir: dir} do
       run = Fixtures.run()
       :ok = Runs.write(dir, run)

@@ -153,7 +153,7 @@ Flags: `--format human|agent|json`, `--seed N`, `--no-server`. Exit 0 if every n
 mutant is killed (or ignored/equivalent, or does not compile), 1 if any survives or has
 no coverage, 2 unknown id, 3 harness.
 
-E6: ids are resolved against the latest scored run (verdict not `error`, §7.2; none:
+E6: ids are resolved against the latest scored run (not ended by an infrastructure error, §7.2; none:
 exit 2); the named mutants are found again by key in their files as they are now (a mutant whose code
 changed is exit 2, "run mix juggernaut again"); they run the gate lane's way (control
 on, no reconfirmation, no fail-fast) and the check records no run, so `latest` stays the
@@ -288,7 +288,7 @@ Records a triage claim in the versioned triage file (§7.4). Also: `--revoke ID`
 `--reason` is required and non-empty. The claim records the function's AST hash; it lapses
 when the function changes. Exit 0, 2 on unknown id or missing reason.
 
-E7: `ID` names a mutant of the latest scored run (verdict not `error`, §7.2; none:
+E7: `ID` names a mutant of the latest scored run (not ended by an infrastructure error, §7.2; none:
 exit 2); `--revoke` and
 `--ack` name a claim in the file the same way (short id, hash part, unique prefix, key).
 `by` is `JUGGERNAUT_ACTOR` (trimmed; `null` when unset). `--ack` is refused (exit 2)
@@ -708,10 +708,12 @@ The server holds the lock for its lifetime; clients attach instead of locking.
 - `error` (F0, B5): the message of the infrastructure error that ended the run with
   exit 3, else `null`. Such a run is recorded too (verdict `error`, the phases it got
   through, the results it had, no cache entries), so `profile`, `history` and `report`
-  show where its time went; the error's details name the run (`run_id`). Being few or
-  no results, it is never the run that the previous killers (ordering), `check` and
-  `triage` read: they take the latest *scored* run, the newest whose verdict is not
-  `error` (`Store.Runs.load_scored/1`; F0 verify decision). `latest` in `explain`,
+  show where its time went; the error's details name the run (`run_id`). Having stopped
+  part way, it is never the run that the previous killers (ordering), `check` and
+  `triage` read: they take the latest *scored* run, the newest whose `error` is `null`
+  (`Store.Runs.load_scored/1`; F0 verify decision). The test is `error`, not the
+  verdict: a run that finished with verdict `error` because some mutants are
+  `harness_error` holds all its results and is scored, so its ids stay resolvable. `latest` in `explain`,
   `survivors`, `profile` and `report` still names the newest run, error or not.
 - `base` is the run's `scope.ref`; `scope` is the scope kind; `recycles` is a count;
   `selection` counts results per selection reason. Summary fields (`counts`,

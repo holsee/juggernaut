@@ -55,6 +55,28 @@ defmodule Juggernaut.EngineTest do
       assert Engine.killers(dir) == killers
     end
 
+    test "a later complete run with a harness_error mutant is the run killers read", %{
+      tmp_dir: dir
+    } do
+      {:ok, :created} = Layout.ensure(dir)
+      run = Fixtures.run()
+      :ok = Runs.write(dir, run)
+
+      # Verdict error (exit 3) only because one mutant is a harness_error; no
+      # infrastructure error ended it, and it holds all its results.
+      broken = "Grant.check/2:relational:4be1c09"
+      results = Map.update!(run.results, broken, &%{&1 | status: :harness_error, killed_by: nil})
+      summary = %{run.summary | verdict: :error, exit_code: 3, error: nil}
+      later = Fixtures.run(id: "20261124T000000Z-0bad", summary: summary, results: results)
+      :ok = Runs.write(dir, later)
+
+      keys = Map.new(later.mutants, &{&1.id, &1.key})
+
+      assert Engine.killers(dir) == %{
+               keys["Grant.check/2:boolean:91aa0e2"] => {Demo.GrantTest, :"test case at line 12"}
+             }
+    end
+
     test "the recorded killer becomes the strike of the mutant's next job", %{tmp_dir: dir} do
       {:ok, :created} = Layout.ensure(dir)
       run = Fixtures.run()
