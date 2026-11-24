@@ -124,12 +124,13 @@ defmodule Juggernaut.View.Profile do
     costs =
       for {_mutant, result} <- jobs, test <- result.tests, reduce: %{} do
         acc ->
-          kill = if result.killed_by && result.killed_by.id == test.id, do: 1, else: 0
+          key = test_key(test)
+          kill = if result.killed_by && test_key(result.killed_by) == key, do: 1, else: 0
 
           entry =
-            Map.get(acc, test.id, %{id: test.id, name: test.name, jobs: 0, total_ms: 0, kills: 0})
+            Map.get(acc, key, %{id: test.id, name: test.name, jobs: 0, total_ms: 0, kills: 0})
 
-          Map.put(acc, test.id, %{
+          Map.put(acc, key, %{
             entry
             | jobs: entry.jobs + 1,
               total_ms: entry.total_ms + (test.duration_ms || 0),
@@ -137,9 +138,12 @@ defmodule Juggernaut.View.Profile do
           })
       end
 
-    ranked = costs |> Map.values() |> Enum.sort_by(&{-&1.total_ms, &1.id})
+    ranked = costs |> Map.values() |> Enum.sort_by(&{-&1.total_ms, &1.id, &1.name})
     %{top: Enum.take(ranked, @top), total: length(ranked)}
   end
+
+  # A test is its id and name: the tests a `for` loop defines on one line share an id.
+  defp test_key(test), do: {test.id, test.name}
 
   # A pool worker's share is of the mutants phase; the boot lane's worker (`:boot`) runs
   # after the pool stops, so its share is of the boot_lane phase.

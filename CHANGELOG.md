@@ -398,6 +398,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard names each test a `for` loop defines on one line. Such tests share a
   `file:line` id, and the inspector's "Tests run" table and "Killed by" line showed one
   of their names for all of them; the tests page also merged their counts into one row.
+- `mix juggernaut.profile` keeps the tests a `for` loop defines on one line apart too.
+  It merged them into one row and counted the killing test's kill for each of them.
 - `mix juggernaut.profile` and the dashboard measured the boot lane worker's busy time
   against the mutants phase, so a run with a long boot lane showed shares such as
   4077%. The boot worker's share is now of the `boot_lane` phase.

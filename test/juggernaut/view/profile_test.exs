@@ -76,6 +76,20 @@ defmodule Juggernaut.View.ProfileTest do
              ]
     end
 
+    test "tests a loop defines on one line are told apart, and only the killer has the kill" do
+      profile = Profile.profile(Fixtures.loop_run())
+      loop = Enum.filter(profile.tests.top, &(&1.id == "test/demo/loop_test.exs:10"))
+
+      assert [
+               %{name: :"test refuses a", jobs: 1, kills: 0, total_ms: 14},
+               %{name: :"test refuses b", jobs: 1, kills: 1, total_ms: 14}
+             ] = loop
+
+      output = text(Fixtures.loop_run())
+      assert output =~ ~r/loop_test\.exs:10 +14 ms +1 job +0 kills +test refuses a\n/
+      assert output =~ ~r/loop_test\.exs:10 +14 ms +1 job +1 kill +test refuses b\n/
+    end
+
     test "fallbacks by cause with the functions that caused them, and reconfirmation misses" do
       run =
         with_jobs([
