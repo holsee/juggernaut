@@ -2,7 +2,11 @@ defmodule Juggernaut.Mutator.ModuleScan do
   @moduledoc """
   Finds the modules of a parsed file and what the walk needs to know about each one:
   its aliases, imports, local functions, whether it is a `GenServer`, its function
-  clauses in source order and the module-body expressions that run at compile time.
+  clauses in source order, the module-body expressions that run at compile time, and its
+  `context`: every module-body expression other than a function clause, a nested module
+  or a documentation attribute (what a function's behaviour may depend on besides its
+  own clauses: `use`, `import`, `alias`, attributes, `defstruct`), which
+  `Juggernaut.Cache.Footprint` hashes with each function.
 
   A nested `defmodule` is a module of its own, named inside its parent. `defimpl` is
   named `Protocol.Target`. Clause indices count every `def`, `defp`, `defmacro` and
@@ -38,7 +42,8 @@ defmodule Juggernaut.Mutator.ModuleScan do
           locals: MapSet.t({atom(), arity()}),
           genserver?: boolean(),
           clauses: [clause()],
-          compile_time: [Macro.t()]
+          compile_time: [Macro.t()],
+          context: [Macro.t()]
         }
 
   @doc "The modules defined in `ast`, outermost first, in source order."
@@ -112,7 +117,8 @@ defmodule Juggernaut.Mutator.ModuleScan do
       locals: MapSet.new(),
       genserver?: Enum.any?(exprs, &genserver?(&1, aliases, module)),
       clauses: [],
-      compile_time: []
+      compile_time: [],
+      context: Enum.reject(exprs, &context_excluded?/1)
     }
 
     info = exprs |> Enum.reduce({info, false, %{}}, &body_entry/2) |> elem(0) |> finish()
@@ -160,6 +166,11 @@ defmodule Juggernaut.Mutator.ModuleScan do
 
   defp compile_time?({form, _meta, _args}) when form in @directives, do: false
   defp compile_time?(_node), do: true
+
+  defp context_excluded?({kind, _meta, [_head | _rest]}) when kind in @defs, do: true
+  defp context_excluded?({form, _meta, _args}) when form in [:defmodule, :defimpl], do: true
+  defp context_excluded?({:@, _meta, [{name, _m, _args}]}) when name in @doc_attributes, do: true
+  defp context_excluded?(_node), do: false
 
   defp clause(module, {kind, meta, [head | rest]} = node, impl?, counts) do
     case head_call(head) do
