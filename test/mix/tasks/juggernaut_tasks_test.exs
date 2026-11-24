@@ -237,6 +237,30 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert Check.exit_code(%{checked | results: harness}, :survived) == 3
     end
 
+    test "check says a timeout kill counts as a survivor when the gate counts it so",
+         %{ctx: _ctx} do
+      run = Fixtures.run()
+      timeout = Enum.find(run.mutants, &(&1.id == "Grant.check/2:boolean:91aa0e2"))
+      checked = %{mutants: [timeout], results: run.results}
+
+      [line, "exit 1"] = :human |> Check.report(checked, :survived) |> String.split("\n")
+      assert line =~ "killed (timeout)"
+      assert line =~ "counts as a survivor (timeouts: :survived)"
+
+      [line, "exit 0"] = :human |> Check.report(checked, :killed) |> String.split("\n")
+      refute line =~ "survivor"
+
+      document = Jason.decode!(Check.report(:agent, checked, :survived))
+      assert document["exit_code"] == 1
+
+      assert [%{"status" => "killed", "kill_kind" => "timeout", "survivor" => true}] =
+               document["mutants"]
+
+      document = Jason.decode!(Check.report(:agent, checked, :killed))
+      assert document["exit_code"] == 0
+      assert [%{"survivor" => false}] = document["mutants"]
+    end
+
     test "scope/2 reads the scope flags and positional files", %{ctx: _ctx} do
       alias Mix.Tasks.Juggernaut, as: Task
       assert Task.scope([], []) == {:ok, %{kind: :changed, ref: nil, files: []}}

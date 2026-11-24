@@ -63,9 +63,8 @@ defmodule Mix.Tasks.Juggernaut.Check do
     with {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env),
          {:ok, checked} <- Engine.check(request(opts, ids, config, ctx)) do
-      code = exit_code(checked, config.timeouts)
-      Mix.shell().info(render(format, checked, code))
-      {:ok, code}
+      Mix.shell().info(report(format, checked, config.timeouts))
+      {:ok, exit_code(checked, config.timeouts)}
     end
   end
 
@@ -109,29 +108,53 @@ defmodule Mix.Tasks.Juggernaut.Check do
   defp survivor?(%{status: :killed, kill_kind: :timeout}, :survived), do: true
   defp survivor?(_result, _timeouts), do: false
 
-  defp render(:agent, checked, code) do
+  @doc """
+  The output of a check in `format` (`:human` or `:agent`), scored with `timeouts`. Each
+  agent mutant carries `survivor`, whether it counts as a survivor (so a timeout kill
+  under `timeouts: :survived` reads `"status": "killed"` with `"survivor": true`); the
+  human line of such a kill says it counts as a survivor.
+  """
+  @spec report(:human | :agent, %{mutants: list(), results: map()}, :killed | :survived) ::
+          String.t()
+  def report(format, checked, timeouts \\ :killed) do
+    render(format, checked, exit_code(checked, timeouts), timeouts)
+  end
+
+  defp render(:agent, checked, code, timeouts) do
     Jason.encode!(
       Jason.OrderedObject.new([
         {"format", 1},
         {"kind", "check"},
         {"exit_code", code},
-        {"mutants", Enum.map(checked.mutants, &Brief.mutant(&1, checked.results[&1.id]))}
+        {"mutants", Enum.map(checked.mutants, &agent_mutant(&1, checked.results, timeouts))}
       ])
     )
   end
 
-  defp render(:human, checked, code) do
-    lines = Enum.map(checked.mutants, &line(&1, checked.results[&1.id]))
+  defp render(:human, checked, code, timeouts) do
+    lines = Enum.map(checked.mutants, &line(&1, checked.results[&1.id], timeouts))
     Enum.join(lines ++ ["exit #{code}"], "\n")
   end
 
-  defp line(mutant, %{status: :killed} = result) do
-    by = if result.killed_by, do: " by #{result.killed_by.id}", else: ""
-    "#{mutant.id}: killed (#{result.kill_kind})#{by}"
+  defp agent_mutant(mutant, results, timeouts) do
+    result = results[mutant.id]
+    %Jason.OrderedObject{values: values} = document = Brief.mutant(mutant, result)
+    %{document | values: values ++ [{"survivor", survivor?(result, timeouts)}]}
   end
 
-  defp line(mutant, result) do
+  defp line(mutant, %{status: :killed} = result, timeouts) do
+    by = if result.killed_by, do: " by #{result.killed_by.id}", else: ""
+    "#{mutant.id}: killed (#{result.kill_kind})#{by}#{counted(result, timeouts)}"
+  end
+
+  defp line(mutant, result, _timeouts) do
     reason = if result.reason, do: " (#{result.reason})", else: ""
     "#{mutant.id}: #{result.status}, #{length(result.tests)} tests ran#{reason}"
+  end
+
+  defp counted(result, timeouts) do
+    if survivor?(result, timeouts),
+      do: ", which counts as a survivor (timeouts: :survived)",
+      else: ""
   end
 end

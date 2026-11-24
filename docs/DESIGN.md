@@ -401,7 +401,10 @@ removed within format 1; new keys may be added.
   why. `summary.scope.files` is the number of files with mutants (as the human summary),
   not the length of the `--files` list.
 - `check` and `explain` emit `"kind": "check"` / `"kind": "explain"` with the same mutant
-  object shape (an explained killed mutant adds `killed_by` and `kill_kind`).
+  object shape (an explained killed mutant adds `killed_by` and `kill_kind`). Each
+  `check` mutant adds `survivor`: whether it counts as a survivor, as the gate scores it
+  (`true` for a `killed` mutant of kill kind `timeout` under `timeouts: :survived`, whose
+  human line says so).
 - Errors (exit 2/3) emit `{"format":1,"kind":"error","exit_code":2,"error":{"type":"config",
   "message":"...","file":".juggernaut.exs"}}`.
 - E7: `summary` also holds `new_ignores`, `triage_claims` (each `id`, `core`, `acked`,

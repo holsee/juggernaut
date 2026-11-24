@@ -259,7 +259,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   work.
 - `mix juggernaut.check` scores a mutant killed only by a timeout as a survivor under
   `timeouts: :survived`, as the gate does, so a survivor's `verify` command no longer
-  reports it killed while the gate still fails on it.
+  reports it killed while the gate still fails on it. Its output says so too: the human
+  line adds "which counts as a survivor", and each agent mutant carries `survivor`
+  (`true` for such a kill), so a `killed` status no longer stands beside exit 1
+  unexplained.
 - The agent document lists every mutant that could not be scored (`not_scored`: harness
   errors, compile errors, pending mutants) with its reason, so a run that exits 3 says
   which mutants failed and why; `summary.scope.files` counts the files with mutants for
