@@ -160,13 +160,7 @@ defmodule Juggernaut.Pool.Worker do
   end
 
   def handle_call(:reload, _from, state) do
-    state =
-      case call(state.peer, Reload, :run, [state.opts.sandbox], 60_000) do
-        {:ok, {:recycle, reason}} -> recycled(state, "hot load: " <> reason)
-        {:ok, _modules} -> state
-        other -> recycled(state, "hot load: #{inspect(other, limit: 10)}")
-      end
-
+    state = reloaded(state, call(state.peer, Reload, :run, [state.opts.sandbox], 60_000))
     {:reply, reply(state), state}
   end
 
@@ -196,6 +190,12 @@ defmodule Juggernaut.Pool.Worker do
   end
 
   def handle_info({:EXIT, _other, _reason}, state), do: {:noreply, state}
+
+  defp reloaded(state, {:ok, {:recycle, reason}}), do: recycled(state, "hot load: " <> reason)
+  defp reloaded(state, {:ok, _modules}), do: cover_export(state)
+
+  defp reloaded(state, other),
+    do: recycled(state, "hot load: #{inspect(other, limit: 10)}")
 
   defp reply(%{status: {:failed, error}}), do: {:error, error}
   defp reply(_ready), do: :ok
@@ -373,6 +373,7 @@ defmodule Juggernaut.Pool.Worker do
     Juggernaut.Peer.Snapshot,
     Juggernaut.Peer.Health,
     Juggernaut.Peer.Recorder,
+    Juggernaut.Peer.Reload,
     Juggernaut.Peer.Switch
   ]
 

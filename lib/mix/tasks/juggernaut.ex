@@ -149,10 +149,13 @@ defmodule Mix.Tasks.Juggernaut do
          :ok <- Config.check_env(config, ctx.env),
          {:ok, owned} <- ensure_server(opts, ctx) do
       watch_loop(Map.get(ctx, :argv, []), ctx, config)
-      if owned, do: Server.stop(owned)
-      :ok
+      stop_owned(owned)
     end
   end
+
+  # A server this watch started stops with it; one it attached to keeps running.
+  defp stop_owned(nil), do: :ok
+  defp stop_owned(server), do: Server.stop(server)
 
   defp ensure_server(opts, ctx) do
     case Client.request(ctx.root, "status", %{}) do

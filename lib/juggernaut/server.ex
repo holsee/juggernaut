@@ -219,7 +219,7 @@ defmodule Juggernaut.Server do
 
   @impl GenServer
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{job: %{ref: ref} = job} = state) do
-    if reason != :normal, do: send(job.client, {:exit, 3})
+    crashed(job.client, reason)
     state = %{state | job: nil, queue: Queue.done(state.queue), jobs: state.jobs + 1}
     {:noreply, state |> dispatch() |> arm_idle()}
   end
@@ -228,17 +228,22 @@ defmodule Juggernaut.Server do
     if Queue.idle?(state.queue), do: {:stop, :normal, state}, else: {:noreply, state}
   end
 
-  def handle_info(:refresh, state) do
+  def handle_info(:refresh, state), do: {:noreply, refresh(state)}
+  def handle_info({:EXIT, pid, _reason}, state), do: {:noreply, forget_pool(state, pid)}
+  def handle_info(_other, state), do: {:noreply, state}
+
+  defp refresh(state) do
     Lock.refresh(state.lock)
     Process.send_after(self(), :refresh, @refresh_ms)
-    {:noreply, state}
+    state
   end
 
-  def handle_info({:EXIT, pid, _reason}, %{pool: %{pid: pid}} = state),
-    do: {:noreply, %{state | pool: nil}}
+  # A pool that exits (stopped, or its workers failing past the restart limit) is gone.
+  defp forget_pool(%{pool: %{pid: pid}} = state, pid), do: %{state | pool: nil}
+  defp forget_pool(state, _pid), do: state
 
-  def handle_info({:EXIT, _pid, _reason}, state), do: {:noreply, state}
-  def handle_info(_other, state), do: {:noreply, state}
+  defp crashed(_client, :normal), do: :ok
+  defp crashed(client, _reason), do: send(client, {:exit, 3})
 
   @impl GenServer
   def terminate(_reason, state) do

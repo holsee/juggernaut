@@ -6,7 +6,7 @@ defmodule Juggernaut.Peer.Reload do
 
   For each such module, `:code.soft_purge/1` first; if a process still runs the module's
   old code the worker must be recycled instead (nothing is loaded, the answer names the
-  module). Otherwise the changed modules are loaded together with `:code.atomic_load/1`.
+  module). Otherwise the changed modules are loaded together, from their files, with `:code.atomic_load/1`.
   Call counting (`Juggernaut.Peer.Footprint`) is armed per loaded module, so it is
   disarmed after a reload and arms again on the next measured job.
 
@@ -57,8 +57,14 @@ defmodule Juggernaut.Peer.Reload do
     end
   end
 
+  # Loaded from the files the modules came from, not looked up on the code path again.
+  defp beam(module) do
+    path = :code.which(module)
+    {module, path, File.read!(path)}
+  end
+
   defp load(modules) do
-    case :code.atomic_load(modules) do
+    case :code.atomic_load(Enum.map(modules, &beam/1)) do
       :ok ->
         Footprint.disarm()
         {:ok, modules}

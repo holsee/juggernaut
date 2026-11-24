@@ -122,24 +122,30 @@ defmodule Mix.Tasks.Juggernaut.Server do
   defp start(opts, ctx) do
     case Server.start(server_opts(opts, ctx)) do
       {:ok, server} ->
-        ref = Process.monitor(server)
         {:ok, %{port: port}} = Client.address(ctx.root)
 
         Mix.shell().info(
           "Juggernaut server on 127.0.0.1:#{port}; the pool boots with the first run."
         )
 
-        if opts[:watch], do: RunTask.watch_loop([], ctx)
-        wait(server, ref, opts[:watch])
+        serve_until_stopped(server, ctx, opts[:watch] == true)
 
       {:error, %Error{} = error} ->
         {:error, error}
     end
   end
 
-  defp wait(server, _ref, true), do: Server.stop(server)
+  # With --watch the server lives as long as the watch; otherwise until it stops.
+  defp serve_until_stopped(server, ctx, true) do
+    RunTask.watch_loop([], ctx)
+    Server.stop(server)
+  end
 
-  defp wait(_server, ref, _watch) do
+  defp serve_until_stopped(server, _ctx, false), do: await(Process.monitor(server))
+
+  @doc "Waits for the server monitored by `ref` to stop: `:ok` when it stopped normally."
+  @spec await(reference()) :: :ok | {:error, Error.t()}
+  def await(ref) do
     receive do
       {:DOWN, ^ref, :process, _pid, :normal} ->
         :ok

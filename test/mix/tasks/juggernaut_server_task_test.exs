@@ -1,0 +1,106 @@
+defmodule Mix.Tasks.JuggernautServerTaskTest do
+  @moduledoc """
+  `mix juggernaut.server` and `mix juggernaut --watch` without a pool: a server started
+  on an empty project answers, survives stray messages, and stops cleanly; the watch
+  starts a server, or attaches to a running one, and leaves one it did not start running.
+  The runs on a warm pool are in `test/juggernaut/server_test.exs`.
+  """
+  # Mix.shell/1 is global, so these tests run serially.
+  use ExUnit.Case, async: false
+
+  alias Juggernaut.CLI
+  alias Juggernaut.Server
+  alias Juggernaut.Server.Client
+  alias Mix.Tasks.Juggernaut.Server, as: ServerTask
+
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+
+  setup %{tmp_dir: dir} do
+    Mix.shell(Mix.Shell.Process)
+    on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+    File.mkdir_p!(Path.join(dir, "lib"))
+    %{ctx: %{env: %{}, root: dir, progress: fn _line -> :ok end}}
+  end
+
+  defp infos do
+    receive do
+      {:mix_shell, :info, [message]} -> [message | infos()]
+    after
+      0 -> []
+    end
+  end
+
+  test "a server answers, ignores stray messages and removes its files when stopped",
+       %{ctx: ctx} do
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    send(server, :stray)
+    send(server, {:EXIT, self(), :normal})
+
+    assert %{"pool" => nil, "queued" => 0, "jobs" => 0, "running" => nil} = Server.status(server)
+    assert {:ok, %{"status" => %{"port" => port}}} = Client.request(ctx.root, "status", %{})
+    assert is_integer(port)
+
+    {address, token} = Server.files(ctx.root)
+    assert File.exists?(address) and File.exists?(token)
+
+    assert CLI.run(ServerTask, ["--stop"], ctx) == 0
+    assert infos() == ["Stopping the server."]
+    ref = Process.monitor(server)
+    assert_receive {:DOWN, ^ref, :process, _pid, :normal}, 5_000
+    refute File.exists?(address) or File.exists?(token)
+    assert Client.address(ctx.root) == :none
+  end
+
+  test "an idle server stops by itself", %{ctx: ctx} do
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 50], ctx))
+    ref = Process.monitor(server)
+    assert ServerTask.await(ref) == :ok
+  end
+
+  test "await reports a server that stopped abnormally" do
+    ref = make_ref()
+    send(self(), {:DOWN, ref, :process, self(), :killed})
+
+    assert {:error, %{type: :infrastructure, message: "the server stopped: :killed"}} =
+             ServerTask.await(ref)
+  end
+
+  test "mix juggernaut.server --watch serves while the watch runs, then stops", %{ctx: ctx} do
+    ctx = Map.put(ctx, :watch_opts, runs: 0)
+    assert CLI.run(ServerTask, ["--watch", "--idle-timeout", "0"], ctx) == 0
+    assert [started, watching] = infos()
+
+    assert started =~
+             ~r/^Juggernaut server on 127\.0\.0\.1:\d+; the pool boots with the first run\.$/
+
+    assert watching =~ "Watching lib, test, config: mix juggernaut --lane inner"
+    assert Client.address(ctx.root) == :none
+  end
+
+  test "--watch starts a server and stops it after, or leaves a running one", %{ctx: ctx} do
+    ctx = Map.put(ctx, :watch_opts, runs: 0)
+    assert CLI.run(Mix.Tasks.Juggernaut, ["--watch"], ctx) == 0
+    assert [watching] = infos()
+    assert watching =~ "mix juggernaut --lane inner on each saved change"
+    assert Client.address(ctx.root) == :none
+
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    assert CLI.run(Mix.Tasks.Juggernaut, ["--watch", "--format", "agent"], ctx) == 0
+    assert [watching] = infos()
+    assert watching =~ "mix juggernaut --lane inner --format agent"
+    assert %{"jobs" => 0} = Server.status(server)
+    Server.stop(server)
+  end
+
+  test "a second server for the checkout is a usage error naming the first", %{ctx: ctx} do
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    assert CLI.run(ServerTask, [], ctx) == 2
+    assert CLI.run(ServerTask, ["--status"], ctx) == 0
+    assert [status] = infos()
+
+    assert status =~
+             "pool not booted yet (it boots with the first run), idle, 0 queued, 0 jobs done"
+
+    Server.stop(server)
+  end
+end
