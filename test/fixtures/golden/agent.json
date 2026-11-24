@@ -120,6 +120,7 @@
         ]
       },
       "selection": "tests",
+      "selection_reason": null,
       "tests_ran": [
         {
           "id": "test/demo/client_test.exs:88",
@@ -158,6 +159,7 @@
         ]
       },
       "selection": "none",
+      "selection_reason": null,
       "tests_ran": [],
       "nearest_miss": null,
       "suggested_test_file": "test/demo/client_test.exs",

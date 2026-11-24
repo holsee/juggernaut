@@ -73,6 +73,7 @@ defmodule Juggernaut.View.AgentTest do
              "diff",
              "excerpt",
              "selection",
+             "selection_reason",
              "tests_ran",
              "nearest_miss",
              "suggested_test_file",

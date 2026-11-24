@@ -369,6 +369,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   leave state that is meant to last, such as Req's `Req.FinchSupervisor` pools or the
   sessions an app keeps. Changes in their subtrees are no longer drift. A survivor found
   on a worker holding such state still runs again on a fresh worker.
+- Each survivor in the agent document carries `selection_reason`, why its job ran the
+  tests it ran.
 
 ### Changed
 
@@ -450,3 +452,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is paired when it is at most three lines away. Such pairs are counted as `near` and
   shown. On the notbot trial the unpaired mutants fell from 46 to 24, all real inventory
   or family differences, so a status difference on the others is no longer unseen.
+- A `file` selection's reason counts every test it runs: all the tests of that file, and
+  the tests of other files that hit the site too. Before, a 57-test job from about ten
+  files read as "the whole file ran".

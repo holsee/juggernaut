@@ -23,7 +23,7 @@ defmodule Juggernaut.View.Profile do
 
   @fallbacks [
     file:
-      "hits from processes no test could be named for, confined to one test file: the whole file ran",
+      "hits from processes no test could be named for, confined to one test file: every test of that file ran, with the tests of other files that hit it",
     suite:
       "hits from processes no test could be named for, not confined to one file: the whole suite ran",
     boot: "the code ran while the application started: a fresh worker per mutant (boot lane)"

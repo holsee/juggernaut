@@ -102,6 +102,7 @@ defmodule Juggernaut.View.Agent do
       {"diff", mutant.diff},
       {"excerpt", excerpt(View.excerpt(mutant, opts.sources))},
       {"selection", result.selection},
+      {"selection_reason", selection_reason(result)},
       {"tests_ran", Enum.map(result.tests, &test_ran/1)},
       {"nearest_miss", nearest_miss(result.nearest_miss)},
       {"suggested_test_file", View.suggested_test_file(mutant, result, opts.test_files)},
@@ -219,6 +220,14 @@ defmodule Juggernaut.View.Agent do
       {"basis", @reuse_basis}
     ])
   end
+
+  # Why the job ran the tests it ran (`Juggernaut.Coverage.Selection`); `nil` for a
+  # `tests` selection, which needs no reason.
+  defp selection_reason(%{status: status, reason: reason})
+       when status in [:survived, :no_coverage],
+       do: reason
+
+  defp selection_reason(_result), do: nil
 
   defp excerpt(nil), do: nil
 

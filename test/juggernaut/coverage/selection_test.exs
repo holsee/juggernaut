@@ -44,8 +44,14 @@ defmodule Juggernaut.Coverage.SelectionTest do
                tests: [@a1, @a2, @b1],
                reason:
                  "it runs outside any single test in test/a_test.exs " <>
-                   "(setup_all, on_exit or a process they started)"
+                   "(setup_all, on_exit or a process they started): all 2 tests of that " <>
+                   "file run, with 1 test of 1 other file that runs it"
              }
+
+    # Only the file: nothing else is said to run.
+    assert %{reason: reason} = Selection.select([{:file, "test/a_test.exs"}], false, @inventory)
+    assert reason =~ "): all 2 tests of that file run"
+    refute reason =~ "other file"
   end
 
   test "test hits select those tests, by atom or by string id, once each" do

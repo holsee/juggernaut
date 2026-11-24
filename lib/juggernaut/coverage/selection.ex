@@ -62,14 +62,18 @@ defmodule Juggernaut.Coverage.Selection do
     do: %{selection: :suite, tests: :all, reason: suite_reason(reasons)}
 
   defp pick([], [_ | _] = files, tests, inventory) do
-    in_files = Enum.flat_map(files, &Map.get(inventory, &1, []))
+    in_files = files |> Enum.flat_map(&Map.get(inventory, &1, [])) |> Enum.uniq()
+    in_set = MapSet.new(in_files)
+    others = tests |> Enum.uniq() |> Enum.reject(&MapSet.member?(in_set, &1))
 
     %{
       selection: :file,
-      tests: Enum.sort(Enum.uniq(in_files ++ tests)),
+      tests: Enum.sort(in_files ++ others),
       reason:
         "it runs outside any single test in #{Enum.join(Enum.sort(files), ", ")} " <>
-          "(setup_all, on_exit or a process they started)"
+          "(setup_all, on_exit or a process they started): all #{length(in_files)} " <>
+          "tests of #{plural(files, "that file", "those files")} run" <>
+          others_reason(others, inventory)
     }
   end
 
@@ -78,6 +82,22 @@ defmodule Juggernaut.Coverage.Selection do
 
   defp pick([], [], [], _inventory),
     do: %{selection: :none, tests: [], reason: "no test runs it"}
+
+  # The tests of other files that hit the site too, which a `file` selection also runs.
+  defp others_reason([], _inventory), do: ""
+
+  defp others_reason(others, inventory) do
+    others_set = MapSet.new(others)
+
+    files =
+      for {file, ids} <- inventory, Enum.any?(ids, &MapSet.member?(others_set, &1)), do: file
+
+    ", with #{length(others)} #{plural(others, "test", "tests")} of #{length(files)} " <>
+      "other #{plural(files, "file", "files")} that #{plural(others, "runs", "run")} it"
+  end
+
+  defp plural([_one], one, _many), do: one
+  defp plural(_list, _one, many), do: many
 
   # Each inventory id under itself and under its string form.
   defp known_tests(inventory) do

@@ -464,6 +464,7 @@ removed within format 1; new keys may be added.
       "diff": "@@ -106 +106 @@\n-    min(attempt, 10)\n+    min(attempt, 9)\n",
       "excerpt": {"start_line": 104, "lines": ["  defp backoff(attempt) do", "..."]},
       "selection": "tests",
+      "selection_reason": null,
       "tests_ran": [{"id": "test/notbot/brain/client_test.exs:88",
                      "name": "test backoff caps at a minute", "ms": 14, "passed": true}],
       "nearest_miss": {"test": "test/notbot/brain/client_test.exs:88", "site_hits": 3},
@@ -478,6 +479,10 @@ removed within format 1; new keys may be added.
 - `survivors` holds `survived` and `no_coverage` (with `tests_ran: []`), core first, then
   by file and line. Timeouts scored as survived (config) are included with
   `"status": "timeout"`.
+- `selection_reason` (F0, after `selection`): why the job ran the tests it ran, from
+  `Coverage.Selection` (a `file` selection names the file and counts the tests of other
+  files that ran with it, so a 57-test job is never read as one file); `null` for a
+  `tests` selection.
 - `nearest_miss`: the covering test that executed the mutated site most times and passed;
   `null` when nothing covered it.
 - `suggested_test_file`: the test file of the nearest miss, else the conventional path
