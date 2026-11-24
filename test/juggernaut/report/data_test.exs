@@ -48,7 +48,9 @@ defmodule Juggernaut.Report.DataTest do
   end
 
   test "a mutant carries what the inspector shows" do
-    [killed, _timeout, survived, no_cov, ignored, pending] = Data.build(inputs()).mutants
+    data = Data.build(inputs())
+    [killed, _timeout, survived, no_cov, ignored, pending] = data.mutants
+    test_ref = fn [index | _] -> Enum.at(data.test_refs, index) end
 
     assert %{
              id: "Grant.check/2:relational:4be1c09",
@@ -66,14 +68,16 @@ defmodule Juggernaut.Report.DataTest do
              survivor: false,
              new: nil,
              kill_kind: :assertion,
-             killed_by: %{
-               id: "test/demo/grant_test.exs:12",
-               outcome: :failed,
-               name: "test case at line 12"
-             },
+             killed_by: [_, 14, :failed],
+             tests: [[_, 14, :failed]],
              control: :passed,
              verify: "mix juggernaut.check 4be1c09"
            } = killed
+
+    assert %{id: "test/demo/grant_test.exs:12", name: "test case at line 12", line: 12} =
+             test_ref.(killed.killed_by)
+
+    assert test_ref.(hd(killed.tests)) == test_ref.(killed.killed_by)
 
     assert %{shown: :survived, survivor: true, nearest_miss: %{site_hits: 3}, killed_by: nil} =
              survived
@@ -81,6 +85,47 @@ defmodule Juggernaut.Report.DataTest do
     assert %{shown: :no_coverage, selection: :none, tests: []} = no_cov
     assert %{status: :ignored, ignore: %{prefix: "mutare:ignore", reason: "log text"}} = ignored
     assert %{status: :pending, shown: :pending} = pending
+  end
+
+  test "each test is written once, however many mutants ran it" do
+    # notbot's 2067-mutant run made a 39.6 MB page: 382 suite jobs each listed every test
+    # in full. A mutant now points into one table of tests.
+    run = Fixtures.run()
+    [first | _] = run.mutants
+    suite = for n <- 1..300, do: Fixtures.test_ref("suite", n, outcome: :passed)
+
+    mutants =
+      for n <- 1..200 do
+        hash = n |> Integer.to_string() |> String.pad_leading(7, "0")
+        %{first | id: "Grant.check/2:relational:" <> hash, key: "suite-#{n}"}
+      end
+
+    results =
+      Map.new(mutants, fn m ->
+        {m.id,
+         %Juggernaut.Result{
+           mutant_id: m.id,
+           status: :survived,
+           selection: :suite,
+           tests: suite,
+           duration_ms: 900
+         }}
+      end)
+
+    data = Data.build(inputs(%{run: %{run | mutants: mutants, results: results}}))
+
+    assert length(data.test_refs) == 300
+    assert Enum.map(data.test_refs, & &1.id) == Enum.sort(Enum.map(suite, & &1.id))
+    assert data.test_refs |> Enum.map(& &1.id) |> Enum.uniq() |> length() == 300
+
+    [m | _] = data.mutants
+    assert length(m.tests) == 300
+    assert Enum.all?(m.tests, &match?([index, 14, :passed] when is_integer(index), &1))
+
+    # 60 000 references, each a few bytes: written in full, each one repeated an id, a
+    # name and a file of over 100 bytes here.
+    bytes = byte_size(Jason.encode!(data))
+    assert bytes < 60_000 * 30
   end
 
   test "survivors are marked new against the previous run" do

@@ -11,6 +11,11 @@ defmodule Juggernaut.Report.Data do
   history) or `counted` (from the recorded statuses). Nothing is estimated.
 
   The document is `%{format: 1, kind: "report", ...}`; `Juggernaut.Report.Html` encodes it.
+
+  Each test a mutant ran is written once, in `test_refs` (sorted by id): a mutant's
+  `tests` and `killed_by` are `[index, duration_ms, outcome]` into it. A run whose
+  suite selections each ran hundreds of tests otherwise repeats every name and file
+  once per mutant (notbot's 2067-mutant run made a 39.6 MB page).
   """
 
   alias Juggernaut.Mutant
@@ -39,6 +44,8 @@ defmodule Juggernaut.Report.Data do
   @spec build(inputs()) :: map()
   def build(%{run: %Run{} = run, options: options} = inputs) do
     new_keys = Overview.new_survivor_keys(run, inputs.previous, options)
+    refs = test_refs(run)
+    index = refs |> Enum.with_index() |> Map.new(fn {ref, i} -> {ref.id, i} end)
 
     %{
       format: 1,
@@ -49,7 +56,8 @@ defmodule Juggernaut.Report.Data do
       overview: Overview.build(run, new_keys, options),
       files: CodeMap.build(run, options),
       selections: Map.new(Result.selections(), &{&1, View.selection_text(&1)}),
-      mutants: Enum.map(run.mutants, &mutant(run, &1, new_keys, options)),
+      test_refs: refs,
+      mutants: Enum.map(run.mutants, &mutant(run, &1, new_keys, options, index)),
       sources: sources(run, options.sources),
       tests: Tests.build(run),
       performance: performance(run, inputs.history),
@@ -81,9 +89,11 @@ defmodule Juggernaut.Report.Data do
   (`survived`, `no_coverage`, `timeout` when timeouts are scored as survived) or the
   recorded status; `new` is `true` for a survivor the previous run did not have, `false`
   for one it had, and `nil` when it is not a survivor or there is no previous run.
+  `index` maps a test id to its place in the document's `test_refs`.
   """
-  @spec mutant(Run.t(), Mutant.t(), MapSet.t() | nil, View.options()) :: map()
-  def mutant(run, %Mutant{} = m, new_keys, options) do
+  @spec mutant(Run.t(), Mutant.t(), MapSet.t() | nil, View.options(), %{String.t() => integer()}) ::
+          map()
+  def mutant(run, %Mutant{} = m, new_keys, options, index) do
     result = View.result(run, m)
     shown = View.survivor_status(result, options.timeouts)
     {line, column} = m.location.start
@@ -113,8 +123,8 @@ defmodule Juggernaut.Report.Data do
       new: new?(shown, new_keys, m.key),
       kill_kind: result.kill_kind,
       selection: result.selection,
-      tests: Enum.map(result.tests, &test_ref/1),
-      killed_by: result.killed_by && test_ref(result.killed_by),
+      tests: Enum.map(result.tests, &ran(&1, index)),
+      killed_by: result.killed_by && ran(result.killed_by, index),
       nearest_miss: result.nearest_miss,
       duration_ms: result.duration_ms,
       worker: result.worker,
@@ -128,6 +138,20 @@ defmodule Juggernaut.Report.Data do
   defp new?(nil, _new_keys, _key), do: nil
   defp new?(_shown, nil, _key), do: nil
   defp new?(_shown, new_keys, key), do: MapSet.member?(new_keys, key)
+
+  # Every test the run's mutants ran or were killed by, once each, sorted by id.
+  defp test_refs(run) do
+    run.results
+    |> Map.values()
+    |> Enum.flat_map(&[&1.killed_by | &1.tests])
+    |> Enum.reject(&is_nil/1)
+    |> Enum.uniq_by(& &1.id)
+    |> Enum.sort_by(& &1.id)
+    |> Enum.map(&(&1 |> test_ref() |> Map.take([:id, :name, :file, :line])))
+  end
+
+  # One test as a mutant ran it: its place in `test_refs`, its time and its outcome.
+  defp ran(test, index), do: [Map.fetch!(index, test.id), test.duration_ms, test.outcome]
 
   @doc "A test reference as the page shows it."
   @spec test_ref(Juggernaut.TestRef.t()) :: map()

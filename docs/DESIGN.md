@@ -1607,7 +1607,11 @@ internals.
   its words from the document's `selections` (`View.selection_text/1`, the words
   `explain` prints), not a copy in the script, because the script's own copy kept
   calling a `file` selection "a whole test file" after the CLI learned that it also runs
-  the tests of other files that hit the site (B8b).
+  the tests of other files that hit the site (B8b). The document writes each test once,
+  in `test_refs` (id, name, file, line; sorted by id), and a mutant's `tests` and
+  `killed_by` are `[index, duration_ms, outcome]` into it: suite selections list every
+  test, so writing tests in full per mutant made notbot's 2067-mutant page 39.5 MB, and
+  the shared table brings the same page to 6.6 MB (both measured without sources).
 
 ## 12. Server and watch (S1)
 
