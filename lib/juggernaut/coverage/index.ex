@@ -24,14 +24,22 @@ defmodule Juggernaut.Coverage.Index do
 
     * everything when there is no index, or `globals` changed;
     * a test file that is new or whose content changed;
-    * a test file that hit a source file whose content changed since it was probed;
+    * a test file that hit a source file whose content changed since it was probed
+      (when the run knows its functions: in a function it ran sites of, or in any
+      function of that file that had no mutants, added and removed ones included);
     * a test file probed before a source file was mutated (its sites were not there);
     * a test file probed for fewer of a source file's mutants than the run has (the
       run's keys of that file are not all among the keys it was probed for).
 
-  A test file that never hit a changed source file is kept, although the change could
-  make it reach that file now through code that had no sites: the same limit as any
-  site-level coverage.
+  Limit (the same as any site-level coverage): an edit can send a test file to sites it
+  never hit through code the index cannot see it run. A test file is kept when the
+  edited code is in a file it never hit (a file without mutants, or one it reached only
+  through functions without sites), or in a function with mutants whose sites it never
+  ran (it entered through a clause with no sites). Its coverage of the sites it reaches
+  now is then missing, so a mutant only it would kill can read as survived or
+  `no_coverage` until it is probed again. A core survivor's reconfirmation (gate and
+  release lanes) runs every test file that hit its source file, so it recovers the
+  second case but not the first.
   """
 
   alias Juggernaut.Cache.Footprint
@@ -40,14 +48,15 @@ defmodule Juggernaut.Coverage.Index do
   alias Juggernaut.Store
 
   @index_tag :juggernaut_coverage_index
-  @format 3
+  @format 4
 
   defstruct globals: nil, files: %{}, key_sets: %{}
 
   @typedoc """
   A probed test file. `hit_functions` and `site_functions` hold, by source file, the
   functions (`Juggernaut.Cache.Footprint.key/3`) it ran sites of and the functions that
-  had mutants when it was probed; `functions` the hashes of both then.
+  had mutants when it was probed; `functions` the hashes of those and of every other
+  function the file wrote then.
   """
   @type file_record :: %{
           required(:hash) => String.t(),
@@ -205,7 +214,10 @@ defmodule Juggernaut.Coverage.Index do
 
   defp changed(_record, source, false, _ctx), do: "it covers #{source}, which changed"
 
-  # Only a function it ran sites of that changed: an edit elsewhere in the file leaves it.
+  # A function it ran sites of that changed, or a function of the file without mutants
+  # then and now (added, removed or edited): its run may go through such a function to
+  # sites it never hit. An edit to another function with mutants leaves it; one that has
+  # mutants now and had none is `missing/4`'s.
   defp changed(record, source, true, ctx) do
     probed = Map.get(record.functions, source, %{})
     now = Map.fetch!(ctx.current.functions, source)
@@ -215,7 +227,27 @@ defmodule Juggernaut.Coverage.Index do
       |> hit_functions(source)
       |> Enum.find(&(Footprint.resolve(now, &1) != Map.get(probed, &1)))
 
-    if function, do: "it covers #{function} in #{source}, which changed"
+    if function,
+      do: "it covers #{function} in #{source}, which changed",
+      else: siteless_change(record, source, {probed, now}, ctx)
+  end
+
+  defp siteless_change(record, source, {probed, now}, ctx) do
+    sited =
+      ctx.current
+      |> source_keys(source)
+      |> Enum.map(&Map.get(ctx.current.key_functions, &1))
+      |> Enum.concat(Map.get(record.site_functions, source, []))
+      |> MapSet.new()
+
+    function =
+      (Map.keys(probed) ++ Map.keys(now.functions))
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.reject(&MapSet.member?(sited, &1))
+      |> Enum.find(&(Map.get(now.functions, &1) != Map.get(probed, &1)))
+
+    if function, do: "it covers #{source}, where #{function}, which had no mutants, changed"
   end
 
   defp keys_reason(record, source, by_function?, ctx) do
@@ -354,7 +386,10 @@ defmodule Juggernaut.Coverage.Index do
     functions =
       for {source, source_hashes} <- hashes, into: %{} do
         named = Enum.uniq(Map.get(ran, source, []) ++ Map.get(had, source, []))
-        {source, Map.new(named, &{&1, Footprint.resolve(source_hashes, &1)})}
+        resolved = Map.new(named, &{&1, Footprint.resolve(source_hashes, &1)})
+        # Every function the file writes too, so that an edit to one without mutants is
+        # seen (`changed/4`).
+        {source, Map.merge(source_hashes.functions, resolved)}
       end
 
     %{hit_functions: ran, site_functions: had, functions: functions}

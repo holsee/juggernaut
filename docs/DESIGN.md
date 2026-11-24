@@ -1428,8 +1428,18 @@ Baseline and probe:
   (`Cache.Footprint`). A changed source re-probes a test file only when a function it ran
   sites of hashes differently; new mutant keys re-probe it only when they are in a
   function it ran sites of, or, when it hit that file, in a function that had no
-  mutants when it was probed (who runs such a function was never seen). Limit: a test
-  file that entered a changed function only through a clause with no sites is kept.
+  mutants when it was probed (who runs such a function was never seen). F0 verify
+  decision (format 4): `functions` also holds the hash of every other function the
+  source writes, and a changed source re-probes every test file that hit it when a
+  function without mutants there was added, removed or edited (a test file can reach
+  new sites through it). Limit, the general case of site-level coverage: an edit can
+  send a test file to sites it never hit through code the index cannot see it run, so
+  the file is kept when the edited code is in a source it never hit (a file without
+  mutants, or one it reached only through functions without sites) or in a function
+  with mutants whose sites it never ran (entered through a clause with no sites). Its
+  coverage of what it reaches now is missing until it is probed again, so a mutant only
+  it kills can read as survived or `no_coverage`; a core survivor's reconfirmation runs
+  every test file that hit its source, which recovers the second case, not the first.
 - Selection per mutant (`Coverage.Selection`, E5), from the labels of every hit on its
   site over every test file, first rule that applies: boot set → `boot` (§10.8); any
   `{:none, _}` → `suite`, reason naming up to three hits ("a cast to

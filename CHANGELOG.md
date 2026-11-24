@@ -377,10 +377,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `dirty` and `dirty_hash` look only at a run's inputs: `paths`, the test paths,
   `config`, `priv`, `mix.exs` and `mix.lock`. A notes file or a log directory beside the
   project no longer marks every run `+dirty`.
-- The coverage index tracks the functions each test file ran (index format 3; the first
+- The coverage index tracks the functions each test file ran (index format 4; the first
   run after the upgrade probes everything once). An edit re-probes only the test files
-  that ran sites of an edited function, or that hit the file when new mutants appear in a
-  function that had none. Before, a one-line edit in notbot re-probed the whole suite
+  that ran sites of an edited function, that hit the file when one of its functions
+  without mutants changes, or that hit the file when new mutants appear in a function
+  that had none. Before, a one-line edit in notbot re-probed the whole suite
   (168.65 s), which made the inner lane's first verdict slower than `mutare --since`.
 
 ### Fixed

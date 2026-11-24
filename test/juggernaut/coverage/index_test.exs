@@ -162,6 +162,23 @@ defmodule Juggernaut.Coverage.IndexTest do
                 %{"test/g_test.exs" => "it covers Elixir.A|g/1 in lib/a.ex, which changed"}}
     end
 
+    test "an edit to a function without mutants re-probes every test file that hit the file" do
+      # A.k/1 has no mutants: a test file may run it to reach sites it never hit.
+      with_k = String.replace(@a_v1, "end\n", "  def k(x), do: f(x)\nend\n")
+      index = probed(by_function(with_k, ["ka1", "ka2"]), [1, 2])
+      assert Map.has_key?(index.files["test/f_test.exs"].functions["lib/a.ex"], "Elixir.A|k/1")
+
+      reason = "it covers lib/a.ex, where Elixir.A|k/1, which had no mutants, changed"
+      # x_test hit nothing in lib/a.ex, so it is kept.
+      stale = {:files, %{"test/f_test.exs" => reason, "test/g_test.exs" => reason}}
+
+      edited = String.replace(with_k, "do: f(x)", "do: g(x)")
+      assert Index.stale(index, by_function(edited, ["ka1", "ka2"])) == stale
+      # Removing it counts too; the file as probed re-probes nothing.
+      assert Index.stale(index, by_function(@a_v1, ["ka1", "ka2"])) == stale
+      assert Index.stale(index, by_function(with_k, ["ka1", "ka2"])) == {:files, %{}}
+    end
+
     test "new mutants in a function that had none re-probe the test files that hit the file" do
       index = probed(by_function(@a_v1, ["ka1", "ka2"]), [1, 2])
       added = String.replace(@a_v1, "end\n", "  def h(x), do: x - 1\nend\n")
