@@ -3,10 +3,12 @@ defmodule Mix.Tasks.JuggernautTasksTest do
   use ExUnit.Case, async: false
 
   alias Juggernaut.CLI
+  alias Juggernaut.Error
   alias Juggernaut.Fixtures
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
+  alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Check
   alias Mix.Tasks.Juggernaut.Explain
   alias Mix.Tasks.Juggernaut.Profile
@@ -142,8 +144,8 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     } do
       path = Path.join([ctx.root, "missing", "run.json"])
 
-      assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
-               Mix.Tasks.Juggernaut.write_output(path, fn -> "{}" end)
+      assert {:error, %Error{type: :infrastructure, message: message}} =
+               RunTask.write_output(path, fn -> "{}" end)
 
       assert message =~ "cannot write #{path}"
       refute File.exists?(path)
@@ -151,9 +153,9 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
     test "a document is written in full, and no path writes nothing", %{ctx: ctx} do
       path = Path.join(ctx.root, "run.json")
-      assert Mix.Tasks.Juggernaut.write_output(path, fn -> ["{", "}"] end) == :ok
+      assert RunTask.write_output(path, fn -> ["{", "}"] end) == :ok
       assert File.read!(path) == "{}"
-      assert Mix.Tasks.Juggernaut.write_output(nil, fn -> flunk("rendered") end) == :ok
+      assert RunTask.write_output(nil, fn -> flunk("rendered") end) == :ok
     end
   end
 
