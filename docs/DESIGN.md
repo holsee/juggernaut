@@ -1499,8 +1499,8 @@ Baseline and probe:
   process, so a crash on the controller's side is that mutant's `harness_error`. A worker
   that cannot boot again after a recycle takes no more jobs; jobs left with no worker are
   `harness_error`. Warm-first jobs (§10.8) are ordinary jobs of the pool's queue. Boot-lane
-  jobs (the boot set less what warm-first settled) are queued separately and run after
-  the pool stops, as many at once as the lane's concurrency.
+  jobs (the whole boot set; a warm-first kill gives its job a strike) are queued
+  separately and run after the pool stops, as many at once as the lane's concurrency.
 - `--max-mutants N` takes the first N in dispatch order (boot-lane jobs get what is
   left of N); `--budget` stops dispatch once spent, counted from the start of the run;
   `--fail-fast` stops dispatch once `Verdict.failed_already?/3` holds: the gate fails
@@ -1574,23 +1574,39 @@ Baseline and probe:
   boot-set mutant whose site the probe also saw tests run after boot (its selection's
   `warm`, §10.5 rules without the boot set: `tests`, `file` or `suite`) first runs as an
   ordinary job on a warm worker with those tests, the mutant switched on after boot
-  (selection `warm_first`). A kill there, controlled as any job's (§10.8 control:
-  replayed with switch 0 on the same worker, then on a fresh one), settles it with its
-  real kill kind: the tests fail with the mutant and pass without it, so they tell it
-  apart whatever it also does at boot. Anything else (a survivor, a timeout kill, a
-  failed control, a harness error) is deferred, never reported, and the mutant goes to
-  the boot lane as before (`Runner.settled?/1`); its boot-lane reason says what the warm
-  run found. So a mutant that only misbehaves at boot (`Greeter.init/1` in
-  `genserver_app`, which no test runs again) still gets its boot-lane verdict, and a
-  boot-lane verdict is never replaced by a weaker warm one. Warm-first kills are cached
-  like other kills (their footprint is a warm job's); boot-lane results are not.
-  Counted per run in `Run.boot_lane` (boot set, tried warm, settled warm and the job
-  time that took, run in the boot lane), shown by `profile` and the dashboard's
-  Performance page.
-- Boot lane: each boot-set mutant left runs on a fresh worker with the switch set before
+  (selection `warm_first`), controlled as any job's (§10.8 control: replayed with switch
+  0 on the same worker, then on a fresh one). Its result is never a verdict (B1 review
+  decision, replacing "a kill settles it"): on a warm worker the app booted with the
+  mutant off, so state that boot computed from the site (a value kept in a
+  `persistent_term`, a parsed config) comes from the original code while the tests call
+  the mutated code. A test comparing the two then fails warm and passes its switch-0
+  control, yet passes in a real boot, where both sides are mutated: a false kill. Seen on
+  a copy of `genserver_app` (`Application` keeping `Limits.limit(5)`, the only test
+  `assert Limits.stored() == Limits.limit(5)`): `min` → `max` and the return value →
+  `nil` were scored killed warm and survive a boot. No cheap rule tells such a test
+  apart (it would need to know which state boot built from the site), so every warm
+  result is deferred, never reported, and the boot lane decides every boot-set mutant.
+  A warm kill (`Runner.strikes?/1`: a kill, controlled where the lane controls, other
+  than a timeout) gives its boot-lane job a strike: the warm job's tests run first on
+  the fresh worker, and the rest of the suite only when they pass (`BootLane.strike_then_rest/4`).
+  The boot lane's verdict stands either way; the strike only saves the rest of the
+  suite when the warm killers also kill after a real boot. Its boot-lane reason says what
+  the warm run found (a survivor's reason is kept, so a warm kill that a boot did not
+  confirm reads "... killed it, so its tests ran first here (a warm kill is no verdict:
+  the app booted with the mutant off)"). `genserver_app`'s `Limits.window/1`, kept at
+  boot and checked only against a fresh call, is the fixture: its mutants are killed
+  warm and survive in the boot lane. A warm-first job is never looked up in the cache
+  (miss `:boot`) and never recorded, since its result is not the mutant's. Counted per
+  run in `Run.boot_lane` (boot set, tried warm, killed warm and the job time that took,
+  run in the boot lane, killed there by a test of their strike), shown by `profile` and
+  the dashboard's Performance page. Cost: the warm jobs' time, on the pool; the saving
+  is the rest of the suite for each strike that kills [M on `genserver_app` below; not
+  yet measured on notbot].
+- Boot lane: each boot-set mutant runs on a fresh worker with the switch set before
   app start. App fails to start: killed `boot`. Otherwise the whole suite runs with
-  `max_failures: 1`. It runs after the pool has stopped. B1 decision (replaces E6's one
-  at a time): up to `BootLane.concurrency/2` boot workers run at once, one per slot
+  `max_failures: 1` (its strike first, when it has one). It runs after the pool has
+  stopped. B1 decision (replaces E6's one at a time): up to `BootLane.concurrency/2`
+  boot workers run at once, one per slot
   (`{:boot, slot}` in the runner), each with its own partition (`{worker}` = `boot<slot>`,
   so its own database, created and migrated by its `worker_setup` once and reused by the
   slot's later boots) and its own progress file and cover export; a slot never runs two
@@ -1612,8 +1628,9 @@ Baseline and probe:
   `{:killed, :timeout, message}` when it hung past `boot_timeout_ms` (the worker's boot
   error says which: `details.lost`); one that fails in `project` or `setup`, or a peer
   lost before the mark (switch not yet on), is an infrastructure error (the mutant's
-  `harness_error`); otherwise `{:ran, result}`, classified as a job. The worker is
-  stopped (unlinked first, so only its peer takes the shutdown).
+  `harness_error`); otherwise `{:ran, result}`, classified as a job (with a strike that
+  passed, the rest's result with the strike's outcomes and counts in front). The worker
+  is stopped (unlinked first, so only its peer takes the shutdown).
 - Boot-lane control (gate, release; R1 final review): the lane runs its suite once on a
   fresh boot worker with switch 0, the same tests and the same seed as every boot-lane
   job. The pool baseline is sharded, so it never showed the whole suite passing in one
@@ -1630,9 +1647,15 @@ Baseline and probe:
   `control: :failed` (exit 3); survivors stand, since they ran the whole suite with the
   mutant on and nothing failed. Kills at boot (`boot`, a dead or hung peer) wait for it
   too: the pool's boots used other partitions, and a slot's environment (its database)
-  is what the control proves. Not run in the inner lane (kills `:skipped`), nor when no
-  boot-lane mutant is killed, nor when every boot-set mutant was settled warm. Cost: at
-  most one boot and one whole-suite run per run, overlapped with the lane's other slots.
+  is what the control proves. It runs the whole suite, never a job's strike. A strike's
+  kill rests on two controls: the warm job's (its tests pass with switch 0, in the same
+  order, on a warm worker) and the lane's (the whole suite passes on a fresh boot); a
+  strike's tests alone are never run with switch 0 on a fresh boot.
+  Not run in the inner lane (kills `:skipped`), nor when no boot-lane mutant is killed.
+  Cost: at most one boot and one whole-suite run per run, overlapped with the lane's
+  other slots. A held kill whose control could not start (no slot left; not reachable
+  while boot workers always come back idle) is a `harness_error` reported like any
+  result.
 
 ### 10.9 Hot loading (server and watch)
 
@@ -1925,8 +1948,8 @@ functions that only send a message (to `Store.Writer`, or any pid through
   argv: [String.t()], phases: [Juggernaut.Phase.t()],
   mutants: [Juggernaut.Mutant.t()], results: %{String.t() => Juggernaut.Result.t()},
   summary: Juggernaut.Summary.t() | nil, recycles: [%{worker: non_neg_integer() | :boot, reason: String.t()}],
-  boot_lane: %{boot_set:, warm_tried:, warm_settled:, warm_ms:, boot_lane:, concurrency:,
-               reason: String.t()} | nil   # B1: the boot set's record (§10.8); nil without one
+  boot_lane: %{boot_set:, warm_tried:, warm_killed:, warm_ms:, boot_lane:, strike_killed:,
+               concurrency:, reason: String.t()} | nil   # B1: the boot set's record (§10.8); nil without one
 }
 ```
 

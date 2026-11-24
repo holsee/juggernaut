@@ -244,3 +244,33 @@ on a host whose load varied: the mutants phase, whose code did not change, took 
   connections the pool's boot held at once". On `nbdev-db`, `SHOW max_connections` is
   100 (read with `psql` in the `nbdev-db` container); notbot's repo opens
   `schedulers_online * 2` = 4 connections a peer, so 8 boot workers hold 32.
+
+### Warm kills as strikes, not verdicts (B1 review)
+
+The review found that a warm-first kill could be false: on a warm worker the app booted
+with the mutant off, so a test comparing a fresh call with what boot kept fails warm and
+passes after a real boot. On a copy of `genserver_app` whose only `Limits` test is
+`assert Limits.stored() == Limits.limit(5)` (`tmp/review-falsekill`, not committed), run
+`20261124T215102Z-9660` scored `Limits.limit/1:numeric:aa4eb33` and
+`Limits.limit/1:return_value:95f4b9c` killed warm. With warm kills as boot-lane strikes,
+run `20261124T220721Z-b251` on the same copy reports all six `limit/1` mutants survived
+in the boot lane (4 killed warm, 0 confirmed by their strike).
+
+The settling rows above ("settled warm", the after runs' 7) describe the withdrawn
+behaviour. One run with the change, same command and seed, on the fixture as committed
+(it gains `Limits.window/1`, kept at boot and checked only against a fresh call: 10 more
+mutants, 131 in all, 50 in the boot set), `20261124T220803Z-e82a`:
+
+| Run | boot_lane phase | boot-lane jobs | boot p50 | killed warm | killed by strike | mutants phase | wall (`time`) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| strikes 1 `20261124T220803Z-e82a` | 41.3 s | 50, 4 at once | 2.9 s | 11 | 6 | 40.0 s | 91.0 s |
+
+- Status parity (`tmp/bench/compare.exs` against after 1): the 121 mutants both runs have
+  keep their statuses (0 changes). `Limits.limit/1:clause_drop:3eba4e2` is a `boot` kill
+  again, as in the before runs. The 6 `Limits.window/1` mutants that ran are survivors,
+  each killed warm and not by its strike.
+- One run on a host whose load varied (the mutants phase, unchanged code, took 40 s here
+  against 69-110 s in the runs above), so it shows the lane still runs in parallel, not
+  a speed-up to compare: the warm settles' saving is gone, and a strike saves only the
+  rest of the suite when it kills after a real boot (6 of 11 here). To be measured on
+  notbot.

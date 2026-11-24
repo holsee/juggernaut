@@ -16,15 +16,16 @@ defmodule Juggernaut.Runner.BootLane do
     * anything else fails before the switch is on (the `project` or `setup` stage, or a
       peer lost before the mark): nothing to do with the mutant, an infrastructure error.
 
-  Otherwise the whole suite runs with the mutant on and `max_failures: 1`, and the job's
-  result is returned for the runner to classify. The worker is stopped and the progress
-  file removed either way.
+  Otherwise the whole suite runs with the mutant on and `max_failures: 1` (its `:strike`
+  first, when it has one: `strike_then_rest/4`), and the job's result is returned for the
+  runner to classify. The worker is stopped and the progress file removed either way.
   """
 
   alias Juggernaut.Config
   alias Juggernaut.Error
   alias Juggernaut.Pool.Env
   alias Juggernaut.Pool.Worker
+  alias Juggernaut.Runner.Classify
 
   @mutant_stages [:start, :tests]
 
@@ -39,8 +40,10 @@ defmodule Juggernaut.Runner.BootLane do
     * `:tests` (required) - the runnable tests of the suite (`[{module, name}]`);
     * `:worker` (required) - `Juggernaut.Pool.Worker` options other than `:index`
       (`:sandbox`, `:env`, `:boot`, ...);
-    * `:seed` (0), `:timeout_ms` (per test, 60 000), `:deadline_ms` (the job's, default
-      the per-test timeout for each test);
+    * `:strike` (`[]`) - tests of `:tests` to run first, the rest only when they all pass
+      (`strike_then_rest/4`);
+    * `:seed` (0), `:timeout_ms` (per test, 60 000), `:deadline_ms` (each run's, default
+      the per-test timeout for each test of the suite);
     * `:slot` (1) and `:slot_env` - the runner's slot this boot takes, and a function of
       the slot giving the worker's `:env` (`Juggernaut.Pool.Env.render/3` with
       `{:boot, slot}`), so boots running at once in different slots each have their own
@@ -87,7 +90,6 @@ defmodule Juggernaut.Runner.BootLane do
     timeout_ms = Keyword.get(opts, :timeout_ms, 60_000)
 
     job = %{
-      only_test_ids: MapSet.new(tests),
       switch: switch,
       seed: Keyword.get(opts, :seed, 0),
       timeout_ms: timeout_ms,
@@ -95,12 +97,59 @@ defmodule Juggernaut.Runner.BootLane do
     }
 
     deadline = Keyword.get(opts, :deadline_ms, timeout_ms * max(length(tests), 1))
+    run = &Worker.run(worker, &1, deadline)
+    strike_then_rest(run, job, tests, Keyword.get(opts, :strike, []))
+  end
 
-    case Worker.run(worker, job, deadline) do
-      {:ok, result} -> {:ran, result}
-      {:error, error} -> {:error, error}
+  @doc """
+  The boot-lane job's runs with the mutant on, through `run` (given `job` with its
+  `only_test_ids` set; `Juggernaut.Pool.Worker.run/3` on the boot worker), as an
+  `t:outcome/0`.
+
+  With no `strike`, or one that is the whole suite, one run of `tests`. Otherwise the
+  strike's tests (those of `tests`) run first: when that run kills, or gives no verdict,
+  it is the outcome; when it passes, the rest of `tests` run, and their result, with the
+  strike's outcomes and counts in front, is the outcome. So a survivor has run the whole
+  suite with the mutant on, as with no strike.
+  """
+  @spec strike_then_rest(
+          (map() -> {:ok, map()} | {:error, Error.t()}),
+          map(),
+          [{module(), atom()}],
+          [{module(), atom()}]
+        ) :: outcome()
+  def strike_then_rest(run, job, tests, strike) do
+    struck = MapSet.new(strike)
+
+    case Enum.split_with(tests, &MapSet.member?(struck, &1)) do
+      {[_ | _] = first, [_ | _] = rest} -> struck_run(run, job, first, rest)
+      _whole_suite -> ran(run.(only(job, tests)))
     end
   end
+
+  defp struck_run(run, job, strike, rest) do
+    with {:ok, first} <- run.(only(job, strike)) do
+      if Classify.job(first).status == :survived,
+        do: then_rest(first, run.(only(job, rest))),
+        else: {:ran, first}
+    end
+  end
+
+  defp then_rest(first, {:ok, %{status: :ok} = rest}),
+    do:
+      {:ran,
+       %{
+         rest
+         | outcomes: first.outcomes ++ rest.outcomes,
+           counts: Map.merge(first.counts, rest.counts, fn _key, a, b -> a + b end)
+       }}
+
+  defp then_rest(_first, other), do: ran(other)
+
+  defp only(job, tests), do: Map.put(job, :only_test_ids, MapSet.new(tests))
+
+  defp ran({:ok, result}), do: {:ran, result}
+  defp ran({:error, error}), do: {:error, error}
 
   @doc """
   How many boot-lane workers run at once, and why, as `{n, reason}` (`DESIGN.md` §10.8).

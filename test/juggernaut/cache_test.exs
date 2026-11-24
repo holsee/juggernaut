@@ -212,6 +212,15 @@ defmodule Juggernaut.CacheTest do
                outcome.reused
     end
 
+    test "a warm-first job is never reused: the boot lane decides its mutant", %{root: root} do
+      jobs = Enum.map(jobs(), &Map.put(&1, :warm_first, true))
+      outcome = Cache.lookup(recorded(root), jobs, lookup_ctx(root))
+
+      assert outcome.reused == []
+      assert outcome.stats.reasons == %{boot: 2}
+      assert outcome.misses == jobs
+    end
+
     test "a mutant with no entry is a miss of reason :new", %{root: root} do
       outcome = Cache.lookup(%Cache{globals: "g"}, jobs(), lookup_ctx(root))
       assert outcome.stats == %{hits: 0, misses: 2, recorded_ms: 0, reasons: %{new: 2}}

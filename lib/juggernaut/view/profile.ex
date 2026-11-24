@@ -5,8 +5,9 @@ defmodule Juggernaut.View.Profile do
   whole file, the whole suite or the boot lane and the functions that caused them, the
   tests that cost the most across mutant jobs, worker utilisation and recycles, the
   results reused (recorded time), the selection misses found by reconfirmation, and the
-  boot set: how many of its mutants a warm worker settled and how many the boot lane ran,
-  at what concurrency and why (as the run recorded it, `Juggernaut.Run`).
+  boot set: how many of its mutants a warm worker killed (strikes for the boot lane), how
+  many the boot lane ran and how many of those a strike killed, at what concurrency and
+  why (as the run recorded it, `Juggernaut.Run`).
 
   Every duration is measured by the run, except the reused results', which were recorded
   by the run each came from and are kept apart: they are not in the percentiles, the test
@@ -245,9 +246,10 @@ defmodule Juggernaut.View.Profile do
       object(lane, [
         :boot_set,
         :warm_tried,
-        :warm_settled,
+        :warm_killed,
         :warm_ms,
         :boot_lane,
+        :strike_killed,
         :concurrency,
         :reason
       ])
@@ -286,15 +288,16 @@ defmodule Juggernaut.View.Profile do
     ]
   end
 
-  @doc "The boot set's lines for people: settled warm against run in the boot lane."
+  @doc "The boot set's lines for people: killed warm, run in the boot lane, struck there."
   @spec boot_set_rows(Run.boot_lane() | nil) :: [String.t()]
   def boot_set_rows(nil), do: ["none: no mutant ran while the application started"]
 
   def boot_set_rows(lane) do
     [
-      "#{View.count(lane.boot_set, "mutant", "mutants")}: #{lane.warm_settled} settled on a " <>
+      "#{View.count(lane.boot_set, "mutant", "mutants")}: #{lane.warm_killed} killed on a " <>
         "warm worker (#{lane.warm_tried} tried there, #{View.duration(lane.warm_ms)} of job " <>
-        "time), #{lane.boot_lane} run in the boot lane",
+        "time; a warm kill is a strike, not a verdict), #{lane.boot_lane} run in the boot " <>
+        "lane, #{lane.strike_killed} killed there by their strike",
       "boot lane: " <> lane.reason
     ]
   end

@@ -451,6 +451,7 @@ defmodule Juggernaut.RunnerTest do
     fn switch, opts ->
       send(test, {:boot, switch, opts[:tests]})
       send(test, {:slot, switch, opts[:slot]})
+      send(test, {:strike, switch, opts[:strike]})
 
       case switch do
         0 -> control
@@ -609,7 +610,7 @@ defmodule Juggernaut.RunnerTest do
   describe "warm-first jobs" do
     defp warm(id, switch), do: job(id, switch, selection: :warm_first, warm_first: true)
 
-    test "a kill settles the mutant; a survivor is deferred to the boot lane, unreported" do
+    test "a kill, controlled, and a survivor are both deferred to the boot lane, unreported" do
       test = self()
       on_result = fn {result, _job} -> send(test, {:reported, result.mutant_id}) end
       killer = fn request -> answer(request, if(request.switch == 1, do: @a)) end
@@ -617,13 +618,14 @@ defmodule Juggernaut.RunnerTest do
 
       outcome = Runner.run([warm("dies", 1), warm("lives", 2)], [{1, :w1}], opts)
 
+      # The kill's control ran (switch 0 replayed), yet it does not settle the mutant.
       assert %{status: :killed, selection: :warm_first, control: :passed, kill_kind: :assertion} =
-               outcome.results["dies"]
+               outcome.deferred["dies"]
 
-      refute Map.has_key?(outcome.results, "lives")
+      assert 0 in Enum.map(requests(), &elem(&1, 1))
       assert %{status: :survived, selection: :warm_first} = outcome.deferred["lives"]
-      assert_received {:reported, "dies"}
-      refute_received {:reported, "lives"}
+      assert outcome.results == %{}
+      refute_received {:reported, _id}
     end
 
     test "a timeout kill or a harness error on a warm worker is deferred too" do
@@ -640,12 +642,23 @@ defmodule Juggernaut.RunnerTest do
       assert %{status: :harness_error} = outcome.deferred["lost"]
     end
 
-    test "settled?/1 takes kills other than timeouts" do
-      assert Runner.settled?(%Result{mutant_id: "a", status: :killed, kill_kind: :exception})
-      refute Runner.settled?(%Result{mutant_id: "a", status: :killed, kill_kind: :timeout})
-      refute Runner.settled?(%Result{mutant_id: "a", status: :survived})
-      refute Runner.settled?(%Result{mutant_id: "a", status: :harness_error})
+    test "strikes?/1 takes kills other than timeouts" do
+      assert Runner.strikes?(%Result{mutant_id: "a", status: :killed, kill_kind: :exception})
+      refute Runner.strikes?(%Result{mutant_id: "a", status: :killed, kill_kind: :timeout})
+      refute Runner.strikes?(%Result{mutant_id: "a", status: :survived})
+      refute Runner.strikes?(%Result{mutant_id: "a", status: :harness_error})
     end
+  end
+
+  test "the lane's control runs the whole suite, never a job's strike" do
+    control = {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
+    jobs = [job("kill", 2, boot: [tests: [@a, @b], strike: [@b]])]
+    opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(jobs, [{:boot, :boot}], opts)
+
+    assert results["kill"].control == :passed
+    assert_received {:strike, 2, [@b]}
+    assert_received {:strike, 0, nil}
   end
 
   test "an unknown or mistyped option, or a missing inventory, raises" do

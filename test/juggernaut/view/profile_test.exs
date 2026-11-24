@@ -11,26 +11,29 @@ defmodule Juggernaut.View.ProfileTest do
     @lane %{
       boot_set: 430,
       warm_tried: 400,
-      warm_settled: 390,
+      warm_killed: 390,
       warm_ms: 21_500,
-      boot_lane: 40,
+      boot_lane: 430,
+      strike_killed: 385,
       concurrency: 8,
-      reason: "8 at once (40 mutants, a pool of 8): no connection budget is set"
+      reason: "8 at once (430 mutants, a pool of 8): no connection budget is set"
     }
 
-    test "shows how many were settled warm against run in the boot lane" do
+    test "shows how many were killed warm, run in the boot lane and killed by their strike" do
       out = text(Fixtures.run(boot_lane: @lane))
 
       assert out =~
-               "Boot set (recorded)\n  430 mutants: 390 settled on a warm worker (400 tried " <>
-                 "there, 21.5 s of job time), 40 run in the boot lane\n  boot lane: 8 at once"
+               "Boot set (recorded)\n  430 mutants: 390 killed on a warm worker (400 tried " <>
+                 "there, 21.5 s of job time; a warm kill is a strike, not a verdict), 430 run " <>
+                 "in the boot lane, 385 killed there by their strike\n  boot lane: 8 at once"
 
       assert json(Fixtures.run(boot_lane: @lane))["boot_set"] == %{
                "boot_set" => 430,
                "warm_tried" => 400,
-               "warm_settled" => 390,
+               "warm_killed" => 390,
                "warm_ms" => 21_500,
-               "boot_lane" => 40,
+               "boot_lane" => 430,
+               "strike_killed" => 385,
                "concurrency" => 8,
                "reason" => @lane.reason
              }

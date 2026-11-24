@@ -105,10 +105,13 @@ defmodule Juggernaut.Runner do
   with `control: :failed`, while survivors stand. Without `control?` every boot-lane kill
   is `:skipped`.
 
-  A job with `warm_first: true` is a boot-set mutant tried on a warm worker first: its
-  result goes to `results` only when it settles the mutant (`settled?/1`: a kill other
-  than a timeout, controlled as any job's); otherwise it goes to the outcome's
-  `deferred`, is not passed to `:on_result`, and the boot lane decides the mutant.
+  A job with `warm_first: true` is a boot-set mutant tried on a warm worker first,
+  controlled as any job's. Its result never settles the mutant: on a warm worker the app
+  booted with the mutant off, so what boot built comes from the original code, and a test
+  that compares a direct call with that state can fail warm and pass in a real boot. The
+  result goes to the outcome's `deferred`, is not passed to `:on_result`, and the boot
+  lane decides the mutant; a warm kill (`strikes?/1`) only makes its tests the boot-lane
+  job's strike.
   A job with `fresh?: true` (a reconfirmation) recycles its worker first. Unknown or
   mistyped options raise `NimbleOptions.ValidationError`.
   """
@@ -164,7 +167,9 @@ defmodule Juggernaut.Runner do
   defp launch_control(state, _opts), do: state
 
   defp boot_baseline(job, {_index, slot}, opts) do
-    case opts[:boot_run].(0, Keyword.put(job.boot, :slot, slot)) do
+    boot = job.boot |> Keyword.delete(:strike) |> Keyword.put(:slot, slot)
+
+    case opts[:boot_run].(0, boot) do
       {:ran, result} ->
         baseline_verdict(Classify.job(result), opts[:inventory])
 
@@ -220,19 +225,20 @@ defmodule Juggernaut.Runner do
     state = state |> launch_control(opts) |> dispatch(opts)
 
     if state.running == %{} do
-      finish(state)
+      finish(state, opts)
     else
       state |> await(opts) |> loop(opts)
     end
   end
 
-  # Kills held for a control that could not start (no slot left) are not scored.
-  defp finish(%{held: [_ | _]} = state),
-    do: finish(control_done(state, {:failed, "no worker was left to run it"}, []))
+  # Kills held for a control that could not start (no slot left) are not scored; they are
+  # reported like any other result.
+  defp finish(%{held: [_ | _]} = state, opts),
+    do: finish(control_done(state, {:failed, "no worker was left to run it"}, opts), opts)
 
-  defp finish(%{queue: []} = state), do: state
+  defp finish(%{queue: []} = state, _opts), do: state
 
-  defp finish(%{idle: []} = state) do
+  defp finish(%{idle: []} = state, _opts) do
     results =
       Map.new(state.queue, fn job ->
         {job.mutant.id,
@@ -247,7 +253,7 @@ defmodule Juggernaut.Runner do
     %{state | queue: [], results: Map.merge(state.results, results)}
   end
 
-  defp finish(state) do
+  defp finish(state, _opts) do
     reason = "not run: #{state.stopped}"
     %{state | queue: [], results: Map.merge(state.results, pending(state.queue, reason))}
   end
@@ -328,24 +334,25 @@ defmodule Juggernaut.Runner do
 
     cond do
       Map.has_key?(job, :boot) -> record_boot(state, job, result, opts)
-      Map.get(job, :warm_first, false) and not settled?(result) -> defer(state, result)
+      Map.get(job, :warm_first, false) -> defer(state, result)
       true -> put_result(state, job, result, opts)
     end
   end
 
   @doc """
-  Whether a warm-first job's `result` settles its boot-set mutant: a kill, other than a
-  timeout (a slow test on a warm worker is no verdict on what the mutant does at boot).
+  Whether a warm-first job's `result` gives its boot-lane job a strike (its tests run
+  first there): a kill, controlled where the lane controls (a failed control is a
+  `harness_error`), other than a timeout (a slow test is worth no head start).
   """
-  @spec settled?(Result.t()) :: boolean()
-  def settled?(%Result{status: :killed, kill_kind: kind}), do: kind != :timeout
-  def settled?(%Result{}), do: false
+  @spec strikes?(Result.t()) :: boolean()
+  def strikes?(%Result{status: :killed, kill_kind: kind}), do: kind != :timeout
+  def strikes?(%Result{}), do: false
 
   defp defer(state, result),
     do: %{state | deferred: Map.put(state.deferred, result.mutant_id, result)}
 
   defp put_result(state, job, result, opts) do
-    Keyword.get(opts, :on_result, &ignore/1).({result, job})
+    opts[:on_result].({result, job})
     %{state | results: Map.put(state.results, result.mutant_id, result)}
   end
 

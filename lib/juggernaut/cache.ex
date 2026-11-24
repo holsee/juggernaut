@@ -58,8 +58,11 @@ defmodule Juggernaut.Cache do
           invalid_commits: MapSet.t(String.t())
         }
 
-  @typedoc "Why an entry did not stand."
-  @type miss :: :new | :weakened | :code | :tests | :coverage
+  @typedoc """
+  Why an entry did not stand: `:boot` for a warm-first job, whose boot-set mutant only
+  the boot lane decides (`DESIGN.md` §10.8), whatever an entry says.
+  """
+  @type miss :: :new | :boot | :weakened | :code | :tests | :coverage
 
   @doc "How a run uses the cache: `:read_write`, `:read` or `:off` (see the module doc)."
   @spec mode(Juggernaut.Run.lane(), boolean(), boolean()) :: mode()
@@ -179,6 +182,7 @@ defmodule Juggernaut.Cache do
     }
   end
 
+  defp verdict(_entry, %{warm_first: true}, _current, _ctx), do: {:miss, :boot}
   defp verdict(nil, _job, _current, _ctx), do: {:miss, :new}
 
   defp verdict(entry, job, current, ctx) do

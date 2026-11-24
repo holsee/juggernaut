@@ -16,4 +16,8 @@ defmodule GenserverApp.LimitsTest do
   test "the app keeps the limit it computed at boot" do
     assert Limits.stored() == 10
   end
+
+  test "the window kept at boot is the window the function gives" do
+    assert Limits.stored_window() == Limits.window(30)
+  end
 end

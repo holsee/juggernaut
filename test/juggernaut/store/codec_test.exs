@@ -56,20 +56,40 @@ defmodule Juggernaut.Store.CodecTest do
     lane = %{
       boot_set: 9,
       warm_tried: 6,
-      warm_settled: 5,
+      warm_killed: 5,
       warm_ms: 1_234,
-      boot_lane: 4,
+      boot_lane: 9,
+      strike_killed: 4,
       concurrency: 2,
       reason: "2 at once"
     }
 
     run = Fixtures.run(boot_lane: lane)
-    assert Codec.encode(run)["boot_lane"]["warm_settled"] == 5
+    assert Codec.encode(run)["boot_lane"]["warm_killed"] == 5
+    assert Codec.encode(run)["boot_lane"]["strike_killed"] == 4
     assert round_trip(:run, run).boot_lane == lane
     assert round_trip(:run, Fixtures.run()).boot_lane == nil
 
     broken = run |> Codec.encode() |> put_in(["boot_lane", "boot_set"], -1)
     assert {:error, _message} = Codec.decode(:run, broken)
+  end
+
+  test "a boot-set record from before warm kills were strikes reads its settled count" do
+    encoded = Codec.encode(Fixtures.run())
+
+    old = %{
+      "boot_set" => 9,
+      "warm_tried" => 6,
+      "warm_settled" => 5,
+      "warm_ms" => 1_234,
+      "boot_lane" => 4,
+      "concurrency" => 2,
+      "reason" => "2 at once"
+    }
+
+    assert {:ok, run} = Codec.decode(:run, Map.put(encoded, "boot_lane", old))
+    assert %{warm_killed: 5, strike_killed: 0, boot_lane: 4} = run.boot_lane
+    refute Map.has_key?(run.boot_lane, :warm_settled)
   end
 
   test "a run with no summary and no finish time round trips" do

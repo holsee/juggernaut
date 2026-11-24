@@ -110,7 +110,21 @@ defmodule Juggernaut.EngineTest do
       assert Engine.boot_reason(nil) == @boot
     end
 
-    test "a warm-first attempt that did not settle the mutant says what it found" do
+    test "a warm-first kill says its tests ran first in the boot lane, and why it is no verdict" do
+      warm = %Result{
+        mutant_id: "m",
+        status: :killed,
+        kill_kind: :assertion,
+        tests: [Fixtures.test_ref("a", 3)]
+      }
+
+      assert Engine.boot_reason(warm) ==
+               @boot <>
+                 "; on a warm worker 1 test killed it, so its tests ran first here (a warm kill " <>
+                 "is no verdict: the app booted with the mutant off)"
+    end
+
+    test "a warm-first attempt that gave no strike says what it found" do
       tests = [Fixtures.test_ref("a", 3), Fixtures.test_ref("b", 4)]
       warm = %Result{mutant_id: "m", status: :survived, tests: tests}
 

@@ -22,10 +22,12 @@ defmodule Juggernaut.Engine do
     5. `:mutants` - the jobs (`Juggernaut.Runner.Schedule`, `Juggernaut.Runner`), with
        control, and the reconfirmation of core survivors on a fresh worker, in the gate
        and release lanes; a boot-set mutant that tests run again after boot is tried
-       here first (warm-first), and a kill settles it;
-    6. `:boot_lane` - after the pool stops, each boot-set mutant left on a fresh worker
-       of its own, as many at once as `Juggernaut.Runner.BootLane.concurrency/2` allows,
-       each slot with its own partition; the run records its boot set (`Run.boot_lane`);
+       here first (warm-first), never settled here: a kill only gives its tests a strike
+       in the boot lane;
+    6. `:boot_lane` - after the pool stops, each boot-set mutant on a fresh worker of its
+       own (its strike's tests first), as many at once as
+       `Juggernaut.Runner.BootLane.concurrency/2` allows, each slot with its own
+       partition; the run records its boot set (`Run.boot_lane`);
     7. `:report` - the verdict (`Juggernaut.Verdict`); then the run files and the history
        line are written (`Juggernaut.Store`), then the cache entries of the jobs that ran
        (gate lane, clean tree).
@@ -662,48 +664,62 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  # The boot set's mutants that a warm worker did not settle (`Runner.settled?/1`, or a
-  # reused kill) go to the boot lane, run on as many fresh workers at once as
-  # `BootLane.concurrency/2` allows.
+  # Every boot-set mutant is decided in the boot lane, run on as many fresh workers at once
+  # as `BootLane.concurrency/2` allows; a warm-first kill only gives its job a strike.
   defp boot_lane(%{plan: %{boot: [_ | _]} = plan, main: main} = outcome, state) do
-    unsettled = Enum.reject(plan.boot, &settled?(state.run.results[&1.id]))
-
-    {state, lane} =
-      case unsettled do
-        [] -> {state, %{jobs: 0, concurrency: 0, reason: "none was left for the boot lane"}}
-        _ -> phase_with_state(state, :boot_lane, &run_boot_lane(unsettled, outcome, &1))
-      end
-
-    %{state | run: %{state.run | boot_lane: boot_record(plan, main, lane, state)}}
+    strikes = strikes(plan, main.deferred)
+    {state, lane} = phase_with_state(state, :boot_lane, &run_boot_lane(strikes, outcome, &1))
+    %{state | run: %{state.run | boot_lane: boot_record(plan, main, strikes, lane, state)}}
   end
 
   defp boot_lane(_outcome, state), do: state
 
-  defp settled?(%Result{status: :killed}), do: true
-  defp settled?(_result), do: false
+  # By mutant id, the tests of each warm-first job whose kill gives a strike
+  # (`Runner.strikes?/1`).
+  defp strikes(plan, deferred) do
+    for job <- plan.jobs,
+        Map.get(job, :warm_first, false),
+        result = deferred[job.mutant.id],
+        result != nil and Runner.strikes?(result),
+        into: %{},
+        do: {job.mutant.id, job.tests}
+  end
 
   # What the run records of its boot set (`Run.boot_lane`): how many mutants it had, how
-  # many a warm worker tried and settled (and the job time that took), how many the boot
-  # lane ran, and at what concurrency and why.
-  defp boot_record(plan, main, lane, state) do
+  # many a warm worker tried and killed (and the job time that took), how many the boot
+  # lane ran, how many of those a strike killed, and at what concurrency and why.
+  defp boot_record(plan, main, strikes, lane, state) do
     warm = for job <- plan.jobs, Map.get(job, :warm_first, false), do: job.mutant.id
-    tried = for id <- warm, result = main.results[id] || main.deferred[id], do: result
+    tried = for id <- warm, result = main.deferred[id], do: result
 
     %{
       boot_set: length(plan.boot),
       warm_tried: Enum.count(tried, &(&1.status != :pending)),
-      warm_settled: Enum.count(warm, &settled?(state.run.results[&1])),
+      warm_killed: map_size(strikes),
       warm_ms: tried |> Enum.map(&(&1.duration_ms || 0)) |> Enum.sum(),
       boot_lane: lane.jobs,
+      strike_killed: Enum.count(strikes, &struck?(&1, state.run.results)),
       concurrency: lane.concurrency,
       reason: lane.reason
     }
   end
 
+  # A boot-lane kill by one of the tests of its strike.
+  defp struck?({id, tests}, results) do
+    case results[id] do
+      %Result{status: :killed, killed_by: %TestRef{module: module, name: name}} ->
+        {module, name} in tests
+
+      _other ->
+        false
+    end
+  end
+
   # Dispatch that stopped in the main jobs stops the boot lane too.
-  defp run_boot_lane(mutants, %{main: %{stopped: stopped}}, state) when is_binary(stopped) do
+  defp run_boot_lane(_strikes, %{plan: plan, main: %{stopped: stopped}}, state)
+       when is_binary(stopped) do
     pending =
-      for mutant <- mutants,
+      for mutant <- plan.boot,
           do: %Result{
             mutant_id: mutant.id,
             status: :pending,
@@ -715,10 +731,10 @@ defmodule Juggernaut.Engine do
     {put_results(state, pending, false), lane}
   end
 
-  defp run_boot_lane(mutants, %{plan: plan, main: main, live: live}, state) do
+  defp run_boot_lane(strikes, %{plan: plan, main: main, live: live}, state) do
     request = state.request
     control? = request.lane != :inner
-    jobs = boot_jobs(mutants, plan, main.deferred, request)
+    jobs = boot_jobs(plan, main.deferred, strikes, request)
     {jobs, cut} = boot_share(jobs, request.max_mutants, main.results)
     pool = %{jobs: length(jobs), pool: state.run.workers || 1, live: live}
     {concurrency, reason} = BootLane.concurrency(request.config, pool)
@@ -730,7 +746,7 @@ defmodule Juggernaut.Engine do
     {put_results(state, Map.values(boot.results) ++ cut, false), lane}
   end
 
-  defp boot_jobs(mutants, plan, deferred, request) do
+  defp boot_jobs(plan, deferred, strikes, request) do
     {timeout_ms, deadline_ms} =
       Schedule.timeouts(plan.runnable, plan.durations, request.config.timeout)
 
@@ -743,7 +759,9 @@ defmodule Juggernaut.Engine do
       deadline_ms: deadline_ms
     ]
 
-    for mutant <- mutants do
+    for mutant <- plan.boot do
+      strike = Map.get(strikes, mutant.id, [])
+
       %{
         mutant: mutant,
         selection: :boot,
@@ -753,7 +771,7 @@ defmodule Juggernaut.Engine do
         cost_ms: 0,
         timeout_ms: timeout_ms,
         deadline_ms: deadline_ms,
-        boot: lane
+        boot: if(strike == [], do: lane, else: Keyword.put(lane, :strike, strike))
       }
     end
   end
@@ -769,7 +787,15 @@ defmodule Juggernaut.Engine do
         warm_outcome(warm)
 
   defp warm_outcome(%Result{status: :survived}), do: "ran without killing it"
-  defp warm_outcome(%Result{status: :killed}), do: "killed it only by a timeout"
+
+  defp warm_outcome(%Result{status: :killed, kill_kind: :timeout}),
+    do: "killed it only by a timeout"
+
+  defp warm_outcome(%Result{status: :killed}),
+    do:
+      "killed it, so its tests ran first here (a warm kill is no verdict: the app booted " <>
+        "with the mutant off)"
+
   defp warm_outcome(%Result{reason: reason}), do: "gave no verdict: #{reason}"
 
   @doc """

@@ -7,9 +7,10 @@ defmodule Juggernaut.Run do
   for example `holsee` or `agent:builder-3`. `results` is keyed by mutant id.
   `elixir` and `otp` are the versions the controller ran on. `boot_lane` is what the run
   did with its boot set (`nil` without one): `boot_set` mutants, `warm_tried` of them run
-  first on a warm worker, `warm_settled` killed there, `warm_ms` the job time those warm
-  attempts took, `boot_lane` mutants run in the boot lane, at `concurrency` at once for
-  `reason`.
+  first on a warm worker, `warm_killed` killed there (each then a strike in the boot lane,
+  never a verdict), `warm_ms` the job time those warm attempts took, `boot_lane` mutants
+  run in the boot lane, `strike_killed` of them killed by a test of their strike, at
+  `concurrency` at once for `reason`.
   """
 
   alias Juggernaut.Mutant
@@ -85,9 +86,10 @@ defmodule Juggernaut.Run do
   @type boot_lane :: %{
           boot_set: non_neg_integer(),
           warm_tried: non_neg_integer(),
-          warm_settled: non_neg_integer(),
+          warm_killed: non_neg_integer(),
           warm_ms: non_neg_integer(),
           boot_lane: non_neg_integer(),
+          strike_killed: non_neg_integer(),
           concurrency: non_neg_integer(),
           reason: String.t()
         }

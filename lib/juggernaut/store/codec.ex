@@ -404,14 +404,21 @@ defmodule Juggernaut.Store.Codec do
 
   defp recycle(%{worker: w, reason: reason}), do: %{"worker" => worker(w), "reason" => reason}
 
-  @boot_lane_counts ~w(boot_set warm_tried warm_settled warm_ms boot_lane concurrency)a
+  @boot_lane_counts ~w(boot_set warm_tried warm_killed warm_ms boot_lane strike_killed concurrency)a
 
   defp boot_lane(lane) do
     counts = for key <- @boot_lane_counts, into: %{}, do: {Atom.to_string(key), lane[key]}
     Map.put(counts, "reason", lane.reason)
   end
 
+  # Runs recorded before warm kills became boot-lane strikes counted them as
+  # `warm_settled` and ran no strike.
   defp boot_lane!(m) do
+    m =
+      m
+      |> Map.put_new_lazy("warm_killed", fn -> m["warm_settled"] end)
+      |> Map.put_new("strike_killed", 0)
+
     counts =
       for key <- @boot_lane_counts, into: %{}, do: {key, req(m, Atom.to_string(key), :count)}
 

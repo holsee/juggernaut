@@ -6,6 +6,7 @@ defmodule GenserverApp.Application do
   def start(_type, _args) do
     limit = GenserverApp.Limits.limit(Application.get_env(:genserver_app, :limit))
     :persistent_term.put({GenserverApp.Limits, :limit}, limit)
+    :persistent_term.put({GenserverApp.Limits, :window}, GenserverApp.Limits.window(30))
 
     children = [
       GenserverApp.Greeter,

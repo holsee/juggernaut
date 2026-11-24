@@ -59,6 +59,97 @@ defmodule Juggernaut.Runner.BootLaneTest do
     end
   end
 
+  describe "strike_then_rest/4" do
+    @a {T, :"test a"}
+    @b {T, :"test b"}
+    @c {T, :"test c"}
+
+    defp outcome(id, :failed),
+      do: %{
+        id: id,
+        state: :failed,
+        time_us: 1000,
+        failure: %{kind: :error, exception: ExUnit.AssertionError, message: "no"}
+      }
+
+    defp outcome(id, state), do: %{id: id, state: state, time_us: 1000}
+
+    defp result(outcomes) do
+      failed = Enum.count(outcomes, &(&1.state == :failed))
+      counts = %{run: length(outcomes), failed: failed, excluded: 0, skipped: 0}
+      %{status: :ok, outcomes: outcomes, counts: counts}
+    end
+
+    # A run function that reports each call's tests and answers from `answers` by them.
+    defp runs(answers) do
+      test = self()
+
+      fn job ->
+        tests = job.only_test_ids |> MapSet.to_list() |> Enum.sort()
+        send(test, {:ran, tests, job.switch})
+        Map.fetch!(answers, tests)
+      end
+    end
+
+    defp calls do
+      receive do
+        {:ran, tests, _switch} -> [tests | calls()]
+      after
+        0 -> []
+      end
+    end
+
+    @job %{switch: 7, seed: 0, timeout_ms: 100, max_failures: 1}
+
+    test "no strike, or a strike that is the whole suite, runs the suite once" do
+      whole = {:ok, result([outcome(@a, :passed), outcome(@b, :passed)])}
+      run = runs(%{[@a, @b] => whole})
+
+      assert {:ran, %{counts: %{run: 2}}} = BootLane.strike_then_rest(run, @job, [@a, @b], [])
+      assert {:ran, _} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b, @a, @c])
+      assert calls() == [[@a, @b], [@a, @b]]
+    end
+
+    test "a strike that kills is the outcome, and the rest never runs" do
+      killed = {:ok, result([outcome(@b, :failed)])}
+      run = runs(%{[@b] => killed})
+
+      assert {:ran, %{outcomes: [%{id: @b, state: :failed}]}} =
+               BootLane.strike_then_rest(run, @job, [@a, @b, @c], [@b])
+
+      assert calls() == [[@b]]
+    end
+
+    test "a strike that passes runs the rest, the strike's outcomes and counts in front" do
+      rest = {:ok, result([outcome(@a, :passed), outcome(@c, :failed)])}
+      run = runs(%{[@b] => {:ok, result([outcome(@b, :passed)])}, [@a, @c] => rest})
+
+      assert {:ran, joined} = BootLane.strike_then_rest(run, @job, [@a, @b, @c], [@b])
+      assert Enum.map(joined.outcomes, & &1.id) == [@b, @a, @c]
+      assert joined.counts == %{run: 3, failed: 1, excluded: 0, skipped: 0}
+      assert calls() == [[@b], [@a, @c]]
+    end
+
+    test "a strike or a rest that gives no verdict is the outcome as it came" do
+      lost = %{status: :harness_error, message: "lost", outcomes: [], counts: nil}
+      error = {:error, Error.infrastructure("worker boot failed")}
+      passed = {:ok, result([outcome(@b, :passed)])}
+
+      run = runs(%{[@b] => {:ok, lost}})
+      assert {:ran, ^lost} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+      assert calls() == [[@b]]
+
+      run = runs(%{[@b] => error})
+      assert ^error = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+
+      run = runs(%{[@b] => passed, [@a] => {:ok, lost}})
+      assert {:ran, ^lost} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+
+      run = runs(%{[@b] => passed, [@a] => error})
+      assert ^error = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+    end
+  end
+
   describe "boot_failure/2" do
     test "the app or the tests failing to load with the switch on is a boot kill" do
       for stage <- [:start, :tests], switched? <- [true, false] do
