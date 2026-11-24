@@ -9,6 +9,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mix juggernaut.triage` manages the committed triage file, `.juggernaut.triage.json`:
+  `ID --equivalent --reason TEXT` claims that a mutant of the latest run is equivalent,
+  recording the reason, who claimed it (`JUGGERNAUT_ACTOR`) and the hash of the mutated
+  function, so the claim lapses when that function changes; `--revoke ID` removes a
+  claim; `--ack ID --as NAME` is a human's acknowledgement of a claim on core code (a
+  name or `JUGGERNAUT_ACTOR` starting with `agent` is refused); `--list` shows every
+  claim as `applies`, `unacked` or `lapsed`. The file is sorted and laid out the same
+  way every time, so a claim reads well in review; a malformed file is exit 2.
 - `mix juggernaut` runs mutation testing end to end: it plans and mutates the scope,
   compiles every mutant once in the sandbox, boots the warm pool, probes coverage (only
   what changed since the last probe), runs a baseline of exactly the tests the mutants

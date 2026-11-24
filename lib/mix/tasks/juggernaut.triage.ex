@@ -5,6 +5,10 @@ defmodule Mix.Tasks.Juggernaut.Triage do
 
   alias Juggernaut.CLI
   alias Juggernaut.Error
+  alias Juggernaut.MutantId
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Runs
+  alias Juggernaut.Triage
 
   @behaviour Juggernaut.CLI.Task
 
@@ -28,9 +32,15 @@ defmodule Mix.Tasks.Juggernaut.Triage do
       mix juggernaut.triage --ack ID --as NAME
       mix juggernaut.triage --list
 
-  A claim records the function's AST hash and lapses when the function changes. A claim on
-  core code changes nothing until a human acknowledges it with `--ack`; agents must never
-  acknowledge.
+  A claim names a mutant of the latest recorded run, says why it is equivalent (no test
+  can tell it from the original), records who made it (`JUGGERNAUT_ACTOR`) and the hash
+  of the mutated function, and lapses when that function changes. A claim that applies
+  makes the mutant `equivalent`: not run and not scored. A claim on core code changes
+  nothing until a human acknowledges it with `--ack`; agents must never acknowledge, and
+  an `--as` name or `JUGGERNAUT_ACTOR` starting with `agent` is refused.
+
+  `--list` shows each claim with its state now: `applies`, `unacked` (core, waiting for
+  a human) or `lapsed` (its function changed).
 
   ## Options
 
@@ -39,7 +49,8 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   ## Exit codes
 
     * 0 - recorded or listed
-    * 2 - unknown id, missing reason, or another usage error
+    * 2 - unknown id, missing reason, an agent acknowledging, a malformed triage file, or
+      another usage error
   """
 
   @impl Mix.Task
@@ -49,11 +60,130 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   def cli, do: @cli
 
   @impl Juggernaut.CLI.Task
-  def execute(opts, args, _ctx) do
-    with {:ok, _action} <- action(opts, args) do
-      CLI.unavailable(__MODULE__, "E7")
+  def execute(opts, args, ctx) do
+    with {:ok, action} <- action(opts, args),
+         {:ok, triage} <- Triage.read(ctx.root) do
+      perform(action, triage, ctx)
     end
   end
+
+  defp perform({:equivalent, id, reason}, triage, ctx) do
+    with {:ok, run} <- latest_run(ctx.root),
+         {:ok, mutant} <- find(run.mutants, id),
+         {:ok, hash} <- current_hash(ctx.root, mutant),
+         triage = Triage.claim(triage, mutant, hash, reason, actor(ctx.env), now()),
+         :ok <- Triage.write(ctx.root, triage) do
+      info("claimed #{mutant.id} equivalent: #{reason}")
+      if mutant.core?, do: info(ack_hint(mutant))
+      :ok
+    end
+  end
+
+  defp perform({:revoke, id}, triage, ctx) do
+    with {:ok, entry} <- Triage.find(triage, id),
+         :ok <- Triage.write(ctx.root, Triage.revoke(triage, entry["key"])) do
+      info("revoked the claim on #{entry["id"]}")
+    end
+  end
+
+  defp perform({:ack, id, name}, triage, ctx) do
+    with :ok <- human(name, ctx.env),
+         {:ok, entry} <- Triage.find(triage, id),
+         :ok <- Triage.write(ctx.root, Triage.ack(triage, entry["key"], name, now())) do
+      info("acknowledged the claim on #{entry["id"]} as #{name}")
+    end
+  end
+
+  defp perform(:list, triage, ctx) do
+    case listing(triage, ctx.root) do
+      [] -> info("no triage claims")
+      lines -> Enum.each(lines, &info/1)
+    end
+  end
+
+  defp ack_hint(mutant) do
+    "core code: the claim changes nothing until a human runs " <>
+      "mix juggernaut.triage --ack #{MutantId.hash_part(mutant.id)} --as NAME"
+  end
+
+  @doc """
+  One line per claim of `triage`: its id, its state against the project at `root` now
+  (`Juggernaut.Triage.state/3`), its reason, who claimed it and who acknowledged it.
+  """
+  @spec listing(Triage.t(), Path.t()) :: [String.t()]
+  def listing(%Triage{entries: entries}, root) do
+    {lines, _cache} =
+      Enum.map_reduce(entries, %{}, fn entry, cache ->
+        {hash, cache} = Triage.key_hash(root, entry["file"], entry["key"], cache)
+        {line(entry, Triage.state(entry, hash, false)), cache}
+      end)
+
+    lines
+  end
+
+  defp line(entry, state),
+    do:
+      "#{entry["id"]}  #{state}  #{entry["reason"]}  " <>
+        "(by #{entry["by"] || "unknown"}#{acked(entry)})"
+
+  defp acked(%{"ack" => %{"by" => by}}), do: ", acked by #{by}"
+  defp acked(_entry), do: ""
+
+  defp latest_run(root) do
+    case Runs.load(Store.root(root), {:latest, 0}) do
+      {:ok, run} -> {:ok, run}
+      {:error, _none} -> usage("there is no recorded run to triage; run mix juggernaut first")
+    end
+  end
+
+  defp find(mutants, id) do
+    case MutantId.find(mutants, id) do
+      {:ok, mutant} ->
+        {:ok, mutant}
+
+      {:error, :unknown} ->
+        usage("unknown mutant id #{inspect(id)}")
+
+      {:error, {:ambiguous, ids}} ->
+        usage("ambiguous mutant id #{inspect(id)}: #{Enum.join(ids, ", ")}")
+    end
+  end
+
+  defp current_hash(root, mutant) do
+    case Triage.function_hash(root, mutant) do
+      {nil, _cache} -> usage("cannot read #{mutant.file}")
+      {hash, _cache} -> {:ok, hash}
+    end
+  end
+
+  @doc "Who makes a claim: `JUGGERNAUT_ACTOR`, trimmed, or `nil` when unset or blank."
+  @spec actor(map()) :: String.t() | nil
+  def actor(env) do
+    case env |> Map.get("JUGGERNAUT_ACTOR", "") |> String.trim() do
+      "" -> nil
+      actor -> actor
+    end
+  end
+
+  @doc """
+  `:ok` unless `name`, or `JUGGERNAUT_ACTOR` in `env`, names an agent (starts with
+  `agent`): an acknowledgement is a human's.
+  """
+  @spec human(String.t(), map()) :: :ok | {:error, Error.t()}
+  def human(name, env) do
+    if Enum.any?([name, actor(env)], &agent?/1),
+      do: usage("an acknowledgement is a human's; an agent never acknowledges a claim"),
+      else: :ok
+  end
+
+  defp agent?(nil), do: false
+
+  defp agent?(name),
+    do: name |> String.trim() |> String.downcase() |> String.starts_with?("agent")
+
+  defp now, do: DateTime.utc_now() |> DateTime.truncate(:second) |> DateTime.to_iso8601()
+
+  defp info(line), do: Mix.shell().info(line)
 
   @doc """
   The one action asked for: `{:equivalent, id, reason}`, `{:revoke, id}`,

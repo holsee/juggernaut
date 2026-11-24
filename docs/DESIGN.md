@@ -205,6 +205,16 @@ Records a triage claim in the versioned triage file (§7.4). Also: `--revoke ID`
 `--reason` is required and non-empty. The claim records the function's AST hash; it lapses
 when the function changes. Exit 0, 2 on unknown id or missing reason.
 
+E7: `ID` names a mutant of the latest recorded run (no run: exit 2); `--revoke` and
+`--ack` name a claim in the file the same way (short id, hash part, unique prefix, key).
+`by` is `JUGGERNAUT_ACTOR` (trimmed; `null` when unset). `--ack` is refused (exit 2)
+when the `--as` name or `JUGGERNAUT_ACTOR` starts with `agent`: the rule that agents
+never acknowledge is enforced, not only documented. `--list` prints one line per claim:
+id, state (`applies`, `unacked`, `lapsed`, judged against the source now; the config is
+not read, so a claim is `unacked` only by its recorded `core`), reason, `by` and the ack.
+A malformed triage file (not JSON, another format, an entry without `key`, `id`, `file`,
+`reason` or `function_hash`) is a config error, exit 2, for this task and for runs.
+
 ### `mix juggernaut.server`
 
 Starts the single warm daemon for this checkout (§12): one pool, a job queue, file
@@ -595,6 +605,14 @@ Keyed by canonical mutant key. Entry:
   summary as an unacknowledged claim. `--ack` needs `--as NAME`; agents are told (in
   docs and the AGENTS.md section) never to ack.
 - Status `equivalent` is not scored (like `ignored`).
+- E7: `function_hash` is the §7.3 function hash (clauses plus the module's context), so an
+  edit to an attribute the function reads lapses the claim too. A claim made again for the
+  same key replaces the old one and drops its `ack`. The summary's `triage_claims` holds
+  one map per claimed mutant of the run: `id`, `core`, `acked`, `state` (`applies`,
+  `unacked`, `lapsed`), `reason`, `by`. A mutant whose claim applies gets an `equivalent`
+  result before compile (it is not compiled, like an ignored one) with the reason
+  `equivalent (<by>): <reason>`; `unacked` and `lapsed` claims leave it to run. A mutant
+  counts as core for a claim when it is core now or was when claimed.
 
 ## 8. Mutation model
 
