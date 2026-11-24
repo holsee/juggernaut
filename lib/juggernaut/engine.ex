@@ -439,21 +439,26 @@ defmodule Juggernaut.Engine do
   def test_paths(%Config{test_paths: :project}), do: ["test"]
   def test_paths(%Config{test_paths: paths}), do: paths
 
-  # The main jobs, then the reconfirmation of core survivors (gate and release lanes).
+  # The main jobs, then the reconfirmation of core survivors (gate and release lanes). A
+  # core survivor is notified once, with its final result, after the reconfirmation.
   defp run_jobs(plan, workers, state) do
-    control? = state.request.lane != :inner
-    main = Runner.run(plan.jobs, workers, runner_opts(state, plan, control?))
+    request = state.request
+    hold? = Reconfirm.wanted?(request, nil)
+    main = Runner.run(plan.jobs, workers, runner_opts(state, plan, request.lane != :inner, hold?))
     state = put_results(state, Map.values(main.results), false)
+    held = for job <- plan.jobs, hold?, held?(main.results, job), do: job.mutant.id
 
     state =
-      if Reconfirm.wanted?(state.request, main.stopped),
-        do: put_results(state, reconfirm(plan, workers, main.results, state), true),
+      if Reconfirm.wanted?(request, main.stopped),
+        do: put_results(state, reconfirm(plan, workers, main.results, state), false),
         else: state
 
-    {state, main}
+    {put_results(state, Enum.map(held, &state.run.results[&1]), true), main}
   end
 
-  defp runner_opts(state, plan, control?) do
+  defp held?(results, job), do: Reconfirm.candidate?(results[job.mutant.id], job.mutant)
+
+  defp runner_opts(state, plan, control?, hold?) do
     request = state.request
 
     [
@@ -463,7 +468,10 @@ defmodule Juggernaut.Engine do
       max_mutants: request.max_mutants,
       budget_ms: remaining_budget(state),
       fail_fast: fail_fast(state),
-      on_result: fn {result, job} -> notify_result(state, result, job.mutant) end
+      on_result: fn {result, job} ->
+        unless hold? and Reconfirm.candidate?(result, job.mutant),
+          do: notify_result(state, result, job.mutant)
+      end
     ]
   end
 
@@ -478,7 +486,7 @@ defmodule Juggernaut.Engine do
   defp reconfirm(plan, workers, results, state) do
     opts =
       state
-      |> runner_opts(plan, true)
+      |> runner_opts(plan, true, false)
       |> Keyword.merge(max_mutants: nil, fail_fast: nil, on_result: &Runner.ignore/1)
 
     Reconfirm.run(plan, workers, results, opts)
@@ -516,7 +524,7 @@ defmodule Juggernaut.Engine do
   defp run_boot_lane(plan, main, state) do
     max = state.request.max_mutants
     {jobs, cut} = boot_share(boot_jobs(plan, state.request), max, main.results)
-    opts = state |> runner_opts(plan, false) |> Keyword.put(:max_mutants, nil)
+    opts = state |> runner_opts(plan, false, false) |> Keyword.put(:max_mutants, nil)
     boot = Runner.run(jobs, [{:boot, :boot}], opts)
     {put_results(state, Map.values(boot.results) ++ cut, false), boot}
   end

@@ -168,6 +168,11 @@ defmodule Mix.Tasks.JuggernautRunTest do
     assert "phase compile: " <> _ = Enum.find(context.progress, &(&1 =~ "phase compile"))
     assert Enum.any?(context.progress, &String.starts_with?(&1, "survived "))
     assert Enum.any?(context.progress, &String.starts_with?(&1, "no_coverage "))
+
+    # A core survivor is reported once, when its reconfirmation has settled it.
+    ids = for "survived " <> rest <- context.progress, do: rest |> String.split(" ") |> hd()
+    assert ids == Enum.uniq(ids)
+    assert Enum.all?(ids, &(context.recorded.results[&1].status == :survived))
   end
 
   test "check gives a killed mutant's kill and exit 0", context do

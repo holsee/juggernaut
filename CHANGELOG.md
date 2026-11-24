@@ -14,7 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   what changed since the last probe), runs a baseline of exactly the tests the mutants
   need, then runs each mutant's tests with it switched on, and records the run and a
   history line under `_build/juggernaut/`. It prints each phase's clock and each
-  survivor as they happen, then a summary (or, with `--format agent`, one JSON
+  survivor as they happen (a core survivor once its reconfirmation has settled it, so it
+  is never reported twice), then a summary (or, with `--format agent`, one JSON
   document with the summary, the paged survivors with their diffs and the tests that
   ran, and a `verify` command for each), and exits 0 when the gate passes, 1 when it
   fails or is incomplete, 2 on a usage or configuration error, 3 on an infrastructure
