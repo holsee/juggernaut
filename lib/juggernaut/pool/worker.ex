@@ -337,6 +337,7 @@ defmodule Juggernaut.Pool.Worker do
   @cover_modules [
     Boot,
     Runner,
+    Juggernaut.Peer.Footprint,
     Juggernaut.Peer.Formatter,
     Juggernaut.Peer.Snapshot,
     Juggernaut.Peer.Health,

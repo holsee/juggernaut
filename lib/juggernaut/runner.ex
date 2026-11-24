@@ -41,12 +41,17 @@ defmodule Juggernaut.Runner do
   @retries 2
 
   @type worker :: {pos_integer(), term()}
-  @type outcome :: %{results: %{String.t() => Result.t()}, stopped: String.t() | nil}
+  @type outcome :: %{
+          results: %{String.t() => Result.t()},
+          stopped: String.t() | nil,
+          footprints: %{String.t() => [Juggernaut.Peer.Footprint.function_ref()]}
+        }
 
   @options NimbleOptions.new!(
              inventory: [type: {:map, :any, :any}, required: true],
              seed: [type: :non_neg_integer, default: 0],
              control?: [type: :boolean, default: false],
+             footprint?: [type: :boolean, default: false],
              max_mutants: [type: {:or, [:non_neg_integer, nil]}, default: nil],
              budget_ms: [type: {:or, [:non_neg_integer, nil]}, default: nil],
              fail_fast: [
@@ -73,6 +78,9 @@ defmodule Juggernaut.Runner do
 
     * `:inventory` (required) - `%{test_id => %{file:, line:}}`, for test references;
     * `:seed` (0), `:control?` (false);
+    * `:footprint?` (false) - measure each job's footprint (`Juggernaut.Peer.Footprint`):
+      the outcome's `footprints` then holds, by mutant id, the functions every run of the
+      job executed with the mutant on, for the jobs whose runs were all measured;
     * `:max_mutants`, `:budget_ms` - limits on dispatch (none by default);
     * `:fail_fast` - `{mutants, known_results, config}`: stop once the gate has failed,
       counting the results of mutants that never get a job (`known_results`);
@@ -95,13 +103,19 @@ defmodule Juggernaut.Runner do
       idle: workers,
       running: %{},
       results: pending(cut, "not run: --max-mutants #{opts[:max_mutants]}"),
+      footprints: %{},
       stopped: nil,
       limited: if(cut != [], do: "--max-mutants #{opts[:max_mutants]}"),
       started: opts[:clock].()
     }
 
     state = loop(state, opts)
-    %{results: state.results, stopped: state.stopped || state.limited}
+
+    %{
+      results: state.results,
+      stopped: state.stopped || state.limited,
+      footprints: state.footprints
+    }
   end
 
   defp limit(jobs, nil), do: {jobs, []}
@@ -189,10 +203,11 @@ defmodule Juggernaut.Runner do
 
   defp await(state, opts) do
     receive do
-      {:job_done, pid, {result, worker_ok?}} ->
+      {:job_done, pid, {result, worker_ok?, footprint}} ->
         {{ref, job, worker}, running} = Map.pop!(state.running, pid)
         Process.demonitor(ref, [:flush])
-        record(%{state | running: running}, job, worker, result, worker_ok?, opts)
+        state = put_footprint(%{state | running: running}, result, footprint)
+        record(state, job, worker, result, worker_ok?, opts)
 
       {:DOWN, _ref, :process, pid, reason} when is_map_key(state.running, pid) ->
         {{_ref, job, worker}, running} = Map.pop!(state.running, pid)
@@ -201,6 +216,11 @@ defmodule Juggernaut.Runner do
     end
   end
 
+  defp put_footprint(state, _result, nil), do: state
+
+  defp put_footprint(state, result, footprint),
+    do: %{state | footprints: Map.put(state.footprints, result.mutant_id, footprint)}
+
   defp record(state, job, worker, result, worker_ok?, opts) do
     opts[:on_result].({result, job})
     idle = if worker_ok?, do: state.idle ++ [worker], else: state.idle
@@ -208,8 +228,9 @@ defmodule Juggernaut.Runner do
   end
 
   @doc false
-  # One job on one worker: `{result, whether the worker can take another job}`.
-  @spec execute(map(), worker(), keyword()) :: {Result.t(), boolean()}
+  # One job on one worker: `{result, whether the worker can take another job, the
+  # functions its runs with the mutant on executed (nil when not all were measured)}`.
+  @spec execute(map(), worker(), keyword()) :: {Result.t(), boolean(), list() | nil}
   def execute(%{boot: boot_opts} = job, worker, opts) do
     started = opts[:clock].()
     outcome = opts[:boot_run].(job.mutant.switch, boot_opts)
@@ -221,7 +242,7 @@ defmodule Juggernaut.Runner do
       end
 
     verdict = Classify.boot(outcome)
-    {build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts), true}
+    {build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts), true, nil}
   end
 
   def execute(job, {_index, pid} = worker, opts) do
@@ -229,9 +250,22 @@ defmodule Juggernaut.Runner do
     if Map.get(job, :fresh?, false), do: recycle!(pid, "a fresh worker to reconfirm", opts)
     {:ok, verdict, runs} = attempt(job, pid, opts, job.strike, @retries)
     {verdict, runs, control} = control(verdict, runs, job, pid, opts)
-    {build(job, worker, verdict, runs, control, opts[:clock].() - started, opts), true}
+    result = build(job, worker, verdict, runs, control, opts[:clock].() - started, opts)
+    {result, true, footprint(runs, opts[:footprint?])}
   catch
-    {:worker, message} -> {harness(job, worker, message), false}
+    {:worker, message} -> {harness(job, worker, message), false, nil}
+  end
+
+  # The union of the measured runs' footprints; nil when one was not measured, or was
+  # incomplete (a timeout, a dead worker, a module loaded again).
+  defp footprint(_runs, false), do: nil
+
+  defp footprint(runs, true) do
+    footprints = Enum.map(runs, fn {_tests, result} -> Map.get(result, :footprint) end)
+
+    if Enum.all?(footprints, &is_list/1),
+      do: footprints |> Enum.concat() |> Enum.uniq(),
+      else: nil
   end
 
   # The mutant's run: the strike first, then the rest; retried on a harness error.
@@ -270,7 +304,8 @@ defmodule Juggernaut.Runner do
       switch: switch,
       seed: opts[:seed],
       timeout_ms: job.timeout_ms,
-      max_failures: 1
+      max_failures: 1,
+      footprint: opts[:footprint?] and switch != 0
     }
 
     case opts[:run_job].(pid, request, job.deadline_ms) do

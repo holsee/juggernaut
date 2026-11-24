@@ -9,7 +9,9 @@ defmodule Juggernaut.Peer.Runner do
       for a list (`docs/dependencies/exunit.md`), so anything else is refused;
     * `switch` - the switch on while the tests run (`0` for none, `-1` to probe);
     * `seed`, `timeout_ms` (per test), `max_failures` (a positive integer or
-      `:infinity`).
+      `:infinity`);
+    * `footprint` - `true` to measure which of the project's functions the tests ran
+      (`Juggernaut.Peer.Footprint`), for the result cache.
 
   `run_job/1`:
 
@@ -27,13 +29,15 @@ defmodule Juggernaut.Peer.Runner do
   The result has `status: :ok` or `:harness_error` (with a `message`; never a verdict),
   the outcome of each test that ran, the counts, what was restored, the drift reasons,
   the job's clock in microseconds, memory and atom counts after the job, and `hits`: a
-  probe job's `{site, label}` pairs (`Juggernaut.Peer.Recorder`), `[]` for any other.
+  probe job's `{site, label}` pairs (`Juggernaut.Peer.Recorder`), `[]` for any other, and
+  `footprint`: the functions run (or `:incomplete`) when measured, else `nil`.
   Steps 4 and 5 run whatever steps 1 to 3 gave.
 
   This module runs inside workers and is never mutated.
   """
 
   alias Juggernaut.Peer.Boot
+  alias Juggernaut.Peer.Footprint
   alias Juggernaut.Peer.Formatter
   alias Juggernaut.Peer.Health
   alias Juggernaut.Peer.Recorder
@@ -47,10 +51,11 @@ defmodule Juggernaut.Peer.Runner do
           optional(:switch) => integer(),
           optional(:seed) => non_neg_integer(),
           optional(:timeout_ms) => pos_integer(),
-          optional(:max_failures) => pos_integer() | :infinity
+          optional(:max_failures) => pos_integer() | :infinity,
+          optional(:footprint) => boolean()
         }
 
-  @defaults %{switch: 0, seed: 0, timeout_ms: 60_000, max_failures: 1}
+  @defaults %{switch: 0, seed: 0, timeout_ms: 60_000, max_failures: 1, footprint: false}
 
   @doc "Runs `job` (see the module doc)."
   @spec run_job(map()) :: map()
@@ -80,10 +85,10 @@ defmodule Juggernaut.Peer.Runner do
 
   defp run_selected(job, state) do
     with {:ok, ids} <- selection(job.only_test_ids, state.tests) do
-      {outcomes, stopped?, hits} = execute(ids, job, state.apps)
+      {outcomes, stopped?, hits, footprint} = execute(ids, job, state.apps)
 
       with %{} = result <- counted(MapSet.size(ids), outcomes, stopped?),
-           do: Map.put(result, :hits, hits)
+           do: Map.merge(result, %{hits: hits, footprint: footprint})
     end
     |> case do
       {:error, message} -> harness(message)
@@ -98,7 +103,8 @@ defmodule Juggernaut.Peer.Runner do
       outcomes: [],
       counts: nil,
       max_failures?: false,
-      hits: []
+      hits: [],
+      footprint: nil
     }
   end
 
@@ -143,9 +149,14 @@ defmodule Juggernaut.Peer.Runner do
     )
 
     modules = ids |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
-    {_summary, hits} = switched(job.switch, apps, fn -> ExUnit.run(modules) end)
+
+    {{_summary, hits}, footprint} =
+      Footprint.measure(job.footprint, apps, fn ->
+        switched(job.switch, apps, fn -> ExUnit.run(modules) end)
+      end)
+
     {outcomes, stopped?} = collect(ref, [], false)
-    {outcomes, stopped?, hits}
+    {outcomes, stopped?, hits, footprint}
   end
 
   @doc """

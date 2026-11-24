@@ -1,0 +1,126 @@
+defmodule Juggernaut.Peer.Footprint do
+  @moduledoc """
+  Which of the project's functions a job executed (`DESIGN.md` §7.3): the footprint a
+  cached kill rests on.
+
+  Recorded with call-count tracing in a trace session of its own
+  (`docs/dependencies/trace-call-count.md`), so it never touches the default session a
+  test may use, and no process needs trace flags. The first measured job of a worker
+  loads every module of the project's applications whose source is under the worker's
+  directory (the sandbox), and turns call counting on for each, once; every measured job
+  then sets the counters to zero, runs, and reads the functions whose count rose.
+
+  A function whose counting is off when read (its module was loaded again during the
+  job) makes the footprint `:incomplete`: the controller then records no cache entry,
+  never one resting on part of what ran.
+
+  This module runs inside workers and is never mutated.
+  """
+
+  @key {__MODULE__, :armed}
+  @name :juggernaut_footprint
+
+  @type function_ref :: {String.t(), module(), atom(), arity()}
+
+  @doc """
+  Runs `fun` and returns `{its result, the footprint}` when `measure?`, else
+  `{its result, nil}`. The footprint is a list of `{source, module, fun, arity}` (sources
+  relative to the current directory) or `:incomplete`. `apps` are the project's
+  applications.
+  """
+  @spec measure(boolean(), [atom()], (-> result)) ::
+          {result, [function_ref()] | :incomplete | nil}
+        when result: term()
+  def measure(false, _apps, fun), do: {fun.(), nil}
+
+  def measure(true, apps, fun) do
+    %{session: session} = armed = arm(modules_of(apps))
+    :trace.function(session, {:_, :_, :_}, :restart, [:call_count])
+    result = fun.()
+    {result, read(armed)}
+  end
+
+  @doc "The loaded modules of `apps` whose source is under the current directory."
+  @spec modules_of([atom()]) :: [module()]
+  def modules_of(apps) do
+    for app <- apps,
+        module <- List.wrap(Application.spec(app, :modules)),
+        Code.ensure_loaded?(module),
+        do: module
+  end
+
+  @doc """
+  Turns call counting on for `modules` (those with a source under the current directory)
+  once per VM, and returns the armed state: the session and every function counted.
+  """
+  @spec arm([module()]) :: %{
+          session: term(),
+          functions: [{module(), atom(), arity(), String.t()}]
+        }
+  def arm(modules) do
+    case :persistent_term.get(@key, nil) do
+      nil -> do_arm(modules)
+      armed -> armed
+    end
+  end
+
+  defp do_arm(modules) do
+    session = :trace.session_create(@name, self(), [])
+    root = File.cwd!()
+
+    functions =
+      for module <- modules,
+          source = source(module, root),
+          source != nil,
+          :trace.function(session, {module, :_, :_}, true, [:call_count]) > 0,
+          {fun, arity} <- module.module_info(:functions),
+          do: {module, fun, arity, source}
+
+    armed = %{session: session, functions: functions}
+    :persistent_term.put(@key, armed)
+    armed
+  end
+
+  defp source(module, root) do
+    with source when is_list(source) <- module.module_info(:compile)[:source],
+         relative = Path.relative_to(List.to_string(source), root),
+         :relative <- Path.type(relative) do
+      relative
+    else
+      _outside -> nil
+    end
+  end
+
+  defp read(%{session: session, functions: functions}) do
+    Enum.reduce_while(functions, [], fn {module, fun, arity, source}, acc ->
+      case :trace.info(session, {module, fun, arity}, :call_count) do
+        {:call_count, count} when is_integer(count) and count > 0 ->
+          {:cont, [{source, module, fun, arity} | acc]}
+
+        {:call_count, count} when is_integer(count) ->
+          {:cont, acc}
+
+        _off ->
+          {:halt, :incomplete}
+      end
+    end)
+    |> case do
+      :incomplete -> :incomplete
+      refs -> Enum.reverse(refs)
+    end
+  end
+
+  @doc "Ends counting and forgets the armed state (for tests)."
+  @spec disarm() :: :ok
+  def disarm do
+    case :persistent_term.get(@key, nil) do
+      nil ->
+        :ok
+
+      %{session: session} ->
+        :trace.session_destroy(session)
+        :persistent_term.erase(@key)
+        :ok
+    end
+  end
+end

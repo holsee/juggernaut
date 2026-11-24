@@ -29,6 +29,7 @@ defmodule Juggernaut.Peer.Snapshot do
 
   @harness [
     Juggernaut.Peer.Boot,
+    Juggernaut.Peer.Footprint,
     Juggernaut.Peer.Formatter,
     Juggernaut.Peer.Health,
     Juggernaut.Peer.Runner,

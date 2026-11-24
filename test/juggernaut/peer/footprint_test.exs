@@ -1,0 +1,83 @@
+defmodule Juggernaut.Peer.FootprintTest do
+  # The armed state and the trace session are VM-wide.
+  use ExUnit.Case, async: false
+
+  alias Juggernaut.FootprintTarget
+  alias Juggernaut.Peer.Footprint
+
+  @source "test/support/footprint_target.ex"
+
+  setup do
+    Footprint.disarm()
+    on_exit(&Footprint.disarm/0)
+  end
+
+  defp target_refs(footprint),
+    do: for({@source, FootprintTarget, fun, arity} <- footprint, do: {fun, arity})
+
+  test "a measured run gives the functions it executed, private ones included" do
+    Footprint.arm([FootprintTarget])
+
+    assert {3, footprint} = Footprint.measure(true, [], fn -> FootprintTarget.total(1) end)
+    assert Enum.sort(target_refs(footprint)) == [double: 1, total: 1]
+  end
+
+  test "each run starts from zero" do
+    Footprint.arm([FootprintTarget])
+    Footprint.measure(true, [], fn -> FootprintTarget.total(1) end)
+
+    assert {:ok, footprint} = Footprint.measure(true, [], fn -> FootprintTarget.unused() end)
+    assert target_refs(footprint) == [unused: 0]
+  end
+
+  test "calls from other processes count too" do
+    Footprint.arm([FootprintTarget])
+
+    {_result, footprint} =
+      Footprint.measure(true, [], fn ->
+        Task.await(Task.async(fn -> FootprintTarget.unused() end))
+      end)
+
+    assert {:unused, 0} in target_refs(footprint)
+  end
+
+  test "an unmeasured run gives no footprint" do
+    assert Footprint.measure(false, [], fn -> :ran end) == {:ran, nil}
+  end
+
+  test "modules_of/1 lists an application's loaded modules" do
+    modules = Footprint.modules_of([:juggernaut])
+    assert Juggernaut.Cache in modules
+    assert FootprintTarget in modules
+  end
+
+  test "arming counts only modules whose source is under the current directory" do
+    armed = Footprint.arm([FootprintTarget, Enum])
+
+    assert Enum.all?(armed.functions, fn {module, _f, _a, _source} ->
+             module == FootprintTarget
+           end)
+
+    assert {FootprintTarget, :total, 1, @source} in armed.functions
+  end
+
+  test "a module loaded again during the run makes the footprint incomplete" do
+    Footprint.arm([FootprintTarget])
+
+    {_result, footprint} =
+      Footprint.measure(true, [], fn ->
+        {:module, _} = :code.load_binary(FootprintTarget, ~c"", object_code())
+        FootprintTarget.total(1)
+      end)
+
+    assert footprint == :incomplete
+  after
+    :code.purge(FootprintTarget)
+    {:module, _} = :code.load_file(FootprintTarget)
+  end
+
+  defp object_code do
+    {FootprintTarget, binary, _file} = :code.get_object_code(FootprintTarget)
+    binary
+  end
+end
