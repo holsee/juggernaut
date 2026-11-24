@@ -24,7 +24,7 @@
     test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
     test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
     test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
-    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  11 ms
     test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
     test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
     test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
@@ -54,7 +54,7 @@
     test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
     test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
     test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
-    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  6 ms
     test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
     test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
     test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
@@ -69,7 +69,7 @@
     test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
     test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
     test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
-    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  6 ms
     test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
     test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
     test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
@@ -226,18 +226,18 @@
   tests ran: none (no test executes this code)
   verify: mix juggernaut.check 11313c0
 [0m
-10 more, see --page 2 (mix juggernaut.survivors --run 20261124T044719Z-9f05 --page 2 --per-page 20)
+10 more, see --page 2 (mix juggernaut.survivors --run 20261124T152118Z-2bf4 --page 2 --per-page 20)
 
-[1mrun 20261124T044719Z-9f05 · gate lane · full · commit eb243cb[0m
+[1mrun 20261124T152118Z-2bf4 · gate lane · full · commit fee2ff2[0m
 Mutants   189: 159 killed, 24 survived, 6 no coverage
-Kills     42 assertion, 72 exception, 13 timeout, 32 boot
+Kills     42 assertion, 71 exception, 14 timeout, 32 boot
 Score     run 84.1% · core - (threshold 100) · changed threshold 80 per file
             lib/genserver_app/application.ex   87.5%
             lib/genserver_app/counter.ex       94.9%
             lib/genserver_app/format.ex        57.1%
             lib/genserver_app/greeter.ex       78.9%
             lib/genserver_app/listener.ex      93.9%
-Timings   wall 2 min 18 s (measured): plan 1 ms · mutate 43 ms · compile 4.2 s · pool_boot 1.7 s · probe 1.2 s · mutants 1 min 03 s · boot_lane 1 min 07 s · report 4 ms
+Timings   wall 2 min 30 s (measured): plan 1 ms · mutate 38 ms · compile 4.3 s · pool_boot 1.8 s · probe 1.1 s · mutants 1 min 09 s · boot_lane 1 min 13 s · report 7 ms
 Verdict   [31m[1mFAIL[0m  exit 1
   - changed: lib/genserver_app/format.ex scored 57.1%, threshold 80
   - changed: lib/genserver_app/greeter.ex scored 78.9%, threshold 80

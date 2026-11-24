@@ -1,11 +1,11 @@
 $ mix juggernaut.history    (exit 0)
 Runs (2 of 2, newest first; * = uncommitted changes)
 RUN                    STARTED           ACTOR  LANE  SCOPE  COMMIT   MUTANTS  SCORE  VERDICT  WALL        REUSED
-20261124T044937Z-6a37  2026-11-24 04:49  -      gate  full   1029832  189      79.3%  fail     2 min 14 s  -
-20261124T044719Z-9f05  2026-11-24 04:47  -      gate  full   eb243cb  189      84.1%  fail     2 min 18 s  -
+20261124T152348Z-543e  2026-11-24 15:23  -      gate  full   0100f57  189      79.3%  fail     2 min 25 s  -
+20261124T152118Z-2bf4  2026-11-24 15:21  -      gate  full   fee2ff2  189      84.1%  fail     2 min 30 s  -
 
 Trends, oldest to newest (2 runs)
   score    █▁  84.1% → 79.3%
   mutants  ▄▄  189 → 189
-  wall     █▁  2 min 18 s → 2 min 14 s
+  wall     █▁  2 min 30 s → 2 min 25 s
   reused   ▄▄  0 → 0

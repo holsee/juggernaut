@@ -11,7 +11,7 @@
   .magenta { color: #da77f2; } .cyan { color: #66d9e8; }
 </style></head><body>
 <figure><figcaption>$ mix juggernaut --full   (during the run: a survivor printed as found, the progress line below)</figcaption><pre>$ mix juggernaut --full --workers 2 --seed 7
-juggernaut: run 20261124T044719Z-9f05 · gate lane · full
+juggernaut: run 20261124T152118Z-2bf4 · gate lane · full
 plan: 189 mutants in 5 files, 0 ignored, 0 reused
 <span class="yellow"><span class="b">NO COVERAGE</span></span>  <span class="b">Format.unused/1:arithmetic:b33d518</span>
   lib/genserver_app/format.ex:14:22 in GenserverApp.Format.unused/1 (arithmetic:/)
@@ -61,16 +61,6 @@ plan: 189 mutants in 5 files, 0 ignored, 0 reused
   tests ran: none (no test executes this code)
   verify: mix juggernaut.check d0b25d5
 
-<span class="red"><span class="b">SURVIVED</span></span>  <span class="b">Format.footer/1:arithmetic:0581d36</span>
-  lib/genserver_app/format.ex:12:53 in GenserverApp.Format.footer/1 (arithmetic:-)
-    <span class="cyan">@@ -12 +12 @@</span>
-    <span class="red">-  def footer(count), do: "-- " &lt;&gt; Integer.to_string(count + 1) &lt;&gt; " --"</span>
-    <span class="green">+  def footer(count), do: "-- " &lt;&gt; Integer.to_string(count - 1) &lt;&gt; " --"</span>
-  tests ran: 2, all passed
-    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
-    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
-  verify: mix juggernaut.check 0581d36
-
 <span class="red"><span class="b">SURVIVED</span></span>  <span class="b">Format.footer/1:integer:1a5a6f8</span>
   lib/genserver_app/format.ex:12:61 in GenserverApp.Format.footer/1 (integer:zero)
     <span class="cyan">@@ -12 +12 @@</span>
@@ -81,5 +71,15 @@ plan: 189 mutants in 5 files, 0 ignored, 0 reused
     test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
   verify: mix juggernaut.check 1a5a6f8
 
-<span class="f">mutants · 88/189 mutants · 80 killed · 2 survived · 6 no coverage · 1 min 04 s</span></pre></figure>
+<span class="red"><span class="b">SURVIVED</span></span>  <span class="b">Format.footer/1:arithmetic:0581d36</span>
+  lib/genserver_app/format.ex:12:53 in GenserverApp.Format.footer/1 (arithmetic:-)
+    <span class="cyan">@@ -12 +12 @@</span>
+    <span class="red">-  def footer(count), do: "-- " &lt;&gt; Integer.to_string(count + 1) &lt;&gt; " --"</span>
+    <span class="green">+  def footer(count), do: "-- " &lt;&gt; Integer.to_string(count - 1) &lt;&gt; " --"</span>
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 0581d36
+
+<span class="f">mutants · 89/189 mutants · 81 killed · 2 survived · 6 no coverage · 1 min 09 s</span></pre></figure>
 </body></html>

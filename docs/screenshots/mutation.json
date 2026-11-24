@@ -34,7 +34,7 @@
             "test/genserver_app/greeter_test.exs:4"
           ],
           "testsCompleted": 3,
-          "duration": 1091,
+          "duration": 1479,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1|list:empty|r4f53cda18c2b",
             "kill_kind": "exception",
@@ -59,9 +59,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) The module Juggernaut.Sentinel was given as a child to a supervisor but it does not exist\n            (elixir 1.20.5) lib/supervisor.ex:827: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) The module Juggernaut.Sentinel was given as a child to a supervisor but it does not exist\n            (elixir 1.20.5) lib/supervisor.ex:827: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1267,
+          "duration": 1310,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1.0.0|alias:-|r0617fe4dc449",
             "kill_kind": "boot",
@@ -86,9 +86,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) The module Juggernaut.Sentinel was given as a child to a supervisor but it does not exist\n            (elixir 1.20.5) lib/supervisor.ex:827: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) The module Juggernaut.Sentinel was given as a child to a supervisor but it does not exist\n            (elixir 1.20.5) lib/supervisor.ex:827: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1064,
+          "duration": 1346,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1.0.1|alias:-|r0617fe4dc449",
             "kill_kind": "boot",
@@ -113,9 +113,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) supervisors expect each child to be one of the following:\n\n  * a module\n  * a {module, arg} tuple\n  * a child specification as a map with at least the :id and :start fields\n  * or a tuple with 6 elements generated by Supervisor.Spec (deprecated)\n\nGot: {}\n\n            (elixir 1.20.5) lib/supervisor.ex:844: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) supervisors expect each child to be one of the following:\n\n  * a module\n  * a {module, arg} tuple\n  * a child specification as a map with at least the :id and :start fields\n  * or a tuple with 6 elements generated by Supervisor.Spec (deprecated)\n\nGot: {}\n\n            (elixir 1.20.5) lib/supervisor.ex:844: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1062,
+          "duration": 1502,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1.0.2|tuple:-|r44136fa355b3",
             "kill_kind": "boot",
@@ -140,9 +140,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) The module Juggernaut.Sentinel was given as a child to a supervisor but it does not exist\n            (elixir 1.20.5) lib/supervisor.ex:827: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) The module Juggernaut.Sentinel was given as a child to a supervisor but it does not exist\n            (elixir 1.20.5) lib/supervisor.ex:827: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1072,
+          "duration": 1433,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1.0.2.0.0|alias:-|r0617fe4dc449",
             "kill_kind": "boot",
@@ -167,9 +167,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Bus\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) expected :keys to be given and be one of :unique, :duplicate, {:duplicate, :key}, or {:duplicate, :pid}, got: nil\n            (elixir 1.20.5) lib/registry.ex:396: Registry.start_link/1\n            (stdlib 8.1.1) supervisor.erl:1036: :supervisor.do_start_child_i/3\n            (stdlib 8.1.1) supervisor.erl:1021: :supervisor.do_start_child/3\n            (stdlib 8.1.1) supervisor.erl:1005: anonymous fn/3 in :supervisor.start_children/2\n            (stdlib 8.1.1) supervisor.erl:1955: :supervisor.children_map/4\n            (stdlib 8.1.1) supervisor.erl:971: :supervisor.init_children/2\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Bus\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) expected :keys to be given and be one of :unique, :duplicate, {:duplicate, :key}, or {:duplicate, :pid}, got: nil\n            (elixir 1.20.5) lib/registry.ex:396: Registry.start_link/1\n            (stdlib 8.1.1) supervisor.erl:1036: :supervisor.do_start_child_i/3\n            (stdlib 8.1.1) supervisor.erl:1021: :supervisor.do_start_child/3\n            (stdlib 8.1.1) supervisor.erl:1005: anonymous fn/3 in :supervisor.start_children/2\n            (stdlib 8.1.1) supervisor.erl:1955: :supervisor.children_map/4\n            (stdlib 8.1.1) supervisor.erl:971: :supervisor.init_children/2\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1045,
+          "duration": 1334,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1.0.2.0.1.0.0|atom:-|rde6250bc49e0",
             "kill_kind": "boot",
@@ -194,9 +194,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Bus\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) expected :keys to be given and be one of :unique, :duplicate, {:duplicate, :key}, or {:duplicate, :pid}, got: :juggernaut\n            (elixir 1.20.5) lib/registry.ex:396: Registry.start_link/1\n            (stdlib 8.1.1) supervisor.erl:1036: :supervisor.do_start_child_i/3\n            (stdlib 8.1.1) supervisor.erl:1021: :supervisor.do_start_child/3\n            (stdlib 8.1.1) supervisor.erl:1005: anonymous fn/3 in :supervisor.start_children/2\n            (stdlib 8.1.1) supervisor.erl:1955: :supervisor.children_map/4\n            (stdlib 8.1.1) supervisor.erl:971: :supervisor.init_children/2\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Bus\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) expected :keys to be given and be one of :unique, :duplicate, {:duplicate, :key}, or {:duplicate, :pid}, got: :juggernaut\n            (elixir 1.20.5) lib/registry.ex:396: Registry.start_link/1\n            (stdlib 8.1.1) supervisor.erl:1036: :supervisor.do_start_child_i/3\n            (stdlib 8.1.1) supervisor.erl:1021: :supervisor.do_start_child/3\n            (stdlib 8.1.1) supervisor.erl:1005: anonymous fn/3 in :supervisor.start_children/2\n            (stdlib 8.1.1) supervisor.erl:1955: :supervisor.children_map/4\n            (stdlib 8.1.1) supervisor.erl:971: :supervisor.init_children/2\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1055,
+          "duration": 1332,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1.0.2.0.1.0.1|atom:-|rc8095e870903",
             "kill_kind": "boot",
@@ -221,9 +221,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: Registry\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) expected :name option to be present\n            (elixir 1.20.5) lib/registry.ex:409: Registry.start_link/1\n            (stdlib 8.1.1) supervisor.erl:1036: :supervisor.do_start_child_i/3\n            (stdlib 8.1.1) supervisor.erl:1021: :supervisor.do_start_child/3\n            (stdlib 8.1.1) supervisor.erl:1005: anonymous fn/3 in :supervisor.start_children/2\n            (stdlib 8.1.1) supervisor.erl:1955: :supervisor.children_map/4\n            (stdlib 8.1.1) supervisor.erl:971: :supervisor.init_children/2\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: Registry\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) expected :name option to be present\n            (elixir 1.20.5) lib/registry.ex:409: Registry.start_link/1\n            (stdlib 8.1.1) supervisor.erl:1036: :supervisor.do_start_child_i/3\n            (stdlib 8.1.1) supervisor.erl:1021: :supervisor.do_start_child/3\n            (stdlib 8.1.1) supervisor.erl:1005: anonymous fn/3 in :supervisor.start_children/2\n            (stdlib 8.1.1) supervisor.erl:1955: :supervisor.children_map/4\n            (stdlib 8.1.1) supervisor.erl:971: :supervisor.init_children/2\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1067,
+          "duration": 1261,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1.0.2.0.1.1.0|atom:-|rde6250bc49e0",
             "kill_kind": "boot",
@@ -248,9 +248,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) unknown registry: GenserverApp.Bus\n            (elixir 1.20.5) lib/registry.ex:1590: Registry.info!/1\n            (elixir 1.20.5) lib/registry.ex:1194: Registry.register/3\n            (genserver_app 0.1.0) lib/genserver_app/listener.ex:24: GenserverApp.Listener.init/1\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n            (stdlib 8.1.1) proc_lib.erl:333: :proc_lib.init_p_do_apply/3\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) unknown registry: GenserverApp.Bus\n            (elixir 1.20.5) lib/registry.ex:1590: Registry.info!/1\n            (elixir 1.20.5) lib/registry.ex:1194: Registry.register/3\n            (genserver_app 0.1.0) lib/genserver_app/listener.ex:24: GenserverApp.Listener.init/1\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n            (stdlib 8.1.1) proc_lib.erl:333: :proc_lib.init_p_do_apply/3\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1072,
+          "duration": 1295,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1.0.2.0.1.1.1|alias:-|r0617fe4dc449",
             "kill_kind": "boot",
@@ -275,9 +275,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) The module Juggernaut.Sentinel was given as a child to a supervisor but it does not exist\n            (elixir 1.20.5) lib/supervisor.ex:827: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) The module Juggernaut.Sentinel was given as a child to a supervisor but it does not exist\n            (elixir 1.20.5) lib/supervisor.ex:827: Supervisor.init_child/1\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/enum.ex:1725: Enum.\"-map/2-lists^map/1-1-\"/2\n            (elixir 1.20.5) lib/supervisor.ex:813: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1006,
+          "duration": 1248,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.0.1.0.3|alias:-|r0617fe4dc449",
             "kill_kind": "boot",
@@ -302,9 +302,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned a bad value: nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned a bad value: nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1275,
+          "duration": 1203,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "boot",
@@ -329,9 +329,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned a bad value: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned a bad value: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1347,
+          "duration": 1204,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "boot",
@@ -356,9 +356,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) expected :strategy option to be given\n            (elixir 1.20.5) lib/supervisor.ex:789: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: exited in: GenserverApp.Application.start(:normal, [])\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) expected :strategy option to be given\n            (elixir 1.20.5) lib/supervisor.ex:789: Supervisor.init/2\n            (elixir 1.20.5) lib/supervisor.ex:737: Supervisor.start_link/2\n            (kernel 11.0.4) application_master.erl:299: :application_master.start_it_old/4\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1044,
+          "duration": 1194,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1.2.0.0|atom:-|rde6250bc49e0",
             "kill_kind": "boot",
@@ -383,9 +383,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: bad supervisor configuration, invalid strategy: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: bad supervisor configuration, invalid strategy: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1037,
+          "duration": 1036,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1.2.0.1|atom:-|rc8095e870903",
             "kill_kind": "boot",
@@ -420,7 +420,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1088,
+          "duration": 1159,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1.2.1.0|atom:-|rde6250bc49e0",
             "kill_kind": null,
@@ -455,7 +455,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1142,
+          "duration": 1340,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1.2.1.1|alias:-|r0617fe4dc449",
             "kill_kind": null,
@@ -486,9 +486,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1079,
+          "duration": 1100,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|start_link/1|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "boot",
@@ -513,9 +513,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1049,
+          "duration": 1098,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|start_link/1|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "boot",
@@ -550,7 +550,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1174,
+          "duration": 1197,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|start_link/1|c0|p1.0.1.2|integer:succ|r6b86b273ff34",
             "kill_kind": null,
@@ -585,7 +585,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1377,
+          "duration": 1127,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|start_link/1|c0|p1.0.1.2|integer:pred|r1bad6b8cf971",
             "kill_kind": null,
@@ -620,7 +620,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 1085,
+          "duration": 1201,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|start_link/1|c0|p1.0.1.3.0.0|atom:-|rde6250bc49e0",
             "kill_kind": "exception",
@@ -658,7 +658,7 @@
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -684,7 +684,7 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 7,
+          "duration": 11,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|bump/1|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "assertion",
@@ -716,13 +716,13 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1492,
+          "duration": 1891,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|bump/1|c0|p1.0.1.2|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -748,13 +748,13 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1196,
+          "duration": 1849,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|bump/1|c0|p1.0.1.2.0.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -780,13 +780,13 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 13,
+          "duration": 4165,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|total/0|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -812,13 +812,13 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 3834,
+          "duration": 4829,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|total/0|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -844,13 +844,13 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 1945,
+          "duration": 1196,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|total/0|c0|p1.0.1.2|atom:-|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -876,7 +876,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 3873,
+          "duration": 4805,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|ticks/0|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
@@ -908,7 +908,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 4699,
+          "duration": 4796,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|ticks/0|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
@@ -940,7 +940,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1125,
+          "duration": 2042,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|ticks/0|c0|p1.0.1.2|atom:-|rc8095e870903",
             "kill_kind": "exception",
@@ -972,13 +972,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 17,
+          "duration": 18,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|tick_in/1|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -1004,7 +1004,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 13,
+          "duration": 18,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|tick_in/1|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
@@ -1036,13 +1036,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1870,
+          "duration": 2043,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|tick_in/1|c0|p1.0.1.2|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -1068,13 +1068,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1908,
+          "duration": 2010,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|tick_in/1|c0|p1.0.1.2.0.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -1100,7 +1100,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 1016,
+          "duration": 1020,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|bump_later/2|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "timeout",
@@ -1132,7 +1132,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 1017,
+          "duration": 1019,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|bump_later/2|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "timeout",
@@ -1164,13 +1164,13 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 2160,
+          "duration": 2115,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|bump_later/2|c0|p1.0.1.2|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -1188,7 +1188,7 @@
               "column": 74
             }
           },
-          "status": "Killed",
+          "status": "Timeout",
           "killedBy": [
             "test/genserver_app/counter_test.exs:11"
           ],
@@ -1196,10 +1196,10 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 1847,
+          "duration": 2960,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|bump_later/2|c0|p1.0.1.2.0.0|atom:-|rc8095e870903",
-            "kill_kind": "exception",
+            "kill_kind": "timeout",
             "selection": "tests",
             "reused_from": null,
             "worker": 2
@@ -1228,13 +1228,13 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 2160,
+          "duration": 2120,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|bump_later/2|c0|p1.0.1.2.0.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -1260,7 +1260,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 1844,
+          "duration": 1690,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|bump_later/2|c0|p1.0.1.2.0.1.0.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
@@ -1285,9 +1285,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) %{total: 0, ticks: 0}\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) %{total: 0, ticks: 0}\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1175,
+          "duration": 1204,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|init/1|c0|p1.0.1|convention:-|r62fd1dcdcefb",
             "kill_kind": "boot",
@@ -1312,9 +1312,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) bad return value: {}\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) bad return value: {}\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1048,
+          "duration": 1115,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|init/1|c0|p1.0.1|tuple:-|r44136fa355b3",
             "kill_kind": "boot",
@@ -1339,9 +1339,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) bad return value: nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) bad return value: nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1005,
+          "duration": 1103,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|init/1|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "boot",
@@ -1366,9 +1366,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) bad return value: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Counter\n    ** (EXIT) bad return value: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1100,
+          "duration": 1084,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|init/1|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "boot",
@@ -1403,7 +1403,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 2251,
+          "duration": 2534,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|init/1|c0|p1.0.1.0.1|map:-|rec037b4b2c5d",
             "kill_kind": "exception",
@@ -1439,7 +1439,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 2392,
+          "duration": 2496,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|init/1|c0|p1.0.1.0.1.0.0|atom:-|rde6250bc49e0",
             "kill_kind": "exception",
@@ -1474,7 +1474,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 2475,
+          "duration": 2370,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|init/1|c0|p1.0.1.0.1.1.0|atom:-|rde6250bc49e0",
             "kill_kind": "exception",
@@ -1509,7 +1509,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1073,
+          "duration": 1133,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|init/1|c0|p1.0.1.0.1.1.1|integer:succ|r6b86b273ff34",
             "kill_kind": null,
@@ -1544,7 +1544,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1041,
+          "duration": 1197,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|init/1|c0|p1.0.1.0.1.1.1|integer:pred|r1bad6b8cf971",
             "kill_kind": null,
@@ -1576,7 +1576,7 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1825,
+          "duration": 1933,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c0|p|clause_drop:-|re3b0c44298fc",
             "kill_kind": "exception",
@@ -1608,7 +1608,7 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 16,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c0|p1.0.1.0.1|arithmetic:-|rcf4c36ab6e43",
             "kill_kind": "assertion",
@@ -1640,13 +1640,13 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 2071,
+          "duration": 1710,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c0|p1.0.1.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -1672,13 +1672,13 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1929,
+          "duration": 1281,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c0|p1.0.1.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -1704,13 +1704,13 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1654,
+          "duration": 1981,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c0|p1.0.1.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -1736,13 +1736,13 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1009,
+          "duration": 1013,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c0|p1.0.1.1|genserver:-|r30180c8c9ebd",
             "kill_kind": "timeout",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -1768,7 +1768,7 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1824,
+          "duration": 1880,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c0|p1.0.1.1.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
@@ -1800,7 +1800,7 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1828,
+          "duration": 1935,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c0|p1.0.1.1.2.0.1.0.0|atom:-|rde6250bc49e0",
             "kill_kind": "exception",
@@ -1832,7 +1832,7 @@
             "test/genserver_app/counter_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1835,
+          "duration": 1889,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c1|p|clause_drop:-|re3b0c44298fc",
             "kill_kind": "exception",
@@ -1864,7 +1864,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 1837,
+          "duration": 1989,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c1|p1.0.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
@@ -1896,13 +1896,13 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 2247,
+          "duration": 1428,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c1|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -1928,7 +1928,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 1868,
+          "duration": 1981,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c1|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
@@ -1960,13 +1960,13 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 1014,
+          "duration": 1015,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c1|p1.0.1|genserver:-|r3afe4a5ed8c1",
             "kill_kind": "timeout",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -1992,7 +1992,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 1,
-          "duration": 1850,
+          "duration": 1899,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c1|p1.0.1.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
@@ -2025,7 +2025,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 2,
-          "duration": 1845,
+          "duration": 1909,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c2|p|clause_drop:-|re3b0c44298fc",
             "kill_kind": "exception",
@@ -2057,13 +2057,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1859,
+          "duration": 1990,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c2|p1.0.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -2089,13 +2089,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1629,
+          "duration": 2257,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c2|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -2121,13 +2121,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1835,
+          "duration": 1170,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c2|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -2153,13 +2153,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1023,
+          "duration": 1024,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c2|p1.0.1|genserver:-|r3afe4a5ed8c1",
             "kill_kind": "timeout",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -2185,7 +2185,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1852,
+          "duration": 1899,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c2|p1.0.1.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
@@ -2218,7 +2218,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 2,
-          "duration": 1170,
+          "duration": 1231,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c3|p|clause_drop:-|re3b0c44298fc",
             "kill_kind": "exception",
@@ -2250,7 +2250,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1919,
+          "duration": 1955,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c3|p1.0.1.0.2|atom:-|rc8095e870903",
             "kill_kind": "exception",
@@ -2282,13 +2282,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1834,
+          "duration": 2006,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c3|p1.0.1.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -2314,13 +2314,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 2242,
+          "duration": 1988,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c3|p1.0.1.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -2346,13 +2346,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1219,
+          "duration": 1349,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c3|p1.0.1.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -2384,7 +2384,7 @@
             "kill_kind": "timeout",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -2410,7 +2410,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 1,
-          "duration": 1922,
+          "duration": 1958,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_call/3|c3|p1.0.1.1.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
@@ -2446,7 +2446,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 1569,
+          "duration": 1735,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_cast/2|c0|p1.0.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
@@ -2482,7 +2482,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 1858,
+          "duration": 1968,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_cast/2|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
@@ -2518,7 +2518,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 1316,
+          "duration": 1266,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_cast/2|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
@@ -2554,7 +2554,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 1650,
+          "duration": 1413,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_cast/2|c0|p1.0.1|genserver:-|r6263ab2754ce",
             "kill_kind": "exception",
@@ -2590,7 +2590,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 2062,
+          "duration": 1885,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_cast/2|c0|p1.0.1.0.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
@@ -2626,7 +2626,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 1295,
+          "duration": 1318,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_cast/2|c0|p1.0.1.0.1.0.1.0.0|atom:-|rde6250bc49e0",
             "kill_kind": "exception",
@@ -2662,7 +2662,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 1020,
+          "duration": 1027,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_cast/2|c0|p1.0.1.0.1.0.1.0.1|arithmetic:+|r58dd0fe51e95",
             "kill_kind": "timeout",
@@ -2698,7 +2698,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 1026,
+          "duration": 1031,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_cast/2|c0|p1.0.1.0.1.0.1.0.1|operand_swap:-|rb7a44d1c33fe",
             "kill_kind": "timeout",
@@ -2734,7 +2734,7 @@
             "test/genserver_app/counter_test.exs:11"
           ],
           "testsCompleted": 5,
-          "duration": 1025,
+          "duration": 1032,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_cast/2|c0|p1.0.1.0.1.0.1.0.1.1|arithmetic:-|r1b16b1df538b",
             "kill_kind": "timeout",
@@ -2769,13 +2769,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 2064,
+          "duration": 1573,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_info/2|c0|p1.0.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "suite",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -2804,7 +2804,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 1855,
+          "duration": 1979,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_info/2|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
@@ -2839,7 +2839,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 1858,
+          "duration": 1212,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_info/2|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
@@ -2874,7 +2874,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 1720,
+          "duration": 1777,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_info/2|c0|p1.0.1|genserver:-|r4f950693b821",
             "kill_kind": "exception",
@@ -2909,7 +2909,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 1143,
+          "duration": 1253,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_info/2|c0|p1.0.1.0.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
@@ -2944,7 +2944,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 1845,
+          "duration": 1193,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_info/2|c0|p1.0.1.0.1.0.1.0.0|atom:-|rde6250bc49e0",
             "kill_kind": "exception",
@@ -2979,7 +2979,7 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 1021,
+          "duration": 1025,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_info/2|c0|p1.0.1.0.1.0.1.0.1|arithmetic:-|r4df987dd600c",
             "kill_kind": "timeout",
@@ -3020,7 +3020,7 @@
             "kill_kind": "timeout",
             "selection": "suite",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -3049,13 +3049,13 @@
             "test/genserver_app/counter_test.exs:17"
           ],
           "testsCompleted": 4,
-          "duration": 1028,
+          "duration": 1024,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Counter|handle_info/2|c0|p1.0.1.0.1.0.1.0.1.1|integer:zero|r5feceb66ffc8",
             "kill_kind": "timeout",
             "selection": "suite",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         }
       ]
@@ -3094,7 +3094,7 @@
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3126,7 +3126,7 @@
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3153,7 +3153,7 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 6,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|label/1|c0|p0.1|relational:<|r3dc2b7e9acbc",
             "kill_kind": "assertion",
@@ -3185,7 +3185,7 @@
             "test/genserver_app/format_test.exs:20"
           ],
           "testsCompleted": 1,
-          "duration": 7,
+          "duration": 11,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|label/1|c0|p0.1|conditional:true|rb5bea41b6c62",
             "kill_kind": "assertion",
@@ -3218,13 +3218,13 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 7,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|label/1|c0|p0.1|conditional:false|rfcbcf165908d",
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3248,7 +3248,7 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 4,
+          "duration": 5,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|label/1|c0|p0.1.1|integer:succ|r6b86b273ff34",
             "kill_kind": null,
@@ -3280,13 +3280,13 @@
             "test/genserver_app/format_test.exs:20"
           ],
           "testsCompleted": 1,
-          "duration": 6,
+          "duration": 7,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|label/1|c0|p0.1.1|integer:pred|r1bad6b8cf971",
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3312,13 +3312,13 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 1,
-          "duration": 7,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|label/1|c0|p1.0.1|operand_swap:-|rd90a8141afe6",
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3350,7 +3350,7 @@
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3414,7 +3414,7 @@
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3446,7 +3446,7 @@
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3472,7 +3472,7 @@
             "test/genserver_app/format_test.exs:20"
           ],
           "testsCompleted": 1,
-          "duration": 8,
+          "duration": 11,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|label/1|c1|p|clause_drop:-|re3b0c44298fc",
             "kill_kind": "exception",
@@ -3504,7 +3504,7 @@
             "test/genserver_app/format_test.exs:20"
           ],
           "testsCompleted": 1,
-          "duration": 6,
+          "duration": 7,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|label/1|c1|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "assertion",
@@ -3536,7 +3536,7 @@
             "test/genserver_app/format_test.exs:20"
           ],
           "testsCompleted": 1,
-          "duration": 7,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|label/1|c1|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "assertion",
@@ -3569,13 +3569,13 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 7,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|banner/1|c0|p1.0.1|operand_swap:-|reba7e166f6d8",
             "kill_kind": "assertion",
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3602,7 +3602,7 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 5,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|banner/1|c0|p1.0.1.0|string:empty|r12ae32cb1ec0",
             "kill_kind": "assertion",
@@ -3635,7 +3635,7 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 6,
+          "duration": 9,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|banner/1|c0|p1.0.1.0|string:sentinel|r07a5aee1d805",
             "kill_kind": "assertion",
@@ -3668,7 +3668,7 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 7,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|banner/1|c0|p1.0.1|return_value:empty|r12ae32cb1ec0",
             "kill_kind": "assertion",
@@ -3701,7 +3701,7 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 7,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|banner/1|c0|p1.0.1|return_value:sentinel|r07a5aee1d805",
             "kill_kind": "assertion",
@@ -3734,13 +3734,13 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 7,
+          "duration": 17,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|banner/1|c0|p1.0.1.1|operand_swap:-|r3d92b4d1eb1a",
             "kill_kind": "assertion",
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3773,7 +3773,7 @@
             "kill_kind": "assertion",
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3800,7 +3800,7 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 17,
+          "duration": 18,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|banner/1|c0|p1.0.1.1.0|call_removal:-|raaf232064610",
             "kill_kind": "assertion",
@@ -3833,13 +3833,13 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 6,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|banner/1|c0|p1.0.1.1.1|string:empty|r12ae32cb1ec0",
             "kill_kind": "assertion",
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3866,13 +3866,13 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 6,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|banner/1|c0|p1.0.1.1.1|string:sentinel|r07a5aee1d805",
             "kill_kind": "assertion",
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -3986,13 +3986,13 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 4,
+          "duration": 5,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|footer/1|c0|p1.0.1|return_value:empty|r12ae32cb1ec0",
             "kill_kind": null,
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -4052,7 +4052,7 @@
             "kill_kind": null,
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -4076,13 +4076,13 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 1238,
+          "duration": 1850,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|footer/1|c0|p1.0.1.1.0.1|arithmetic:-|r0c59d5a3bee4",
             "kill_kind": null,
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -4106,7 +4106,7 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 3,
+          "duration": 4,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|footer/1|c0|p1.0.1.1.0.1.1|integer:succ|rd4735e3a265e",
             "kill_kind": null,
@@ -4136,7 +4136,7 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 3,
+          "duration": 1849,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|footer/1|c0|p1.0.1.1.0.1.1|integer:zero|r5feceb66ffc8",
             "kill_kind": null,
@@ -4172,7 +4172,7 @@
             "kill_kind": null,
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -4196,13 +4196,13 @@
             "test/genserver_app/format_test.exs:15"
           ],
           "testsCompleted": 2,
-          "duration": 4,
+          "duration": 5,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Format|footer/1|c0|p1.0.1.1.1|string:sentinel|r07a5aee1d805",
             "kill_kind": null,
             "selection": "file",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -4377,9 +4377,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1025,
+          "duration": 1242,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|start_link/1|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "boot",
@@ -4404,9 +4404,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1024,
+          "duration": 1248,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|start_link/1|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "boot",
@@ -4441,7 +4441,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1050,
+          "duration": 1165,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|start_link/1|c0|p1.0.1.3.0.0|atom:-|rde6250bc49e0",
             "kill_kind": null,
@@ -4511,7 +4511,7 @@
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -4540,7 +4540,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1061,
+          "duration": 1377,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|init/1|c0|p1.0.1.0.2.0.1|atom:-|rc8095e870903",
             "kill_kind": null,
@@ -4575,7 +4575,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1673,
+          "duration": 1194,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|init/1|c0|p1.0.1.0.2.0.2|atom:-|rc8095e870903",
             "kill_kind": null,
@@ -4609,7 +4609,7 @@
             "test/genserver_app/greeter_test.exs:4"
           ],
           "testsCompleted": 3,
-          "duration": 1193,
+          "duration": 1213,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|init/1|c0|p1.0.1.0.2.0.3|string:empty|r12ae32cb1ec0",
             "kill_kind": "assertion",
@@ -4643,7 +4643,7 @@
             "test/genserver_app/greeter_test.exs:4"
           ],
           "testsCompleted": 3,
-          "duration": 1039,
+          "duration": 1126,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|init/1|c0|p1.0.1.0.2.0.3|string:sentinel|r07a5aee1d805",
             "kill_kind": "assertion",
@@ -4668,9 +4668,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1059,
+          "duration": 1168,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|init/1|c0|p1.0.1.1|convention:-|ra48a6107088a",
             "kill_kind": "boot",
@@ -4695,9 +4695,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) bad return value: {}\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) bad return value: {}\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 982,
+          "duration": 1312,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|init/1|c0|p1.0.1.1|tuple:-|r44136fa355b3",
             "kill_kind": "boot",
@@ -4722,9 +4722,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) bad return value: nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) bad return value: nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1033,
+          "duration": 1040,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|init/1|c0|p1.0.1.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "boot",
@@ -4749,9 +4749,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) bad return value: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Greeter\n    ** (EXIT) bad return value: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1125,
+          "duration": 1045,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|init/1|c0|p1.0.1.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "boot",
@@ -4786,7 +4786,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1192,
+          "duration": 1071,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|build/1|c0|p0|guard_drop:-|r2d87b7050b18",
             "kill_kind": null,
@@ -4820,7 +4820,7 @@
             "test/genserver_app/greeter_test.exs:4"
           ],
           "testsCompleted": 3,
-          "duration": 1386,
+          "duration": 1132,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|build/1|c0|p1.0.1|operand_swap:-|r6a60c9d45c3e",
             "kill_kind": "assertion",
@@ -4854,7 +4854,7 @@
             "test/genserver_app/greeter_test.exs:4"
           ],
           "testsCompleted": 3,
-          "duration": 1066,
+          "duration": 1130,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|build/1|c0|p1.0.1.0|string:empty|r12ae32cb1ec0",
             "kill_kind": "assertion",
@@ -4888,7 +4888,7 @@
             "test/genserver_app/greeter_test.exs:4"
           ],
           "testsCompleted": 3,
-          "duration": 1373,
+          "duration": 1236,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|build/1|c0|p1.0.1.0|string:sentinel|r07a5aee1d805",
             "kill_kind": "assertion",
@@ -4922,7 +4922,7 @@
             "test/genserver_app/greeter_test.exs:4"
           ],
           "testsCompleted": 3,
-          "duration": 1048,
+          "duration": 1070,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|build/1|c0|p1.0.1|return_value:empty|r12ae32cb1ec0",
             "kill_kind": "assertion",
@@ -4956,7 +4956,7 @@
             "test/genserver_app/greeter_test.exs:4"
           ],
           "testsCompleted": 3,
-          "duration": 1048,
+          "duration": 1141,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Greeter|build/1|c0|p1.0.1|return_value:sentinel|r07a5aee1d805",
             "kill_kind": "assertion",
@@ -4987,9 +4987,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1033,
+          "duration": 1193,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|start_link/1|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "boot",
@@ -5014,9 +5014,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1046,
+          "duration": 1119,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|start_link/1|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "boot",
@@ -5051,7 +5051,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1123,
+          "duration": 1114,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|start_link/1|c0|p1.0.1.2|integer:succ|r6b86b273ff34",
             "kill_kind": null,
@@ -5086,7 +5086,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1031,
+          "duration": 1090,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|start_link/1|c0|p1.0.1.2|integer:pred|r1bad6b8cf971",
             "kill_kind": null,
@@ -5124,7 +5124,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1177,
+          "duration": 1131,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|start_link/1|c0|p1.0.1.3.0.0|atom:-|rde6250bc49e0",
             "kill_kind": "exception",
@@ -5156,13 +5156,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 7,
+          "duration": 6,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|broadcast/1|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5188,13 +5188,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 8,
+          "duration": 7,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|broadcast/1|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5252,13 +5252,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 14,
+          "duration": 7,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|broadcast/1|c0|p1.0.1.3.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5290,7 +5290,7 @@
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5316,13 +5316,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 7,
+          "duration": 8,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|broadcast/1|c0|p1.0.1.3.0.1.2.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5348,13 +5348,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 8,
+          "duration": 7,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|broadcast/1|c0|p1.0.1.3.0.1.2.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "assertion",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5380,13 +5380,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1345,
+          "duration": 1936,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|broadcast/1|c0|p1.0.1.3.0.1.2.0.1.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5412,13 +5412,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1976,
+          "duration": 1978,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|broadcast/1|c0|p1.0.1.3.0.1.2.0.1.1.0.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -5444,7 +5444,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 13,
+          "duration": 16,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|total/0|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
@@ -5476,7 +5476,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 13,
+          "duration": 15,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|total/0|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
@@ -5508,13 +5508,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1876,
+          "duration": 2362,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|total/0|c0|p1.0.1.2|atom:-|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -5533,9 +5533,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) unknown registry: Juggernaut.Sentinel\n            (elixir 1.20.5) lib/registry.ex:1590: Registry.info!/1\n            (elixir 1.20.5) lib/registry.ex:1194: Registry.register/3\n            (genserver_app 0.1.0) lib/genserver_app/listener.ex:24: GenserverApp.Listener.init/1\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n            (stdlib 8.1.1) proc_lib.erl:333: :proc_lib.init_p_do_apply/3\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) an exception was raised:\n        ** (ArgumentError) unknown registry: Juggernaut.Sentinel\n            (elixir 1.20.5) lib/registry.ex:1590: Registry.info!/1\n            (elixir 1.20.5) lib/registry.ex:1194: Registry.register/3\n            (genserver_app 0.1.0) lib/genserver_app/listener.ex:24: GenserverApp.Listener.init/1\n            (stdlib 8.1.1) gen_server.erl:2276: :gen_server.init_it/2\n            (stdlib 8.1.1) gen_server.erl:2236: :gen_server.init_it/6\n            (stdlib 8.1.1) proc_lib.erl:333: :proc_lib.init_p_do_apply/3\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1163,
+          "duration": 1087,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|init/1|c0|p1.0.1.0.1|alias:-|r0617fe4dc449",
             "kill_kind": "boot",
@@ -5560,9 +5560,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) 0\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) 0\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1064,
+          "duration": 1133,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|init/1|c0|p1.0.1.1|convention:-|r038f757b7c9c",
             "kill_kind": "boot",
@@ -5587,9 +5587,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) bad return value: {}\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) bad return value: {}\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1035,
+          "duration": 1194,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|init/1|c0|p1.0.1.1|tuple:-|r44136fa355b3",
             "kill_kind": "boot",
@@ -5614,9 +5614,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) bad return value: nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) bad return value: nil\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 1209,
+          "duration": 1050,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|init/1|c0|p1.0.1.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "boot",
@@ -5641,9 +5641,9 @@
             }
           },
           "status": "Killed",
-          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) bad return value: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:225: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:115: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:104: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
+          "statusReason": "worker boot failed to boot (start): ** (Mix.Error) Could not start application genserver_app: GenserverApp.Application.start(:normal, []) returned an error: shutdown: failed to start child: GenserverApp.Listener\n    ** (EXIT) bad return value: :juggernaut\n    (mix 1.20.5) lib/mix.ex:647: Mix.raise/2\n    (mix 1.20.5) lib/mix/tasks/app.start.ex:89: Mix.Tasks.App.Start.start/3\n    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:226: Juggernaut.Peer.Boot.start/1\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:116: Juggernaut.Peer.Boot.guarded/2\n    (juggernaut 0.1.0-dev) lib/juggernaut/peer/boot.ex:105: Juggernaut.Peer.Boot.stages/2\n    (stdlib 8.1.1) peer.erl:1560: anonymous fn/5 in :peer.do_call/4\n",
           "static": true,
-          "duration": 996,
+          "duration": 1076,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|init/1|c0|p1.0.1.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "boot",
@@ -5675,13 +5675,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1877,
+          "duration": 2365,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_call/3|c0|p1.0.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5707,13 +5707,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1708,
+          "duration": 2269,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_call/3|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -5739,13 +5739,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1865,
+          "duration": 2520,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_call/3|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5771,13 +5771,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1013,
+          "duration": 1012,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_call/3|c0|p1.0.1|genserver:-|r8a2fd0d33428",
             "kill_kind": "timeout",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5803,13 +5803,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 1,
-          "duration": 1172,
+          "duration": 1267,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_call/3|c0|p1.0.1.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
             "selection": "tests",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -5841,13 +5841,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1912,
+          "duration": 1271,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_info/2|c0|p1.0.1|tuple:-|r44136fa355b3",
             "kill_kind": "exception",
             "selection": "suite",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -5879,7 +5879,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1868,
+          "duration": 2082,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_info/2|c0|p1.0.1|return_value:empty|r5da3a4c7f117",
             "kill_kind": "exception",
@@ -5917,13 +5917,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1914,
+          "duration": 2082,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_info/2|c0|p1.0.1|return_value:sentinel|rc8095e870903",
             "kill_kind": "exception",
             "selection": "suite",
             "reused_from": null,
-            "worker": 1
+            "worker": 2
           }
         },
         {
@@ -5955,7 +5955,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 1875,
+          "duration": 2027,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_info/2|c0|p1.0.1|genserver:-|r3e3d7a1bab07",
             "kill_kind": "exception",
@@ -5993,13 +5993,13 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 2027,
+          "duration": 2061,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_info/2|c0|p1.0.1.0.0|atom:-|rc8095e870903",
             "kill_kind": "exception",
             "selection": "suite",
             "reused_from": null,
-            "worker": 2
+            "worker": 1
           }
         },
         {
@@ -6031,7 +6031,7 @@
             "test/genserver_app/listener_test.exs:6"
           ],
           "testsCompleted": 7,
-          "duration": 29,
+          "duration": 38,
           "juggernaut": {
             "key": "Elixir.GenserverApp.Listener|handle_info/2|c0|p1.0.1.0.1|arithmetic:-|r086eb818585c",
             "kill_kind": "assertion",
@@ -6132,9 +6132,9 @@
     }
   },
   "performance": {
-    "setup": 5872,
-    "initialRun": 1191,
-    "mutation": 130645
+    "setup": 6190,
+    "initialRun": 1119,
+    "mutation": 142324
   },
   "framework": {
     "name": "Juggernaut",
@@ -6144,13 +6144,13 @@
     "ci": false
   },
   "config": {
-    "run_id": "20261124T044719Z-9f05",
+    "run_id": "20261124T152118Z-2bf4",
     "lane": "gate",
     "scope": "full",
     "base": null,
-    "commit": "eb243cb",
+    "commit": "fee2ff2",
     "dirty": false,
     "seed": 7,
-    "config_fingerprint": "dffd08080442391c3d9f258b611ad98ba914ab7c4cfbdb71ba803b024702fdf7"
+    "config_fingerprint": "dcf8df01c3b2c7e48978b032e43f2220fde05e4a7b010d338d0d9748ebaea5fe"
   }
 }

@@ -1,10 +1,10 @@
-## Juggernaut mutation run `20261124T044719Z-9f05`
+## Juggernaut mutation run `20261124T152118Z-2bf4`
 
-**Verdict: fail** (exit 1) · gate lane · full · commit `eb243cb`
+**Verdict: fail** (exit 1) · gate lane · full · commit `fee2ff2`
 
 | Mutants | Killed | Survived | No coverage | Timeouts | Ignored | Pending | Reused | Score | Core |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 189 | 159 | 24 | 6 | 13 | 0 | 0 | 0 | 84.1% | - |
+| 189 | 159 | 24 | 6 | 14 | 0 | 0 | 0 | 84.1% | - |
 
 ### Failed rules
 
@@ -229,19 +229,19 @@
   +  def unused(x), do: x * 1
   ```
 
-_10 more, see `mix juggernaut.survivors --run 20261124T044719Z-9f05 --page 2 --per-page 20 --format markdown`._
+_10 more, see `mix juggernaut.survivors --run 20261124T152118Z-2bf4 --page 2 --per-page 20 --format markdown`._
 
 ### Timings (measured, ms)
 
 | Phase | ms |
 | --- | --- |
 | plan | 1 |
-| mutate | 43 |
-| compile | 4156 |
-| pool_boot | 1672 |
-| probe | 1191 |
-| mutants | 63326 |
-| boot_lane | 67319 |
-| report | 4 |
-| **wall** | 137717 |
+| mutate | 38 |
+| compile | 4319 |
+| pool_boot | 1832 |
+| probe | 1119 |
+| mutants | 69200 |
+| boot_lane | 73124 |
+| report | 7 |
+| **wall** | 149645 |
 

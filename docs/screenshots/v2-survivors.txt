@@ -1,5 +1,5 @@
 $ mix juggernaut.survivors --group-by module --per-page 6   (exit 0)
-Survivors of run 20261124T044937Z-6a37: 31 survived, 8 not covered, by module
+Survivors of run 20261124T152348Z-543e: 31 survived, 8 not covered, by module
 
 GenserverApp.Application  (2 survivors)
 
@@ -74,7 +74,7 @@ SURVIVED  Counter.init/1:integer:2a34be8
     test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
     test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
     test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
-    test/genserver_app/counter_test.exs:17  test a timer ticks  6 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
     test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
     test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
     test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
@@ -90,9 +90,9 @@ SURVIVED  Counter.init/1:integer:4828de8
     test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
     test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
     test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
-    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  6 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
     test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
     test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
   verify: mix juggernaut.check 4828de8
 
-33 more, see --page 2 (mix juggernaut.survivors --run 20261124T044937Z-6a37 --page 2 --per-page 6 --group-by module)
+33 more, see --page 2 (mix juggernaut.survivors --run 20261124T152348Z-543e --page 2 --per-page 6 --group-by module)
