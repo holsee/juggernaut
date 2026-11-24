@@ -44,9 +44,27 @@ defmodule Juggernaut.CLI do
 
       {:ok, opts, args} ->
         opts
-        |> task.execute(args, ctx)
+        |> execute(task, args, ctx)
         |> finish(Keyword.get(opts, :format, :human))
     end
+  end
+
+  # A task that raises has failed as a harness, not judged the code: exit 3, reported in
+  # the requested format, so an agent never reads a crash as survivors (exit 1).
+  defp execute(opts, task, args, ctx) do
+    task.execute(opts, args, ctx)
+  rescue
+    error in Error ->
+      {:error, error}
+
+    exception ->
+      message = "internal error: " <> Exception.format_banner(:error, exception, __STACKTRACE__)
+
+      {:error,
+       Error.infrastructure(message, %{
+         exception: inspect(exception.__struct__),
+         stacktrace: Exception.format_stacktrace(__STACKTRACE__)
+       })}
   end
 
   defp finish(:ok, _format), do: 0

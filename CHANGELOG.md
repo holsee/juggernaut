@@ -386,6 +386,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A task that raises, or a run whose `--output` document cannot be written, now ends
+  with exit 3 and an `internal error:` / `cannot write PATH` message in the requested
+  format (an error document with `--format agent`), never exit 1 and a stack trace. An
+  agent read such a crash as a failed gate before. The run's `--output` file is written
+  before its stdout document, so a failure leaves only the error document on stdout.
 - `Juggernaut.run/1` refuses a scope it cannot record before any mutant runs: a scope
   with only its `:kind` gets `ref: nil` and `files: []`, and an unknown key, a `:ref` that
   is not a string or a `:files` that is not a list of strings is a usage error. Before,

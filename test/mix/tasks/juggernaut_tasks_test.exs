@@ -13,6 +13,18 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
   @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
+  defmodule RaisingTask do
+    @moduledoc false
+    @behaviour Juggernaut.CLI.Task
+
+    @impl true
+    def cli,
+      do: [options: [format: Juggernaut.CLI.format_option([:human, :agent])], positional: {0, 0}]
+
+    @impl true
+    def execute(_opts, [], _ctx), do: File.write!("/proc/juggernaut-test/out.json", "{}")
+  end
+
   @tasks [
     {Mix.Tasks.Juggernaut, [], nil},
     {Mix.Tasks.Juggernaut.Check, ["4be1c09"], nil},
@@ -103,6 +115,45 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     test "main/2 ends the Mix task with the exit code", %{ctx: _ctx} do
       assert catch_exit(Explain.run(["--bogus"])) == {:shutdown, 2}
       assert Explain.run(["--help"]) == :ok
+    end
+
+    test "an exception in a task is an infrastructure error (exit 3), never a verdict", %{
+      ctx: ctx
+    } do
+      assert CLI.run(__MODULE__.RaisingTask, [], ctx) == 3
+      assert [message] = errors()
+      assert message =~ "error: internal error: ** (File.Error) could not write to file"
+
+      assert CLI.run(__MODULE__.RaisingTask, ["--format", "agent"], ctx) == 3
+      assert errors() == []
+      assert [json] = infos()
+
+      assert %{
+               "kind" => "error",
+               "exit_code" => 3,
+               "error" => %{"type" => "infrastructure", "exception" => "File.Error"}
+             } = Jason.decode!(json)
+    end
+  end
+
+  describe "mix juggernaut --output" do
+    test "a document that cannot be written is an infrastructure error naming the path", %{
+      ctx: ctx
+    } do
+      path = Path.join([ctx.root, "missing", "run.json"])
+
+      assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+               Mix.Tasks.Juggernaut.write_output(path, fn -> "{}" end)
+
+      assert message =~ "cannot write #{path}"
+      refute File.exists?(path)
+    end
+
+    test "a document is written in full, and no path writes nothing", %{ctx: ctx} do
+      path = Path.join(ctx.root, "run.json")
+      assert Mix.Tasks.Juggernaut.write_output(path, fn -> ["{", "}"] end) == :ok
+      assert File.read!(path) == "{}"
+      assert Mix.Tasks.Juggernaut.write_output(nil, fn -> flunk("rendered") end) == :ok
     end
   end
 

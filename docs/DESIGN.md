@@ -81,7 +81,7 @@ All tasks share these rules:
 | 0 | Gate passed, or a read-only task succeeded. | |
 | 1 | Gate failed or incomplete. | survivors over a threshold, a NoCoverage under `no_coverage: :fail`, `--fail-fast` stop, `--budget` or `--max-mutants` left mutants unrun |
 | 2 | Usage or configuration error. Nothing was scored. | bad flag, invalid `.juggernaut.exs`, unknown id, unresolvable `base`, git unavailable for a diff scope, credential env refused, `--strict-ignores` with an ignore warning, source file that does not parse |
-| 3 | Infrastructure or harness error. Never a verdict. | lock held, worker boot failed after retries, flaky baseline, selected-tests count mismatch, peer call exception, control failed on a fresh worker, sandbox compile failed outside mutants |
+| 3 | Infrastructure or harness error. Never a verdict. | lock held, an unwritable `--output` path, any exception a task raises (reported as `internal error:` in the requested format), worker boot failed after retries, flaky baseline, selected-tests count mismatch, peer call exception, control failed on a fresh worker, sandbox compile failed outside mutants |
 
 Precedence when several apply: 2, then 3, then 1, then 0. A run with any `harness_error`
 mutant exits 3 even if other mutants survived; its survivors are still reported.

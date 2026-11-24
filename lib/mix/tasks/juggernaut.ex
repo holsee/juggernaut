@@ -285,15 +285,36 @@ defmodule Mix.Tasks.Juggernaut do
         |> put_pool(ctx)
 
       try do
-        with {:ok, run} <- Engine.run(request) do
-          output = Agent.get(sink, & &1.output)
+        with {:ok, run} <- Engine.run(request),
+             output = Agent.get(sink, & &1.output),
+             # The file first: when it fails, stdout carries only the error document.
+             :ok <- write_output(opts[:output], fn -> RunOutput.document(output, run) end) do
           write(ctx, {:stdout, RunOutput.final(output, run)})
-          if opts[:output], do: File.write!(opts[:output], RunOutput.document(output, run))
           {:ok, run.summary.exit_code}
         end
       after
         Agent.stop(sink)
       end
+    end
+  end
+
+  @doc """
+  Writes the `--output` document (rendered by `render` only when there is a path), or
+  returns the infrastructure error (exit 3) naming the path it could not write.
+  """
+  @spec write_output(Path.t() | nil, (-> iodata())) :: :ok | {:error, Error.t()}
+  def write_output(nil, _render), do: :ok
+
+  def write_output(path, render) do
+    case File.write(path, render.()) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        {:error,
+         Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{
+           path: path
+         })}
     end
   end
 
