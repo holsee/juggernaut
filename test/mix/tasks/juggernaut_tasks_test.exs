@@ -157,50 +157,53 @@ defmodule Mix.Tasks.JuggernautTasksTest do
              ]
     end
 
-    test "check offers no json format, and JUGGERNAUT_FORMAT=json does not stop it", %{ctx: ctx} do
+    test "check offers json, and a json error is one document on stdout", %{ctx: ctx} do
       assert CLI.run(Check, ~w(4be1c09 --format json), ctx) == 2
-      assert [message] = errors()
-      assert message =~ "--format: expected one of human, agent"
-
-      json = %{ctx | env: %{"JUGGERNAUT_FORMAT" => "json"}}
-      assert CLI.run(Check, ~w(4be1c09), json) == 2
-
-      assert errors() == [
-               "error: there is no recorded run to check mutants of; run mix juggernaut first"
-             ]
-    end
-
-    test "unbuilt run flags are not offered, nor documented as working", %{ctx: ctx} do
-      for flag <- ~w(--watch --stream) do
-        assert CLI.run(Mix.Tasks.Juggernaut, [flag], ctx) == 2
-        assert errors() == ["error: unknown option #{flag}"]
-      end
-
-      for format <- ~w(markdown github) do
-        assert CLI.run(Mix.Tasks.Juggernaut, ["--format", format], ctx) == 2
-        assert [_message] = errors()
-      end
-
-      doc = Mix.Task.moduledoc(Mix.Tasks.Juggernaut)
-      refute doc =~ "* `--stream"
-      refute doc =~ "* `--watch"
-      refute doc =~ "--format markdown --output"
-    end
-
-    test "a run's json document is refused on the command line, ignored from the env",
-         %{ctx: ctx} do
-      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --format json), ctx) == 2
+      assert errors() == []
       assert [json] = infos()
-      assert Jason.decode!(json)["error"]["message"] =~ "--format json for a run"
+      assert Jason.decode!(json)["error"]["message"] =~ "there is no recorded run to check"
+    end
 
-      env = %{ctx | env: %{"JUGGERNAUT_FORMAT" => "json"}}
-      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full), env) == 0
-      assert [text] = infos()
-      assert text =~ "Verdict: pass (exit 0)"
-      # A dry run has a json document.
-      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --dry-run), env) == 0
-      assert [plan] = infos()
-      assert Jason.decode!(plan)["kind"] == "plan"
+    test "--stream combines only with the human and agent formats", %{ctx: ctx} do
+      for format <- ~w(json markdown github) do
+        assert CLI.run(Mix.Tasks.Juggernaut, ["--full", "--stream", "--format", format], ctx) == 2
+        assert [_ | _] = errors() ++ infos()
+      end
+    end
+
+    test "every run format writes its document, and only it, on stdout", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --format json), ctx) == 0
+      assert [json] = infos()
+      assert %{"schemaVersion" => _, "files" => %{}} = Jason.decode!(json)
+
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --format markdown), ctx) == 0
+      assert [markdown] = infos()
+      assert markdown =~ "| "
+
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --format github), ctx) == 0
+      assert [github] = infos()
+      assert github =~ "::notice"
+
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full), ctx) == 0
+      assert Enum.join(infos(), "\n") =~ "PASS"
+    end
+
+    test "--stream writes one event per line, ending with the agent document", %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --stream --format agent), ctx) == 0
+      lines = infos() |> Enum.flat_map(&String.split(&1, "\n"))
+      events = Enum.map(lines, &Jason.decode!/1)
+
+      assert Enum.all?(
+               events,
+               &(&1["v"] == 1 and is_binary(&1["run_id"]) and is_integer(&1["t_ms"]))
+             )
+
+      assert hd(events)["event"] == "run_started"
+
+      assert [%{"event" => "run_finished"}, %{"event" => "report", "document" => doc}] =
+               Enum.take(events, -2)
+
+      assert doc["summary"]["verdict"] == "pass"
     end
 
     test "survivors pages a recorded run, and the agent's next command works", %{ctx: ctx} do

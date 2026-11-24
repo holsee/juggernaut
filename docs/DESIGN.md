@@ -118,19 +118,21 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 | `--strict-ignores` | config | Ignore warnings (§8.3) become exit 2 before any mutant runs. |
 | `--no-server` | off | Never attach to a running server. |
 
-E6 status: a run prints the interim `View.Brief` output (human summary or agent
-document); `--format json|markdown|github` and `--stream` are exit 2 until V1 lands;
-`--watch` and attaching to a server until S1. E7: `--no-cache` turns the result cache off
-(§7.3). `--output PATH` writes the human or agent document too.
-
-R1 status (a final review found help and the README promising unbuilt surface): until
-the views (V1-V3) and the server (S1) are merged, `--stream` and `--watch` are not
-accepted (unknown option, exit 2) and `--format` offers `human`, `agent` and `json`, with
-`json` for `--dry-run` only: asked for on the command line a run's `json` is exit 2, and
-a `JUGGERNAUT_FORMAT=json` gives a run the human output, so the variable never stops a
-gate. `juggernaut.check` offers `human` and `agent`. `juggernaut.survivors` is built
-(`human` and `agent`, the V2 agent shape), so `page.next` works. Every other unbuilt task
-starts its `@shortdoc` with "Not yet available:" and exits 2 naming its slice.
+I1 status (supersedes the E6 and R1 notes, which kept unbuilt surface out of the CLI): a
+run renders through the V1 views. The engine calls `on_event` with the §5.3 events as
+they happen (`run_started`, `phase_started`/`phase_finished`, `plan`, `mutant`,
+`worker` recycles once the jobs are done, `run_finished`); `Juggernaut.CLI.RunOutput`
+turns them into the live human view, the NDJSON stream, or the stderr progress of a
+machine format whose document is written once at the end. `--stream` combines with
+`human` (the stream alone) or `agent` (ending with `report`); with `json`, `markdown` or
+`github` it is exit 2, since the document and the stream would both claim stdout. The
+`plan` event's `reused` is 0: the cache is looked up after the probe, so reuse is
+reported per mutant (`reused_from`) and in the summary. Every task is built; none exits
+"not yet available". `juggernaut.check` offers `human`, `agent` and `json` (the
+mutation-testing-elements report of the named mutants). `View.Brief` is gone: its R1
+and E7 additions (`not_scored`, `seed`, `weakening`, `recycles`, scope file count,
+triage states) moved into `View.Agent` and `View.Human`, and the check mutant object is
+`View.Agent.mutant/2`.
 
 Examples:
 
@@ -155,8 +157,8 @@ E6: ids are resolved against the latest recorded run (no run: exit 2); the named
 mutants are found again by key in their files as they are now (a mutant whose code
 changed is exit 2, "run mix juggernaut again"); they run the gate lane's way (control
 on, no reconfirmation, no fail-fast) and the check records no run, so `latest` stays the
-run the ids came from. Until S1 there is no server: every check boots its own pool.
-`--format json` waits for V1 (exit 2).
+run the ids came from. With a running server (§12) the check runs on its warm pool;
+`--format json` is the mutation-testing-elements report of the named mutants.
 
 ```
 mix juggernaut.check 4be1c09 Grant.check/2:relational:91aa0e2 --format agent
@@ -499,11 +501,14 @@ removed within format 1; new keys may be added.
   `failures`, and `reused` (`results`, `recorded_ms`, `basis`) after `durations_ms`. The
   human summary prints `Reused N results (recorded run time X s)`, one `Triage:` line per
   claim and one `Weakened tests since <commit>:` line per finding.
+- I1 (the V1 view now renders runs): `summary` also holds `seed` after `dirty` and
+  `recycles` (the number of worker recycles) after `reused`; the human summary prints the
+  triage claims on one `Triage` row and the weakening findings on a `Weakened` row.
 
 ### 5.3 NDJSON stream (`--stream`), format 1
 
 One compact JSON object per line on stdout. Every event has `v` (1), `event`, `run_id`,
-`t_ms` (ms since run start). The same lines are written to `runs/<id>/events.ndjson`.
+`t_ms` (ms since run start). Planned: the same lines in `runs/<id>/events.ndjson` (not written yet, I1).
 
 | `event` | Extra keys |
 | --- | --- |

@@ -14,13 +14,20 @@ defmodule Juggernaut.CLI.Task do
   alias Juggernaut.CLI.ExitCode
   alias Juggernaut.Error
 
-  @typedoc "`ansi` (optional): whether human output may be coloured (a terminal)."
+  @typedoc """
+  Optional keys: `ansi`, whether human output may be coloured; `tty`, whether stderr is a
+  terminal (the live progress line is redrawn); `progress`, called with each stderr line
+  when stderr is not a terminal; `pool`, the server's pool provider (`Juggernaut.Engine`).
+  """
   @type ctx :: %{
           required(:env) => %{String.t() => String.t()},
           required(:root) => Path.t(),
           optional(:plan_opts) => keyword(),
           optional(:argv) => [String.t()],
-          optional(:ansi) => boolean()
+          optional(:ansi) => boolean(),
+          optional(:tty) => boolean(),
+          optional(:progress) => (String.t() -> term()),
+          optional(:pool) => (map() -> {:ok, pid()} | {:error, Error.t()})
         }
   @type outcome :: :ok | {:ok, ExitCode.t()} | {:error, Error.t()}
 

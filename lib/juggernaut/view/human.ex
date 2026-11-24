@@ -148,6 +148,7 @@ defmodule Juggernaut.View.Human do
         row("Reused", reused(summary.reused)),
         row("Ignores", ignores(summary.new_ignores)),
         row("Triage", triage(summary.triage_claims)),
+        row("Weakened", weakening(summary.weakening)),
         verdict(summary)
       ],
       opts
@@ -266,11 +267,27 @@ defmodule Juggernaut.View.Human do
 
   defp triage([]), do: nil
 
-  defp triage(claims) do
-    Enum.map_join(claims, "; ", fn claim ->
-      core = if claim["core"], do: " on core", else: ""
-      ack = if claim["acked"], do: "acknowledged", else: "not acknowledged"
-      "#{claim["id"]}: equivalent claim#{core}, #{ack}"
+  defp triage(claims), do: Enum.map_join(claims, "; ", &claim/1)
+
+  defp claim(%{"state" => "unacked"} = claim),
+    do: "#{claim["id"]} claimed equivalent, not applied: core, needs a human's --ack"
+
+  defp claim(%{"state" => "lapsed"} = claim),
+    do: "#{claim["id"]} claim lapsed (its function changed); the mutant ran"
+
+  defp claim(claim) do
+    ack = if claim["core"], do: if(claim["acked"], do: ", acknowledged", else: ""), else: ""
+    "#{claim["id"]} equivalent (#{claim["reason"]})#{ack}"
+  end
+
+  defp weakening([]), do: nil
+
+  defp weakening(findings) do
+    Enum.map_join(findings, "; ", fn finding ->
+      detail = if finding["detail"], do: " (#{finding["detail"]})", else: ""
+
+      "#{finding["kind"]} in #{finding["file"]}#{detail} since #{finding["commit"]}, " <>
+        "so cached results of that commit were not reused"
     end)
   end
 

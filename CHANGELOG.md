@@ -238,9 +238,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   strict argument checking and shared exit codes: 0 pass, 1 gate failed, 2 usage or
   configuration error, 3 infrastructure error. Errors are printed to stderr, or as one
   JSON document on stdout with `--format agent|json`; `JUGGERNAUT_FORMAT` sets the
-  default format of every task that offers it. A task whose slice has not landed yet
-  checks its arguments (and `mix juggernaut` its configuration and environment) and then
-  reports that it is not yet available.
+  default format of every task that offers it.
 - `mix juggernaut.install` (run by `mix igniter.install juggernaut`): adds Juggernaut as a
   dev and test dependency, creates `.juggernaut.exs` (keeping an existing one and showing
   the recommended contents instead; Ecto projects get the Ecto compile-time macros as
@@ -250,13 +248,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   task says how to add it and exits 2; Juggernaut itself compiles and runs without it.
 - The agent format (`--format agent`): one compact JSON document with the run summary
   first (verdict, counts, kill kinds, scores against the thresholds, failed rules, new
-  ignores, triage claims, measured phase times and the recorded time of reused results),
-  then a page of survivors, each with its diff, a source excerpt, the tests that ran and
+  ignores, triage claims, weakened tests, the seed, measured phase times, worker recycles
+  and the recorded time of reused results), then a page of survivors, each with its diff, a source excerpt, the tests that ran and
   passed, the nearest miss, a suggested test file (umbrella
   apps included) and the command that re-checks it.
+  Every mutant that could not be scored (harness errors, compile errors, pending) is
+  listed with its reason, never paged.
   Pages say how many survivors are left and give the command for the next page, with
   the page size, in every paged format; invalid UTF-8 is replaced rather than failing
   the document.
+- `mix juggernaut.check --format json`: the mutation-testing-elements report of the
+  checked mutants.
 - The event stream (`--stream`): one compact JSON object per line as the run goes (run
   start and finish, phases with their measured duration, the plan, worker start and
   recycle, each mutant, each survivor with the same detail as the agent format,
@@ -342,13 +344,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- `mix help`, the task docs and the README no longer present unbuilt surface as working:
-  the tasks still to come (`explain`, `history`, `profile`, `compare`, `report`, `server`)
-  say "Not yet available" in `mix help`, and `mix juggernaut` no longer offers
-  `--stream`, `--watch` or `--format markdown|github`. A `JUGGERNAUT_FORMAT=json` no
-  longer stops every run and check with exit 2: a run prints its human output (its
-  `json` document is still to come; `--dry-run` has one). The README says which tasks
-  work.
 - `mix juggernaut.check` scores a mutant killed only by a timeout as a survivor under
   `timeouts: :survived`, as the gate does, so a survivor's `verify` command no longer
   reports it killed while the gate still fails on it. Its output says so too: the human

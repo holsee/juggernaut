@@ -6,18 +6,22 @@ defmodule Mix.Tasks.Juggernaut.Check do
   alias Juggernaut.CLI
   alias Juggernaut.Config
   alias Juggernaut.Engine
-  alias Juggernaut.View.Brief
+  alias Juggernaut.Run
+  alias Juggernaut.View
+  alias Juggernaut.View.Agent
+  alias Juggernaut.View.MTE
+  alias Mix.Tasks.Juggernaut, as: RunTask
 
   @behaviour Juggernaut.CLI.Task
 
   @cli [
     options: [
-      format: CLI.format_option([:human, :agent]),
+      format: CLI.format_option([:human, :agent, :json]),
       seed: [type: :non_neg_integer, doc: "ExUnit seed (random and recorded if absent)."],
       server: [
         type: :boolean,
         default: true,
-        doc: "Never attach to a running server (there is no server yet: accepted, no effect)."
+        doc: "Never attach to a running server (`--no-server`)."
       ]
     ],
     positional: {1, :infinity}
@@ -26,9 +30,11 @@ defmodule Mix.Tasks.Juggernaut.Check do
   @moduledoc """
   Re-runs the named mutants now, usually after adding a test.
 
-      mix juggernaut.check ID... [--format human|agent] [--seed N] [--no-server]
+      mix juggernaut.check ID... [--format human|agent|json] [--seed N] [--no-server]
 
-  Boots a pool of `min(workers, number of ids)` (the warm server is not built yet). A
+  Runs on the warm pool of `mix juggernaut.server` when one is running for this checkout
+  (unless `--no-server`), else boots a pool of `min(workers, number of ids)`. `json` is
+  the mutation-testing-elements report of the named mutants. A
   mutant killed only by a timeout counts as a survivor under `timeouts: :survived`, as it
   does in the gate. An id is a short id
   (`Grant.check/2:relational:4be1c09`), its hash part, or a unique hex prefix of at least
@@ -82,9 +88,12 @@ defmodule Mix.Tasks.Juggernaut.Check do
       worker_opts: Map.get(ctx, :worker_opts, []),
       on_event: fn event -> progress(event, print) end
     }
+    |> RunTask.put_pool(ctx)
   end
 
-  defp progress({:phase, _name, _ms} = event, print), do: print.(Brief.progress(event))
+  defp progress({:phase_finished, phase}, print),
+    do: print.("phase #{phase.name} #{View.duration(phase.duration_ms)}")
+
   defp progress(_event, _print), do: :ok
 
   @doc """
@@ -114,7 +123,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
   under `timeouts: :survived` reads `"status": "killed"` with `"survivor": true`); the
   human line of such a kill says it counts as a survivor.
   """
-  @spec report(:human | :agent, %{mutants: list(), results: map()}, :killed | :survived) ::
+  @spec report(:human | :agent | :json, %{mutants: list(), results: map()}, :killed | :survived) ::
           String.t()
   def report(format, checked, timeouts \\ :killed) do
     render(format, checked, exit_code(checked, timeouts), timeouts)
@@ -131,14 +140,22 @@ defmodule Mix.Tasks.Juggernaut.Check do
     )
   end
 
+  defp render(:json, checked, _code, timeouts) do
+    run = Run.new(lane: :gate, scope: %{kind: :files, ref: nil, files: files(checked)})
+    run = %{run | mutants: checked.mutants, results: checked.results}
+    run |> MTE.render(timeouts: timeouts) |> IO.iodata_to_binary() |> String.trim_trailing()
+  end
+
   defp render(:human, checked, code, timeouts) do
     lines = Enum.map(checked.mutants, &line(&1, checked.results[&1.id], timeouts))
     Enum.join(lines ++ ["exit #{code}"], "\n")
   end
 
+  defp files(checked), do: checked.mutants |> Enum.map(& &1.file) |> Enum.uniq() |> Enum.sort()
+
   defp agent_mutant(mutant, results, timeouts) do
     result = results[mutant.id]
-    %Jason.OrderedObject{values: values} = document = Brief.mutant(mutant, result)
+    %Jason.OrderedObject{values: values} = document = Agent.mutant(mutant, result)
     %{document | values: values ++ [{"survivor", survivor?(result, timeouts)}]}
   end
 

@@ -4,12 +4,12 @@ defmodule Mix.Tasks.Juggernaut do
   use Mix.Task
 
   alias Juggernaut.CLI
-  alias Juggernaut.CLI.Options
+  alias Juggernaut.CLI.Inputs
+  alias Juggernaut.CLI.RunOutput
   alias Juggernaut.Config
   alias Juggernaut.Engine
   alias Juggernaut.Error
   alias Juggernaut.Plan
-  alias Juggernaut.View.Brief
   alias Juggernaut.View.DryRun
 
   @behaviour Juggernaut.CLI.Task
@@ -33,13 +33,12 @@ defmodule Mix.Tasks.Juggernaut do
         default: :gate,
         doc: "Preset of scope, operators, cache and control."
       ],
-      format:
-        Keyword.put(
-          CLI.format_option([:human, :agent, :json]),
-          :doc,
-          "Output format. `json` is for `--dry-run` only until the run's \"json\" document " <>
-            "lands; a JUGGERNAUT_FORMAT of json gives a run the human output."
-        ),
+      format: CLI.format_option([:human, :agent, :json, :markdown, :github]),
+      stream: [
+        type: :boolean,
+        doc:
+          "NDJSON events on stdout as they happen; with `--format agent` the last line is the report."
+      ],
       fail_fast: [
         type: :boolean,
         doc: "Stop at the first mutant that fails a threshold (inner: on)."
@@ -57,10 +56,14 @@ defmodule Mix.Tasks.Juggernaut do
       per_page: [type: :pos_integer, default: 20, doc: "Survivors per page."],
       output: [type: :string, value: "PATH", doc: "Also write the document to PATH."],
       strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
+      watch: [
+        type: :boolean,
+        doc: "Start or attach to the server and run the inner lane on every saved change."
+      ],
       server: [
         type: :boolean,
         default: true,
-        doc: "Never attach to a running server (there is no server yet: accepted, no effect)."
+        doc: "Never attach to a running server (`--no-server`)."
       ]
     ],
     aliases: [],
@@ -85,9 +88,16 @@ defmodule Mix.Tasks.Juggernaut do
       mix juggernaut --lane release --full --output cover/mutation.txt
       mix juggernaut --dry-run --full                 # mutant inventory only
 
-  Not yet available: `--stream`, `--watch`, `--format markdown|github` and a run's `--format
-  json` document (mutation-testing-elements). They are not accepted (exit 2), so nothing
-  here promises them.
+  Output: `human` (live progress on stderr, survivors as they are found, then the
+  summary), `agent` (one compact JSON document), `json` (the mutation-testing-elements
+  report), `markdown` (for pull requests) and `github` (Actions annotations). `--stream`
+  writes NDJSON events instead, ending with the agent document when `--format agent`.
+  Machine formats write only their document to stdout.
+
+  When `mix juggernaut.server` is running for this checkout the run is sent to it and
+  uses its warm pool (unless `--no-server`); the output and exit code are the same.
+  `--watch` starts the server if none is running and runs the inner lane on every saved
+  change under `paths`, `test_paths` and `config/` until interrupted.
 
   ## Options
 
@@ -142,72 +152,121 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   defp run(opts, scope, config, ctx) do
-    with {:ok, format} <- run_format(Keyword.get(opts, :format, :human), ctx) do
+    format = Keyword.get(opts, :format, :human)
+
+    with :ok <- check_stream(format, opts[:stream]) do
       lane = Keyword.get(opts, :lane, :gate)
-      print = Map.get(ctx, :progress, fn line -> IO.puts(:stderr, line) end)
+      {:ok, sink} = Agent.start_link(fn -> new_output(format, opts, config, ctx) end)
 
-      request = %{
-        root: ctx.root,
-        env: ctx.env,
-        config: config,
-        lane: lane,
-        scope: scope,
-        argv: Map.get(ctx, :argv, []),
-        seed: opts[:seed],
-        workers: opts[:workers],
-        max_mutants: opts[:max_mutants],
-        budget_ms: opts[:budget],
-        fail_fast: Keyword.get(opts, :fail_fast, lane == :inner),
-        strict_ignores: opts[:strict_ignores],
-        cache: Keyword.get(opts, :cache, true),
-        plan_opts: Map.get(ctx, :plan_opts, []),
-        deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
-        worker_opts: Map.get(ctx, :worker_opts, []),
-        on_event: &progress(&1, print)
-      }
+      request =
+        %{
+          root: ctx.root,
+          env: ctx.env,
+          config: config,
+          lane: lane,
+          scope: scope,
+          argv: Map.get(ctx, :argv, []),
+          seed: opts[:seed],
+          workers: opts[:workers],
+          max_mutants: opts[:max_mutants],
+          budget_ms: opts[:budget],
+          fail_fast: Keyword.get(opts, :fail_fast, lane == :inner),
+          strict_ignores: opts[:strict_ignores],
+          cache: Keyword.get(opts, :cache, true),
+          plan_opts: Map.get(ctx, :plan_opts, []),
+          deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
+          worker_opts: Map.get(ctx, :worker_opts, []),
+          on_event: &event(sink, &1, ctx)
+        }
+        |> put_pool(ctx)
 
-      with {:ok, run} <- Engine.run(request) do
-        view_opts =
-          Keyword.take(opts, [:page, :per_page]) ++
-            [timeouts: config.timeouts, thresholds: config.thresholds]
-
-        output(format, run, view_opts, opts[:output])
-        {:ok, run.summary.exit_code}
+      try do
+        with {:ok, run} <- Engine.run(request) do
+          output = Agent.get(sink, & &1.output)
+          write(ctx, {:stdout, RunOutput.final(output, run)})
+          if opts[:output], do: File.write!(opts[:output], RunOutput.document(output, run))
+          {:ok, run.summary.exit_code}
+        end
+      after
+        Agent.stop(sink)
       end
     end
   end
+
+  @doc false
+  @spec put_pool(map(), map()) :: map()
+  def put_pool(request, %{pool: pool}), do: Map.put(request, :pool, pool)
+  def put_pool(request, _ctx), do: request
 
   @doc """
-  The format a run prints in. A run has no `json` document yet: asked for on the command
-  line it is a usage error; set by `JUGGERNAUT_FORMAT` (one setting for every task) it
-  gives the human output, so the variable never stops a gate.
+  `:ok`, or the usage error for `--stream` with a format other than `human` or `agent`:
+  the stream is the document then, and only the agent document can end it.
   """
-  @spec run_format(atom(), map()) :: {:ok, :human | :agent} | {:error, Error.t()}
-  def run_format(:json, ctx) do
-    if Options.requested_format(Map.get(ctx, :argv, []), %{}, @cli) == :json,
-      do: CLI.unavailable(__MODULE__, "V1 (--format json for a run; --dry-run has it)"),
-      else: {:ok, :human}
+  @spec check_stream(atom(), boolean() | nil) :: :ok | {:error, Error.t()}
+  def check_stream(format, true) when format not in [:human, :agent],
+    do: {:error, Error.usage("--stream combines only with --format human or agent")}
+
+  def check_stream(_format, _stream), do: :ok
+
+  defp new_output(format, opts, config, ctx) do
+    view_opts =
+      Keyword.take(opts, [:page, :per_page]) ++
+        [
+          timeouts: config.timeouts,
+          thresholds: config.thresholds,
+          test_files: Inputs.test_files(ctx.root, config.test_paths),
+          ansi: Map.get(ctx, :ansi, false) and format == :human
+        ]
+
+    tty? = Map.get(ctx, :tty, false) and not Map.has_key?(ctx, :progress)
+    output = RunOutput.new(format, [stream: opts[:stream] == true, tty: tty?] ++ view_opts)
+    %{output: output, t0: System.monotonic_time(:millisecond)}
   end
 
-  def run_format(format, _ctx), do: {:ok, format}
+  # Each run event: its writes, in order. The plan names the files, so their sources are
+  # read then, for the excerpts of survivors shown as they are found.
+  defp event(sink, event, ctx) do
+    writes =
+      Agent.get_and_update(sink, fn %{output: output, t0: t0} = state ->
+        output = with_sources(output, event, ctx.root)
+        t_ms = System.monotonic_time(:millisecond) - t0
+        {writes, output} = RunOutput.handle(output, event, t_ms)
+        {writes, %{state | output: output}}
+      end)
 
-  defp progress(event, print) do
-    case Brief.progress(event) do
-      nil -> :ok
-      line -> print.(line)
+    Enum.each(writes, &write(ctx, &1))
+  end
+
+  defp with_sources(output, {:plan, %{by_file: by_file}}, root) do
+    sources =
+      for {file, _count} <- by_file,
+          {:ok, text} <- [File.read(Path.join(root, file))],
+          into: %{},
+          do: {file, text}
+
+    RunOutput.put_options(output, sources: sources)
+  end
+
+  defp with_sources(output, _event, _root), do: output
+
+  @doc """
+  Writes one piece of a run's output: stdout through the Mix shell; stderr line by line to
+  `ctx.progress` when given, else to stderr as it is (the live progress line redraws).
+  """
+  @spec write(map(), {:stdout | :stderr, iodata()}) :: :ok
+  def write(ctx, {device, iodata}) do
+    case {device, IO.iodata_to_binary(iodata)} do
+      {_device, ""} -> :ok
+      {:stdout, text} -> Mix.shell().info(String.trim_trailing(text, "\n"))
+      {:stderr, text} -> stderr(ctx, text)
     end
   end
 
-  defp output(format, run, view_opts, path) do
-    document =
-      case format do
-        :human -> Brief.human(run, view_opts)
-        :agent -> Jason.encode!(Brief.agent(run, view_opts))
-      end
-
-    Mix.shell().info(document)
-    if path, do: File.write!(path, document <> "\n")
+  defp stderr(%{progress: progress}, text) do
+    text |> String.split("\n", trim: true) |> Enum.each(progress)
   end
+
+  defp stderr(_ctx, text), do: IO.write(:stderr, text)
 
   @doc """
   The scope asked for: `%{kind: :changed | :since | :full | :files, ref: ref | nil,

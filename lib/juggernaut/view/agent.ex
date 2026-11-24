@@ -39,6 +39,7 @@ defmodule Juggernaut.View.Agent do
       {"kind", "run"},
       {"summary", summary(run, opts)},
       {"survivors", Enum.map(shown, fn {m, r, status} -> survivor(m, r, status, opts) end)},
+      {"not_scored", not_scored(run)},
       {"page", page(run, page)}
     ])
   end
@@ -58,15 +59,18 @@ defmodule Juggernaut.View.Agent do
       {"scope", scope(run)},
       {"commit", run.commit},
       {"dirty", run.dirty?},
+      {"seed", run.seed},
       {"counts", ordered(summary.counts, Summary.count_keys())},
       {"kill_kinds", ordered(summary.kill_kinds, Result.kill_kinds())},
       {"score", score(summary.score)},
       {"thresholds", thresholds(opts.thresholds)},
       {"failures", Enum.map(summary.failures, &failure/1)},
       {"new_ignores", Enum.map(summary.new_ignores, &sorted/1)},
-      {"triage_claims", Enum.map(summary.triage_claims, &sorted/1)},
+      {"triage_claims", Enum.map(summary.triage_claims, &claim/1)},
+      {"weakening", Enum.map(summary.weakening, &weakening/1)},
       {"durations_ms", durations(run, summary)},
-      {"reused", reused(summary.reused)}
+      {"reused", reused(summary.reused)},
+      {"recycles", length(run.recycles)}
     ])
   end
 
@@ -105,9 +109,76 @@ defmodule Juggernaut.View.Agent do
     ])
   end
 
-  defp scope(%Run{scope: scope}) do
-    JSON.object([{"kind", scope.kind}, {"base", scope.ref}, {"files", length(scope.files)}])
+  @doc """
+  One mutant and its full result, whatever its status (the mutant object of `check`): the
+  survivor fields, the kill (kind, killing test, control), the reason and the job time.
+  """
+  @spec mutant(Mutant.t(), Result.t()) :: Jason.OrderedObject.t()
+  def mutant(%Mutant{} = mutant, %Result{} = result) do
+    {line, column} = mutant.location.start
+
+    JSON.object([
+      {"id", mutant.id},
+      {"status", result.status},
+      {"kill_kind", result.kill_kind},
+      {"core", mutant.core?},
+      {"file", mutant.file},
+      {"line", line},
+      {"column", column},
+      {"function", Mutant.mfa(mutant)},
+      {"operator", mutant.operator},
+      {"variant", mutant.variant},
+      {"diff", mutant.diff},
+      {"selection", result.selection},
+      {"reason", result.reason},
+      {"killed_by", result.killed_by && result.killed_by.id},
+      {"control", result.control},
+      {"tests_ran", Enum.map(result.tests, &test_outcome/1)},
+      {"duration_ms", result.duration_ms},
+      {"verify", View.verify_command(mutant.id, :agent)}
+    ])
   end
+
+  defp test_outcome(%TestRef{} = test) do
+    JSON.object([
+      {"id", test.id},
+      {"name", Atom.to_string(test.name)},
+      {"ms", test.duration_ms},
+      {"outcome", test.outcome}
+    ])
+  end
+
+  defp scope(%Run{scope: scope} = run) do
+    JSON.object([{"kind", scope.kind}, {"base", scope.ref}, {"files", mutated_files(run)}])
+  end
+
+  # The files with mutants, whatever the scope (only a `--files` scope lists files).
+  defp mutated_files(%Run{mutants: mutants}),
+    do: mutants |> Enum.map(& &1.file) |> Enum.uniq() |> length()
+
+  # Every mutant that ran into trouble or did not run, with its reason, so an agent that
+  # gets exit 3 (or an incomplete run) sees which mutants and why. Never paged or cut.
+  defp not_scored(%Run{mutants: mutants, results: results}) do
+    for mutant <- mutants,
+        %Result{status: status} = result <- [results[mutant.id]],
+        status in [:harness_error, :compile_error, :pending] do
+      JSON.object([
+        {"id", mutant.id},
+        {"status", status},
+        {"file", mutant.file},
+        {"line", Mutant.line(mutant)},
+        {"function", Mutant.mfa(mutant)},
+        {"operator", mutant.operator},
+        {"reason", result.reason}
+      ])
+    end
+  end
+
+  defp claim(claim),
+    do: JSON.object(for key <- ~w(id core acked state reason by), do: {key, claim[key]})
+
+  defp weakening(finding),
+    do: JSON.object(for key <- ~w(kind file detail commit), do: {key, finding[key]})
 
   defp ordered(map, keys),
     do: JSON.object(Enum.map(keys, &{Atom.to_string(&1), Map.get(map, &1, 0)}))

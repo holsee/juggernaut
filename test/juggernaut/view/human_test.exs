@@ -99,8 +99,20 @@ defmodule Juggernaut.View.HumanTest do
       ],
       new_ignores: [%{"file" => "lib/a.ex", "line" => 3, "prefix" => "juggernaut:ignore"}],
       triage_claims: [
-        %{"id" => "A.f/1:integer:abc1234", "core" => true, "acked" => false},
-        %{"id" => "A.g/1:atom:def5678", "core" => false, "acked" => true}
+        %{
+          "id" => "A.f/1:integer:abc1234",
+          "core" => true,
+          "acked" => false,
+          "state" => "unacked"
+        },
+        %{
+          "id" => "A.g/1:atom:def5678",
+          "core" => true,
+          "acked" => true,
+          "state" => "applies",
+          "reason" => "same"
+        },
+        %{"id" => "A.h/1:atom:aaa1111", "core" => false, "state" => "lapsed"}
       ]
     }
 
@@ -118,8 +130,9 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~ "  - changed: the run scored 70.0%, threshold 80"
 
     assert output =~
-             "Triage    A.f/1:integer:abc1234: equivalent claim on core, not acknowledged; " <>
-               "A.g/1:atom:def5678: equivalent claim, acknowledged"
+             "Triage    A.f/1:integer:abc1234 claimed equivalent, not applied: core, needs a " <>
+               "human's --ack; A.g/1:atom:def5678 equivalent (same), acknowledged; " <>
+               "A.h/1:atom:aaa1111 claim lapsed (its function changed); the mutant ran"
   end
 
   test "a clean commit, no actor, a pass and a run without a summary" do
@@ -149,5 +162,23 @@ defmodule Juggernaut.View.HumanTest do
     output = text(Human.render(%{run | mutants: mutants}, timeouts: :survived))
     assert output =~ "in Demo.Grant.check/2 (boolean)
 "
+  end
+
+  test "weakened tests are named, with the commit whose cached results were not reused" do
+    finding = %{
+      "kind" => "skip_tag",
+      "file" => "test/a_test.exs",
+      "detail" => "1 test",
+      "commit" => "c0ffee"
+    }
+
+    run = Fixtures.run()
+    run = %{run | summary: %{run.summary | weakening: [finding]}}
+
+    assert text(Human.summary(run, [])) =~
+             "Weakened  skip_tag in test/a_test.exs (1 test) since c0ffee, so cached results " <>
+               "of that commit were not reused"
+
+    refute text(Human.summary(Fixtures.run(), [])) =~ "Weakened"
   end
 end

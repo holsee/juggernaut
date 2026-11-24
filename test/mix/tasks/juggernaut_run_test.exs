@@ -164,15 +164,38 @@ defmodule Mix.Tasks.JuggernautRunTest do
     assert Enum.any?(records, &(&1["run_id"] == context.recorded.id and &1["verdict"] == "fail"))
   end
 
-  test "phases and survivors are reported on stderr as they happen", context do
-    assert "phase compile: " <> _ = Enum.find(context.progress, &(&1 =~ "phase compile"))
-    assert Enum.any?(context.progress, &String.starts_with?(&1, "survived "))
-    assert Enum.any?(context.progress, &String.starts_with?(&1, "no_coverage "))
+  test "phases are reported on stderr as they happen, and only the document on stdout",
+       context do
+    assert Enum.any?(context.progress, &String.starts_with?(&1, "phase compile "))
+    assert Enum.any?(context.progress, &String.starts_with?(&1, "plan: 72 mutants in "))
+    {_code, [_document], []} = context.full
+  end
+
+  test "--stream writes each event as it happens, ending with the agent document", context do
+    {code, out, _err} =
+      run(
+        Mix.Tasks.Juggernaut,
+        ["--files", @core | ~w(--workers 2 --stream --format agent)],
+        context.ctx
+      )
+
+    events = out |> Enum.flat_map(&String.split(&1, "\n")) |> Enum.map(&Jason.decode!/1)
+    assert Enum.all?(events, &(&1["v"] == 1 and &1["run_id"] == hd(events)["run_id"]))
+    assert hd(events)["event"] == "run_started"
+    assert Enum.any?(events, &(&1["event"] == "phase_finished" and &1["phase"] == "compile"))
 
     # A core survivor is reported once, when its reconfirmation has settled it.
-    ids = for "survived " <> rest <- context.progress, do: rest |> String.split(" ") |> hd()
-    assert ids == Enum.uniq(ids)
-    assert Enum.all?(ids, &(context.recorded.results[&1].status == :survived))
+    mutants = for %{"event" => "mutant"} = event <- events, do: event
+    ids = Enum.map(mutants, & &1["id"])
+    assert ids == Enum.uniq(ids) and length(ids) == 25
+
+    survivors = for %{"event" => "survivor", "survivor" => s} <- events, do: s["id"]
+    assert survivors != [] and Enum.all?(survivors, &(&1 in ids))
+
+    assert [%{"event" => "run_finished"}, %{"event" => "report", "document" => doc}] =
+             Enum.take(events, -2)
+
+    assert code == doc["summary"]["exit_code"] and code == 1
   end
 
   test "check gives a killed mutant's kill and exit 0", context do
@@ -234,8 +257,8 @@ defmodule Mix.Tasks.JuggernautRunTest do
     assert summary["counts"]["pending"] >= 1
   end
 
-  test "a format that is not built yet is not offered: a usage error", context do
-    assert {2, [], [error]} = run(Mix.Tasks.Juggernaut, ~w(--full --format markdown), context.ctx)
-    assert error =~ "--format: expected one of human, agent, json"
+  test "an unknown format is a usage error naming every format", context do
+    assert {2, [], [error]} = run(Mix.Tasks.Juggernaut, ~w(--full --format yaml), context.ctx)
+    assert error =~ "--format: expected one of human, agent, json, markdown, github"
   end
 end

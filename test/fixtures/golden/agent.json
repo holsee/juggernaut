@@ -14,6 +14,7 @@
     },
     "commit": "84d4297",
     "dirty": true,
+    "seed": 1234,
     "counts": {
       "mutants": 6,
       "killed": 2,
@@ -75,6 +76,7 @@
       }
     ],
     "triage_claims": [],
+    "weakening": [],
     "durations_ms": {
       "wall": 41230,
       "phases": {
@@ -91,7 +93,8 @@
       "results": 1,
       "recorded_ms": 3020,
       "basis": "recorded durations of the reused results"
-    }
+    },
+    "recycles": 2
   },
   "survivors": [
     {
@@ -159,6 +162,17 @@
       "nearest_miss": null,
       "suggested_test_file": "test/demo/client_test.exs",
       "verify": "mix juggernaut.check 5c2d7e1 --format agent"
+    }
+  ],
+  "not_scored": [
+    {
+      "id": "Client.retry/2:integer:77ab012",
+      "status": "pending",
+      "file": "lib/demo/client.ex",
+      "line": 122,
+      "function": "Demo.Client.retry/2",
+      "operator": "integer",
+      "reason": null
     }
   ],
   "page": {

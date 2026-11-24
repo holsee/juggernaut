@@ -29,7 +29,7 @@ defmodule Juggernaut.View.AgentTest do
 
   test "keys keep the documented order" do
     doc = decode(Agent.render(run(), @opts))
-    assert keys(doc) == ["format", "kind", "summary", "survivors", "page"]
+    assert keys(doc) == ["format", "kind", "summary", "survivors", "not_scored", "page"]
 
     assert keys(doc["summary"]) == [
              "run_id",
@@ -40,6 +40,7 @@ defmodule Juggernaut.View.AgentTest do
              "scope",
              "commit",
              "dirty",
+             "seed",
              "counts",
              "kill_kinds",
              "score",
@@ -47,8 +48,10 @@ defmodule Juggernaut.View.AgentTest do
              "failures",
              "new_ignores",
              "triage_claims",
+             "weakening",
              "durations_ms",
-             "reused"
+             "reused",
+             "recycles"
            ]
 
     assert keys(doc["summary"]["counts"]) ==
@@ -144,5 +147,66 @@ defmodule Juggernaut.View.AgentTest do
     assert doc["summary"]["verdict"] == nil
     assert doc["summary"]["counts"]["mutants"] == 0
     assert doc["summary"]["reused"]["basis"] == "recorded durations of the reused results"
+  end
+
+  test "the summary counts the files mutated, whatever the scope" do
+    for scope <- [%{kind: :full, ref: nil, files: []}, %{kind: :since, ref: "main", files: []}] do
+      doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))
+      assert doc["summary"]["scope"]["files"] == 2
+    end
+  end
+
+  test "every mutant that was not scored is listed with its reason, never paged" do
+    run = run()
+    [first | _] = run.mutants
+    harness = %Result{mutant_id: first.id, status: :harness_error, reason: "worker died twice"}
+    run = %{run | results: Map.put(run.results, first.id, harness)}
+
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run, per_page: 1)))
+
+    assert [
+             %{"id" => id, "status" => "harness_error", "reason" => "worker died twice"},
+             %{"id" => "Client.retry/2:integer:77ab012", "status" => "pending"}
+           ] = Enum.sort_by(doc["not_scored"], &(&1["status"] != "harness_error"))
+
+    assert id == first.id
+    assert Enum.all?(doc["not_scored"], &(&1["file"] && &1["line"] && &1["function"]))
+  end
+
+  test "claims and weakening findings keep their keys in order" do
+    run = run()
+
+    claim = %{
+      "id" => "a",
+      "core" => true,
+      "acked" => false,
+      "state" => "unacked",
+      "reason" => "same",
+      "by" => nil
+    }
+
+    finding = %{
+      "kind" => "skip_tag",
+      "file" => "test/a_test.exs",
+      "detail" => nil,
+      "commit" => "c0ffee"
+    }
+
+    run = %{run | summary: %{run.summary | triage_claims: [claim], weakening: [finding]}}
+    summary = decode(Agent.render(run, []))["summary"]
+
+    assert keys(hd(summary["triage_claims"])) == ~w(id core acked state reason by)
+    assert keys(hd(summary["weakening"])) == ~w(kind file detail commit)
+    assert summary["recycles"] == 2 and summary["seed"] == run.seed
+  end
+
+  test "the mutant object of a check carries the kill and the job time" do
+    run = run()
+    mutant = Enum.find(run.mutants, &(&1.id == "Grant.check/2:relational:4be1c09"))
+    doc = mutant |> Agent.mutant(run.results[mutant.id]) |> Jason.encode!() |> Jason.decode!()
+
+    assert doc["status"] == "killed" and doc["kill_kind"] == "assertion"
+    assert doc["killed_by"] == "test/demo/grant_test.exs:12"
+    assert doc["verify"] == "mix juggernaut.check 4be1c09 --format agent"
   end
 end

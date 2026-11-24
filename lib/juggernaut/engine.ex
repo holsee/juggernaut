@@ -77,8 +77,9 @@ defmodule Juggernaut.Engine do
   `:budget_ms`, `:fail_fast` (default: on in the inner lane only), `:strict_ignores`,
   `:plan_opts` (`Juggernaut.Plan.resolve/3`), `:deps_path` (the project's
   dependencies, default `deps`), `:worker_opts` (extra `Juggernaut.Pool.Worker`
-  options), `:git` (a git runner), `:on_event` (called with `{:phase, name, ms}` and
-  `{:result, result, mutant}` as they happen), `:record?` (write the run files, default
+  options), `:git` (a git runner), `:on_event` (called with each run event of
+  `t:Juggernaut.View.Stream.event/0` as it happens: `run_started`, `phase_started`,
+  `phase_finished`, `plan`, `mutant`, `run_finished`), `:record?` (write the run files, default
   true), `:reconfirm?` (reconfirm core survivors, default true), `:cache` (use the result
   cache as the lane allows, default true; `Juggernaut.Cache.mode/3`), `:inventory_filter`
   (narrows the inventory). Validated by `Juggernaut.Engine.Request`: a missing, unknown
@@ -178,6 +179,8 @@ defmodule Juggernaut.Engine do
   end
 
   defp pipeline(state) do
+    state.request.on_event.({:run_started, state.run})
+
     with {:ok, state} <- plan(state),
          {:ok, outcome, state} <- test_mutants(state.mutants, state) do
       finish(outcome, state)
@@ -232,6 +235,7 @@ defmodule Juggernaut.Engine do
   # Everything between the inventory and the boot lane.
   defp test_mutants(mutants, state) do
     {ignored, live} = Enum.split_with(mutants, & &1.ignore)
+    state.request.on_event.({:plan, plan_event(mutants, ignored)})
     state = put_results(state, Enum.map(ignored, &ignored_result/1), true)
     {equivalent, live, reuse} = Reuse.triage(state.reuse, live, state.request.root)
     state = put_results(%{state | reuse: reuse}, equivalent, true)
@@ -240,6 +244,17 @@ defmodule Juggernaut.Engine do
          {:ok, outcome, state} <- pooled(build, state) do
       {:ok, outcome, %{state | mutants: merge_switches(mutants, build.mutants)}}
     end
+  end
+
+  # The `:plan` event: every mutant of the inventory by file. Cache reuse is decided after
+  # the probe, so it is reported per mutant (`reused_from`) and in the summary, not here.
+  defp plan_event(mutants, ignored) do
+    %{
+      mutants: length(mutants),
+      by_file: Enum.frequencies_by(mutants, & &1.file),
+      ignored: length(ignored),
+      reused: 0
+    }
   end
 
   defp put_results(state, results, notify?) do
@@ -253,7 +268,7 @@ defmodule Juggernaut.Engine do
   end
 
   defp notify_result(state, result, mutant) do
-    state.request.on_event.({:result, result, mutant})
+    if mutant, do: state.request.on_event.({:mutant, mutant, result})
 
     Telemetry.mutant_stop(state.run.id, %{
       mutant_id: result.mutant_id,
@@ -266,6 +281,14 @@ defmodule Juggernaut.Engine do
       duration_ms: result.duration_ms,
       tests: length(result.tests)
     })
+  end
+
+  # Recycles are known once the jobs are done (`Worker.stats/1`), so they are reported then.
+  defp notify_recycle(state, recycle) do
+    state.request.on_event.(
+      {:worker,
+       %{worker: recycle.worker, state: :recycled, reason: recycle.reason, duration_ms: nil}}
+    )
   end
 
   defp ignored_result(mutant),
@@ -346,6 +369,7 @@ defmodule Juggernaut.Engine do
       state = %{state | run: %{state.run | workers: length(workers)}}
       {state, main} = phase_with_state(state, :mutants, &run_jobs(plan, workers, &1))
       recycles = Enum.flat_map(workers, fn {_index, pid} -> Worker.stats(pid).recycles end)
+      Enum.each(recycles, &notify_recycle(state, &1))
       {:ok, %{plan: plan, main: main, recycles: recycles}, state}
     end
   end
@@ -538,8 +562,10 @@ defmodule Juggernaut.Engine do
     run = finished_run(state, outcome, summary)
 
     with :ok <- record(state, run),
-         :ok <- record_cache(state, run, outcome),
-         do: {:ok, run}
+         :ok <- record_cache(state, run, outcome) do
+      state.request.on_event.({:run_finished, run})
+      {:ok, run}
+    end
   end
 
   defp boot_lane(%{plan: %{boot: [_ | _]} = plan, main: main}, state) do
@@ -680,9 +706,10 @@ defmodule Juggernaut.Engine do
   # A phase: `fun`'s result and the state with the phase recorded.
   defp phase(state, name, fun) do
     started_ms = now() - state.t0
+    state.request.on_event.({:phase_started, name})
     {result, ms} = Telemetry.span_phase(state.run.id, name, fun)
-    state.request.on_event.({:phase, name, ms})
     phase = %Phase{name: name, started_ms: started_ms, duration_ms: ms}
+    state.request.on_event.({:phase_finished, phase})
     {result, %{state | phases: [phase | state.phases]}}
   end
 

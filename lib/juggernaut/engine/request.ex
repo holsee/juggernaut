@@ -19,7 +19,7 @@ defmodule Juggernaut.Engine.Request do
     git: [type: {:fun, 2}, doc: "A git runner (`Juggernaut.Engine.Checkout.quiet/2`)."],
     on_event: [
       type: {:fun, 1},
-      doc: "Called with `{:phase, name, ms}` and `{:result, result, mutant}` as they happen."
+      doc: "Called with each run event (`t:Juggernaut.View.Stream.event/0`) as it happens."
     ],
     record?: [type: :boolean, doc: "Write the run files and the history line (true)."],
     reconfirm?: [type: :boolean, doc: "Reconfirm core survivors in gate and release (true)."],
