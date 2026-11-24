@@ -1166,6 +1166,11 @@ them):
   GenServer termination report in the controller (stderr): with `:continue` a peer that
   halts mid-call is seen only at the call's timeout [M], so a halting mutant would cost
   its whole deadline.
+  F0 decision (B10): the worker installs a primary `:logger` filter in the controller
+  (`Pool.PeerReports`) that drops exactly those `:peer` termination reports. A worker
+  killed while the pool stops (busy booting again, so its shutdown timed out) made its
+  peer print its whole state (command line, environment, port) over the run's own exit-3
+  error; the worker already records why a peer went.
 - Output (E4 decision): over `:standard_io` the peer relays all of its output (tests, the
   app, Logger, Mix) as IO requests to the group leader of the process that started it
   [M]. The worker sets its own group leader to a `Pool.Output` device before starting

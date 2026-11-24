@@ -120,3 +120,22 @@ Sources:
   tests required) about 1.1 s per peer, with 2 peers booting at once; `ecto_app` about
   1.2 s including `ecto.create` and `ecto.migrate` on existing databases. notbot not
   measured yet.
+
+## Termination reports in the controller (F0)
+
+- With `peer_down: :crash`, the `:peer` control process is a `gen_server` that traps exits.
+  [M] When the process that started it with `start_link` is killed (a pool's worker that
+  did not answer its shutdown in time, because it was booting again), the control process
+  gets `{:EXIT, worker, :killed}`, stops with reason `killed` and logs a GenServer
+  termination report whose `State:` is the whole `{:peer_state, ...}` record: the `erl`
+  command line, the environment given to the peer and its port (notbot trial,
+  `attempt3-run-human.log`).
+- The report is an OTP `logger` event with
+  `msg: {:report, %{label: {:gen_server, :terminate}, state: state}}`. A primary filter
+  (`:logger.add_primary_filter/2`, a remote fun) sees it in the logging process before
+  any handler; returning `:stop` drops it, `:ignore` passes it on. Adding a filter id
+  twice returns `{:error, {:already_exist, id}}`.
+- `Juggernaut.Pool.PeerReports` drops exactly the reports whose state is a `:peer_state`
+  record; the worker records why its peer went (recycle reason, `:down` status, boot
+  error). [M] `test/juggernaut/pool/peer_reports_test.exs` reproduces the report without
+  the filter and shows it gone with it.

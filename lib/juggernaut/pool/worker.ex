@@ -41,6 +41,7 @@ defmodule Juggernaut.Pool.Worker do
   alias Juggernaut.Peer.Runner
   alias Juggernaut.Pool.Env
   alias Juggernaut.Pool.Output
+  alias Juggernaut.Pool.PeerReports
   alias Juggernaut.Sandbox
 
   @opts NimbleOptions.new!(
@@ -127,6 +128,9 @@ defmodule Juggernaut.Pool.Worker do
   @impl GenServer
   def init(opts) do
     Process.flag(:trap_exit, true)
+    # The peer's own termination report would repeat, with its whole state, what the
+    # worker records about its going.
+    :ok = PeerReports.install()
     {:ok, output} = Output.start_link()
     # The peer relays its output to the group leader of the process that starts it.
     Process.group_leader(self(), output)

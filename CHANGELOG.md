@@ -422,3 +422,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the supervisors (registered at boot) the new state was created under, with the
   setting that accepts them. Before, notbot's baseline stopped with exit 3 on every
   attempt and named no test.
+- A run that stops while a worker is booting again no longer prints the peer's
+  GenServer termination report, with its whole command line and environment, over the
+  run's own error. The worker already records why its peer went.
