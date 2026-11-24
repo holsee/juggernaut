@@ -121,6 +121,26 @@ defmodule Juggernaut.Fixtures do
     )
   end
 
+  @doc """
+  `run/0` with its core relational mutant run by two tests a `for` loop defines on one
+  line (`test/demo/loop_test.exs:10`, so one id): `refuses a` passed, `refuses b` killed it.
+  """
+  @spec loop_run() :: Run.t()
+  def loop_run do
+    a = run()
+    [relational | _] = a.mutants
+    refuses_a = test_ref("loop", 10, name: :"test refuses a", outcome: :passed)
+    refuses_b = test_ref("loop", 10, name: :"test refuses b", outcome: :failed)
+
+    result = %{
+      a.results[relational.id]
+      | tests: [refuses_a, refuses_b],
+        killed_by: refuses_b
+    }
+
+    %{a | results: Map.put(a.results, relational.id, result)}
+  end
+
   @doc "A test reference in `test/demo/<name>_test.exs`."
   @spec test_ref(String.t(), pos_integer(), keyword()) :: TestRef.t()
   def test_ref(file_stem, line, opts \\ []) do

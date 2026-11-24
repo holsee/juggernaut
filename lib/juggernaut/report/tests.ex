@@ -35,10 +35,11 @@ defmodule Juggernaut.Report.Tests do
       basis: "measured by this run's mutant jobs; reused results excluded",
       jobs: length(jobs),
       reused: Enum.count(run.mutants, &(not is_nil(View.result(run, &1).reused_from))),
-      tests: Enum.sort_by(tests, &{-&1.total_ms, &1.id}),
-      never_kill: tests |> Enum.filter(&(&1.kills == 0)) |> Enum.sort_by(&{-&1.total_ms, &1.id}),
+      tests: Enum.sort_by(tests, &{-&1.total_ms, &1.id, &1.name}),
+      never_kill:
+        tests |> Enum.filter(&(&1.kills == 0)) |> Enum.sort_by(&{-&1.total_ms, &1.id, &1.name}),
       slow_killers:
-        tests |> Enum.filter(&(&1.kills > 0)) |> Enum.sort_by(&{-&1.kill_mean_ms, &1.id})
+        tests |> Enum.filter(&(&1.kills > 0)) |> Enum.sort_by(&{-&1.kill_mean_ms, &1.id, &1.name})
     }
   end
 
@@ -46,11 +47,15 @@ defmodule Juggernaut.Report.Tests do
     result.tests
     |> Enum.filter(&(&1.outcome in @ran))
     |> Enum.reduce(acc, fn test, acc ->
-      killer? = not is_nil(result.killed_by) and result.killed_by.id == test.id
-      entry = Map.get_lazy(acc, test.id, fn -> new_entry(test) end)
-      Map.put(acc, test.id, record(entry, test, killer?, mutant.id))
+      killer? = not is_nil(result.killed_by) and key(result.killed_by) == key(test)
+      entry = Map.get_lazy(acc, key(test), fn -> new_entry(test) end)
+      Map.put(acc, key(test), record(entry, test, killer?, mutant.id))
     end)
   end
+
+  # A test's id is only `file:line`: tests a `for` loop defines share it, so the name
+  # tells them apart.
+  defp key(test), do: {test.id, test.name}
 
   defp new_entry(test) do
     test

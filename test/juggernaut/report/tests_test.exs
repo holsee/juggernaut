@@ -110,4 +110,14 @@ defmodule Juggernaut.Report.TestsTest do
 
     assert %{total_ms: 0} = Enum.find(Tests.build(run).tests, &(&1.id == t.id))
   end
+
+  test "tests a loop defines on one line are counted apart" do
+    tests = Tests.build(Fixtures.loop_run())
+    loop = Enum.filter(tests.tests, &(&1.id == "test/demo/loop_test.exs:10"))
+
+    assert [
+             %{name: "test refuses a", jobs: 1, kills: 0},
+             %{name: "test refuses b", jobs: 1, kills: 1}
+           ] = Enum.sort_by(loop, & &1.name)
+  end
 end

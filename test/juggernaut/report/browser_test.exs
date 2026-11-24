@@ -115,6 +115,29 @@ defmodule Juggernaut.Report.BrowserTest do
     assert inspector =~ "test case at line 12"
   end
 
+  test "tests a loop defines on one line keep their names in the inspector", %{tmp_dir: dir} do
+    # Both tests share the id test/demo/loop_test.exs:10; `refuses b` killed the mutant.
+    data =
+      Data.build(%{
+        run: Fixtures.loop_run(),
+        previous: nil,
+        history: [],
+        options: Juggernaut.View.options!(sources: Fixtures.sources())
+      })
+
+    path = Path.join(dir, "loop.html")
+    File.write!(path, Html.render(data))
+    inspector = path |> dom("#inspector/4be1c09") |> section("inspector")
+
+    assert inspector =~
+             ~s(<dt>Killed by</dt><dd><span class="mono">test/demo/loop_test.exs:10</span><div class="sub">test refuses b</div>)
+
+    assert inspector =~ ~s(<div class="sub">test refuses a</div>)
+    # One row per test: the passing one and the killer.
+    assert length(Regex.scan(~r{<div class="sub">test refuses a</div>}, inspector)) == 1
+    assert length(Regex.scan(~r{<div class="sub">test refuses b</div>}, inspector)) == 2
+  end
+
   test "the diff wraps a long line instead of cutting it at the pane's width", %{tmp_dir: dir} do
     run = Fixtures.later_run()
     id = "Grant.check/2:relational:4be1c09"

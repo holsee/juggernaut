@@ -12,10 +12,11 @@ defmodule Juggernaut.Report.Data do
 
   The document is `%{format: 1, kind: "report", ...}`; `Juggernaut.Report.Html` encodes it.
 
-  Each test a mutant ran is written once, in `test_refs` (sorted by id): a mutant's
-  `tests` and `killed_by` are `[index, duration_ms, outcome]` into it. A run whose
+  Each test a mutant ran is written once, in `test_refs` (sorted by id, then name): a
+  mutant's `tests` and `killed_by` are `[index, duration_ms, outcome]` into it. A run whose
   suite selections each ran hundreds of tests otherwise repeats every name and file
-  once per mutant (notbot's 2067-mutant run made a 39.6 MB page).
+  once per mutant (notbot's 2067-mutant run made a 39.6 MB page). A test is keyed by its
+  id and its name together: an id is only `file:line`, so tests a loop defines share one.
   """
 
   alias Juggernaut.Mutant
@@ -45,7 +46,7 @@ defmodule Juggernaut.Report.Data do
   def build(%{run: %Run{} = run, options: options} = inputs) do
     new_keys = Overview.new_survivor_keys(run, inputs.previous, options)
     refs = test_refs(run)
-    index = refs |> Enum.with_index() |> Map.new(fn {ref, i} -> {ref.id, i} end)
+    index = refs |> Enum.with_index() |> Map.new(fn {ref, i} -> {{ref.id, ref.name}, i} end)
 
     %{
       format: 1,
@@ -89,10 +90,16 @@ defmodule Juggernaut.Report.Data do
   (`survived`, `no_coverage`, `timeout` when timeouts are scored as survived) or the
   recorded status; `new` is `true` for a survivor the previous run did not have, `false`
   for one it had, and `nil` when it is not a survivor or there is no previous run.
-  `index` maps a test id to its place in the document's `test_refs`.
+  `index` maps a test, as `{id, name}` with the name a string, to its place in the
+  document's `test_refs`.
   """
-  @spec mutant(Run.t(), Mutant.t(), MapSet.t() | nil, View.options(), %{String.t() => integer()}) ::
-          map()
+  @spec mutant(
+          Run.t(),
+          Mutant.t(),
+          MapSet.t() | nil,
+          View.options(),
+          %{{String.t(), String.t()} => integer()}
+        ) :: map()
   def mutant(run, %Mutant{} = m, new_keys, options, index) do
     result = View.result(run, m)
     shown = View.survivor_status(result, options.timeouts)
@@ -139,19 +146,21 @@ defmodule Juggernaut.Report.Data do
   defp new?(_shown, nil, _key), do: nil
   defp new?(_shown, new_keys, key), do: MapSet.member?(new_keys, key)
 
-  # Every test the run's mutants ran or were killed by, once each, sorted by id.
+  # Every test the run's mutants ran or were killed by, once each, sorted by id then name.
+  # Same-line tests (a `for` loop of `test`) share an id, so the name is part of the key.
   defp test_refs(run) do
     run.results
     |> Map.values()
     |> Enum.flat_map(&[&1.killed_by | &1.tests])
     |> Enum.reject(&is_nil/1)
-    |> Enum.uniq_by(& &1.id)
-    |> Enum.sort_by(& &1.id)
     |> Enum.map(&(&1 |> test_ref() |> Map.take([:id, :name, :file, :line])))
+    |> Enum.uniq_by(&{&1.id, &1.name})
+    |> Enum.sort_by(&{&1.id, &1.name})
   end
 
   # One test as a mutant ran it: its place in `test_refs`, its time and its outcome.
-  defp ran(test, index), do: [Map.fetch!(index, test.id), test.duration_ms, test.outcome]
+  defp ran(test, index),
+    do: [Map.fetch!(index, {test.id, Atom.to_string(test.name)}), test.duration_ms, test.outcome]
 
   @doc "A test reference as the page shows it."
   @spec test_ref(Juggernaut.TestRef.t()) :: map()

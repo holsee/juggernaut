@@ -128,6 +128,20 @@ defmodule Juggernaut.Report.DataTest do
     assert bytes < 60_000 * 30
   end
 
+  test "tests a loop defines on one line keep their own names" do
+    # A test id is only file:line, so `for name <- ..., do: test "refuses #{name}"` gives
+    # every test one id. Keyed by id alone, the inspector named the last one for all.
+    data = Data.build(inputs(%{run: Fixtures.loop_run()}))
+    [killed | _] = data.mutants
+    name = fn [index | _] -> Enum.at(data.test_refs, index).name end
+
+    loop = Enum.filter(data.test_refs, &(&1.id == "test/demo/loop_test.exs:10"))
+    assert Enum.map(loop, & &1.name) == ["test refuses a", "test refuses b"]
+    assert Enum.map(killed.tests, name) == ["test refuses a", "test refuses b"]
+    assert [[_, 14, :passed], [_, 14, :failed]] = killed.tests
+    assert name.(killed.killed_by) == "test refuses b"
+  end
+
   test "survivors are marked new against the previous run" do
     data = Data.build(inputs(%{run: Fixtures.later_run(), previous: Fixtures.run()}))
 

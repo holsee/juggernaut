@@ -395,6 +395,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mix juggernaut.report` writes each test once instead of once per mutant that ran it.
   A large run's page shrinks accordingly: notbot's 2067-mutant run, whose suite
   selections each listed every test, went from 39.5 MB to 6.6 MB.
+- The dashboard names each test a `for` loop defines on one line. Such tests share a
+  `file:line` id, and the inspector's "Tests run" table and "Killed by" line showed one
+  of their names for all of them; the tests page also merged their counts into one row.
 - `mix juggernaut.profile` and the dashboard measured the boot lane worker's busy time
   against the mutants phase, so a run with a long boot lane showed shares such as
   4077%. The boot worker's share is now of the `boot_lane` phase.
