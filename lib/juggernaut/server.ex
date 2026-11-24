@@ -14,7 +14,8 @@ defmodule Juggernaut.Server do
   Each job loads `.juggernaut.exs` again, and the `refuse_env` check runs on the client's
   variable names before the job is queued. The pool boots with the first job (its compile
   builds the sandbox the workers load) and is reused while the config fingerprint, the
-  pool size and the test files stay the same; otherwise it is stopped and a new one boots.
+  pool size, `mix.exs`, `config/` and the test files stay the same (`pool_key/1`);
+  otherwise it is stopped and a new one boots. A stopped acceptor stops the server.
   Workers load the beams a run's compile changed before its jobs
   (`Juggernaut.Pool.Worker.reload/1`).
 
@@ -95,7 +96,8 @@ defmodule Juggernaut.Server do
         job: nil,
         pool: nil,
         idle: nil,
-        jobs: 0
+        jobs: 0,
+        pools: 0
       }
 
       {:ok, arm_idle(state)}
@@ -117,16 +119,37 @@ defmodule Juggernaut.Server do
 
   # ---------------------------------------------------------------- connections
 
+  # The acceptor is linked to the server: when it stops (the listen socket closed, or an
+  # accept error other than a client giving up), the server stops too rather than holding
+  # the lock deaf (`handle_info/2` on its exit).
   defp accept(listen, server, token) do
     case :gen_tcp.accept(listen) do
       {:ok, socket} ->
-        pid = spawn(fn -> connection(server, token) end)
-        :ok = :gen_tcp.controlling_process(socket, pid)
-        send(pid, {:socket, socket})
+        hand_off(socket, server, token)
         accept(listen, server, token)
 
       {:error, :closed} ->
         :ok
+
+      {:error, reason} when reason in [:econnaborted, :econnreset] ->
+        accept(listen, server, token)
+
+      {:error, reason} ->
+        exit({:accept, reason})
+    end
+  end
+
+  # A connection whose socket cannot be handed over is dropped; the next one is served.
+  defp hand_off(socket, server, token) do
+    pid = spawn(fn -> connection(server, token) end)
+
+    case :gen_tcp.controlling_process(socket, pid) do
+      :ok ->
+        send(pid, {:socket, socket})
+
+      {:error, _reason} ->
+        Process.exit(pid, :kill)
+        :gen_tcp.close(socket)
     end
   end
 
@@ -204,7 +227,8 @@ defmodule Juggernaut.Server do
       "pool" => pool_status(state.pool),
       "running" => state.job && Enum.join(state.job.request.argv, " "),
       "queued" => Queue.waiting(state.queue),
-      "jobs" => state.jobs
+      "jobs" => state.jobs,
+      "pools" => state.pools
     }
 
     {:reply, status, state}
@@ -229,6 +253,10 @@ defmodule Juggernaut.Server do
   end
 
   def handle_info(:refresh, state), do: {:noreply, refresh(state)}
+
+  def handle_info({:EXIT, pid, reason}, %{acceptor: pid} = state),
+    do: {:stop, {:shutdown, {:acceptor, reason}}, state}
+
   def handle_info({:EXIT, pid, _reason}, state), do: {:noreply, forget_pool(state, pid)}
   def handle_info(_other, state), do: {:noreply, state}
 
@@ -331,7 +359,7 @@ defmodule Juggernaut.Server do
   defp start_pool(state, request, key) do
     with {:ok, opts} <- Engine.pool_options(request),
          {:ok, pid} <- Pool.start_link(opts) do
-      {:ok, %{pid: pid, key: key, size: opts[:size]}, state}
+      {:ok, %{pid: pid, key: key, size: opts[:size]}, %{state | pools: state.pools + 1}}
     else
       {:error, %Error{} = error} -> {:error, error, state}
       {:error, reason} -> {:error, Error.infrastructure("pool: #{inspect(reason)}"), state}
@@ -349,20 +377,23 @@ defmodule Juggernaut.Server do
 
   @doc """
   What a warm pool rests on: the config fingerprint (which covers `mix.lock`), the pool
-  size and the test files (paths and contents; workers load the tests at boot). A request
-  with another key gets a new pool. The size is the server's `--workers`, else the
-  config's: a run's own `--workers` does not resize a warm pool.
+  size and the files workers load once, at boot (paths and contents): `mix.exs`, every
+  file under `config/` (the application config `loadconfig` and `app.config` read) and
+  the test files. A request with another key gets a new pool. The size is the server's
+  `--workers`, else the config's: a run's own `--workers` does not resize a warm pool.
   """
   @spec pool_key(map()) :: term()
   def pool_key(request) do
-    {request.config.fingerprint, request[:workers], test_hash(request.root, request.config)}
+    {request.config.fingerprint, request[:workers], boot_hash(request.root, request.config)}
   end
 
-  defp test_hash(root, config) do
-    paths = if config.test_paths == :project, do: ["test"], else: config.test_paths
+  defp boot_hash(root, config) do
+    tests = Enum.map(Engine.test_paths(config), &Path.join([root, &1, "**", "*.{ex,exs}"]))
+    globs = [Path.join(root, "mix.exs"), Path.join([root, "config", "**", "*"]) | tests]
 
-    paths
-    |> Enum.flat_map(&Path.wildcard(Path.join([root, &1, "**", "*.{ex,exs}"])))
+    globs
+    |> Enum.flat_map(&Path.wildcard(&1, match_dot: true))
+    |> Enum.filter(&File.regular?/1)
     |> Enum.sort()
     |> Enum.reduce(:crypto.hash_init(:sha256), fn path, acc ->
       :crypto.hash_update(acc, [path, 0, File.read!(path)])

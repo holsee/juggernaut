@@ -348,7 +348,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   position, listens on 127.0.0.1 with a token file readable only by the owner, checks
   `refuse_env` on every client's variable names (never sending their values), and stops
   after `--idle-timeout`, on `--stop` or Ctrl-C. `--status` shows the port, the pool and
-  the queue. `mix juggernaut` and `mix juggernaut.check` attach to a running server
+  the queue. A change to `.juggernaut.exs`, `mix.lock`, `mix.exs`, `config/` or a test
+  file boots a fresh pool, so an attached run always sees the config a standalone run
+  would. If the server can no longer accept connections it stops and releases the
+  checkout instead of holding it unreachable. `mix juggernaut` and `mix juggernaut.check` attach to a running server
   unless `--no-server`, with the same output and exit code as a standalone run.
 - An end-to-end acceptance suite (`test/acceptance/`) on the plain, GenServer and Ecto
   fixture projects: known kills (boot kills included), survivors, compile errors and
@@ -356,7 +359,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a comparison of two runs.
 - `mix juggernaut --watch` (and `mix juggernaut.server --watch`): starts or attaches to
   the server and runs the inner lane after every saved change under `paths`,
-  `test_paths` and `config/`.
+  `test_paths` and `config/`. A bad `.juggernaut.exs` is reported (exit 2) before any
+  server starts.
 
 ### Fixed
 

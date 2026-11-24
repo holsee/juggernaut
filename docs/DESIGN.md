@@ -633,8 +633,8 @@ _build/juggernaut/
   runs/<run_id>/mutation.json   mutation-testing-elements export
   runs/<run_id>/harness.log     worker stderr and diagnostics
   report/index.html           last dashboard
-  server/server.json          {"port","token_file","pid","started_at","workers"}
-  server/token                random 32 bytes hex, mode 0600
+  server/server.json          {"port","os_pid","version"} of the running server (§12)
+  server/token                24 random bytes, unpadded Base64url, mode 0600
 ```
 
 Rules:
@@ -1541,8 +1541,11 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   asserts equal counts, scores, verdict, exit code and survivors on `plain_lib`.
 - Decided while building: the pool boots with the first job, not when the server starts,
   because the workers boot in the sandbox that a run's compile builds. The pool is kept
-  while the config fingerprint (it covers `mix.lock`) and the test files (path and
-  content) stay the same, else stopped and booted again; its size is the server's
+  while the config fingerprint (it covers `mix.lock`), `mix.exs`, every file under
+  `config/` (the application config a worker loads once, at boot) and the test files
+  (path and content) stay the same (`Server.pool_key/1`), else stopped and booted again,
+  so an attached run after a config edit still equals a standalone one; `status` counts
+  the pools booted (`pools`); its size is the server's
   `--workers` or the config's, never a run's `--workers`. Before a warm run's jobs each
   worker loads the beams whose MD5 changed (`:code.soft_purge/1` then
   `:code.atomic_load/1`; old code still running recycles the worker) and disarms call
@@ -1552,6 +1555,11 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   others; `refuse_env` runs on those names before a job is queued (exit 2, the name
   printed, never a value). The server holds the checkout lock, so `--no-server` while it
   runs is exit 3 naming the lock: never two pools.
+- The acceptor (a process linked to the server) skips a client that gave up
+  (`:econnaborted`, `:econnreset`) and drops a connection it cannot hand over; on any
+  other accept error it exits, and the server stops with it (`{:shutdown, {:acceptor, _}}`,
+  lock and address files released) rather than holding the lock deaf. A `--watch`
+  loads and checks `.juggernaut.exs` before the server starts: a bad config is exit 2.
 - `plain_lib` core file, 2 workers [M]: `pool_boot` 1,814 ms standalone, 1,736 ms for the
   first attached run (it boots the pool), 2 ms for the next attached run (hot load
   only); `compile` 4,101 ms cold, then 1,188 and 1,229 ms; `mutants` 4,580 to 4,836 ms
@@ -1868,7 +1876,7 @@ user-facing changes). A slice is done when its acceptance tests pass in `mix pre
 | **V1** human live view, agent JSON, NDJSON, markdown, github, MTE | §5 | Agent JSON key order and paging (`more`/`next`, never a silent cap); invalid UTF-8 replaced; NDJSON one compact object per line, `v`/`event`/`run_id`/`t_ms` on every line; github annotation lines; MTE export passes the schema checks; non-TTY output has no control sequences. All against `Juggernaut.Fixtures.run/1`. |
 | **V2** explain, survivors, history, profile, compare (+ Mutare import) | §3 analysis tasks | Explain shows killing test file:line or nearest miss; survivors grouping and paging; history from a fixture `runs.ndjson` incl. an unknown-version line skipped; profile percentiles by selection; compare pairs by key and flags the blocking class; `--mutare` on a copy of notbot's `cover/mutation.json` pairs by location, family and replacement, shows both score formulas, refuses `Pending`. |
 | **V3** HTML dashboard | §11 | One file, no `http(s)://` references in output (asserted), embedded JSON parses, five pages present by id (six first written; see §11), the script draws them in headless chromium (`:chromium` tests), works with one run and with 50; screenshot at 360 px and 1280 px in light and dark (chromium in the image) attached to the slice. |
-| **S1** server and watch | §12 | One pool only (a second server exits 2); an attached run equals a standalone run on `plain_lib`; token required; `refuse_env` re-checked per request; FIFO queue; idle timeout releases the pool; watch runs the inner lane on a saved change. |
+| **S1** server and watch | §12 | One pool only (a second server exits 2); an attached run equals a standalone run on `plain_lib`; token required; `refuse_env` re-checked per request; FIFO queue; idle timeout releases the pool; a `config/` edit gets a fresh pool; watch runs the inner lane on a saved change. |
 | **I1** integration: views on engine runs, server, acceptance | §3, §5, §12 | Every task and flag wired (no "not yet available"); `test/acceptance/` on `plain_lib`, `genserver_app` and `ecto_app` (nbdev-db) pins known outcomes by id ([M] two consecutive runs gave the same pins, 286.2 and 288.4 s for the three), exit codes, history records, explain, survivors, history, profile, the report and compare; `test/juggernaut/server_test.exs` covers the S1 row. |
 | **N1** notbot parity (verification, no notbot commits) | run in notbot's `bin/dev` with Juggernaut as a path dependency in a scratch copy | `--dry-run --full` inventory per family against Mutare on notbot's 10 core files (differences explained); all 35 ignores resolve; a gate run on the core at a recorded commit: no "Mutare killed, Juggernaut survived" on core; `compare --mutare` against a same-commit Mutare report; phase clocks recorded in history. One mutation job at a time. |
 

@@ -92,6 +92,59 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     Server.stop(server)
   end
 
+  test "mix juggernaut.server --watch with a bad config is a usage error, no server started",
+       %{ctx: ctx} do
+    File.write!(Path.join(ctx.root, ".juggernaut.exs"), "[workers: :lots]")
+    ctx = Map.put(ctx, :watch_opts, runs: 0)
+    assert CLI.run(ServerTask, ["--watch", "--idle-timeout", "0"], ctx) == 2
+    assert infos() == []
+    assert Client.address(ctx.root) == :none
+    # The checkout lock was never taken: a server starts at once.
+    assert {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    Server.stop(server)
+  end
+
+  test "a server whose acceptor stops stops too, releasing the checkout", %{ctx: ctx} do
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    ref = Process.monitor(server)
+    %{acceptor: acceptor} = :sys.get_state(server)
+    Process.exit(acceptor, {:accept, :emfile})
+
+    assert_receive {:DOWN, ^ref, :process, _pid, {:shutdown, {:acceptor, {:accept, :emfile}}}},
+                   5_000
+
+    assert Client.address(ctx.root) == :none
+    assert {:ok, again} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    Server.stop(again)
+  end
+
+  test "the pool key follows mix.exs, config/ and the test files", %{ctx: ctx} do
+    File.write!(Path.join(ctx.root, "mix.exs"), "# project\n")
+    File.mkdir_p!(Path.join(ctx.root, "test"))
+    File.write!(Path.join(ctx.root, "test/a_test.exs"), "# a\n")
+    {:ok, config} = Juggernaut.Config.load(ctx.root, %{})
+    key = fn -> Server.pool_key(%{root: ctx.root, config: config, workers: 2}) end
+    first = key.()
+    assert key.() == first
+
+    File.mkdir_p!(Path.join(ctx.root, "config"))
+    File.write!(Path.join(ctx.root, "config/test.exs"), "import Config\n")
+    with_config = key.()
+    refute with_config == first
+
+    File.write!(Path.join(ctx.root, "config/test.exs"), "import Config\nconfig :x, y: 1\n")
+    edited = key.()
+    refute edited == with_config
+
+    File.write!(Path.join(ctx.root, "mix.exs"), "# project, edited\n")
+    mix_edited = key.()
+    refute mix_edited == edited
+
+    File.write!(Path.join(ctx.root, "test/a_test.exs"), "# a, edited\n")
+    refute key.() == mix_edited
+    refute Server.pool_key(%{root: ctx.root, config: config, workers: 3}) == key.()
+  end
+
   test "a second server for the checkout is a usage error naming the first", %{ctx: ctx} do
     {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
     assert CLI.run(ServerTask, [], ctx) == 2

@@ -158,7 +158,9 @@ its position. The server holds the checkout's lock, so there is never a second p
 `--no-server` run while it is up exits 3. It listens on 127.0.0.1 only, and every request
 carries the token in `_build/juggernaut/server/token`. Each request loads
 `.juggernaut.exs` again and checks the client's variable names against `refuse_env`; a
-changed config, `mix.lock` or test file gets a fresh pool.
+change to `.juggernaut.exs`, `mix.lock`, `mix.exs`, anything under `config/` or a test
+file gets a fresh pool, so an attached run always sees the same config as a standalone
+one.
 
 ## For coding agents
 

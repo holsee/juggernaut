@@ -145,8 +145,7 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   defp watch(opts, ctx) do
-    with {:ok, config} <- Config.load(ctx.root, ctx.env),
-         :ok <- Config.check_env(config, ctx.env),
+    with {:ok, config} <- watch_config(ctx),
          {:ok, owned} <- ensure_server(opts, ctx) do
       watch_loop(Map.get(ctx, :argv, []), ctx, config)
       stop_owned(owned)
@@ -169,14 +168,25 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   @doc """
+  The config a watch runs on: `.juggernaut.exs` loaded and its `refuse_env` checked, so a
+  bad config is a usage error (exit 2) before any server is started.
+  """
+  @spec watch_config(map()) :: {:ok, Juggernaut.Config.t()} | {:error, Juggernaut.Error.t()}
+  def watch_config(ctx) do
+    with {:ok, config} <- Config.load(ctx.root, ctx.env),
+         :ok <- Config.check_env(config, ctx.env),
+         do: {:ok, config}
+  end
+
+  @doc """
   Watches the checkout and sends an inner-lane run of what changed to the server after
   every settled change (`Juggernaut.Watch`), until interrupted. `argv` is the watching
   command line: its other flags are kept, `--watch` is dropped and `--lane inner` added
-  unless a lane is given. `ctx.watch_opts` passes `Juggernaut.Watch.loop/3` options (tests).
+  unless a lane is given. `config` gives the watched directories (`watch_config/1`).
+  `ctx.watch_opts` passes `Juggernaut.Watch.loop/3` options (tests).
   """
-  @spec watch_loop([String.t()], map(), Juggernaut.Config.t() | nil) :: :ok
-  def watch_loop(argv, ctx, config \\ nil) do
-    config = config || elem(Config.load(ctx.root, ctx.env), 1)
+  @spec watch_loop([String.t()], map(), Juggernaut.Config.t()) :: :ok
+  def watch_loop(argv, ctx, config) do
     dirs = Watch.dirs(config)
     run_argv = watch_argv(argv)
 

@@ -65,6 +65,7 @@ defmodule Juggernaut.ServerTest do
 
     watch = watch(root, ctx)
     after_watch = Server.status(server)
+    {configured, after_config} = config_change(root, server, ctx)
     Server.stop(server)
 
     %{
@@ -83,6 +84,8 @@ defmodule Juggernaut.ServerTest do
       queue: queue,
       watch: watch,
       after_watch: after_watch,
+      configured: configured,
+      after_config: after_config,
       idle: idle(ctx)
     }
   end
@@ -162,10 +165,22 @@ defmodule Juggernaut.ServerTest do
       end)
 
     opts = [runs: 1, poll_ms: 50, debounce_ms: 50, notify: fn _ -> send(editor, :watching) end]
-    :ok = RunTask.watch_loop(["--format", "agent"], Map.put(ctx, :watch_opts, opts))
+    {:ok, config} = RunTask.watch_config(ctx)
+    :ok = RunTask.watch_loop(["--format", "agent"], Map.put(ctx, :watch_opts, opts), config)
     infos = drain(:info)
     FixtureProject.git!(root, ["checkout", "--", @core])
     infos
+  end
+
+  # An edit to the application config (read once, at worker boot) gets a fresh pool.
+  defp config_change(root, server, ctx) do
+    config = Path.join(root, "config/config.exs")
+    File.mkdir_p!(Path.dirname(config))
+    File.write!(config, "import Config\nconfig :plain_lib, edited: true\n")
+    outcome = run(Mix.Tasks.Juggernaut, @argv, ctx)
+    status = Server.status(server)
+    File.rm_rf!(Path.dirname(config))
+    {outcome, status}
   end
 
   # A server with a short idle timeout stops by itself after a run, and its pool with it.
@@ -250,6 +265,19 @@ defmodule Juggernaut.ServerTest do
     assert summary["lane"] == "inner" and summary["advisory"] == true
     assert summary["counts"]["mutants"] > 0
     assert context.after_watch["jobs"] == context.after_second["jobs"] + 4
+  end
+
+  test "a config/ edit boots a fresh pool, and the run still equals the standalone one",
+       context do
+    assert context.after_watch["pools"] == 1
+    assert context.after_config["pools"] == 2
+    assert context.after_config["jobs"] == context.after_watch["jobs"] + 1
+
+    {code, _out, []} = context.standalone
+    assert {^code, _configured_out, []} = context.configured
+
+    assert document(context.configured)["summary"]["counts"] ==
+             document(context.standalone)["summary"]["counts"]
   end
 
   test "the idle timeout stops the server and releases its pool", context do

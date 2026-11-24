@@ -41,11 +41,11 @@ defmodule Mix.Tasks.Juggernaut.Server do
   so a run with `--no-server` meanwhile is refused (exit 3) rather than booting a second
   pool. Requests queue first in, first out; a client waiting behind others is told its
   position. The pool boots with the first run (that run's compile builds the sandbox the
-  workers load) and is kept while the config fingerprint and the test files stay the
-  same; before each run its workers load the beams the run's compile changed. A run's own
-  `--workers` does not resize a warm pool. With `--watch` it also runs the inner lane on
-  every saved change. It stops after `--idle-timeout` without requests, on `--stop`, or on
-  Ctrl-C.
+  workers load) and is kept while the config fingerprint, `mix.exs`, `config/` and the
+  test files stay the same; before each run its workers load the beams the run's compile
+  changed. A run's own `--workers` does not resize a warm pool. With `--watch` it also
+  runs the inner lane on every saved change. It stops after `--idle-timeout` without
+  requests, on `--stop`, or on Ctrl-C.
 
   ## Options
 
@@ -119,29 +119,30 @@ defmodule Mix.Tasks.Juggernaut.Server do
     end
   end
 
+  # A watch's config is loaded and checked before the server takes the checkout lock.
   defp start(opts, ctx) do
-    case Server.start(server_opts(opts, ctx)) do
-      {:ok, server} ->
-        {:ok, %{port: port}} = Client.address(ctx.root)
+    with {:ok, watch} <- watch_config(opts[:watch], ctx),
+         {:ok, server} <- Server.start(server_opts(opts, ctx)) do
+      {:ok, %{port: port}} = Client.address(ctx.root)
 
-        Mix.shell().info(
-          "Juggernaut server on 127.0.0.1:#{port}; the pool boots with the first run."
-        )
+      Mix.shell().info(
+        "Juggernaut server on 127.0.0.1:#{port}; the pool boots with the first run."
+      )
 
-        serve_until_stopped(server, ctx, opts[:watch] == true)
-
-      {:error, %Error{} = error} ->
-        {:error, error}
+      serve_until_stopped(server, ctx, watch)
     end
   end
 
+  defp watch_config(true, ctx), do: RunTask.watch_config(ctx)
+  defp watch_config(_no_watch, _ctx), do: {:ok, nil}
+
   # With --watch the server lives as long as the watch; otherwise until it stops.
-  defp serve_until_stopped(server, ctx, true) do
-    RunTask.watch_loop([], ctx)
+  defp serve_until_stopped(server, _ctx, nil), do: await(Process.monitor(server))
+
+  defp serve_until_stopped(server, ctx, config) do
+    RunTask.watch_loop([], ctx, config)
     Server.stop(server)
   end
-
-  defp serve_until_stopped(server, _ctx, false), do: await(Process.monitor(server))
 
   @doc "Waits for the server monitored by `ref` to stop: `:ok` when it stopped normally."
   @spec await(reference()) :: :ok | {:error, Error.t()}
