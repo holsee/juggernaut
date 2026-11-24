@@ -102,8 +102,12 @@ defmodule Juggernaut.Runner do
   through `:boot_run` with switch 0, started on the next free slot when the first kill
   arrives (never when none does), while the other slots go on. Passing, the held kills
   and every later one are `control: :passed`; failing, each of them is a `harness_error`
-  with `control: :failed`, while survivors stand. Without `control?` every boot-lane kill
-  is `:skipped`.
+  with `control: :failed`, while survivors stand. A struck kill (its runs were its strike
+  alone, or its strike then the rest, not the suite in one run) is not held: its runs are
+  made again with switch 0 on a fresh boot in the same slot (`:boot_run` given
+  `:replay`), since the lane's control never makes them and a test that needs an earlier
+  test's state could fail first thing on a fresh boot; that control settles it the same
+  way. Without `control?` every boot-lane kill is `:skipped`.
 
   A job with `warm_first: true` is a boot-set mutant tried on a warm worker first,
   controlled as any job's. Its result never settles the mutant: on a warm worker the app
@@ -168,18 +172,36 @@ defmodule Juggernaut.Runner do
 
   defp boot_baseline(job, {_index, slot}, opts) do
     boot = job.boot |> Keyword.delete(:strike) |> Keyword.put(:slot, slot)
-
-    case opts[:boot_run].(0, boot) do
-      {:ran, result} ->
-        baseline_verdict(Classify.job(result), opts[:inventory])
-
-      {:killed, _kind, message} ->
-        {:failed, "the app does not start without the mutant: " <> message}
-
-      {:error, error} ->
-        {:failed, error.message}
-    end
+    baseline(opts[:boot_run].(0, boot), opts)
   end
+
+  # A struck boot-lane kill (one whose runs were not the whole suite in one run: its
+  # strike alone, or its strike then the rest) has runs the lane's control never makes,
+  # so a test that passes only after state an earlier test left could fail first thing on
+  # a fresh boot and kill there. Its own control makes those runs again with switch 0 on
+  # a fresh boot, in the same slot: `:passed` or `{:failed, reason}`; nil when the lane's
+  # control covers the kill (or nothing is controlled).
+  defp struck_control(%{status: :killed}, {:ran, %{runs: runs}}, boot_opts, opts) do
+    if opts[:control?] and runs != [Keyword.fetch!(boot_opts, :tests)],
+      do: baseline(opts[:boot_run].(0, Keyword.put(boot_opts, :replay, runs)), opts)
+  end
+
+  defp struck_control(_verdict, _outcome, _boot_opts, _opts), do: nil
+
+  defp own_control(result, nil), do: result
+  defp own_control(result, :passed), do: %{result | control: :passed}
+
+  defp own_control(result, {:failed, reason}),
+    do: control_failed_result(result, "the kill's own control failed: " <> reason)
+
+  # A switch-0 boot-lane outcome as a control's verdict.
+  defp baseline({:ran, result}, opts),
+    do: baseline_verdict(Classify.job(result), opts[:inventory])
+
+  defp baseline({:killed, _kind, message}, _opts),
+    do: {:failed, "the app does not start without the mutant: " <> message}
+
+  defp baseline({:error, error}, _opts), do: {:failed, error.message}
 
   defp baseline_verdict(%{status: :survived}, _inventory), do: :passed
 
@@ -187,7 +209,10 @@ defmodule Juggernaut.Runner do
     do: {:failed, "test fails without the mutant: " <> failing_test(test, inventory)}
 
   defp baseline_verdict(verdict, _inventory),
-    do: {:failed, "the suite fails without the mutant: " <> verdict.reason}
+    do: {:failed, "the tests fail without the mutant: " <> verdict.reason}
+
+  defp lane_control_failed(result, reason),
+    do: control_failed_result(result, "the boot lane's control failed: " <> reason)
 
   defp control_failed_result(result, reason),
     do: %{
@@ -196,7 +221,7 @@ defmodule Juggernaut.Runner do
         kill_kind: nil,
         killed_by: nil,
         control: :failed,
-        reason: "the boot lane's control failed: " <> reason
+        reason: reason
     }
 
   # The control's verdict: `:passed` or `{:failed, reason}`; the held kills follow it.
@@ -225,20 +250,19 @@ defmodule Juggernaut.Runner do
     state = state |> launch_control(opts) |> dispatch(opts)
 
     if state.running == %{} do
-      finish(state, opts)
+      finish(state)
     else
       state |> await(opts) |> loop(opts)
     end
   end
 
-  # Kills held for a control that could not start (no slot left) are not scored; they are
-  # reported like any other result.
-  defp finish(%{held: [_ | _]} = state, opts),
-    do: finish(control_done(state, {:failed, "no worker was left to run it"}, opts), opts)
+  # No kill is still held here: a boot slot always comes back idle (a boot-lane job
+  # answers `worker_ok?` true, and a crashed job's worker is put back), and
+  # `launch_control/2` runs before this is reached, so a wanted control has always had a
+  # slot to start on and has answered before `running` is empty.
+  defp finish(%{queue: []} = state), do: state
 
-  defp finish(%{queue: []} = state, _opts), do: state
-
-  defp finish(%{idle: []} = state, _opts) do
+  defp finish(%{idle: []} = state) do
     results =
       Map.new(state.queue, fn job ->
         {job.mutant.id,
@@ -253,7 +277,7 @@ defmodule Juggernaut.Runner do
     %{state | queue: [], results: Map.merge(state.results, results)}
   end
 
-  defp finish(state, _opts) do
+  defp finish(state) do
     reason = "not run: #{state.stopped}"
     %{state | queue: [], results: Map.merge(state.results, pending(state.queue, reason))}
   end
@@ -356,14 +380,15 @@ defmodule Juggernaut.Runner do
     %{state | results: Map.put(state.results, result.mutant_id, result)}
   end
 
-  # A boot-lane result. A kill stands only once the lane's control has passed: it is held
-  # until then, and the first one asks for the control. Anything else is recorded as it
-  # is: a survivor ran the whole suite with the mutant on and nothing failed.
-  defp record_boot(state, job, %Result{status: :killed} = result, opts) do
+  # A boot-lane result. A kill with no control of its own (`struck_control/4`) stands only
+  # once the lane's control has passed: it is held until then, and the first one asks for
+  # the control. Anything else is recorded as it is: a survivor ran the whole suite with
+  # the mutant on and nothing failed, and a struck kill's own control has settled it.
+  defp record_boot(state, job, %Result{status: :killed, control: nil} = result, opts) do
     case state.control do
       :passed -> put_result(state, job, %{result | control: :passed}, opts)
       :skipped -> put_result(state, job, %{result | control: :skipped}, opts)
-      {:failed, reason} -> put_result(state, job, control_failed_result(result, reason), opts)
+      {:failed, reason} -> put_result(state, job, lane_control_failed(result, reason), opts)
       :idle -> %{state | held: [{job, result} | state.held], control: :wanted}
       _wanted_or_pending -> %{state | held: [{job, result} | state.held]}
     end
@@ -377,7 +402,8 @@ defmodule Juggernaut.Runner do
   @spec execute(map(), worker(), keyword()) :: {Result.t(), boolean(), list() | nil}
   def execute(%{boot: boot_opts} = job, {_index, slot} = worker, opts) do
     started = opts[:clock].()
-    outcome = opts[:boot_run].(job.mutant.switch, Keyword.put(boot_opts, :slot, slot))
+    boot_opts = Keyword.put(boot_opts, :slot, slot)
+    outcome = opts[:boot_run].(job.mutant.switch, boot_opts)
 
     runs =
       case outcome do
@@ -386,7 +412,9 @@ defmodule Juggernaut.Runner do
       end
 
     verdict = Classify.boot(outcome)
-    {build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts), true, nil}
+    control = struck_control(verdict, outcome, boot_opts, opts)
+    result = build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts)
+    {own_control(result, control), true, nil}
   end
 
   def execute(job, {_index, pid} = worker, opts) do

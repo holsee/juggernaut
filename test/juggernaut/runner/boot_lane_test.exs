@@ -111,8 +111,12 @@ defmodule Juggernaut.Runner.BootLaneTest do
       whole = {:ok, result([outcome(@a, :passed), outcome(@b, :passed)])}
       run = runs(%{[@a, @b] => whole})
 
-      assert {:ran, %{counts: %{run: 2}}} = BootLane.strike_then_rest(run, @job, [@a, @b], [])
-      assert {:ran, _} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b, @a, @c])
+      assert {:ran, %{counts: %{run: 2}, runs: [[@a, @b]]}} =
+               BootLane.strike_then_rest(run, @job, [@a, @b], [])
+
+      assert {:ran, %{runs: [[@a, @b]]}} =
+               BootLane.strike_then_rest(run, @job, [@a, @b], [@b, @a, @c])
+
       assert calls() == [[@a, @b], [@a, @b]]
     end
 
@@ -120,7 +124,7 @@ defmodule Juggernaut.Runner.BootLaneTest do
       killed = {:ok, result([outcome(@b, :failed)])}
       run = runs(%{[@b] => killed})
 
-      assert {:ran, %{outcomes: [%{id: @b, state: :failed}]}} =
+      assert {:ran, %{outcomes: [%{id: @b, state: :failed}], runs: [[@b]]}} =
                BootLane.strike_then_rest(run, @job, [@a, @b, @c], [@b])
 
       assert calls() == [[@b]]
@@ -133,6 +137,7 @@ defmodule Juggernaut.Runner.BootLaneTest do
       assert {:ran, joined} = BootLane.strike_then_rest(run, @job, [@a, @b, @c], [@b])
       assert Enum.map(joined.outcomes, & &1.id) == [@b, @a, @c]
       assert joined.counts == %{run: 3, failed: 1, excluded: 0, skipped: 0}
+      assert joined.runs == [[@b], [@a, @c]]
       assert calls() == [[@b], [@a, @c]]
     end
 
@@ -142,17 +147,62 @@ defmodule Juggernaut.Runner.BootLaneTest do
       passed = {:ok, result([outcome(@b, :passed)])}
 
       run = runs(%{[@b] => {:ok, lost}})
-      assert {:ran, ^lost} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+      assert {:ran, strike_lost} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+      assert strike_lost == Map.put(lost, :runs, [[@b]])
       assert calls() == [[@b]]
 
       run = runs(%{[@b] => error})
       assert ^error = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
 
       run = runs(%{[@b] => passed, [@a] => {:ok, lost}})
-      assert {:ran, ^lost} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+      assert {:ran, rest_lost} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+      assert rest_lost == Map.put(lost, :runs, [[@b], [@a]])
 
       run = runs(%{[@b] => passed, [@a] => error})
       assert ^error = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+    end
+  end
+
+  describe "replay/3" do
+    @control %{switch: 0, seed: 7, timeout_ms: 100, max_failures: 1}
+
+    defp passing(ids), do: {:ok, result(Enum.map(ids, &outcome(&1, :passed)))}
+
+    test "makes the runs again in order, with the job's switch and seed, and passes when all do" do
+      test = self()
+
+      run = fn job ->
+        send(test, {:replayed, job.only_test_ids |> MapSet.to_list() |> Enum.sort(), job})
+        passing(MapSet.to_list(job.only_test_ids))
+      end
+
+      assert {:ran, last} = BootLane.replay(run, @control, [[@b], [@a, @c]])
+      assert Enum.map(last.outcomes, & &1.state) == [:passed, :passed]
+      assert_received {:replayed, [@b], %{switch: 0, seed: 7}}
+      assert_received {:replayed, [@a, @c], %{switch: 0, seed: 7}}
+    end
+
+    test "stops at the first run that fails: a test that fails first on a fresh boot" do
+      # @b passes after @a has run, but fails when the strike runs it first on a fresh boot.
+      run = runs(%{[@b] => {:ok, result([outcome(@b, :failed)])}, [@a, @c] => passing([@a, @c])})
+
+      assert {:ran, %{outcomes: [%{id: @b, state: :failed}]}} =
+               BootLane.replay(run, @control, [[@b], [@a, @c]])
+
+      assert calls() == [[@b]]
+    end
+
+    test "a run that gives no verdict is the outcome as it came" do
+      error = {:error, Error.infrastructure("worker boot failed")}
+      lost = %{status: :timeout, outcomes: [], counts: nil}
+
+      assert ^error = BootLane.replay(runs(%{[@b] => error}), @control, [[@b], [@a]])
+
+      assert {:ran, %{status: :timeout}} =
+               BootLane.replay(runs(%{[@b] => passing([@b]), [@a] => {:ok, lost}}), @control, [
+                 [@b],
+                 [@a]
+               ])
     end
   end
 

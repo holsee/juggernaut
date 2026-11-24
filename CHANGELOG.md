@@ -428,6 +428,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   off; when that fails, no boot-lane mutant runs and each is a harness error naming the
   failing test (exit 3). Before, boot-lane kills had no control at all, and the sharded
   pool baseline never showed the suite passing in one VM.
+- A boot-lane kill by the tests a warm kill ran first (or by the rest of the suite
+  after them) no longer stands on controls that never ran those tests in that order on
+  a fresh boot. A test that passes only after an earlier test's state fails when it runs
+  first on a fresh boot, so it could kill the mutant there and pass both the warm
+  control and the lane's whole-suite one. Such a kill now gets its own control: the
+  same runs, in the same order, with every mutant off on a fresh boot worker; when that
+  fails the kill is a harness error naming the test (exit 3). It costs one more boot
+  per such kill, plus its tests.
 - A cached verdict no longer survives a change to a data file the tests read. The cache
   rested only on code, tests, `config/`, `priv/` and `mix.lock`, so a commit that changed
   only, say, `data/limit.txt` reused a kill that the honest run reported as a survivor.

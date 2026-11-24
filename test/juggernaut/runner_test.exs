@@ -661,6 +661,108 @@ defmodule Juggernaut.RunnerTest do
     assert_received {:strike, 0, nil}
   end
 
+  describe "struck boot-lane kills" do
+    # Boot-lane runs as `BootLane.run/2` reports them (`:runs`): switch 2 kills by @b in
+    # its strike ([@b]); switch 4 passes its strike and kills by @a in the rest; switch 6
+    # kills by @a in one run of the whole suite. Switch 0 with `:replay` is a struck kill's
+    # own control, answered by `replayed`; without, the lane's control, which passes.
+    defp struck_lane(replayed) do
+      test = self()
+
+      fn switch, opts ->
+        send(test, {:struck, switch, opts[:replay], opts[:slot]})
+
+        case {switch, opts[:replay]} do
+          {0, nil} -> {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
+          {0, runs} -> replayed.(runs)
+          {2, _} -> {:ran, Map.put(ran([outcome(@b, :failed)]), :runs, [[@b]])}
+          {4, _} -> {:ran, Map.put(ran(struck_rest()), :runs, [[@b], [@a]])}
+          {6, _} -> {:ran, Map.put(ran([outcome(@a, :failed)]), :runs, [[@a, @b]])}
+        end
+      end
+    end
+
+    defp struck_rest, do: [outcome(@b, :passed), outcome(@a, :failed)]
+
+    defp struck_jobs(switches) do
+      for {id, switch} <- switches,
+          do: job(id, switch, selection: :boot, boot: [tests: [@a, @b], strike: [@b]])
+    end
+
+    defp struck_calls do
+      receive do
+        {:struck, switch, replay, _slot} -> [{switch, replay} | struck_calls()]
+      after
+        0 -> []
+      end
+    end
+
+    defp passing(runs),
+      do: {:ran, ran(for(tests <- runs, id <- tests, do: outcome(id, :passed)))}
+
+    test "a struck kill replays its own runs without the mutant on a fresh boot" do
+      jobs = struck_jobs([{"strike", 2}, {"rest", 4}])
+      opts = [control?: true, boot_run: struck_lane(&passing/1)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(jobs, [{:boot, 1}], opts)
+
+      assert %{status: :killed, control: :passed} = results["strike"]
+      assert results["strike"].killed_by.id == "test/t_test.exs:7"
+      assert %{status: :killed, control: :passed} = results["rest"]
+      assert results["rest"].killed_by.id == "test/t_test.exs:3"
+
+      # Each replays exactly its runs (the strike alone; the strike, then the rest), in
+      # its own slot, and the lane's control (a replay of nil) never runs.
+      assert struck_calls() == [{2, nil}, {0, [[@b]]}, {4, nil}, {0, [[@b], [@a]]}]
+    end
+
+    test "a struck kill whose test fails first on a fresh boot without the mutant is not scored" do
+      # @b passes only after state @a leaves: on a fresh boot, run first, it fails with
+      # every mutant off too, so the strike's kill is no verdict.
+      replayed = fn [[@b]] -> {:ran, ran([outcome(@b, :failed)])} end
+      opts = [control?: true, boot_run: struck_lane(replayed)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(struck_jobs([{"strike", 2}]), [{:boot, 1}], opts)
+
+      assert %{status: :harness_error, control: :failed, kill_kind: nil, killed_by: nil} =
+               results["strike"]
+
+      assert results["strike"].reason ==
+               "the kill's own control failed: test fails without the mutant: test/t_test.exs:7"
+    end
+
+    test "a replay that does not boot, or gives no verdict, fails the kill's control" do
+      no_app = fn _runs -> {:killed, :boot, "worker boot failed to boot (start): no"} end
+      lost = fn _runs -> {:ran, %{status: :timeout}} end
+
+      for {replayed, reason} <- [
+            {no_app, "the app does not start without the mutant: worker boot failed"},
+            {lost, "the tests fail without the mutant: the job passed its deadline"}
+          ] do
+        opts = [control?: true, boot_run: struck_lane(replayed)] ++ scripted(&answer(&1, nil))
+        %{results: results} = Runner.run(struck_jobs([{"rest", 4}]), [{:boot, 1}], opts)
+
+        assert %{status: :harness_error, control: :failed} = results["rest"]
+        assert results["rest"].reason =~ "the kill's own control failed: " <> reason
+      end
+    end
+
+    test "a kill that ran the whole suite in one run waits for the lane's control instead" do
+      jobs = struck_jobs([{"whole", 6}])
+      opts = [control?: true, boot_run: struck_lane(&passing/1)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(jobs, [{:boot, 1}], opts)
+
+      assert %{status: :killed, control: :passed} = results["whole"]
+      assert struck_calls() == [{6, nil}, {0, nil}]
+    end
+
+    test "without control? a struck kill is not replayed" do
+      opts = [control?: false, boot_run: struck_lane(&passing/1)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(struck_jobs([{"strike", 2}]), [{:boot, 1}], opts)
+
+      assert %{status: :killed, control: :skipped} = results["strike"]
+      assert struck_calls() == [{2, nil}]
+    end
+  end
+
   test "an unknown or mistyped option, or a missing inventory, raises" do
     opts = scripted(&answer(&1, nil))
 

@@ -1559,8 +1559,9 @@ Baseline and probe:
   its worker and runs again (with its strike); the fresh worker's verdict stands. A
   reconfirmation (already fresh) is not run again.
   `control` is `:passed`, `:recovered`, `:failed`, `:skipped` (a kill in the inner lane)
-  or `nil` (no kill). A boot-lane kill is `:passed` once the lane's control passed,
-  `:skipped` in the inner lane; a warm-first kill is controlled as any job's.
+  or `nil` (no kill). A boot-lane kill is `:passed` once the lane's control passed (a
+  struck kill: once its own replay on a fresh boot passed), `:skipped` in the inner
+  lane; a warm-first kill is controlled as any job's.
 - Reconfirm (gate, release): a survivor on a core file is rerun on a fresh worker (its
   worker recycled first) with every test of the test files whose probe hit its source
   file. Killed there: status killed, selection `reconfirm`, reason "a selection miss",
@@ -1653,15 +1654,29 @@ Baseline and probe:
   `control: :failed` (exit 3); survivors stand, since they ran the whole suite with the
   mutant on and nothing failed. Kills at boot (`boot`, a dead or hung peer) wait for it
   too: the pool's boots used other partitions, and a slot's environment (its database)
-  is what the control proves. It runs the whole suite, never a job's strike. A strike's
-  kill rests on two controls: the warm job's (its tests pass with switch 0, in the same
-  order, on a warm worker) and the lane's (the whole suite passes on a fresh boot); a
-  strike's tests alone are never run with switch 0 on a fresh boot.
-  Not run in the inner lane (kills `:skipped`), nor when no boot-lane mutant is killed.
-  Cost: at most one boot and one whole-suite run per run, overlapped with the lane's
-  other slots. A held kill whose control could not start (no slot left; not reachable
-  while boot workers always come back idle) is a `harness_error` reported like any
-  result.
+  is what the control proves. It runs the whole suite, never a job's strike.
+  Struck kills (B1 review fix): a kill whose runs were not the whole suite in one run
+  (its strike alone killed, or its strike passed and the rest killed) is not covered by
+  the lane's control, which never makes those runs: a test that passes only after state
+  an earlier test or job left (notbot's `lasting_supervisors`) fails as the first test
+  of a fresh boot, so it kills in the strike, and passes both the warm control (the warm
+  worker held that state) and the lane's (in the whole suite it runs after the test that
+  sets it up). So a struck kill gets a control of its own: `BootLane.run/2` reports the
+  runs it made (`:runs`: `[strike]` or `[strike, rest]`), and the runner, in the same
+  job and slot, boots a fresh worker with switch 0 and makes exactly those runs again
+  (`:replay`, `BootLane.replay/3`), same tests and seed, so in the same order, stopping
+  at the first that fails. Passing: `control: :passed`. Failing (a test, the app not
+  starting, no verdict): `harness_error` "the kill's own control failed: ...",
+  `control: :failed`. Such a kill is never held for the lane's control. Cost: one more
+  boot per struck kill, plus the strike's tests (a strike kill) or the whole suite (a
+  rest kill); a strike kill still skips the rest of the suite with the mutant on and in
+  its control. A kill at boot (`boot`, a dead or hung peer) and a kill in one
+  whole-suite run (no strike, or one covering the suite) still wait for the lane's
+  control. Not run in the inner lane (kills `:skipped`), nor when no boot-lane mutant
+  is killed. Cost of the lane's control: at most one boot and one whole-suite run per
+  run, overlapped with the lane's other slots. No kill is left held at the end: a boot
+  slot always comes back idle and a wanted control starts before the runner stops (the
+  earlier fallback for a control with no slot was unreachable and is removed).
 
 ### 10.9 Hot loading (server and watch)
 

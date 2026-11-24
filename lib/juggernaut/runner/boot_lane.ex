@@ -17,8 +17,11 @@ defmodule Juggernaut.Runner.BootLane do
       peer lost before the mark): nothing to do with the mutant, an infrastructure error.
 
   Otherwise the whole suite runs with the mutant on and `max_failures: 1` (its `:strike`
-  first, when it has one: `strike_then_rest/4`), and the job's result is returned for the
-  runner to classify. The worker is stopped and the progress file removed either way.
+  first, when it has one: `strike_then_rest/4`), and the job's result, with the test
+  lists of the runs it made, in order, under `:runs`, is returned for the runner to
+  classify. With `:replay` (such a list of runs) those runs are made instead, in the same
+  order, until one does not pass (`replay/3`): with switch 0, a struck kill's control.
+  The worker is stopped and the progress file removed either way.
   """
 
   alias Juggernaut.Config
@@ -42,6 +45,8 @@ defmodule Juggernaut.Runner.BootLane do
       (`:sandbox`, `:env`, `:boot`, ...);
     * `:strike` (`[]`) - tests of `:tests` to run first, the rest only when they all pass
       (`strike_then_rest/4`);
+    * `:replay` - the `:runs` of an earlier outcome, made again in the same order in place
+      of the suite (`replay/3`; `:strike` is then ignored);
     * `:seed` (0), `:timeout_ms` (per test, 60 000), `:deadline_ms` (each run's, default
       the per-test timeout for each test of the suite);
     * `:slot` (1) and `:slot_env` - the runner's slot this boot takes, and a function of
@@ -98,7 +103,11 @@ defmodule Juggernaut.Runner.BootLane do
 
     deadline = Keyword.get(opts, :deadline_ms, timeout_ms * max(length(tests), 1))
     run = &Worker.run(worker, &1, deadline)
-    strike_then_rest(run, job, tests, Keyword.get(opts, :strike, []))
+
+    case Keyword.fetch(opts, :replay) do
+      {:ok, runs} -> replay(run, job, runs)
+      :error -> strike_then_rest(run, job, tests, Keyword.get(opts, :strike, []))
+    end
   end
 
   @doc """
@@ -110,7 +119,8 @@ defmodule Juggernaut.Runner.BootLane do
   strike's tests (those of `tests`) run first: when that run kills, or gives no verdict,
   it is the outcome; when it passes, the rest of `tests` run, and their result, with the
   strike's outcomes and counts in front, is the outcome. So a survivor has run the whole
-  suite with the mutant on, as with no strike.
+  suite with the mutant on, as with no strike. A result carries the test lists of the
+  runs made, in order, under `:runs` (`[tests]`, `[strike]` or `[strike, rest]`).
   """
   @spec strike_then_rest(
           (map() -> {:ok, map()} | {:error, Error.t()}),
@@ -123,33 +133,50 @@ defmodule Juggernaut.Runner.BootLane do
 
     case Enum.split_with(tests, &MapSet.member?(struck, &1)) do
       {[_ | _] = first, [_ | _] = rest} -> struck_run(run, job, first, rest)
-      _whole_suite -> ran(run.(only(job, tests)))
+      _whole_suite -> ran(run.(only(job, tests)), [tests])
     end
   end
 
   defp struck_run(run, job, strike, rest) do
     with {:ok, first} <- run.(only(job, strike)) do
       if Classify.job(first).status == :survived,
-        do: then_rest(first, run.(only(job, rest))),
-        else: {:ran, first}
+        do: then_rest(first, run.(only(job, rest)), [strike, rest]),
+        else: ran({:ok, first}, [strike])
     end
   end
 
-  defp then_rest(first, {:ok, %{status: :ok} = rest}),
-    do:
-      {:ran,
-       %{
-         rest
-         | outcomes: first.outcomes ++ rest.outcomes,
-           counts: Map.merge(first.counts, rest.counts, fn _key, a, b -> a + b end)
-       }}
+  defp then_rest(first, {:ok, %{status: :ok} = rest}, runs) do
+    counts = Map.merge(first.counts, rest.counts, fn _key, a, b -> a + b end)
+    ran({:ok, %{rest | outcomes: first.outcomes ++ rest.outcomes, counts: counts}}, runs)
+  end
 
-  defp then_rest(_first, other), do: ran(other)
+  defp then_rest(_first, other, runs), do: ran(other, runs)
+
+  @doc """
+  Makes `runs` (test lists, as an outcome's `:runs` gives them) again through `run`, in
+  order, with `job`'s switch and seed, stopping at the first that does not pass: that
+  run's result is the outcome, or the last run's when all pass. With switch 0 on a fresh
+  boot it is a struck kill's control (`DESIGN.md` §10.8): the kill's tests in the kill's
+  runs with its seed, so in the same order, with every mutant off.
+  """
+  @spec replay((map() -> {:ok, map()} | {:error, Error.t()}), map(), [[{module(), atom()}]]) ::
+          outcome()
+  def replay(run, job, [tests | more]) do
+    case run.(only(job, tests)) do
+      {:ok, result} when more != [] ->
+        if Classify.job(result).status == :survived,
+          do: replay(run, job, more),
+          else: ran({:ok, result}, [tests])
+
+      last ->
+        ran(last, [tests])
+    end
+  end
 
   defp only(job, tests), do: Map.put(job, :only_test_ids, MapSet.new(tests))
 
-  defp ran({:ok, result}), do: {:ran, result}
-  defp ran({:error, error}), do: {:error, error}
+  defp ran({:ok, result}, runs), do: {:ran, Map.put(result, :runs, runs)}
+  defp ran({:error, error}, _runs), do: {:error, error}
 
   @doc """
   How many boot-lane workers run at once, and why, as `{n, reason}` (`DESIGN.md` §10.8).
