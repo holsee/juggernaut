@@ -54,8 +54,14 @@ defmodule Juggernaut.Runner.BootLaneTest do
                  live: 8
                })
 
-      assert reason =~ "leaves no room, so one at a time"
-      assert {8, _} = BootLane.concurrency(config(budget: 400), %{jobs: 40, pool: 8, live: 0})
+      assert reason =~
+               "leaves no room for a boot worker: one at a time, which goes over the " <>
+                 "budget by 4 connections (9 peers at 4)"
+
+      assert {8, reason} =
+               BootLane.concurrency(config(budget: 400), %{jobs: 40, pool: 8, live: 0})
+
+      refute reason =~ "over the budget"
     end
   end
 

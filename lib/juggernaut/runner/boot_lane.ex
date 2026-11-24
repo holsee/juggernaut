@@ -160,7 +160,9 @@ defmodule Juggernaut.Runner.BootLane do
   which stay up). Every peer holds the same connections (`Env.per_worker/1`), whatever
   its kind, so:
 
-    * with a `connections` budget, the lane gets what the live workers leave of it;
+    * with a `connections` budget, the lane gets what the live workers leave of it; when
+      they leave no room (the server's pool, sized to the budget), one boot worker runs
+      anyway, over the budget by one peer's connections, and the reason says so;
     * with no budget and no live worker, as many as the pool had: the pool's boot has
       already held that many peers' connections at once;
     * with no budget and live workers, one at a time: nothing says the database takes
@@ -199,7 +201,18 @@ defmodule Juggernaut.Runner.BootLane do
     {max(fits, 1),
      "a budget of #{budget} connections at #{per_worker} per worker" <>
        if(live > 0, do: ", less #{plural(live, "live pool worker")}", else: "") <>
-       if(fits < 1, do: " leaves no room, so one at a time", else: "")}
+       over_budget(budget, per_worker, live, fits)}
+  end
+
+  # The lane never stops for want of room: with none left, one boot worker runs anyway,
+  # and the reason says by how many connections that goes over the budget.
+  defp over_budget(_budget, _per_worker, _live, fits) when fits >= 1, do: ""
+
+  defp over_budget(budget, per_worker, live, _fits) do
+    over = per_worker * (live + 1) - budget
+
+    " leaves no room for a boot worker: one at a time, which goes over the budget by " <>
+      "#{plural(over, "connection")} (#{live + 1} peers at #{per_worker})"
   end
 
   defp plural(1, noun), do: "1 #{noun}"

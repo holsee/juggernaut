@@ -1615,7 +1615,13 @@ Baseline and probe:
   gets what the pool workers still up leave of it (none in a run of its own; the
   server's stay up); with no budget and the pool stopped, as many as the pool had, whose
   connections the pool's boot already held at once; with no budget beside a live pool
-  (server), one at a time. Never more than the pool size or the jobs. The choice and its
+  (server), one at a time. Never more than the pool size or the jobs, never fewer than
+  one. Accepted limit (B1 review): beside a server pool that `Env.size/2` already sized
+  to the budget, nothing is left and the lane still runs one boot worker, which goes over
+  the budget by one peer's connections; the reason says so and by how many ("leaves no
+  room for a boot worker: one at a time, which goes over the budget by 4 connections (9
+  peers at 4)"). Reserving a peer's room in the server's pool would cost a warm worker
+  for every run to serve the boot lane's one. The choice and its
   reason go out as a `boot_lane` event (shown live) and into `Run.boot_lane`. notbot
   (`SHOW max_connections` on `nbdev-db`: 100; 4 connections a peer) runs 8 at once.
   Limit: a mutant that writes outside the test sandbox at boot can leave data in its
