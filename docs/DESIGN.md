@@ -1560,6 +1560,10 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   other accept error it exits, and the server stops with it (`{:shutdown, {:acceptor, _}}`,
   lock and address files released) rather than holding the lock deaf. A `--watch`
   loads and checks `.juggernaut.exs` before the server starts: a bad config is exit 2.
+- A server serving a `--watch` (either task) has no idle timeout: it lives as long as the
+  watch, which may wait longer than any timeout for the next save. A change that finds no
+  server (stopped from another shell) is reported on stderr, never skipped silently, and
+  `Server.stop/1` on a server already gone is `:ok`, so the watch still exits 0.
 - `plain_lib` core file, 2 workers [M]: `pool_boot` 1,814 ms standalone, 1,736 ms for the
   first attached run (it boots the pool), 2 ms for the next attached run (hot load
   only); `compile` 4,101 ms cold, then 1,188 and 1,229 ms; `mutants` 4,580 to 4,836 ms

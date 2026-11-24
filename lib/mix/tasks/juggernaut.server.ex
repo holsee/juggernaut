@@ -17,9 +17,14 @@ defmodule Mix.Tasks.Juggernaut.Server do
       idle_timeout: [
         type: :duration,
         default: "30m",
-        doc: "Stop after this long without requests; `0` means never."
+        doc: "Stop after this long without requests; `0` means never. Not used with `--watch`."
       ],
-      watch: [type: :boolean, doc: "Also run the inner lane on every saved change."],
+      watch: [
+        type: :boolean,
+        doc:
+          "Also run the inner lane on every saved change; the server then lives as long " <>
+            "as the watch, with no idle timeout."
+      ],
       stop: [type: :boolean, doc: "Stop the running server."],
       status: [type: :boolean, doc: "Show the running server's address, pool and queue."]
     ],
@@ -44,8 +49,9 @@ defmodule Mix.Tasks.Juggernaut.Server do
   workers load) and is kept while the config fingerprint, `mix.exs`, `config/` and the
   test files stay the same; before each run its workers load the beams the run's compile
   changed. A run's own `--workers` does not resize a warm pool. With `--watch` it also
-  runs the inner lane on every saved change. It stops after `--idle-timeout` without
-  requests, on `--stop`, or on Ctrl-C.
+  runs the inner lane on every saved change and lives as long as the watch (the idle
+  timeout is off). It stops after `--idle-timeout` without requests (not with `--watch`),
+  on `--stop`, or on Ctrl-C.
 
   ## Options
 
@@ -122,7 +128,7 @@ defmodule Mix.Tasks.Juggernaut.Server do
   # A watch's config is loaded and checked before the server takes the checkout lock.
   defp start(opts, ctx) do
     with {:ok, watch} <- watch_config(opts[:watch], ctx),
-         {:ok, server} <- Server.start(server_opts(opts, ctx)) do
+         {:ok, server} <- Server.start(server_opts(watch_idle(opts), ctx)) do
       {:ok, %{port: port}} = Client.address(ctx.root)
 
       Mix.shell().info(
@@ -135,6 +141,12 @@ defmodule Mix.Tasks.Juggernaut.Server do
 
   defp watch_config(true, ctx), do: RunTask.watch_config(ctx)
   defp watch_config(_no_watch, _ctx), do: {:ok, nil}
+
+  # A watch can wait longer than any idle timeout for the next save: the server it serves
+  # must not stop under it.
+  defp watch_idle(opts) do
+    if opts[:watch], do: Keyword.put(opts, :idle_timeout, 0), else: opts
+  end
 
   # With --watch the server lives as long as the watch; otherwise until it stops.
   defp serve_until_stopped(server, _ctx, nil), do: await(Process.monitor(server))

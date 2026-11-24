@@ -360,7 +360,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mix juggernaut --watch` (and `mix juggernaut.server --watch`): starts or attaches to
   the server and runs the inner lane after every saved change under `paths`,
   `test_paths` and `config/`. A bad `.juggernaut.exs` is reported (exit 2) before any
-  server starts.
+  server starts. The server a watch runs on has no idle timeout, so it never stops while
+  the watch waits for the next save; a change that finds no server (one stopped from
+  another shell) is reported, not skipped, and the watch still ends with exit 0.
 
 ### Fixed
 

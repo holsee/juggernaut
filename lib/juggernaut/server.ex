@@ -55,9 +55,16 @@ defmodule Juggernaut.Server do
   @spec status(GenServer.server()) :: map()
   def status(server), do: GenServer.call(server, :status)
 
-  @doc "Stops the server: the pool, the lock and the address files go with it."
+  @doc """
+  Stops the server: the pool, the lock and the address files go with it. A server that is
+  already gone (its idle timeout, `--stop` from another shell) is `:ok` too.
+  """
   @spec stop(GenServer.server()) :: :ok
-  def stop(server), do: GenServer.stop(server, :normal, :infinity)
+  def stop(server) do
+    GenServer.stop(server, :normal, :infinity)
+  catch
+    :exit, {reason, {GenServer, :stop, _args}} when reason in [:noproc, :normal] -> :ok
+  end
 
   @doc "The files that name a running server: `{server.json, token}` under `root`'s store."
   @spec files(Path.t()) :: {Path.t(), Path.t()}

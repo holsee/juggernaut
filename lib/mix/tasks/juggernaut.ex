@@ -198,8 +198,18 @@ defmodule Mix.Tasks.Juggernaut do
 
     Watch.loop(ctx.root, opts, fn changed ->
       Mix.shell().info("Changed: #{Enum.join(changed, ", ")}")
-      Client.attach("run", run_argv, ctx)
+      watched_run(Client.attach("run", run_argv, ctx))
     end)
+  end
+
+  # A change with no server to run it is said, never skipped silently.
+  defp watched_run({:attached, _code}), do: :ok
+
+  defp watched_run(:none) do
+    Mix.shell().error(
+      "error: no server answered for this checkout, so this change was not run " <>
+        "(start one with `mix juggernaut.server`)"
+    )
   end
 
   @doc "The run each change sends: `argv` without `--watch`, in the inner lane unless one is named."

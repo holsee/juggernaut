@@ -11,6 +11,7 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
   alias Juggernaut.CLI
   alias Juggernaut.Server
   alias Juggernaut.Server.Client
+  alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Server, as: ServerTask
 
   @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
@@ -155,5 +156,40 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
              "pool not booted yet (it boots with the first run), idle, 0 queued, 0 jobs done"
 
     Server.stop(server)
+  end
+
+  test "mix juggernaut.server --watch outlives its idle timeout and stops once", %{ctx: ctx} do
+    parent = self()
+
+    # The watch waits well past the idle timeout before it takes its first look.
+    notify = fn _snapshot ->
+      wait = make_ref()
+      Process.send_after(self(), wait, 300)
+      assert_receive ^wait, 5_000
+      send(parent, {:alive, Client.request(ctx.root, "status", %{})})
+    end
+
+    ctx = Map.put(ctx, :watch_opts, runs: 0, notify: notify)
+    assert CLI.run(ServerTask, ["--watch", "--idle-timeout", "100ms"], ctx) == 0
+    assert_received {:alive, {:ok, %{"status" => %{"jobs" => 0}}}}
+    assert Client.address(ctx.root) == :none
+  end
+
+  test "a watch with no server to run a change says so", %{ctx: ctx} do
+    notify = fn _snapshot -> File.write!(Path.join(ctx.root, "lib/a.ex"), "# a\n") end
+    opts = [runs: 1, poll_ms: 20, debounce_ms: 20, notify: notify]
+    {:ok, config} = RunTask.watch_config(ctx)
+
+    assert RunTask.watch_loop([], Map.put(ctx, :watch_opts, opts), config) == :ok
+    assert [_watching, "Changed: lib/a.ex"] = infos()
+    assert_received {:mix_shell, :error, ["error: no server answered for this checkout" <> _]}
+  end
+
+  test "stopping a server that is already gone is :ok", %{ctx: ctx} do
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    ref = Process.monitor(server)
+    assert Server.stop(server) == :ok
+    assert_receive {:DOWN, ^ref, :process, _pid, :normal}
+    assert Server.stop(server) == :ok
   end
 end
