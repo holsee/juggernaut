@@ -113,10 +113,12 @@ defmodule Juggernaut.VerdictTest do
     mutants = [mutant("t", "lib/a.ex", true)]
     results = [result("t", :killed, kill_kind: :timeout)]
 
-    assert summarize(mutants, results, config(dir)).verdict == :pass
+    killed = summarize(mutants, results, config(dir))
+    assert killed.verdict == :pass and killed.timeouts == :killed
 
     summary = summarize(mutants, results, config(dir, timeouts: :survived))
     assert summary.verdict == :fail and summary.score.core == 0.0
+    assert summary.timeouts == :survived
     assert summary.counts.timeout == 1 and summary.kill_kinds.timeout == 1
   end
 

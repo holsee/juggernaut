@@ -28,7 +28,8 @@ defmodule Mix.Tasks.Juggernaut.Survivors do
   file and line, grouped within the page. It reports; it does not gate. When more
   survivors exist than fit on the page, the output says so and names the command for the
   next page (the agent document's `page.next`): nothing is silently cut. Timeouts count
-  as survivors under `timeouts: :survived` in `.juggernaut.exs`, as in the gate.
+  as survivors when the run was scored with `timeouts: :survived`, as in its gate (a run
+  recorded before the setting was kept uses `.juggernaut.exs` as it is now).
 
       mix juggernaut.survivors [--run RUN] [--group-by module|file|operator]
         [--page N] [--per-page N] [--core-only] [--format human|agent]
@@ -57,12 +58,17 @@ defmodule Mix.Tasks.Juggernaut.Survivors do
         SurvivorList.listing(
           run,
           Keyword.take(opts, [:group_by, :page, :per_page]) ++
-            [core_only: opts[:core_only] == true, timeouts: config.timeouts]
+            [core_only: opts[:core_only] == true, timeouts: timeouts(run, config)]
         )
 
       Mix.shell().info(render(opts[:format], listing))
     end
   end
+
+  @doc "The `timeouts` setting `run` was scored with, else `config`'s."
+  @spec timeouts(Juggernaut.Run.t(), Config.t()) :: :killed | :survived
+  def timeouts(%{summary: %{timeouts: timeouts}}, _config) when timeouts != nil, do: timeouts
+  def timeouts(_run, config), do: config.timeouts
 
   defp render(:agent, listing), do: Jason.encode!(SurvivorList.agent(listing))
   defp render(:human, listing), do: SurvivorList.human(listing)

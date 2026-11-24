@@ -40,6 +40,18 @@ defmodule Juggernaut.Store.CodecTest do
     assert {:ok, %{weakening: []}} = Codec.decode(:summary, older)
   end
 
+  test "a summary keeps the timeouts setting it was scored with; old runs have none" do
+    summary = %{Fixtures.run().summary | timeouts: :survived}
+    assert Codec.encode(summary)["timeouts"] == "survived"
+    assert round_trip(:summary, summary) == summary
+
+    older = summary |> Codec.encode() |> Map.delete("timeouts")
+    assert {:ok, %{timeouts: nil}} = Codec.decode(:summary, older)
+
+    assert {:error, _message} =
+             Codec.decode(:summary, Map.put(Codec.encode(summary), "timeouts", "sometimes"))
+  end
+
   test "a run with no summary and no finish time round trips" do
     run = Fixtures.run(summary: nil, finished_at: nil, recycles: [])
     assert round_trip(:run, run) == %{run | mutants: [], results: %{}}

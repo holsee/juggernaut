@@ -8,7 +8,8 @@ defmodule Juggernaut.Summary do
   `Juggernaut.Cache.Weakening`) are maps with string keys, as they appear in the agent
   JSON (§5.2).
   `reused.recorded_ms` is the sum of the recorded durations of the reused results: the
-  only basis on which time saved is ever reported.
+  only basis on which time saved is ever reported. `timeouts` is the `timeouts` setting
+  the run was scored with (`nil` for a run recorded before it was kept).
   """
 
   @enforce_keys [:verdict, :exit_code]
@@ -24,7 +25,8 @@ defmodule Juggernaut.Summary do
     triage_claims: [],
     weakening: [],
     reused: %{results: 0, recorded_ms: 0},
-    wall_ms: 0
+    wall_ms: 0,
+    timeouts: nil
   ]
 
   @verdicts [:pass, :fail, :incomplete, :error]
@@ -65,7 +67,8 @@ defmodule Juggernaut.Summary do
           triage_claims: [map()],
           weakening: [map()],
           reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
-          wall_ms: non_neg_integer()
+          wall_ms: non_neg_integer(),
+          timeouts: :killed | :survived | nil
         }
 
   @doc "Every verdict."

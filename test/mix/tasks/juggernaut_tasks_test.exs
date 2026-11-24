@@ -237,6 +237,22 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert Check.exit_code(%{checked | results: harness}, :survived) == 3
     end
 
+    test "survivors scores timeouts as the run was scored, else as configured now",
+         %{ctx: ctx} do
+      alias Mix.Tasks.Juggernaut.Survivors
+      {:ok, config} = Juggernaut.Config.load(ctx.root, ctx.env)
+      run = Fixtures.run()
+      assert config.timeouts == :killed
+
+      survived = %{run | summary: %{run.summary | timeouts: :survived}}
+      assert Survivors.timeouts(survived, config) == :survived
+
+      assert Survivors.timeouts(%{run | summary: %{run.summary | timeouts: nil}}, config) ==
+               :killed
+
+      assert Survivors.timeouts(%{run | summary: nil}, config) == :killed
+    end
+
     test "check says a timeout kill counts as a survivor when the gate counts it so",
          %{ctx: _ctx} do
       run = Fixtures.run()

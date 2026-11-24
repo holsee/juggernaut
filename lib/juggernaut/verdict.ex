@@ -61,7 +61,8 @@ defmodule Juggernaut.Verdict do
         results: counts.reused,
         recorded_ms: rows |> Enum.filter(& &1.reused?) |> Enum.map(& &1.duration_ms) |> Enum.sum()
       },
-      wall_ms: Keyword.get(opts, :wall_ms, 0)
+      wall_ms: Keyword.get(opts, :wall_ms, 0),
+      timeouts: config.timeouts
     }
   end
 

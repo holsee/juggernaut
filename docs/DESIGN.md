@@ -174,6 +174,9 @@ Flags: `--run RUN`, `--format human|agent`. Exit 0, or 2 for unknown id or run.
 Lists survivors (and NoCoverage) of a run. Flags: `--run RUN`,
 `--group-by module|file|operator` (default `file`), `--format human|agent|markdown|github`,
 `--page N`, `--per-page N`, `--core-only`. Exit 0 (it reports; it does not gate).
+Timeouts are scored with the setting the run was scored with (`Summary.timeouts`), so
+the listing matches the run's own page 1 after `.juggernaut.exs` changes; a run recorded
+before the setting was kept uses the current config.
 
 ### `mix juggernaut.history`
 
@@ -1533,7 +1536,7 @@ functions that only send a message (to `Store.Writer`, or any pid through
                mutant_id: String.t() | nil, score: float() | nil, threshold: number() | nil}],
   new_ignores: [map()], triage_claims: [map()],
   reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
-  wall_ms: non_neg_integer()
+  wall_ms: non_neg_integer(), timeouts: :killed | :survived | nil
 }
 
 %Juggernaut.Run{

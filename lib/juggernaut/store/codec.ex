@@ -125,7 +125,8 @@ defmodule Juggernaut.Store.Codec do
       "triage_claims" => s.triage_claims,
       "weakening" => s.weakening,
       "reused" => %{"results" => s.reused.results, "recorded_ms" => s.reused.recorded_ms},
-      "wall_ms" => s.wall_ms
+      "wall_ms" => s.wall_ms,
+      "timeouts" => str(s.timeouts)
     }
   end
 
@@ -251,7 +252,8 @@ defmodule Juggernaut.Store.Codec do
         results: get(reused, "results", 0, :count),
         recorded_ms: get(reused, "recorded_ms", 0, :count)
       },
-      wall_ms: get(m, "wall_ms", 0, :count)
+      wall_ms: get(m, "wall_ms", 0, :count),
+      timeouts: atom!(m["timeouts"], [:killed, :survived])
     }
   end
 

@@ -263,6 +263,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   line adds "which counts as a survivor", and each agent mutant carries `survivor`
   (`true` for such a kill), so a `killed` status no longer stands beside exit 1
   unexplained.
+- A run records the `timeouts` setting it was scored with (`summary.timeouts`), and
+  `mix juggernaut.survivors` scores timeout kills with it, so the listing matches the
+  run's own survivors after `.juggernaut.exs` changes. Runs recorded before this use the
+  current config, as before.
 - The agent document lists every mutant that could not be scored (`not_scored`: harness
   errors, compile errors, pending mutants) with its reason, so a run that exits 3 says
   which mutants failed and why; `summary.scope.files` counts the files with mutants for
