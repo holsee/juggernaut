@@ -1,38 +1,65 @@
 $ mix juggernaut.profile latest~1   (exit 0)
-Profile of run 20261123T150102Z-7f3a: wall 41.2 s (measured)
+Profile of run 20261124T044719Z-9f05: wall 2 min 18 s (measured)
 
 Phases (measured)
-  config     12 ms   0.0%
-  plan       210 ms  0.5%
-  compile    3.1 s   7.6%
-  pool_boot  2.6 s   6.3%
-  probe      9.8 s   23.8%
-  mutants    24.9 s  60.4%
-  report     60 ms   0.1%
+  plan       1 ms        0.0%
+  mutate     43 ms       0.0%
+  compile    4.2 s       3.0%
+  pool_boot  1.7 s       1.2%
+  probe      1.2 s       0.9%
+  mutants    1 min 03 s  46.0%
+  boot_lane  1 min 07 s  48.9%
+  report     4 ms        0.0%
 
 Mutant jobs by test selection (measured; reused results excluded)
   selection  jobs  p50    p90    p99    max    total
-  tests      2     18 ms  31 ms  31 ms  31 ms  49 ms
+  tests      81    1.2 s  2.0 s  4.7 s  4.7 s  1 min 29 s
+  file       21    5 ms   7 ms   1.2 s  1.2 s  1.4 s
+  suite      24    1.6 s  2.0 s  2.1 s  2.1 s  36.0 s
+  boot       57    1.1 s  1.4 s  2.5 s  2.5 s  1 min 07 s
 
 Fallbacks
-  none: every job ran only the tests that reached its mutant
+  file: 21 mutants, 1.4 s (hits from processes no test could be named for, confined to one test file: the whole file ran)
+    GenserverApp.Format.footer/1  11 mutants, 1.3 s
+    GenserverApp.Format.banner/1  10 mutants, 75 ms
+  suite: 24 mutants, 36.0 s (hits from processes no test could be named for, not confined to one file: the whole suite ran)
+    GenserverApp.Counter.handle_info/2  9 mutants, 13.6 s
+    GenserverApp.Counter.handle_cast/2  9 mutants, 12.8 s
+    GenserverApp.Listener.handle_info/2  6 mutants, 9.6 s
+  boot: 57 mutants, 1 min 07 s (the code ran while the application started: a fresh worker per mutant (boot lane))
+    GenserverApp.Application.start/2  16 mutants, 17.7 s
+    GenserverApp.Counter.init/1  9 mutants, 13.6 s
+    GenserverApp.Greeter.init/1  8 mutants, 9.2 s
+    GenserverApp.Greeter.build/1  6 mutants, 7.1 s
+    GenserverApp.Counter.start_link/1  5 mutants, 5.8 s
+    GenserverApp.Listener.init/1  5 mutants, 5.5 s
+    GenserverApp.Listener.start_link/1  5 mutants, 5.4 s
+    GenserverApp.Greeter.start_link/1  3 mutants, 3.1 s
 
 Tests by cost across mutant jobs (measured)
-  test/demo/client_test.exs:88  14 ms  1 job  0 kills  test case at line 88
-  test/demo/grant_test.exs:12   14 ms  1 job  1 kill   test case at line 12
+  test/genserver_app/counter_test.exs:17  277 ms  61 jobs  32 kills  test a timer ticks
+  test/genserver_app/counter_test.exs:11  220 ms  43 jobs  24 kills  test a delayed cast adds to the total later
+  test/genserver_app/counter_test.exs:6   39 ms   34 jobs  13 kills  test bump adds to the total and replies with it
+  test/genserver_app/listener_test.exs:6  39 ms   36 jobs  24 kills  test a broadcast reaches the listener
+  test/genserver_app/greeter_test.exs:4   25 ms   51 jobs  10 kills  test the greeting is built at boot
+  test/genserver_app/format_test.exs:15   2 ms    79 jobs  18 kills  test label signs a positive number
+  test/genserver_app/format_test.exs:20   0 ms    80 jobs  6 kills   test label leaves zero alone
 
 Workers (busy time in mutant jobs, share of the mutants phase)
-  worker 1  1 job   31 ms  0.1%
-  worker 2  0 jobs  0 ms   0.0%
-  worker 3  1 job   18 ms  0.1%
-  worker 4  0 jobs  0 ms   0.0%
+  worker 1     50 jobs  1 min 03 s  100.0%
+  worker 2     76 jobs  1 min 03 s  100.0%
+  worker boot  57 jobs  1 min 07 s  106.3%
 
 Recycles
-  1 × boot lane (workers boot)
-  1 × registered names drifted (workers 2)
+  44 × drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]] (workers 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2)
+  12 × drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]] (workers 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2)
+  3 × the control failed: a killing test fails without the mutant (workers 1, 2, 2)
+  3 × the control passed on a fresh worker: the mutant runs there again (workers 1, 2, 2)
+  1 × a probe job on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot (workers 1)
+  1 × a survivor on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot (workers 2)
 
 Reused
-  Reused 1 result (recorded run time 3.0 s; from the recorded durations of the reused results, not measured in this run)
+  none
 
 Selection misses
   none found by reconfirmation

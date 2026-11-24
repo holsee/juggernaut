@@ -1,45 +1,59 @@
 $ mix juggernaut.compare latest~1 latest   (exit 0)
-Compare A run 20261123T150102Z-7f3a (6 mutants) with B run 20261124T090000Z-0b0b (6 mutants)
-Paired 5 mutants by stable key; only in A: 1, only in B: 1
+Compare A run 20261124T044719Z-9f05 (189 mutants) with B run 20261124T044937Z-6a37 (189 mutants)
+Paired 189 mutants by stable key; only in A: 0, only in B: 0
 
-BLOCKING: killed in A, not killed in B, on core (1)
-  Grant.check/2:relational:4be1c09  lib/demo/grant.ex:41  killed (assertion) → survived  core
+BLOCKING: killed in A, not killed in B, on core (0)
+  none
 
-Other status changes (1)
-  Client.backoff/1:integer:0a91c3e  lib/demo/client.ex:106  survived → killed (exception)
+Other status changes (9)
+  Greeter.greeting/0:return_value:759e9ab  lib/genserver_app/greeter.ex:12  killed (assertion) → no_coverage
+  Greeter.greeting/0:return_value:e84e2a8  lib/genserver_app/greeter.ex:12  killed (assertion) → no_coverage
+  Greeter.init/1:string:7866276  lib/genserver_app/greeter.ex:16  killed (assertion) → survived
+  Greeter.init/1:string:cf5388d  lib/genserver_app/greeter.ex:16  killed (assertion) → survived
+  Greeter.build/1:operand_swap:34f212a  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:return_value:429a905  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:return_value:5495f69  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:string:8afb3ca  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:string:afa8d9d  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
 
 Counts
-               A  B  Δ
-  mutants      6  6  0
-  killed       2  2  0
-  survived     1  2  +1
-  no_coverage  1  1  0
-  ignored      1  1  0
-  pending      1  0  -1
+               A    B    Δ
+  mutants      189  189  0
+  killed       159  150  -9
+  survived     24   31   +7
+  no_coverage  6    8    +2
 
 Score
            A      B      Δ
-  stryker  50.0%  40.0%  -10.0  Stryker: killed / (killed + survived + no coverage); Juggernaut's formula
-  mutare   66.7%  50.0%  -16.7  Mutare: killed / (killed + survived); no coverage left out
+  stryker  84.1%  79.4%  -4.7  Stryker: killed / (killed + survived + no coverage); Juggernaut's formula
+  mutare   86.9%  82.9%  -4.0  Mutare: killed / (killed + survived); no coverage left out
 
 Time
-  measured   A       B       Δ
-  wall       41.2 s  20.0 s  -21.2 s
-  config     12 ms   6 ms    -6 ms
-  plan       210 ms  105 ms  -105 ms
-  compile    3.1 s   1.6 s   -1.6 s
-  pool_boot  2.6 s   1.3 s   -1.3 s
-  probe      9.8 s   4.9 s   -4.9 s
-  mutants    24.9 s  12.4 s  -12.4 s
-  report     60 ms   30 ms   -30 ms
-  sync       -       7 ms    -
-  per-mutant time recorded for the 2 pairs both sides ran (reused excluded): 49 ms → 37 ms (-12 ms)
-  largest changes (2 of 2 that changed):
-    Client.backoff/1:integer:0a91c3e  18 ms → 12 ms (-6 ms)
-    Grant.check/2:relational:4be1c09  31 ms → 25 ms (-6 ms)
+  measured   A           B           Δ
+  wall       2 min 18 s  2 min 14 s  -3.7 s
+  plan       1 ms        0 ms        -1 ms
+  mutate     43 ms       6 ms        -37 ms
+  compile    4.2 s       1.1 s       -3.0 s
+  pool_boot  1.7 s       1.8 s       +84 ms
+  probe      1.2 s       38 ms       -1.2 s
+  mutants    1 min 03 s  1 min 05 s  +1.6 s
+  boot_lane  1 min 07 s  1 min 06 s  -1.1 s
+  report     4 ms        0 ms        -4 ms
+  per-mutant time recorded for the 181 pairs both sides ran (reused excluded): 3 min 14 s → 3 min 16 s (+2.0 s)
+  largest changes (10 of 155 that changed):
+    Format.footer/1:integer:1a5a6f8  3 ms → 1.8 s (+1.8 s)
+    Counter.ticks/0:atom:8f3744f  1.1 s → 2.1 s (+1.0 s)
+    Counter.bump_later/2:tuple:ad23912  2.2 s → 1.2 s (-997 ms)
+    Counter.total/0:return_value:e30df3f  3.8 s → 4.7 s (+899 ms)
+    Counter.handle_info/2:tuple:02772d2  2.1 s → 1.2 s (-878 ms)
+    Counter.handle_call/3:return_value:1413501  1.2 s → 2.1 s (+868 ms)
+    Counter.ticks/0:return_value:64853d9  4.7 s → 3.9 s (-833 ms)
+    Listener.handle_call/3:atom:986bfa5  1.2 s → 1.9 s (+717 ms)
+    Counter.ticks/0:return_value:36455fb  3.9 s → 3.2 s (-672 ms)
+    Counter.handle_call/3:return_value:f9fb2b7  1.9 s → 1.2 s (-667 ms)
 
-Only in A (1)
-  Client.retry/2:integer:77ab012  lib/demo/client.ex:122:5  integer  pending
+Only in A (0)
+  none
 
-Only in B (1)
-  Client.backoff/1:integer:9999999  lib/demo/client.ex:106:5  integer  survived
+Only in B (0)
+  none

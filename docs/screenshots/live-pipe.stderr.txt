@@ -1,11 +1,74 @@
-juggernaut: run 20261123T150102Z-7f3a · gate lane · changed vs main (2 files) · 4 workers
-phase config 12 ms
-phase plan 210 ms
-plan: 6 mutants in 2 files, 1 ignored, 1 reused
-phase compile 3.1 s
-phase pool_boot 2.6 s
-phase probe 9.8 s
-worker 2 recycled: registered names drifted
-warning: mutare:ignore[integer] suppresses nothing (lib/demo/client.ex:140)
-phase mutants 24.9 s
-phase report 60 ms
+juggernaut: run 20261124T044719Z-9f05 · gate lane · full
+phase plan 1 ms
+phase mutate 43 ms
+plan: 189 mutants in 5 files, 0 ignored, 0 reused
+phase compile 4.2 s
+phase pool_boot 1.7 s
+phase probe 1.2 s
+phase mutants 1 min 03 s
+worker 1 recycled: a probe job on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: the control failed: a killing test fails without the mutant
+worker 1 recycled: the control passed on a fresh worker: the mutant runs there again
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: the control failed: a killing test fails without the mutant
+worker 2 recycled: the control passed on a fresh worker: the mutant runs there again
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: the control failed: a killing test fails without the mutant
+worker 2 recycled: the control passed on a fresh worker: the mutant runs there again
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]
+worker 2 recycled: a survivor on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]
+phase boot_lane 1 min 07 s
+phase report 4 ms

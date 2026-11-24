@@ -6,404 +6,270 @@
   figcaption { color: #9aa0a6; font-size: 13px; margin-bottom: 6px; }
   pre { margin: 0; padding: 16px 18px; background: #0d0e10; color: #d7dae0; border-radius: 8px;
         font: 13px/1.45 "DejaVu Sans Mono", "Liberation Mono", monospace; white-space: pre; }
+  .b { font-weight: bold; } .f { opacity: 0.6; }
+  .red { color: #ff6b6b; } .green { color: #69db7c; } .yellow { color: #ffd43b; }
+  .magenta { color: #da77f2; } .cyan { color: #66d9e8; }
 </style></head><body>
-<figure><figcaption>$ mix juggernaut.explain 4be1c09 --run latest~1   (exit 0)</figcaption><pre>Grant.check/2:relational:4be1c09  KILLED (assertion)  core  (run 20261123T150102Z-7f3a)
-where      lib/demo/grant.ex:41:5 in Demo.Grant.check/2
-operator   relational:&gt;= (operator, runtime)
-key        Demo.Grant|check/2|c0|p0.1|relational:&gt;=|r4be1c0900000
+<figure><figcaption>$ mix juggernaut.explain 59b3c4f --run latest~1   (exit 0)</figcaption><pre>Application.start/2:alias:59b3c4f  SURVIVED  (run 20261124T044719Z-9f05)
+where      lib/genserver_app/application.ex:14:67 in GenserverApp.Application.start/2
+operator   alias (literal, runtime)
+key        Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1.2.1.1|alias:-|r0617fe4dc449
 diff       
-    @@ -41 +41 @@
-    -a &gt; b
-    +a &gt;= b
-source     lib/demo/grant.ex:39 (as the file reads now)
-      39 |   def check(a, b) do
-      40 |     # a must strictly exceed b
-  &gt;   41 |     a &gt; b and
-      42 |       b &gt;= 0 and
-      43 |       a &lt; 1_000 and
-      44 |     true
-killed by  test/demo/grant_test.exs:12  test case at line 12
-duration   31 ms (measured)
-selection  tests: the tests that ran the mutated code in the coverage probe
-control    passed (killing tests rerun without the mutant)
-verify     mix juggernaut.check 4be1c09</pre></figure>
-<figure><figcaption>$ mix juggernaut.survivors --group-by operator --per-page 2   (exit 0)</figcaption><pre>Survivors of run 20261124T090000Z-0b0b: 2 survived, 1 not covered, by operator
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, name: Juggernaut.Sentinel)
+source     lib/genserver_app/application.ex:6 (as the file reads now)
+       6 |   def start(_type, _args) do
+       7 |     children = [
+       8 |       GenserverApp.Greeter,
+       9 |       GenserverApp.Counter,
+      10 |       {Registry, keys: :duplicate, name: GenserverApp.Bus},
+      11 |       GenserverApp.Listener
+      12 |     ]
+      13 | 
+  &gt;   14 |     Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+      15 |   end
+      16 | end
+      17 | 
+tests ran  7, 7 passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+duration   1.1 s (measured)
+reason     it runs while the app starts or the tests load
+selection  boot: boot lane: the code ran while the application started
+verify     mix juggernaut.check 59b3c4f</pre></figure>
+<figure><figcaption>$ mix juggernaut.survivors --group-by module --per-page 6   (exit 0)</figcaption><pre>Survivors of run 20261124T044937Z-6a37: 31 survived, 8 not covered, by module
 
-relational  core  (1 survivor)
+GenserverApp.Application  (2 survivors)
 
-SURVIVED  Grant.check/2:relational:4be1c09  core
-  lib/demo/grant.ex:41:5 in Demo.Grant.check/2 (relational:&gt;=)
-    @@ -41 +41 @@
-    -a &gt; b
-    +a &gt;= b
-  tests ran: 1, all passed
-    test/demo/grant_test.exs:12  test case at line 12  14 ms
-  verify: mix juggernaut.check 4be1c09
+SURVIVED  Application.start/2:alias:59b3c4f
+  lib/genserver_app/application.ex:14:67 in GenserverApp.Application.start/2 (alias)
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, name: Juggernaut.Sentinel)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 59b3c4f
 
-integer  (1 survivor)
+SURVIVED  Application.start/2:atom:af12fc8
+  lib/genserver_app/application.ex:14:61 in GenserverApp.Application.start/2 (atom)
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, juggernaut: GenserverApp.Supervisor)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check af12fc8
 
-SURVIVED  Client.backoff/1:integer:9999999
-  lib/demo/client.ex:106:5 in Demo.Client.backoff/1 (integer:pred)
-    @@ -106 +106 @@
-    -10
-    +9
-  tests ran: none (no test executes this code)
-  verify: mix juggernaut.check 9999999
+GenserverApp.Counter  (4 survivors)
 
-1 more, see --page 2 (mix juggernaut.survivors --run 20261124T090000Z-0b0b --page 2 --per-page 2 --group-by operator)</pre></figure>
+SURVIVED  Counter.start_link/1:integer:6823651
+  lib/genserver_app/counter.ex:8:63 in GenserverApp.Counter.start_link/1 (integer:succ)
+    @@ -8 +8 @@
+    -  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)
+    +  def start_link(_opts), do: GenServer.start_link(__MODULE__, 1, name: __MODULE__)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 6823651
+
+SURVIVED  Counter.start_link/1:integer:d22dda0
+  lib/genserver_app/counter.ex:8:63 in GenserverApp.Counter.start_link/1 (integer:pred)
+    @@ -8 +8 @@
+    -  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)
+    +  def start_link(_opts), do: GenServer.start_link(__MODULE__, -1, name: __MODULE__)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check d22dda0
+
+SURVIVED  Counter.init/1:integer:2a34be8
+  lib/genserver_app/counter.ex:19:53 in GenserverApp.Counter.init/1 (integer:succ)
+    @@ -19 +19 @@
+    -  def init(total), do: {:ok, %{total: total, ticks: 0}}
+    +  def init(total), do: {:ok, %{total: total, ticks: 1}}
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  6 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 2a34be8
+
+SURVIVED  Counter.init/1:integer:4828de8
+  lib/genserver_app/counter.ex:19:53 in GenserverApp.Counter.init/1 (integer:pred)
+    @@ -19 +19 @@
+    -  def init(total), do: {:ok, %{total: total, ticks: 0}}
+    +  def init(total), do: {:ok, %{total: total, ticks: -1}}
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  6 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 4828de8
+
+33 more, see --page 2 (mix juggernaut.survivors --run 20261124T044937Z-6a37 --page 2 --per-page 6 --group-by module)</pre></figure>
 <figure><figcaption>$ mix juggernaut.history    (exit 0)</figcaption><pre>Runs (2 of 2, newest first; * = uncommitted changes)
-RUN                    STARTED           ACTOR            LANE  SCOPE    COMMIT    MUTANTS  SCORE  VERDICT     WALL    REUSED
-20261124T090000Z-0b0b  2026-11-24 09:00  agent:builder-3  gate  changed  84d4297*  6        50.0%  incomplete  20.0 s  1 (3.0 s recorded)
-20261123T150102Z-7f3a  2026-11-23 15:01  agent:builder-3  gate  changed  84d4297*  6        50.0%  incomplete  41.2 s  1 (3.0 s recorded)
+RUN                    STARTED           ACTOR  LANE  SCOPE  COMMIT   MUTANTS  SCORE  VERDICT  WALL        REUSED
+20261124T044937Z-6a37  2026-11-24 04:49  -      gate  full   1029832  189      79.3%  fail     2 min 14 s  -
+20261124T044719Z-9f05  2026-11-24 04:47  -      gate  full   eb243cb  189      84.1%  fail     2 min 18 s  -
 
 Trends, oldest to newest (2 runs)
-  score    ▄▄  50.0% → 50.0%
-  mutants  ▄▄  6 → 6
-  wall     █▁  41.2 s → 20.0 s
-  reused   ▄▄  1 → 1</pre></figure>
-<figure><figcaption>$ mix juggernaut.profile latest~1   (exit 0)</figcaption><pre>Profile of run 20261123T150102Z-7f3a: wall 41.2 s (measured)
+  score    █▁  84.1% → 79.3%
+  mutants  ▄▄  189 → 189
+  wall     █▁  2 min 18 s → 2 min 14 s
+  reused   ▄▄  0 → 0</pre></figure>
+<figure><figcaption>$ mix juggernaut.profile latest~1   (exit 0)</figcaption><pre>Profile of run 20261124T044719Z-9f05: wall 2 min 18 s (measured)
 
 Phases (measured)
-  config     12 ms   0.0%
-  plan       210 ms  0.5%
-  compile    3.1 s   7.6%
-  pool_boot  2.6 s   6.3%
-  probe      9.8 s   23.8%
-  mutants    24.9 s  60.4%
-  report     60 ms   0.1%
+  plan       1 ms        0.0%
+  mutate     43 ms       0.0%
+  compile    4.2 s       3.0%
+  pool_boot  1.7 s       1.2%
+  probe      1.2 s       0.9%
+  mutants    1 min 03 s  46.0%
+  boot_lane  1 min 07 s  48.9%
+  report     4 ms        0.0%
 
 Mutant jobs by test selection (measured; reused results excluded)
   selection  jobs  p50    p90    p99    max    total
-  tests      2     18 ms  31 ms  31 ms  31 ms  49 ms
+  tests      81    1.2 s  2.0 s  4.7 s  4.7 s  1 min 29 s
+  file       21    5 ms   7 ms   1.2 s  1.2 s  1.4 s
+  suite      24    1.6 s  2.0 s  2.1 s  2.1 s  36.0 s
+  boot       57    1.1 s  1.4 s  2.5 s  2.5 s  1 min 07 s
 
 Fallbacks
-  none: every job ran only the tests that reached its mutant
+  file: 21 mutants, 1.4 s (hits from processes no test could be named for, confined to one test file: the whole file ran)
+    GenserverApp.Format.footer/1  11 mutants, 1.3 s
+    GenserverApp.Format.banner/1  10 mutants, 75 ms
+  suite: 24 mutants, 36.0 s (hits from processes no test could be named for, not confined to one file: the whole suite ran)
+    GenserverApp.Counter.handle_info/2  9 mutants, 13.6 s
+    GenserverApp.Counter.handle_cast/2  9 mutants, 12.8 s
+    GenserverApp.Listener.handle_info/2  6 mutants, 9.6 s
+  boot: 57 mutants, 1 min 07 s (the code ran while the application started: a fresh worker per mutant (boot lane))
+    GenserverApp.Application.start/2  16 mutants, 17.7 s
+    GenserverApp.Counter.init/1  9 mutants, 13.6 s
+    GenserverApp.Greeter.init/1  8 mutants, 9.2 s
+    GenserverApp.Greeter.build/1  6 mutants, 7.1 s
+    GenserverApp.Counter.start_link/1  5 mutants, 5.8 s
+    GenserverApp.Listener.init/1  5 mutants, 5.5 s
+    GenserverApp.Listener.start_link/1  5 mutants, 5.4 s
+    GenserverApp.Greeter.start_link/1  3 mutants, 3.1 s
 
 Tests by cost across mutant jobs (measured)
-  test/demo/client_test.exs:88  14 ms  1 job  0 kills  test case at line 88
-  test/demo/grant_test.exs:12   14 ms  1 job  1 kill   test case at line 12
+  test/genserver_app/counter_test.exs:17  277 ms  61 jobs  32 kills  test a timer ticks
+  test/genserver_app/counter_test.exs:11  220 ms  43 jobs  24 kills  test a delayed cast adds to the total later
+  test/genserver_app/counter_test.exs:6   39 ms   34 jobs  13 kills  test bump adds to the total and replies with it
+  test/genserver_app/listener_test.exs:6  39 ms   36 jobs  24 kills  test a broadcast reaches the listener
+  test/genserver_app/greeter_test.exs:4   25 ms   51 jobs  10 kills  test the greeting is built at boot
+  test/genserver_app/format_test.exs:15   2 ms    79 jobs  18 kills  test label signs a positive number
+  test/genserver_app/format_test.exs:20   0 ms    80 jobs  6 kills   test label leaves zero alone
 
 Workers (busy time in mutant jobs, share of the mutants phase)
-  worker 1  1 job   31 ms  0.1%
-  worker 2  0 jobs  0 ms   0.0%
-  worker 3  1 job   18 ms  0.1%
-  worker 4  0 jobs  0 ms   0.0%
+  worker 1     50 jobs  1 min 03 s  100.0%
+  worker 2     76 jobs  1 min 03 s  100.0%
+  worker boot  57 jobs  1 min 07 s  106.3%
 
 Recycles
-  1 × boot lane (workers boot)
-  1 × registered names drifted (workers 2)
+  44 × drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]] (workers 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2)
+  12 × drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]] (workers 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2)
+  3 × the control failed: a killing test fails without the mutant (workers 1, 2, 2)
+  3 × the control passed on a fresh worker: the mutant runs there again (workers 1, 2, 2)
+  1 × a probe job on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot (workers 1)
+  1 × a survivor on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot (workers 2)
 
 Reused
-  Reused 1 result (recorded run time 3.0 s; from the recorded durations of the reused results, not measured in this run)
+  none
 
 Selection misses
   none found by reconfirmation</pre></figure>
-<figure><figcaption>$ mix juggernaut.compare latest~1 latest   (exit 0)</figcaption><pre>Compare A run 20261123T150102Z-7f3a (6 mutants) with B run 20261124T090000Z-0b0b (6 mutants)
-Paired 5 mutants by stable key; only in A: 1, only in B: 1
-
-BLOCKING: killed in A, not killed in B, on core (1)
-  Grant.check/2:relational:4be1c09  lib/demo/grant.ex:41  killed (assertion) → survived  core
-
-Other status changes (1)
-  Client.backoff/1:integer:0a91c3e  lib/demo/client.ex:106  survived → killed (exception)
-
-Counts
-               A  B  Δ
-  mutants      6  6  0
-  killed       2  2  0
-  survived     1  2  +1
-  no_coverage  1  1  0
-  ignored      1  1  0
-  pending      1  0  -1
-
-Score
-           A      B      Δ
-  stryker  50.0%  40.0%  -10.0  Stryker: killed / (killed + survived + no coverage); Juggernaut's formula
-  mutare   66.7%  50.0%  -16.7  Mutare: killed / (killed + survived); no coverage left out
-
-Time
-  measured   A       B       Δ
-  wall       41.2 s  20.0 s  -21.2 s
-  config     12 ms   6 ms    -6 ms
-  plan       210 ms  105 ms  -105 ms
-  compile    3.1 s   1.6 s   -1.6 s
-  pool_boot  2.6 s   1.3 s   -1.3 s
-  probe      9.8 s   4.9 s   -4.9 s
-  mutants    24.9 s  12.4 s  -12.4 s
-  report     60 ms   30 ms   -30 ms
-  sync       -       7 ms    -
-  per-mutant time recorded for the 2 pairs both sides ran (reused excluded): 49 ms → 37 ms (-12 ms)
-  largest changes (2 of 2 that changed):
-    Client.backoff/1:integer:0a91c3e  18 ms → 12 ms (-6 ms)
-    Grant.check/2:relational:4be1c09  31 ms → 25 ms (-6 ms)
-
-Only in A (1)
-  Client.retry/2:integer:77ab012  lib/demo/client.ex:122:5  integer  pending
-
-Only in B (1)
-  Client.backoff/1:integer:9999999  lib/demo/client.ex:106:5  integer  survived</pre></figure>
-<figure><figcaption>$ mix juggernaut.compare latest --mutare mutation.json   (exit 0)</figcaption><pre>Compare A report mutation.json (205 mutants) with B run 20261124T090000Z-0b0b (6 mutants)
-Paired 0 mutants by file, location, operator family and replacement; only in A: 205, only in B: 6
+<figure><figcaption>$ mix juggernaut.compare latest~1 latest   (exit 0)</figcaption><pre>Compare A run 20261124T044719Z-9f05 (189 mutants) with B run 20261124T044937Z-6a37 (189 mutants)
+Paired 189 mutants by stable key; only in A: 0, only in B: 0
 
 BLOCKING: killed in A, not killed in B, on core (0)
   none
 
-Other status changes (0)
-  none
+Other status changes (9)
+  Greeter.greeting/0:return_value:759e9ab  lib/genserver_app/greeter.ex:12  killed (assertion) → no_coverage
+  Greeter.greeting/0:return_value:e84e2a8  lib/genserver_app/greeter.ex:12  killed (assertion) → no_coverage
+  Greeter.init/1:string:7866276  lib/genserver_app/greeter.ex:16  killed (assertion) → survived
+  Greeter.init/1:string:cf5388d  lib/genserver_app/greeter.ex:16  killed (assertion) → survived
+  Greeter.build/1:operand_swap:34f212a  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:return_value:429a905  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:return_value:5495f69  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:string:8afb3ca  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:string:afa8d9d  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
 
 Counts
-               A    B  Δ
-  mutants      205  6  -199
-  killed       200  2  -198
-  survived     1    2  +1
-  no_coverage  1    1  0
-  ignored      3    1  -2
+               A    B    Δ
+  mutants      189  189  0
+  killed       159  150  -9
+  survived     24   31   +7
+  no_coverage  6    8    +2
 
 Score
            A      B      Δ
-  stryker  99.0%  40.0%  -59.0  Stryker: killed / (killed + survived + no coverage); Juggernaut's formula
-  mutare   99.5%  50.0%  -49.5  Mutare: killed / (killed + survived); no coverage left out
+  stryker  84.1%  79.4%  -4.7  Stryker: killed / (killed + survived + no coverage); Juggernaut's formula
+  mutare   86.9%  82.9%  -4.0  Mutare: killed / (killed + survived); no coverage left out
 
 Time
-  measured   A  B       Δ
-  wall       -  20.0 s  -
-  config     -  6 ms    -
-  plan       -  105 ms  -
-  compile    -  1.6 s   -
-  pool_boot  -  1.3 s   -
-  probe      -  4.9 s   -
-  mutants    -  12.4 s  -
-  report     -  30 ms   -
-  sync       -  7 ms    -
-  per-mutant time recorded for the 0 pairs both sides ran (reused excluded): 0 ms → 0 ms (0 ms)
+  measured   A           B           Δ
+  wall       2 min 18 s  2 min 14 s  -3.7 s
+  plan       1 ms        0 ms        -1 ms
+  mutate     43 ms       6 ms        -37 ms
+  compile    4.2 s       1.1 s       -3.0 s
+  pool_boot  1.7 s       1.8 s       +84 ms
+  probe      1.2 s       38 ms       -1.2 s
+  mutants    1 min 03 s  1 min 05 s  +1.6 s
+  boot_lane  1 min 07 s  1 min 06 s  -1.1 s
+  report     4 ms        0 ms        -4 ms
+  per-mutant time recorded for the 181 pairs both sides ran (reused excluded): 3 min 14 s → 3 min 16 s (+2.0 s)
+  largest changes (10 of 155 that changed):
+    Format.footer/1:integer:1a5a6f8  3 ms → 1.8 s (+1.8 s)
+    Counter.ticks/0:atom:8f3744f  1.1 s → 2.1 s (+1.0 s)
+    Counter.bump_later/2:tuple:ad23912  2.2 s → 1.2 s (-997 ms)
+    Counter.total/0:return_value:e30df3f  3.8 s → 4.7 s (+899 ms)
+    Counter.handle_info/2:tuple:02772d2  2.1 s → 1.2 s (-878 ms)
+    Counter.handle_call/3:return_value:1413501  1.2 s → 2.1 s (+868 ms)
+    Counter.ticks/0:return_value:64853d9  4.7 s → 3.9 s (-833 ms)
+    Listener.handle_call/3:atom:986bfa5  1.2 s → 1.9 s (+717 ms)
+    Counter.ticks/0:return_value:36455fb  3.9 s → 3.2 s (-672 ms)
+    Counter.handle_call/3:return_value:f9fb2b7  1.9 s → 1.2 s (-667 ms)
 
-Only in A (205)
-  #100  lib/notbot/brain/reviews.ex:130:9  atom  killed
-  #101  lib/notbot/brain/reviews.ex:130:20  string  killed
-  #102  lib/notbot/brain/reviews.ex:130:20  string  killed
-  #103  lib/notbot/brain/reviews.ex:132:9  atom  killed
-  #104  lib/notbot/brain/reviews.ex:132:27  string  killed
-  #105  lib/notbot/brain/reviews.ex:132:27  string  killed
-  #106  lib/notbot/brain/reviews.ex:132:51  string  killed
-  #107  lib/notbot/brain/reviews.ex:132:51  string  killed
-  #108  lib/notbot/brain/reviews.ex:132:20  logical  killed
-  #109  lib/notbot/brain/reviews.ex:132:20  conditional  killed
-  #110  lib/notbot/brain/reviews.ex:132:20  conditional  killed
-  #337  lib/notbot/commands/apply/send.ex:225:33  boolean  killed
-  #338  lib/notbot/commands/apply/send.ex:227:86  boolean  killed
-  #339  lib/notbot/commands/apply/send.ex:227:8  pattern_swap  killed
-  #340  lib/notbot/commands/apply/send.ex:225:3  clause_drop  killed
-  #341  lib/notbot/commands/apply/send.ex:227:3  clause_drop  killed
-  #501  lib/notbot/commands/apply/task_update.ex:52:57  tuple  killed
-  #502  lib/notbot/commands/apply/task_update.ex:52:7  pattern_swap  killed
-  #548  lib/notbot/commands/apply/task_update.ex:97:7  atom  killed
-  #549  lib/notbot/commands/apply/task_update.ex:97:14  list  killed
-  #557  lib/notbot/commands/apply/task_update.ex:101:7  atom  killed
-  #626  lib/notbot/commands/apply/task_update.ex:130:23  atom  killed
-  #627  lib/notbot/commands/apply/task_update.ex:130:47  atom  killed
-  #628  lib/notbot/commands/apply/task_update.ex:130:58  atom  no_coverage
-  #629  lib/notbot/commands/apply/task_update.ex:130:34  logical  killed
-  #630  lib/notbot/commands/apply/task_update.ex:130:34  conditional  killed
-  #631  lib/notbot/commands/apply/task_update.ex:130:34  conditional  killed
-  #632  lib/notbot/commands/apply/task_update.ex:130:9  tuple  killed
-  #633  lib/notbot/commands/apply/task_update.ex:130:9  return_value  killed
-  #634  lib/notbot/commands/apply/task_update.ex:130:9  return_value  killed
-  #635  lib/notbot/commands/apply/task_update.ex:132:33  atom  killed
-  #636  lib/notbot/commands/apply/task_update.ex:132:27  tuple  killed
-  #637  lib/notbot/commands/apply/task_update.ex:132:27  return_value  killed
-  #638  lib/notbot/commands/apply/task_update.ex:132:27  return_value  killed
-  #639  lib/notbot/commands/apply/task_update.ex:129:8  guard_drop  killed
-  #640  lib/notbot/commands/apply/task_update.ex:129:3  clause_drop  killed
-  #641  lib/notbot/commands/apply/task_update.ex:132:3  clause_drop  killed
-  #647  lib/notbot/commands/apply/task_update.ex:152:51  string  killed
-  #648  lib/notbot/commands/apply/task_update.ex:152:51  string  killed
-  #649  lib/notbot/commands/apply/task_update.ex:152:51  operand_swap  killed
-  #650  lib/notbot/commands/apply/task_update.ex:152:51  return_value  killed
-  #651  lib/notbot/commands/apply/task_update.ex:152:51  return_value  killed
-  #652  lib/notbot/commands/apply/task_update.ex:155:9  string  killed
-  #653  lib/notbot/commands/apply/task_update.ex:155:9  string  killed
-  #654  lib/notbot/commands/apply/task_update.ex:155:36  operand_swap  killed
-  #655  lib/notbot/commands/apply/task_update.ex:155:9  operand_swap  killed
-  #656  lib/notbot/commands/apply/task_update.ex:155:9  return_value  killed
-  #657  lib/notbot/commands/apply/task_update.ex:155:9  return_value  killed
-  #658  lib/notbot/commands/apply/task_update.ex:152:31  atom  killed
-  #659  lib/notbot/commands/apply/task_update.ex:152:3  clause_drop  killed
-  #660  lib/notbot/commands/apply/task_update.ex:154:3  clause_drop  killed
-  #779  lib/notbot/present/bot_page.ex:131:5  return_value  killed
-  #780  lib/notbot/present/bot_page.ex:131:5  return_value  killed
-  #783  lib/notbot/present/bot_page.ex:138:42  atom  killed
-  #784  lib/notbot/present/bot_page.ex:138:40  map  killed
-  #785  lib/notbot/present/bot_page.ex:139:5  return_value  killed
-  #786  lib/notbot/present/bot_page.ex:139:5  return_value  killed
-  #787  lib/notbot/present/bot_page.ex:137:33  string  killed
-  #788  lib/notbot/present/bot_page.ex:137:46  string  killed
-  #789  lib/notbot/present/bot_page.ex:137:3  clause_drop  killed
-  #790  lib/notbot/present/bot_page.ex:142:3  clause_drop  killed
-  #793  lib/notbot/present/bot_page.ex:152:5  return_value  killed
-  #794  lib/notbot/present/bot_page.ex:152:5  return_value  killed
-  #799  lib/notbot/present/bot_page.ex:159:7  atom  killed
-  #800  lib/notbot/present/bot_page.ex:159:16  string  killed
-  #801  lib/notbot/present/bot_page.ex:159:16  string  killed
-  #802  lib/notbot/present/bot_page.ex:160:7  atom  killed
-  #803  lib/notbot/present/bot_page.ex:160:19  string  killed
-  #804  lib/notbot/present/bot_page.ex:160:19  string  killed
-  #805  lib/notbot/present/bot_page.ex:160:36  string  killed
-  #806  lib/notbot/present/bot_page.ex:160:36  string  killed
-  #807  lib/notbot/present/bot_page.ex:160:14  logical  killed
-  #808  lib/notbot/present/bot_page.ex:160:14  conditional  killed
-  #809  lib/notbot/present/bot_page.ex:160:14  conditional  killed
-  #810  lib/notbot/present/bot_page.ex:161:7  atom  killed
-  #811  lib/notbot/present/bot_page.ex:161:18  string  killed
-  #812  lib/notbot/present/bot_page.ex:161:18  string  killed
-  #813  lib/notbot/present/bot_page.ex:162:7  atom  killed
-  #814  lib/notbot/present/bot_page.ex:158:9  map  killed
-  #815  lib/notbot/present/bot_page.ex:158:9  return_value  killed
-  #816  lib/notbot/present/bot_page.ex:158:9  return_value  killed
-  #905  lib/notbot/present/review_rows.ex:92:52  string  killed
-  #906  lib/notbot/present/review_rows.ex:92:35  logical  killed
-  #907  lib/notbot/present/review_rows.ex:92:35  conditional  killed
-  #908  lib/notbot/present/review_rows.ex:92:35  conditional  killed
-  #909  lib/notbot/present/review_rows.ex:92:14  collection  killed
-  #920  lib/notbot/present/review_rows.ex:101:7  atom  killed
-  #922  lib/notbot/present/review_rows.ex:104:44  string  killed
-  #923  lib/notbot/present/review_rows.ex:104:27  logical  killed
-  #924  lib/notbot/present/review_rows.ex:104:27  conditional  killed
-  #925  lib/notbot/present/review_rows.ex:104:27  conditional  killed
-  #926  lib/notbot/present/review_rows.ex:104:12  collection_arity  killed
-  #927  lib/notbot/present/review_rows.ex:103:9  call_removal  killed
-  #928  lib/notbot/present/review_rows.ex:104:12  mode_swap  killed
-  #943  lib/notbot/present/review_rows.ex:115:47  atom  killed
-  #944  lib/notbot/present/review_rows.ex:115:31  logical  killed
-  #945  lib/notbot/present/review_rows.ex:115:31  conditional  killed
-  #946  lib/notbot/present/review_rows.ex:115:31  conditional  killed
-  #1642  lib/notbot/session.ex:514:50  tuple  killed
-  #1643  lib/notbot/session.ex:514:5  return_value  killed
-  #1644  lib/notbot/session.ex:514:5  return_value  killed
-  #2549  lib/notbot/session.ex:1182:7  atom  killed
-  #2550  lib/notbot/session.ex:1183:9  string  killed
-  #2551  lib/notbot/session.ex:1183:9  string  killed
-  #2552  lib/notbot/session.ex:1183:22  string  killed
-  #2553  lib/notbot/session.ex:1183:22  string  killed
-  #2554  lib/notbot/session.ex:1183:56  string  killed
-  #2555  lib/notbot/session.ex:1183:56  string  killed
-  #2556  lib/notbot/session.ex:1183:20  map  killed
-  #2557  lib/notbot/session.ex:1182:14  map  killed
-  #2558  lib/notbot/session.ex:1181:5  map  killed
-  #2559  lib/notbot/session.ex:1181:5  return_value  killed
-  #2560  lib/notbot/session.ex:1181:5  return_value  killed
-  #2561  lib/notbot/session.ex:1190:7  string  killed
-  #2562  lib/notbot/session.ex:1190:7  string  killed
-  #2563  lib/notbot/session.ex:1190:20  atom  killed
-  #2564  lib/notbot/session.ex:1191:7  string  killed
-  #2565  lib/notbot/session.ex:1191:7  string  killed
-  #2566  lib/notbot/session.ex:1191:23  atom  killed
-  #2567  lib/notbot/session.ex:1192:7  string  killed
-  #2568  lib/notbot/session.ex:1192:7  string  killed
-  #2569  lib/notbot/session.ex:1192:22  atom  killed
-  #2570  lib/notbot/session.ex:1192:47  atom  killed
-  #2571  lib/notbot/session.ex:1192:17  logical  survived
-  #2572  lib/notbot/session.ex:1192:17  conditional  killed
-  #2573  lib/notbot/session.ex:1192:17  conditional  killed
-  #2574  lib/notbot/session.ex:1189:5  map  killed
-  #2575  lib/notbot/session.ex:1189:5  return_value  killed
-  #2576  lib/notbot/session.ex:1189:5  return_value  killed
-  #2899  lib/notbot/session/compose.ex:63:15  operand_swap  killed
-  #2900  lib/notbot/session/compose.ex:63:15  list  killed
-  #2919  lib/notbot/session/compose.ex:84:19  default_drop  killed
-  #2920  lib/notbot/session/compose.ex:84:49  relational  killed
-  #2921  lib/notbot/session/compose.ex:84:49  conditional  killed
-  #2922  lib/notbot/session/compose.ex:84:49  conditional  killed
-  #2923  lib/notbot/session/compose.ex:84:7  collection  killed
-  #2924  lib/notbot/session/compose.ex:84:74  list  killed
-  #2925  lib/notbot/session/compose.ex:84:7  operand_swap  killed
-  #2926  lib/notbot/session/compose.ex:84:7  list  killed
-  #2927  lib/notbot/session/compose.ex:84:7  return_value  killed
-  #2928  lib/notbot/session/compose.ex:84:7  return_value  killed
-  #2929  lib/notbot/session/compose.ex:82:5  call_removal  killed
-  #2930  lib/notbot/session/compose.ex:82:5  return_value  killed
-  #2931  lib/notbot/session/compose.ex:82:5  return_value  killed
-  #2940  lib/notbot/session/compose.ex:103:24  operand_swap  ignored
-  #2941  lib/notbot/session/compose.ex:103:13  operand_swap  ignored
-  #2967  lib/notbot/session/compose.ex:142:5  string  killed
-  #2968  lib/notbot/session/compose.ex:142:5  string  killed
-  #2969  lib/notbot/session/compose.ex:143:7  string  killed
-  #2970  lib/notbot/session/compose.ex:143:7  string  killed
-  #2971  lib/notbot/session/compose.ex:144:7  string  killed
-  #2972  lib/notbot/session/compose.ex:144:7  string  killed
-  #2973  lib/notbot/session/compose.ex:143:7  operand_swap  killed
-  #2974  lib/notbot/session/compose.ex:142:5  operand_swap  killed
-  #2975  lib/notbot/session/compose.ex:142:5  return_value  killed
-  #2976  lib/notbot/session/compose.ex:142:5  return_value  killed
-  #2977  lib/notbot/session/compose.ex:147:33  string  killed
-  #2978  lib/notbot/session/compose.ex:136:16  atom  killed
-  #2979  lib/notbot/session/compose.ex:137:21  string  killed
-  #2980  lib/notbot/session/compose.ex:137:21  string  killed
-  #2981  lib/notbot/session/compose.ex:138:24  string  killed
-  #2982  lib/notbot/session/compose.ex:138:34  boolean  killed
-  #2983  lib/notbot/session/compose.ex:135:3  clause_drop  killed
-  #2984  lib/notbot/session/compose.ex:147:3  clause_drop  killed
-  #3373  lib/notbot/session/store.ex:365:5  return_value  killed
-  #3374  lib/notbot/session/store.ex:365:5  return_value  killed
-  #3375  lib/notbot/session/store.ex:359:15  atom  killed
-  #3376  lib/notbot/session/store.ex:362:23  string  killed
-  #3377  lib/notbot/session/store.ex:362:33  boolean  killed
-  #3378  lib/notbot/session/store.ex:362:39  string  killed
-  #3379  lib/notbot/session/store.ex:358:7  pattern_swap  killed
-  #3380  lib/notbot/session/store.ex:358:7  guard_drop  killed
-  #3381  lib/notbot/session/store.ex:358:3  clause_drop  killed
-  #3382  lib/notbot/session/store.ex:374:3  clause_drop  killed
-  #3639  lib/notbot_web/live/grok/actions.ex:135:59  atom  killed
-  #3640  lib/notbot_web/live/grok/actions.ex:138:5  return_value  killed
-  #3641  lib/notbot_web/live/grok/actions.ex:138:5  return_value  killed
-  #3644  lib/notbot_web/live/grok/actions.ex:144:27  atom  killed
-  #3645  lib/notbot_web/live/grok/actions.ex:144:47  string  killed
-  #3646  lib/notbot_web/live/grok/actions.ex:144:47  string  killed
-  #3647  lib/notbot_web/live/grok/actions.ex:144:58  collection  ignored
-  #3648  lib/notbot_web/live/grok/actions.ex:144:9  return_value  killed
-  #3649  lib/notbot_web/live/grok/actions.ex:144:9  return_value  killed
-  #3650  lib/notbot_web/live/grok/actions.ex:147:27  convention  killed
-  #3651  lib/notbot_web/live/grok/actions.ex:147:46  string  killed
-  #3652  lib/notbot_web/live/grok/actions.ex:147:46  string  killed
-  #3653  lib/notbot_web/live/grok/actions.ex:147:9  return_value  killed
-  #3654  lib/notbot_web/live/grok/actions.ex:147:9  return_value  killed
-  #3655  lib/notbot_web/live/grok/actions.ex:150:13  arithmetic  killed
-  #3656  lib/notbot_web/live/grok/actions.ex:154:7  convention  killed
-  #3657  lib/notbot_web/live/grok/actions.ex:155:7  string  killed
-  #3658  lib/notbot_web/live/grok/actions.ex:155:7  string  killed
-  #3659  lib/notbot_web/live/grok/actions.ex:156:9  string  killed
-  #3660  lib/notbot_web/live/grok/actions.ex:156:9  string  killed
-  #3661  lib/notbot_web/live/grok/actions.ex:155:7  operand_swap  killed
-  #3662  lib/notbot_web/live/grok/actions.ex:152:5  return_value  killed
-  #3663  lib/notbot_web/live/grok/actions.ex:152:5  return_value  killed
-  #3664  lib/notbot_web/live/grok/actions.ex:142:3  clause_drop  killed
-  #3665  lib/notbot_web/live/grok/actions.ex:146:3  clause_drop  killed
-  #3666  lib/notbot_web/live/grok/actions.ex:149:3  clause_drop  killed
-  #3762  lib/notbot_web/live/grok/actions.ex:198:7  string  killed
-  #3763  lib/notbot_web/live/grok/actions.ex:198:7  string  killed
-  #3766  lib/notbot_web/live/grok/actions.ex:198:7  operand_swap  killed
-  #3767  lib/notbot_web/live/grok/actions.ex:198:7  return_value  killed
-  #3768  lib/notbot_web/live/grok/actions.ex:198:7  return_value  killed
+Only in A (0)
+  none
 
-Only in B (6)
-  Grant.check/2:relational:4be1c09  lib/demo/grant.ex:41:5  relational  survived
-  Grant.check/2:boolean:91aa0e2  lib/demo/grant.ex:44:5  boolean  killed (timeout)
-  Client.backoff/1:integer:0a91c3e  lib/demo/client.ex:106:5  integer  killed (exception)
-  Client.retry/2:return_value:5c2d7e1  lib/demo/client.ex:120:5  return_value  no_coverage
-  Client.log/1:string:e3f40b2  lib/demo/client.ex:130:5  string  ignored
-  Client.backoff/1:integer:9999999  lib/demo/client.ex:106:5  integer  survived</pre></figure>
-<figure><figcaption>Juggernaut.View.History over test/fixtures/history/runs.ndjson</figcaption><pre>Runs (4 of 4, newest first; * = uncommitted changes)
-RUN                    STARTED           ACTOR            LANE     SCOPE    COMMIT    MUTANTS  SCORE  VERDICT     WALL        REUSED
-20261123T120000Z-0e05  2026-11-23 12:00  agent:builder-3  inner    changed  -         -        -      -           8.4 s       -
-20261122T110000Z-0d04  2026-11-22 11:00  agent:builder-3  gate     changed  84d4297*  120      97.4%  incomplete  41.2 s      100 (2 min 31 s recorded)
-20261121T100000Z-0c03  2026-11-21 10:00  agent:builder-3  gate     changed  84d4297   120      96.0%  incomplete  1 min 35 s  40 (1 min 01 s recorded)
-20261120T090000Z-0a01  2026-11-20 09:00  -                release  changed  a71b730   205      91.5%  incomplete  3 min 32 s  -
-
-Trends, oldest to newest (4 runs)
-  score    ▁▆█   91.5% → 97.4%
-  mutants  █▁▁   205 → 120
-  wall     █▄▂▁  3 min 32 s → 8.4 s
-  reused   ▁▄█   0 → 100
-
-Skipped 2 history lines: line 2 (unknown format 2); line 4 (invalid JSON)
-</pre></figure>
+Only in B (0)
+  none</pre></figure>
 </body></html>

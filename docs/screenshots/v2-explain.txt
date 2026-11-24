@@ -1,21 +1,34 @@
-$ mix juggernaut.explain 4be1c09 --run latest~1   (exit 0)
-Grant.check/2:relational:4be1c09  KILLED (assertion)  core  (run 20261123T150102Z-7f3a)
-where      lib/demo/grant.ex:41:5 in Demo.Grant.check/2
-operator   relational:>= (operator, runtime)
-key        Demo.Grant|check/2|c0|p0.1|relational:>=|r4be1c0900000
+$ mix juggernaut.explain 59b3c4f --run latest~1   (exit 0)
+Application.start/2:alias:59b3c4f  SURVIVED  (run 20261124T044719Z-9f05)
+where      lib/genserver_app/application.ex:14:67 in GenserverApp.Application.start/2
+operator   alias (literal, runtime)
+key        Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1.2.1.1|alias:-|r0617fe4dc449
 diff       
-    @@ -41 +41 @@
-    -a > b
-    +a >= b
-source     lib/demo/grant.ex:39 (as the file reads now)
-      39 |   def check(a, b) do
-      40 |     # a must strictly exceed b
-  >   41 |     a > b and
-      42 |       b >= 0 and
-      43 |       a < 1_000 and
-      44 |     true
-killed by  test/demo/grant_test.exs:12  test case at line 12
-duration   31 ms (measured)
-selection  tests: the tests that ran the mutated code in the coverage probe
-control    passed (killing tests rerun without the mutant)
-verify     mix juggernaut.check 4be1c09
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, name: Juggernaut.Sentinel)
+source     lib/genserver_app/application.ex:6 (as the file reads now)
+       6 |   def start(_type, _args) do
+       7 |     children = [
+       8 |       GenserverApp.Greeter,
+       9 |       GenserverApp.Counter,
+      10 |       {Registry, keys: :duplicate, name: GenserverApp.Bus},
+      11 |       GenserverApp.Listener
+      12 |     ]
+      13 | 
+  >   14 |     Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+      15 |   end
+      16 | end
+      17 | 
+tests ran  7, 7 passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+duration   1.1 s (measured)
+reason     it runs while the app starts or the tests load
+selection  boot: boot lane: the code ran while the application started
+verify     mix juggernaut.check 59b3c4f
