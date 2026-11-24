@@ -10,6 +10,7 @@ defmodule Juggernaut.View.MTETest do
 
   @schema "test/fixtures/mte/schema.json" |> File.read!() |> Jason.decode!()
   @opts [sources: Fixtures.sources(), thresholds: [changed: 75]]
+  @loop_id "test/demo/loop_test.exs:10"
 
   defp run(opts \\ []), do: Fixtures.run(Keyword.merge([version: "0.0.0-test"], opts))
 
@@ -142,5 +143,20 @@ defmodule Juggernaut.View.MTETest do
     assert report["config"]["run_id"] == "20261123T150102Z-7f3a"
     assert report(run(), ci: true)["system"] == %{"ci" => true}
     assert report(run(), [])["files"]["lib/demo/grant.ex"]["source"] == ""
+  end
+
+  test "tests a loop defines on one line are each listed under their shared id" do
+    report = report(Fixtures.loop_run())
+
+    assert [
+             %{"id" => "test/demo/loop_test.exs:10", "name" => "test refuses a"},
+             %{"id" => "test/demo/loop_test.exs:10", "name" => "test refuses b"}
+           ] = report["testFiles"]["test/demo/loop_test.exs"]["tests"]
+
+    loop =
+      report |> mutants() |> Map.values() |> Enum.find(&(&1["killedBy"] == [@loop_id]))
+
+    assert loop["coveredBy"] == [@loop_id]
+    assert SchemaCheck.errors(@schema, report) == []
   end
 end

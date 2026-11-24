@@ -24,6 +24,10 @@ defmodule Juggernaut.View.MTE do
   `selection`, `reused_from`, `worker`). `thresholds` are `high` and `low`, both the
   configured `changed` threshold (as Mutare writes a single minimum score); `performance`
   comes from the recorded phase clocks; optional fields without a value are left out.
+  `testFiles` lists each test once by its id and name: the tests a `for` loop defines on
+  one line share their `file:line` id, so each is listed with that id and its own name,
+  and a `killedBy` or `coveredBy` id names every test on that line (the schema does not
+  require test ids to be unique).
 
   Options: see `Juggernaut.View` (`thresholds`, `sources`, `ci`).
   """
@@ -103,7 +107,7 @@ defmodule Juggernaut.View.MTE do
       {"statusReason", reason(mutant, result)},
       {"static", static(result)},
       {"killedBy", killed_by(result)},
-      {"coveredBy", if(tests == [], do: nil, else: Enum.map(tests, & &1.id))},
+      {"coveredBy", if(tests == [], do: nil, else: tests |> Enum.map(& &1.id) |> Enum.uniq())},
       {"testsCompleted", tests_completed(tests)},
       {"duration", if(result.status == :pending, do: nil, else: result.duration_ms)},
       {"juggernaut", extension(mutant, result)}
@@ -160,12 +164,14 @@ defmodule Juggernaut.View.MTE do
     run.results
     |> Map.values()
     |> Enum.flat_map(fn result -> result.tests ++ List.wrap(result.killed_by) end)
-    |> Enum.uniq_by(& &1.id)
+    |> Enum.uniq_by(&{&1.id, &1.name})
     |> Enum.group_by(& &1.file)
     |> Enum.sort()
     |> Enum.map(fn {file, tests} ->
       {file,
-       JSON.object([{"tests", tests |> Enum.sort_by(&{&1.line, &1.id}) |> Enum.map(&test/1)}])}
+       JSON.object([
+         {"tests", tests |> Enum.sort_by(&{&1.line, &1.id, &1.name}) |> Enum.map(&test/1)}
+       ])}
     end)
     |> JSON.object()
   end

@@ -1608,10 +1608,18 @@ internals.
   `explain` prints), not a copy in the script, because the script's own copy kept
   calling a `file` selection "a whole test file" after the CLI learned that it also runs
   the tests of other files that hit the site (B8b). The document writes each test once,
-  in `test_refs` (id, name, file, line; sorted by id), and a mutant's `tests` and
-  `killed_by` are `[index, duration_ms, outcome]` into it: suite selections list every
-  test, so writing tests in full per mutant made notbot's 2067-mutant page 39.5 MB, and
-  the shared table brings the same page to 6.6 MB (both measured without sources).
+  in `test_refs` (id, name, file, line; sorted by id, then name), and a mutant's `tests`
+  and `killed_by` are `[index, duration_ms, outcome]` into it: suite selections list
+  every test, so writing tests in full per mutant made notbot's 2067-mutant page 39.5 MB,
+  and the shared table brings the same page to 6.6 MB (both measured without sources).
+  A test is keyed by its id and name, not its id alone: the tests a `for` loop defines
+  on one line share a `file:line` id, and keying by id merged them and gave the killer's
+  kill to each. The dashboard, `mix juggernaut.profile` (`View.Profile`) and the
+  mutation-testing-elements export (`View.MTE`) all key tests this way. The export lists
+  each such test in `testFiles` under the shared id with its own name, and `killedBy` and
+  `coveredBy` keep the shared id (unique within `coveredBy`), which then names every test
+  on that line: the schema does not require test ids to be unique, and a separate id per
+  name would no longer be the `file:line` id the other formats print.
 
 ## 12. Server and watch (S1)
 

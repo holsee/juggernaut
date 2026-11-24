@@ -400,6 +400,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of their names for all of them; the tests page also merged their counts into one row.
 - `mix juggernaut.profile` keeps the tests a `for` loop defines on one line apart too.
   It merged them into one row and counted the killing test's kill for each of them.
+- The mutation-testing-elements export lists every test a `for` loop defines on one
+  line in `testFiles`, each with its own name under the shared `file:line` id. It used to
+  keep one of them and drop the others. `coveredBy` lists that id once.
 - `mix juggernaut.profile` and the dashboard measured the boot lane worker's busy time
   against the mutants phase, so a run with a long boot lane showed shares such as
   4077%. The boot worker's share is now of the `boot_lane` phase.
