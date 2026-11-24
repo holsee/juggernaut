@@ -289,7 +289,8 @@ svg .base { stroke: var(--axis); stroke-width: 1; }
 .kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
 .kv dt { color: var(--ink-2); }
 .kv dd { margin: 0; overflow-wrap: anywhere; }
-pre.diff { margin: 0; padding: 10px 12px; background: var(--sunk); border-radius: 8px; overflow-x: auto; font: 12.5px/1.5 var(--mono); }
+/* Long diff lines wrap: a scroll bar hid the end of the line, where the change usually is. */
+pre.diff { margin: 0; padding: 10px 12px; background: var(--sunk); border-radius: 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: 12.5px/1.5 var(--mono); }
 pre.diff .del { color: var(--critical-ink); }
 pre.diff .add { color: var(--good-ink); }
 pre.diff .hunk { color: var(--muted); }

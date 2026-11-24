@@ -390,6 +390,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   selection "a whole test file": it runs every test of the file the unattributed hits
   came from and the tests of other files that ran the code too. Both now use the same
   words.
+- The dashboard inspector's Diff pane wraps long lines instead of cutting them at the
+  pane's width, so the end of a line, where the change often is, stays in view.
 - `mix juggernaut.profile` and the dashboard measured the boot lane worker's busy time
   against the mutants phase, so a run with a long boot lane showed shares such as
   4077%. The boot worker's share is now of the `boot_lane` phase.

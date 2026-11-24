@@ -115,6 +115,40 @@ defmodule Juggernaut.Report.BrowserTest do
     assert inspector =~ "test case at line 12"
   end
 
+  test "the diff wraps a long line instead of cutting it at the pane's width", %{tmp_dir: dir} do
+    run = Fixtures.later_run()
+    id = "Grant.check/2:relational:4be1c09"
+    long = String.duplicate("a_long_argument, ", 30)
+    mutants = Enum.map(run.mutants, &long_diff(&1, id, long))
+
+    data =
+      Data.build(%{
+        run: %{run | mutants: mutants},
+        previous: nil,
+        history: [],
+        options: Juggernaut.View.options!(sources: Fixtures.sources())
+      })
+
+    path = Path.join(dir, "long.html")
+    File.write!(path, Html.render(data))
+
+    driver = """
+    setTimeout(function () {
+      var pre = document.querySelector("#inspector pre.diff");
+      document.body.setAttribute("data-fit", pre.scrollWidth <= pre.clientWidth ? "yes" : "no");
+    }, 500);
+    """
+
+    html = path |> driven(driver) |> dom("#inspector/4be1c09")
+    assert html =~ ~s(data-fit="yes")
+    assert html =~ "a_long_argument, a_long_argument,"
+  end
+
+  defp long_diff(%{id: id} = mutant, id, long),
+    do: %{mutant | diff: "@@ -41 +41 @@\n-f(#{long}a > b)\n+f(#{long}a >= b)\n"}
+
+  defp long_diff(mutant, _id, _long), do: mutant
+
   test "a line with many mutants keeps its code next to the markers", %{tmp_dir: dir} do
     # Twenty mutants on one line once made the marker column twenty dots wide, which
     # pushed every line of the file far to the right.
