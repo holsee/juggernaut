@@ -1402,7 +1402,16 @@ Baseline and probe:
   labels and be reported `no_coverage`. A run over a subset of the probed keys reuses
   the index. Limit: a test file that never hit
   a changed source file is kept, although the change could make it reach that file
-  through code that had no sites.
+  through code that had no sites. F0 decision (B4: a one-line edit in
+  `Notbot.Status` re-probed the whole suite, 168.65 s, because every test file was
+  probed for fewer of `status.ex`'s mutants than the edited run had): format 3 keeps,
+  per test file and source file, the functions it ran sites of (`hit_functions`), the
+  functions that had mutants then (`site_functions`), and the hashes of both
+  (`Cache.Footprint`). A changed source re-probes a test file only when a function it ran
+  sites of hashes differently; new mutant keys re-probe it only when they are in a
+  function it ran sites of, or, when it hit that file, in a function that had no
+  mutants when it was probed (who runs such a function was never seen). Limit: a test
+  file that entered a changed function only through a clause with no sites is kept.
 - Selection per mutant (`Coverage.Selection`, E5), from the labels of every hit on its
   site over every test file, first rule that applies: boot set → `boot` (§10.8); any
   `{:none, _}` → `suite`, reason naming up to three hits ("a cast to

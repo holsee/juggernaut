@@ -1,6 +1,7 @@
 defmodule Juggernaut.Coverage.IndexTest do
   use ExUnit.Case, async: true
 
+  alias Juggernaut.Cache.Footprint
   alias Juggernaut.Coverage.Index
 
   @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
@@ -98,6 +99,89 @@ defmodule Juggernaut.Coverage.IndexTest do
 
       assert Index.stale(index, subset) == {:files, %{}}
       assert Index.stale(index, Map.delete(@current, :keys)) == {:files, %{}}
+    end
+  end
+
+  describe "stale/2 by function (B4: a one-line edit once re-probed the whole suite)" do
+    # lib/a.ex defines A.f/1 and A.g/1. ka1 is a mutant of f, ka2 one of g.
+    @f "Elixir.A|f/1"
+    @g "Elixir.A|g/1"
+    @a_v1 """
+    defmodule A do
+      def f(x), do: x + 1
+      def g(x), do: x * 2
+    end
+    """
+
+    defp functions(source), do: %{"lib/a.ex" => Footprint.file(source)}
+
+    defp by_function(version, keys) do
+      %{
+        globals: "g1",
+        sources: %{"lib/a.ex" => Footprint.sha(version)},
+        tests: %{"test/f_test.exs" => "tf", "test/g_test.exs" => "tg", "test/x_test.exs" => "tx"},
+        keys: %{"lib/a.ex" => keys},
+        functions: functions(version),
+        key_functions: %{"ka1" => @f, "ka2" => @g, "ka3" => @g, "kh1" => "Elixir.A|h/1"}
+      }
+    end
+
+    defp probed(current, hit) do
+      site_mutants = %{
+        1 => [%{key: "ka1", file: "lib/a.ex", module: A, function: {:f, 1}}],
+        2 => [%{key: "ka2", file: "lib/a.ex", module: A, function: {:g, 1}}]
+      }
+
+      files = %{"test/f_test.exs" => [1], "test/g_test.exs" => [2], "test/x_test.exs" => []}
+
+      records =
+        Map.new(files, fn {file, sites} ->
+          hits = for site <- sites, site in hit, do: {site, {:test, {ATest, :"test one"}}}
+          {file, Index.record(%{hits: hits, us: 1}, file, current, site_mutants)}
+        end)
+
+      Index.update(nil, current, records)
+    end
+
+    test "a record keeps the functions it ran and the functions that had mutants" do
+      index = probed(by_function(@a_v1, ["ka1", "ka2"]), [1, 2])
+      record = index.files["test/f_test.exs"]
+      assert record.hit_functions == %{"lib/a.ex" => [@f]}
+      assert record.site_functions == %{"lib/a.ex" => [@f, @g]}
+      assert Map.keys(record.functions["lib/a.ex"]) == [@f, @g]
+    end
+
+    test "an edit in one function re-probes only the test files that ran it" do
+      index = probed(by_function(@a_v1, ["ka1", "ka2"]), [1, 2])
+      edited = String.replace(@a_v1, "x * 2", "x * 3")
+      # The edit gives g a new mutant key, as a one-line change does.
+      current = by_function(edited, ["ka1", "ka3"])
+
+      assert Index.stale(index, current) ==
+               {:files,
+                %{"test/g_test.exs" => "it covers Elixir.A|g/1 in lib/a.ex, which changed"}}
+    end
+
+    test "new mutants in a function that had none re-probe the test files that hit the file" do
+      index = probed(by_function(@a_v1, ["ka1", "ka2"]), [1, 2])
+      added = String.replace(@a_v1, "end\n", "  def h(x), do: x - 1\nend\n")
+      current = by_function(added, ["ka1", "ka2", "kh1"])
+      reason = "lib/a.ex has mutants it was not probed for in Elixir.A|h/1, which had none then"
+
+      assert Index.stale(index, current) ==
+               {:files, %{"test/f_test.exs" => reason, "test/g_test.exs" => reason}}
+    end
+
+    test "a new operator's mutants in a function a test file never ran keep it" do
+      index = probed(by_function(@a_v1, ["ka1", "ka2"]), [1, 2])
+      current = by_function(@a_v1, ["ka1", "ka2", "ka3"])
+
+      assert Index.stale(index, current) ==
+               {:files,
+                %{
+                  "test/g_test.exs" =>
+                    "lib/a.ex has mutants it was not probed for in Elixir.A|g/1"
+                }}
     end
   end
 

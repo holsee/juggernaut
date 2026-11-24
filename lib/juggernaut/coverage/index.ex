@@ -34,34 +34,49 @@ defmodule Juggernaut.Coverage.Index do
   site-level coverage.
   """
 
+  alias Juggernaut.Cache.Footprint
   alias Juggernaut.Coverage.Selection
   alias Juggernaut.Error
   alias Juggernaut.Store
 
   @index_tag :juggernaut_coverage_index
-  @format 2
+  @format 3
 
   defstruct globals: nil, files: %{}, key_sets: %{}
 
+  @typedoc """
+  A probed test file. `hit_functions` and `site_functions` hold, by source file, the
+  functions (`Juggernaut.Cache.Footprint.key/3`) it ran sites of and the functions that
+  had mutants when it was probed; `functions` the hashes of both then.
+  """
   @type file_record :: %{
-          hash: String.t(),
-          sources: %{String.t() => String.t()},
-          keys: %{String.t() => String.t()},
-          hit_sources: [String.t()],
-          hits: %{String.t() => [Selection.label()]},
-          us: non_neg_integer()
+          required(:hash) => String.t(),
+          required(:sources) => %{String.t() => String.t()},
+          required(:keys) => %{String.t() => String.t()},
+          required(:hit_sources) => [String.t()],
+          required(:hits) => %{String.t() => [Selection.label()]},
+          required(:us) => non_neg_integer(),
+          optional(:hit_functions) => %{String.t() => [String.t()]},
+          optional(:site_functions) => %{String.t() => [String.t()]},
+          optional(:functions) => %{String.t() => %{String.t() => String.t()}}
         }
   @type t :: %__MODULE__{
           globals: String.t() | nil,
           files: %{String.t() => file_record()},
           key_sets: %{String.t() => [String.t()]}
         }
-  @typedoc "`keys`: each mutated source file's mutant keys, sorted (a missing file has none)."
+  @typedoc """
+  `keys`: each mutated source file's mutant keys, sorted (a missing file has none).
+  `functions`: each mutated source file's function hashes now; `key_functions`: each
+  mutant key's function. Without the last two, staleness is judged by file.
+  """
   @type current :: %{
           required(:globals) => String.t(),
           required(:sources) => %{String.t() => String.t()},
           required(:tests) => %{String.t() => String.t()},
-          optional(:keys) => %{String.t() => [String.t()]}
+          optional(:keys) => %{String.t() => [String.t()]},
+          optional(:functions) => %{String.t() => Footprint.hashes()},
+          optional(:key_functions) => %{String.t() => String.t()}
         }
 
   @doc "The index at `path`, or `nil` when it is missing, unreadable or of another format."
@@ -129,11 +144,11 @@ defmodule Juggernaut.Coverage.Index do
     do: {:all, "test helpers, test support, config or mix.lock changed"}
 
   def stale(%__MODULE__{files: files} = index, current) do
-    fits = fits(index.key_sets, current)
+    ctx = %{current: current, fits: fits(index.key_sets, current), key_sets: index.key_sets}
 
     stale =
       for {file, hash} <- current.tests,
-          reason = file_reason(Map.get(files, file), hash, current.sources, fits),
+          reason = file_reason(Map.get(files, file), hash, ctx),
           into: %{},
           do: {file, reason}
 
@@ -155,28 +170,101 @@ defmodule Juggernaut.Coverage.Index do
     end)
   end
 
-  defp file_reason(nil, _hash, _sources, _fits), do: "new test file"
+  defp file_reason(nil, _hash, _ctx), do: "new test file"
 
-  defp file_reason(%{hash: old}, hash, _sources, _fits) when old != hash,
-    do: "the test file changed"
+  defp file_reason(%{hash: old}, hash, _ctx) when old != hash, do: "the test file changed"
 
-  defp file_reason(record, _hash, sources, fits) do
-    Enum.find_value(Enum.sort(sources), fn {source, hash} ->
-      source_reason(Map.fetch(record.sources, source), hash, source in record.hit_sources, source) ||
-        keys_reason(Map.get(record.keys, source), Map.fetch!(fits, source), source)
+  defp file_reason(record, _hash, ctx) do
+    by_function? = by_function?(record, ctx.current)
+
+    Enum.find_value(Enum.sort(ctx.current.sources), fn {source, hash} ->
+      source_reason(record, source, hash, by_function?, ctx) ||
+        keys_reason(record, source, by_function?, ctx)
     end)
   end
 
-  defp source_reason(:error, _hash, _hit?, source), do: "#{source} was not mutated when probed"
-
-  defp source_reason({:ok, old}, hash, true, source) when old != hash,
-    do: "it covers #{source}, which changed"
-
-  defp source_reason(_kept, _hash, _hit?, _source), do: nil
-
-  defp keys_reason(fingerprint, fits, source) do
-    if not MapSet.member?(fits, fingerprint), do: "#{source} has mutants it was not probed for"
+  # Staleness by function needs the record's functions and the run's; an index or a
+  # caller without them is judged by file.
+  defp by_function?(record, current) do
+    Map.has_key?(record, :hit_functions) and Map.has_key?(current, :functions) and
+      Map.has_key?(current, :key_functions)
   end
+
+  defp source_reason(record, source, hash, by_function?, ctx) do
+    case Map.fetch(record.sources, source) do
+      :error ->
+        "#{source} was not mutated when probed"
+
+      {:ok, ^hash} ->
+        nil
+
+      {:ok, _old} ->
+        if source in record.hit_sources, do: changed(record, source, by_function?, ctx)
+    end
+  end
+
+  defp changed(_record, source, false, _ctx), do: "it covers #{source}, which changed"
+
+  # Only a function it ran sites of that changed: an edit elsewhere in the file leaves it.
+  defp changed(record, source, true, ctx) do
+    probed = Map.get(record.functions, source, %{})
+    now = Map.fetch!(ctx.current.functions, source)
+
+    function =
+      record
+      |> hit_functions(source)
+      |> Enum.find(&(Footprint.resolve(now, &1) != Map.get(probed, &1)))
+
+    if function, do: "it covers #{function} in #{source}, which changed"
+  end
+
+  defp keys_reason(record, source, by_function?, ctx) do
+    fingerprint = Map.get(record.keys, source)
+
+    cond do
+      MapSet.member?(Map.fetch!(ctx.fits, source), fingerprint) -> nil
+      by_function? -> missing(record, source, fingerprint, ctx)
+      true -> "#{source} has mutants it was not probed for"
+    end
+  end
+
+  # Mutants it was not probed for matter in a function it ran sites of, or, when it hit
+  # the file, in a function that had no mutants then (who runs it was never seen).
+  defp missing(record, source, fingerprint, ctx) do
+    probed = MapSet.new(Map.get(ctx.key_sets, fingerprint, []))
+
+    functions =
+      ctx.current
+      |> source_keys(source)
+      |> Enum.reject(&MapSet.member?(probed, &1))
+      |> Enum.map(&Map.get(ctx.current.key_functions, &1))
+      |> Enum.uniq()
+      |> Enum.sort()
+
+    ran = hit_functions(record, source)
+
+    had =
+      if source in record.hit_sources, do: Map.get(record.site_functions, source, []), else: nil
+
+    missing_in(Enum.find(functions, &(&1 in ran)), functions, had, source)
+  end
+
+  defp missing_in(nil, _functions, nil, _source), do: nil
+
+  defp missing_in(nil, functions, had, source) do
+    case Enum.find(functions, &(&1 not in had)) do
+      nil ->
+        nil
+
+      function ->
+        "#{source} has mutants it was not probed for in #{function}, which had none then"
+    end
+  end
+
+  defp missing_in(function, _functions, _had, source),
+    do: "#{source} has mutants it was not probed for in #{function}"
+
+  defp hit_functions(record, source), do: Map.get(record.hit_functions, source, [])
 
   @doc """
   The index with `probed` (`%{test_file => record}`) put in, records of test files no
@@ -226,18 +314,62 @@ defmodule Juggernaut.Coverage.Index do
           uniq: true,
           do: mutant.file
 
-    %{
-      hash: Map.fetch!(current.tests, file),
-      sources: current.sources,
-      keys: fingerprints(current),
-      hit_sources: Enum.sort(hit_sources),
-      hits: Map.new(hits, fn {key, labels} -> {key, labels |> Enum.uniq() |> Enum.sort()} end),
-      us: file_result.us
-    }
+    Map.merge(
+      %{
+        hash: Map.fetch!(current.tests, file),
+        sources: current.sources,
+        keys: fingerprints(current),
+        hit_sources: Enum.sort(hit_sources),
+        hits: Map.new(hits, fn {key, labels} -> {key, labels |> Enum.uniq() |> Enum.sort()} end),
+        us: file_result.us
+      },
+      function_fields(current, file_result.hits, site_mutants)
+    )
   end
 
   defp stored({:test, id}), do: {:test, Selection.string_id(id)}
   defp stored(label), do: label
+
+  # The functions the file ran sites of, the functions that had mutants, and the hashes
+  # of both, by source file (when the run knows its functions).
+  defp function_fields(%{functions: hashes, key_functions: key_functions} = current, hits, sites) do
+    ran =
+      for {site, _label} <- hits, mutant <- Map.get(sites, site, []), reduce: %{} do
+        acc -> Map.update(acc, mutant.file, [function_key(mutant)], &[function_key(mutant) | &1])
+      end
+
+    ran =
+      Map.new(ran, fn {source, functions} -> {source, functions |> Enum.uniq() |> Enum.sort()} end)
+
+    had =
+      Map.new(Map.get(current, :keys, %{}), fn {source, keys} ->
+        {source,
+         keys
+         |> Enum.map(&Map.get(key_functions, &1))
+         |> Enum.reject(&is_nil/1)
+         |> Enum.uniq()
+         |> Enum.sort()}
+      end)
+
+    functions =
+      for {source, source_hashes} <- hashes, into: %{} do
+        named = Enum.uniq(Map.get(ran, source, []) ++ Map.get(had, source, []))
+        {source, Map.new(named, &{&1, Footprint.resolve(source_hashes, &1)})}
+      end
+
+    %{hit_functions: ran, site_functions: had, functions: functions}
+  end
+
+  defp function_fields(_current, _hits, _sites), do: %{}
+
+  @doc "The function of a mutant as the index names it (`Juggernaut.Cache.Footprint.key/3`)."
+  @spec function_key(%{module: module(), function: {atom(), arity()}}) :: String.t()
+  def function_key(%{module: module, function: {fun, arity}}),
+    do: Footprint.key(module, fun, arity)
+
+  @doc "Each mutant key's function (`function_key/1`), the run's `key_functions`."
+  @spec key_functions([map()]) :: %{String.t() => String.t()}
+  def key_functions(mutants), do: Map.new(mutants, &{&1.key, function_key(&1)})
 
   @doc "Every label of each mutant key, over the index's test files."
   @spec labels(t()) :: %{String.t() => [Selection.label()]}
@@ -263,8 +395,16 @@ defmodule Juggernaut.Coverage.Index do
     %{
       globals: others |> Enum.map(&{&1, hash(root, &1)}) |> :erlang.term_to_binary() |> sha(),
       sources: Map.new(source_files, &{&1, hash(root, &1)}),
+      functions: Map.new(source_files, &{&1, function_hashes(root, &1)}),
       tests: Map.new(test_files, &{&1, hash(root, &1)})
     }
+  end
+
+  defp function_hashes(root, file) do
+    case File.read(Path.join(root, file)) do
+      {:ok, content} -> Footprint.file(content)
+      {:error, _reason} -> Footprint.file("")
+    end
   end
 
   defp tree(root, dir) do

@@ -38,7 +38,12 @@ defmodule Juggernaut.Coverage do
   def run(mutants, opts) do
     info = Keyword.fetch!(opts, :info)
     # The index must know which mutants it was probed for, not only which sources.
-    current = opts |> Keyword.fetch!(:current) |> Map.put(:keys, Index.keys_by_source(mutants))
+    current =
+      opts
+      |> Keyword.fetch!(:current)
+      |> Map.put(:keys, Index.keys_by_source(mutants))
+      |> Map.put(:key_functions, Index.key_functions(mutants))
+
     inventory = inventory(info.tests)
     stale = Index.stale(Keyword.get(opts, :index), current)
     site_mutants = site_mutants(Keyword.fetch!(opts, :sites), mutants)
