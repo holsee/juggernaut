@@ -4,7 +4,7 @@ defmodule Juggernaut do
 
   Most people run it through `mix juggernaut` and its sibling tasks. The same runs are
   available as functions: `run/1` runs mutation testing and returns the finished
-  `Juggernaut.Run`; `check/2` runs named mutants of the latest recorded run again. Both
+  `Juggernaut.Run`; `check/2` runs named mutants of the latest scored run again. Both
   take the request `Juggernaut.Engine.run/1` documents (the project `:root`, its loaded
   `:config`, and so on) and return `{:error, Juggernaut.Error.t()}` instead of a verdict
   when the run cannot happen. See `docs/DESIGN.md` for the design.

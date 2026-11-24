@@ -99,6 +99,28 @@ defmodule Juggernaut.Store.Runs do
     end
   end
 
+  @doc """
+  Loads the newest run that was scored: one whose verdict is not `error`. A run that
+  ended in an infrastructure error (exit 3) is recorded for `profile`, `history` and
+  `report`, but it holds few or no results, so the previous killers, `check` and `triage`
+  read the last scored run instead (`DESIGN.md` §7.2). None: a usage error (exit 2).
+  """
+  @spec load_scored(Path.t()) :: {:ok, Run.t()} | {:error, Error.t()}
+  def load_scored(root) do
+    case Enum.find(list(root), &scored?(root, &1)) do
+      nil -> {:error, Error.usage("no scored run recorded yet")}
+      id -> load(root, id)
+    end
+  end
+
+  defp scored?(root, id) do
+    case read_run(root, id) do
+      {:ok, %{"summary" => %{"verdict" => "error"}}} -> false
+      {:ok, _run} -> true
+      {:error, _unreadable} -> false
+    end
+  end
+
   defp read_run(root, id) do
     case Store.read_json(Layout.run_file(root, id)) do
       {:ok, map} -> {:ok, map}

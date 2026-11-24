@@ -33,9 +33,9 @@ defmodule Juggernaut.Engine do
   with the phases it got through, the results it had, `summary.error` and verdict
   `:error` (no cache entries), and the error's details name it (`run_id`).
   `--budget` counts from the start of the run. The previous killer of each mutant comes
-  from the latest recorded run.
+  from the latest scored run.
 
-  `check/1` runs named mutants of the latest recorded run again, the gate lane's way
+  `check/1` runs named mutants of the latest scored run again, the gate lane's way
   (control on, no reconfirmation, no cache), without recording a run.
   """
 
@@ -546,12 +546,12 @@ defmodule Juggernaut.Engine do
   end
 
   @doc """
-  The previous killer of each mutant key, from the latest recorded run under `store`
-  (`%{}` when there is none).
+  The previous killer of each mutant key, from the latest scored run under `store`
+  (`Runs.load_scored/1` skips a run that ended with exit 3; `%{}` when there is none).
   """
   @spec killers(Path.t()) :: %{String.t() => {module(), atom()}}
   def killers(store) do
-    case Runs.load(store, {:latest, 0}) do
+    case Runs.load_scored(store) do
       {:ok, run} ->
         keys = Map.new(run.mutants, &{&1.id, &1.key})
 
@@ -803,7 +803,7 @@ defmodule Juggernaut.Engine do
 
   @doc """
   Runs the mutants named by `ids` (short ids, hash parts or unique prefixes) of the
-  latest recorded run again, now. Required: `:root`, `:config`, `:ids`; optional as
+  latest scored run again, now. Required: `:root`, `:config`, `:ids`; optional as
   `run/1`. Returns the named mutants as they are now, in the order named, and their
   results.
   """
@@ -844,7 +844,7 @@ defmodule Juggernaut.Engine do
   end
 
   defp latest_run(store) do
-    case Runs.load(store, {:latest, 0}) do
+    case Runs.load_scored(store) do
       {:ok, run} ->
         {:ok, run}
 

@@ -213,6 +213,25 @@ defmodule Juggernaut.StoreTest do
       assert {:error, %{type: :usage, message: "unknown run nope"}} = Runs.load(dir, "nope")
     end
 
+    test "load_scored/1 skips runs that ended in an infrastructure error", %{tmp_dir: dir} do
+      assert {:error, %{type: :usage, message: "no scored run recorded yet"}} =
+               Runs.load_scored(dir)
+
+      scored = Fixtures.run(id: "20261122T000000Z-0001")
+      error_summary = %{scored.summary | verdict: :error, exit_code: 3, error: "probe failed"}
+      failed = Fixtures.run(id: "20261123T000000Z-0002", summary: error_summary, results: %{})
+
+      :ok = Runs.write(dir, failed)
+
+      assert {:error, %{type: :usage, message: "no scored run recorded yet"}} =
+               Runs.load_scored(dir)
+
+      :ok = Runs.write(dir, scored)
+      # `latest` is still the failed run; the scored one is the older run.
+      assert {:ok, %{id: "20261123T000000Z-0002"}} = Runs.load(dir, {:latest, 0})
+      assert Runs.load_scored(dir) == {:ok, scored}
+    end
+
     test "a run of another format is refused with both formats named", %{tmp_dir: dir} do
       run = Fixtures.run()
       :ok = Runs.write(dir, run)

@@ -32,7 +32,7 @@ defmodule Mix.Tasks.Juggernaut.Triage do
       mix juggernaut.triage --ack ID --as NAME
       mix juggernaut.triage --list
 
-  A claim names a mutant of the latest recorded run, says why it is equivalent (no test
+  A claim names a mutant of the latest scored run, says why it is equivalent (no test
   can tell it from the original), records who made it (`JUGGERNAUT_ACTOR`) and the hash
   of the mutated function, and lapses when that function changes. A claim that applies
   makes the mutant `equivalent`: not run and not scored. A claim on core code changes
@@ -135,7 +135,7 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   defp acked(_entry), do: ""
 
   defp latest_run(root) do
-    case Runs.load(Store.root(root), {:latest, 0}) do
+    case Runs.load_scored(Store.root(root)) do
       {:ok, run} -> {:ok, run}
       {:error, _none} -> usage("there is no recorded run to triage; run mix juggernaut first")
     end

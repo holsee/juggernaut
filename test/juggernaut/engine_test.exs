@@ -39,6 +39,22 @@ defmodule Juggernaut.EngineTest do
              }
     end
 
+    test "a later run that ended in exit 3 does not lose the last scored run's killers", %{
+      tmp_dir: dir
+    } do
+      {:ok, :created} = Layout.ensure(dir)
+      run = Fixtures.run()
+      :ok = Runs.write(dir, run)
+      killers = Engine.killers(dir)
+      assert map_size(killers) == 2
+
+      summary = %{run.summary | verdict: :error, exit_code: 3, error: "baseline failed"}
+      failed = Fixtures.run(id: "20261124T000000Z-0bad", summary: summary, results: %{})
+      :ok = Runs.write(dir, failed)
+
+      assert Engine.killers(dir) == killers
+    end
+
     test "the recorded killer becomes the strike of the mutant's next job", %{tmp_dir: dir} do
       {:ok, :created} = Layout.ensure(dir)
       run = Fixtures.run()

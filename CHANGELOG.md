@@ -442,7 +442,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A run that ends in an infrastructure error (exit 3) is recorded. Its history line and
   run files carry the error (`error`), verdict `error`, the phases it got through and the
   results it had, so `profile`, `history` and `report` can show where its time went. The
-  error names the recorded run. Before, nothing was written.
+  error names the recorded run, and `check`, `triage` and the previous-killer ordering
+  skip it for the newest scored run, so a failed run never hides the last good run's
+  killers. Before, nothing was written.
 - When git cannot list the files of a project root that has its own `.git` (a worktree
   whose gitdir is not mounted), the run stops with an infrastructure error that names
   git and its message. Before, the sandbox silently mirrored only `lib`, `test`,
