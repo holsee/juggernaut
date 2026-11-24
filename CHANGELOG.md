@@ -455,3 +455,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `file` selection's reason counts every test it runs: all the tests of that file, and
   the tests of other files that hit the site too. Before, a 57-test job from about ten
   files read as "the whole file ran".
+- The dashboard's source view shows at most five markers a line (the open mutant always
+  among them) and a `+N` for the rest, so a line with many mutants no longer pushes the
+  whole file's code far to the right. The overview's Mutants tile now breaks down the
+  mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
+  run); it showed only those not run.

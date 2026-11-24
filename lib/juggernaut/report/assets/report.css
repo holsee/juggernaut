@@ -304,6 +304,7 @@ pre.diff .hunk { color: var(--muted); }
 .src .marks button { border: 0; padding: 0; cursor: pointer; }
 .src .marks .sdot { width: 9px; height: 9px; }
 .src .marks .sdot.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
+.src .marks .more { font-size: 11px; color: var(--ink-2); margin-left: 2px; }
 .src mark { background: rgba(208, 59, 59, 0.22); color: inherit; border-radius: 2px; }
 .cmd { display: flex; gap: 8px; align-items: center; background: var(--sunk); border-radius: 6px; padding: 6px 10px; font-family: var(--mono); font-size: 12px; overflow-x: auto; white-space: nowrap; }
 

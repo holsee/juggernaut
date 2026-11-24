@@ -70,6 +70,10 @@ defmodule Juggernaut.Report.BrowserTest do
     assert overview =~ "2 new since run 20261123T150102Z-7f3a"
     assert overview =~ ~s(<span class="chip fail"><i></i>failed</span>)
     assert overview =~ "20.0 s"
+    # The mutants tile accounts for those no other tile counts.
+    assert overview =~
+             ~s(<div class="label">Mutants</div><div class="value">6</div><div class="sub">1 ignored · 1 not run</div>)
+
     # The run recorded the changed threshold; the core one comes from the configuration.
     assert overview =~ ~s(<div class="sub">configured now</div>)
     assert overview =~ "threshold 100 (configured now)"
@@ -94,6 +98,56 @@ defmodule Juggernaut.Report.BrowserTest do
     # The survivor's only test passed with the mutant on.
     assert inspector =~ ~s(<span class="chip killed"><i></i>passed</span>)
     refute inspector =~ ~s(<i></i>failed</span>)
+  end
+
+  test "a line with many mutants keeps its code next to the markers", %{tmp_dir: dir} do
+    # Twenty mutants on one line once made the marker column twenty dots wide, which
+    # pushed every line of the file far to the right.
+    run = Fixtures.later_run()
+    relational = Enum.find(run.mutants, &(&1.id == "Grant.check/2:relational:4be1c09"))
+
+    clones =
+      for n <- 1..20 do
+        hash = n |> Integer.to_string() |> String.pad_leading(7, "0")
+        %{relational | id: "Grant.check/2:relational:" <> hash, key: "crowd-#{n}"}
+      end
+
+    results =
+      Enum.reduce(clones, run.results, fn clone, acc ->
+        Map.put(acc, clone.id, %{acc[relational.id] | mutant_id: clone.id})
+      end)
+
+    crowded = %{run | mutants: run.mutants ++ clones, results: results}
+
+    data =
+      Data.build(%{
+        run: crowded,
+        previous: Fixtures.run(),
+        history: [],
+        options: Juggernaut.View.options!(sources: Fixtures.sources())
+      })
+
+    path = Path.join(dir, "crowded.html")
+    File.write!(path, Html.render(data))
+
+    driver = """
+    setTimeout(function () {
+      var cur = document.querySelector("#inspector .src tr.cur");
+      var marks = cur.querySelector("td.mk .marks");
+      var gap = cur.lastChild.getBoundingClientRect().left - marks.getBoundingClientRect().left;
+      document.body.setAttribute("data-gap", Math.round(gap));
+      document.body.setAttribute("data-dots", marks.querySelectorAll(".sdot").length);
+    }, 500);
+    """
+
+    html = path |> driven(driver) |> dom("#inspector/4be1c09")
+    [_, gap] = Regex.run(~r{data-gap="(-?\d+)"}, html)
+    [_, dots] = Regex.run(~r{data-dots="(\d+)"}, html)
+    # A few dots, the selected one among them, then a count of the rest.
+    assert String.to_integer(dots) <= 6
+    assert html =~ ~r{<span class="more" data-tip="16 more mutants on this line[^"]*">\+16</span>}
+    assert String.to_integer(gap) < 110
+    assert html =~ ~r{class="sdot [a-z_]+ sel" data-id="4be1c09"}
   end
 
   test "the source view opens scrolled to the mutant's line", %{path: path} do

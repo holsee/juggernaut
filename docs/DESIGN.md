@@ -1575,6 +1575,13 @@ internals.
   recorded statuses (`Juggernaut.Report.Data` computes them; the script only lays them
   out) and each section names its basis: measured, recorded or counted.
 
+  F0 decisions (B9, from the notbot trial's screenshots): the inspector's source shows
+  at most five markers a line (the open mutant always among them) and a `+N` for the
+  rest, since a line with twenty mutants made the marker column twenty dots wide and
+  pushed every line of the file to the right; the overview's Mutants tile breaks down
+  the mutants no other tile counts (ignored, equivalent, not compiling, harness errors,
+  not run).
+
 ## 12. Server and watch (S1)
 
 - `mix juggernaut.server` holds the checkout lock and one pool. It listens on
