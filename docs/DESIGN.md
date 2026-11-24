@@ -1139,10 +1139,13 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
    pids, refs and timers; at the start of each job the peer reports what of them differs
    from boot as `residue`. Residue is not drift (a memo filled by the baseline would
    recycle every worker and fail the baseline): it makes a survivor run again on a
-   fresh worker (§10.8). Limits: private tables cannot be read; state in other
-   libraries' processes is not watched; a probe job that finds a memo filled by an
-   earlier probe job records no hit for the memoised sites (public tables are put back
-   between probe jobs, so this applies to server state only).
+   fresh worker (§10.8), and a probe job run again on a fresh worker (recycled first
+   unless the job's drift recycled it), whose hits stand. R1 decision (a review
+   reproduced false core survivors): a probe job that finds a memo filled by an earlier
+   job records no hit for the memoised sites, so its file was never selected for their
+   mutants, nor for a core survivor's reconfirmation, and the cold-survivor rerun used
+   the same selection. Limits: private tables cannot be read; state in other libraries'
+   processes is not watched.
 6. Health check (`Peer.Health`) against the boot fingerprint, compared up to 5 times 20 ms
    apart (processes a test left can take a moment to exit): registered names, named ETS
    tables, Logger level and handler ids, the app's supervision tree (each child with an

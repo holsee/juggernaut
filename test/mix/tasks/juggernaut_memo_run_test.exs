@@ -10,7 +10,10 @@ defmodule Mix.Tasks.JuggernautMemoRunTest do
   boot after each job, so a `compute/1` mutant computes; the server's state cannot be put
   back, so a `scale/1` survivor found on a worker holding it runs again on a fresh one,
   and the control after a kill, which finds the mutant's wrong value in the memo, runs
-  again on a fresh worker before anything is written there.
+  again on a fresh worker before anything is written there. `aa_weak_test.exs`, probed
+  first, fills the server's memo without checking a value: `cache_test.exs`, whose probe
+  job then starts on a worker holding it, is probed again on a fresh one, so its tests
+  are selected for the `scale/1` mutants and kill them.
   """
   # Mix.shell/1 is global, so these tests run serially.
   use ExUnit.Case, async: false
@@ -102,5 +105,22 @@ defmodule Mix.Tasks.JuggernautMemoRunTest do
   test "a kill in the server memo is controlled on a fresh worker", context do
     for {_id, result} <- results(context.recorded, :scale),
         do: assert(result.control == :recovered)
+  end
+
+  test "a probe job that started holding the server's memo ran again on a fresh worker",
+       context do
+    assert Enum.any?(
+             context.recorded.recycles,
+             &(&1.reason =~ "a probe job on a worker holding earlier jobs' state")
+           )
+
+    # The weak file kills only the mutants that stop giving an integer; the others need
+    # the file probed again.
+    killers =
+      for {_id, %{killed_by: %{file: file}}} <- results(context.recorded, :scale),
+          uniq: true,
+          do: file
+
+    assert "test/memo_app/cache_test.exs" in killers
   end
 end

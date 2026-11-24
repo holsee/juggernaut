@@ -14,6 +14,12 @@ defmodule Juggernaut.Coverage.Probe do
   error (exit 3), since the coverage of a broken job would be wrong. A job whose run
   drifted has recycled its worker, which is reported; its hits stand, since they were
   recorded before the drift was seen.
+
+  A job that started on a worker holding state that earlier jobs left and a restore
+  cannot put back (the peer's `residue`: a memo in a project server's state) may have
+  recorded no hit for the sites that state spared, so its file would never be selected
+  for their mutants. That file is probed again on a fresh worker (recycled first, unless
+  the job's drift already recycled it), and the fresh job's hits stand.
   """
 
   alias Juggernaut.Error
@@ -71,9 +77,36 @@ defmodule Juggernaut.Coverage.Probe do
       max_failures: :infinity
     }
 
-    case Worker.run(pid, job, timeout_ms * max(length(ids), 1)) do
-      {:ok, result} -> file_result(file, result)
-      {:error, %Error{message: message}} -> {:error, message}
+    deadline_ms = timeout_ms * max(length(ids), 1)
+
+    with {:ok, result} <- run_job(pid, job, deadline_ms),
+         {:ok, result} <- cold(pid, result, job, deadline_ms) do
+      file_result(file, result)
+    end
+  end
+
+  defp run_job(pid, job, deadline_ms) do
+    pid |> Worker.run(job, deadline_ms) |> message()
+  end
+
+  defp message({:error, %Error{message: message}}), do: {:error, message}
+  defp message(ok), do: ok
+
+  # A job that entered holding earlier jobs' state runs again on a fresh worker.
+  defp cold(pid, %{residue: [reason | _]} = result, job, deadline_ms) do
+    with :ok <- fresh(pid, result, reason), do: run_job(pid, job, deadline_ms)
+  end
+
+  defp cold(_pid, result, _job, _deadline_ms), do: {:ok, result}
+
+  # A drifted job has recycled its worker already.
+  defp fresh(pid, result, reason) do
+    if Worker.recycle_reason(result) do
+      :ok
+    else
+      pid
+      |> Worker.recycle("a probe job on a worker holding earlier jobs' state: " <> reason)
+      |> message()
     end
   end
 

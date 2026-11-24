@@ -90,4 +90,82 @@ defmodule Juggernaut.Coverage.ProbeTest do
 
     assert details.phase == "probe"
   end
+
+  # A fake worker: answers each request with the next reply and tells the test what it
+  # was asked.
+  defp fake_worker(replies) do
+    test = self()
+
+    spawn_link(fn ->
+      Enum.each(replies, fn reply ->
+        receive do
+          {:"$gen_call", from, request} ->
+            send(test, {:asked, request})
+            GenServer.reply(from, reply)
+        end
+      end)
+    end)
+  end
+
+  defp job(hits, residue, drift \\ []) do
+    %{
+      status: :ok,
+      counts: %{failed: 0, run: 1},
+      outcomes: [],
+      hits: hits,
+      residue: residue,
+      us: 10,
+      drift: drift
+    }
+  end
+
+  describe "a job that entered holding earlier jobs' state" do
+    test "is probed again on a recycled worker, and the fresh job's hits stand" do
+      worker =
+        fake_worker([
+          {:ok, job([], ["the state of MemoApp.Cache differs from boot"])},
+          :ok,
+          {:ok, job([{5, {:test, {B, :"test 3"}}}], [])}
+        ])
+
+      assert {:ok, %{"test/b_test.exs" => result}} =
+               Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+
+      assert result.hits == [{5, {:test, {B, :"test 3"}}}]
+      assert_received {:asked, {:run, _job, _deadline}}
+
+      assert_received {:asked, {:recycle, reason}}
+      assert reason =~ "holding earlier jobs' state: the state of MemoApp.Cache differs"
+
+      assert_received {:asked, {:run, _job, _deadline}}
+    end
+
+    test "is probed again without a second recycle when its drift recycled the worker" do
+      worker =
+        fake_worker([
+          {:ok, job([], ["ETS table :memo (protected) differs from boot"], ["a name"])},
+          {:ok, job([{5, :job}], [])}
+        ])
+
+      assert {:ok, %{"test/b_test.exs" => result}} =
+               Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+
+      assert result.hits == [{5, {:file, "test/b_test.exs"}}]
+      assert_received {:asked, {:run, _job, _deadline}}
+      assert_received {:asked, {:run, _job, _deadline}}
+      refute_received {:asked, {:recycle, _reason}}
+    end
+
+    test "a recycle that fails stops the probe" do
+      error = Juggernaut.Error.infrastructure("worker 1 failed to boot")
+
+      worker =
+        fake_worker([{:ok, job([], ["the state of S differs from boot"])}, {:error, error}])
+
+      assert {:error, %Juggernaut.Error{message: message}} =
+               Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+
+      assert message =~ "failed on test/b_test.exs (worker 1): worker 1 failed to boot"
+    end
+  end
 end
