@@ -119,5 +119,20 @@ the command measured 300 s (includes the container start and a forced compile).
 
 ## notbot verification
 
-Not run yet: no Juggernaut-versus-Mutare comparison on notbot has been recorded (no
-speedup, parity or disagreement numbers exist), so none are given here.
+Recorded in the notbot trial worktree (`notbot-jugg-trial`, branch `trial/juggernaut`),
+`jugg-verify/RESULTS.md` §6. The run was the gate lane, cold (no cache, no coverage index,
+`--no-server`), on notbot's 10 core files, with 8 workers in the `notbot-dev` image (Elixir
+1.20.5, OTP 29). Juggernaut was at `fb9736e`, with `lasting_supervisors` set. It was the only
+mutation job on `nbdev-db`.
+
+| | Mutare 0.5.1 | Juggernaut `20261124T104024Z-517a` |
+| --- | ---: | ---: |
+| result | exit 0 | exit 0 |
+| killed / survived / no coverage (ignored) | 2099 / 0 / 0 (15) | 2052 / 0 / 0 (15) |
+| wall, command start to exit | 3898.61 s | 2696 s |
+| mutants phase | 3605.07 s | 56.0 s, plus boot lane 2319 s |
+
+- Wall speedup 1.45x (measured ratio). The boot lane (430 `Notbot.Bots.Config` mutants, one
+  fresh worker each, run one at a time, p50 7.8 s) is 93.1% of the run.
+- Parity (`mix juggernaut.compare --mutare`): 2002 pairs, 0 status changes, 0 blocking.
+  The 112 Mutare-only and 65 Juggernaut-only mutants are all killed.

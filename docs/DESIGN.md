@@ -1326,7 +1326,11 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
    names the supervisors registered at boot that the new state was created under ("the
    new state is under [...]: if tests are meant to leave it there, list them in
    :lasting_supervisors"), and the baseline's error names the test modules of each
-   drifted shard. Limit: lasting state accumulates on a worker between recycles. E4 decision: counts are checked
+   drifted shard. Limit: lasting state accumulates on a worker between recycles. Verified on notbot (F0 verify):
+   with the three supervisors listed, the 10 core files run cold to exit 0 (2052 killed,
+   0 survived, core 100%; trial run `20261124T104024Z-517a`, notbot-jugg-trial
+   `jugg-verify/RESULTS.md` §6), and against Mutare's report 2002 mutants pair with
+   no status change. E4 decision: counts are checked
    for growth only (ports opened during boot close later [M]), and loaded modules are
    those with no file on disk (modules a test defines), since modules from beams load
    lazily on first use and would recycle a healthy worker. ExUnit's config is restored
