@@ -3,7 +3,9 @@ defmodule Juggernaut.View.Brief do
   The output of `mix juggernaut` and `mix juggernaut.check` until the full views
   (`Juggernaut.View.Human`, `Juggernaut.View.Agent`, V1) are merged: a plain-text
   summary, and the agent document (`DESIGN.md` §5.2) with its summary, survivors and
-  page, keys in a stable order.
+  page, keys in a stable order. `not_scored` lists every `harness_error`, `compile_error`
+  and `pending` mutant with its reason; `mix juggernaut.survivors` (`page.next`) pages the
+  rest of the survivors.
 
   Progress lines (`progress/1`) go to stderr as they happen: each phase with its clock,
   each survivor as it arrives. No redraws, so the output reads the same on a terminal
@@ -203,6 +205,7 @@ defmodule Juggernaut.View.Brief do
       {"kind", "run"},
       {"summary", agent_summary(run, summary, opts)},
       {"survivors", Enum.map(shown, fn {mutant, result} -> mutant(mutant, result) end)},
+      {"not_scored", Enum.map(not_scored(run), &not_scored_entry/1)},
       {"page",
        ordered([
          {"page", page.page},
@@ -214,10 +217,33 @@ defmodule Juggernaut.View.Brief do
     ])
   end
 
+  # Every mutant that ran into trouble or did not run, with its reason, so an agent that
+  # gets exit 3 (or an incomplete run) sees which mutants and why. Never paged or cut.
+  defp not_scored(run) do
+    for mutant <- run.mutants,
+        result <- [run.results[mutant.id]],
+        result != nil and result.status in [:harness_error, :compile_error, :pending],
+        do: {mutant, result}
+  end
+
+  defp not_scored_entry({mutant, result}) do
+    ordered([
+      {"id", mutant.id},
+      {"status", Atom.to_string(result.status)},
+      {"file", mutant.file},
+      {"line", Mutant.line(mutant)},
+      {"function", Mutant.mfa(mutant)},
+      {"operator", Atom.to_string(mutant.operator)},
+      {"reason", result.reason}
+    ])
+  end
+
   defp next(%{more: 0}, _run), do: nil
 
   defp next(page, run),
-    do: "mix juggernaut.survivors --run #{run.id} --page #{page.page + 1} --format agent"
+    do:
+      "mix juggernaut.survivors --run #{run.id} --page #{page.page + 1} " <>
+        "--per-page #{page.per_page} --format agent"
 
   defp agent_summary(run, summary, opts) do
     ordered([
@@ -230,7 +256,7 @@ defmodule Juggernaut.View.Brief do
        ordered([
          {"kind", Atom.to_string(run.scope.kind)},
          {"ref", run.scope.ref},
-         {"files", length(run.scope.files)}
+         {"files", files(run)}
        ])},
       {"commit", run.commit},
       {"dirty", run.dirty?},

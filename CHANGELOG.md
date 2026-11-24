@@ -250,6 +250,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The agent document lists every mutant that could not be scored (`not_scored`: harness
+  errors, compile errors, pending mutants) with its reason, so a run that exits 3 says
+  which mutants failed and why; `summary.scope.files` counts the files with mutants for
+  every scope (it was 0 except for `--files`); `page.next` names the page size.
 - Warm workers no longer let a memo hide a mutant. After each job a worker puts the
   project's public ETS tables back as they were at boot, and a survivor found on a worker
   that still holds state from earlier jobs (a protected table's contents, a project

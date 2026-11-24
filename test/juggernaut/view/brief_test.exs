@@ -56,7 +56,9 @@ defmodule Juggernaut.View.BriefTest do
     document = Fixtures.run() |> Brief.agent(@opts ++ [per_page: 1]) |> Jason.encode!()
     decoded = Jason.decode!(document, objects: :ordered_objects)
 
-    assert Enum.map(decoded.values, &elem(&1, 0)) == ~w(format kind summary survivors page)
+    assert Enum.map(decoded.values, &elem(&1, 0)) ==
+             ~w(format kind summary survivors not_scored page)
+
     assert decoded["summary"]["thresholds"]["per"] == "file"
 
     assert [survivor] = decoded["survivors"]
@@ -64,10 +66,39 @@ defmodule Juggernaut.View.BriefTest do
 
     assert survivor["status"] == "survived" and survivor["tests_ran"] != []
     assert decoded["page"]["more"] == 1
-    assert decoded["page"]["next"] =~ "--run 20261123T150102Z-7f3a --page 2"
+
+    assert decoded["page"]["next"] ==
+             "mix juggernaut.survivors --run 20261123T150102Z-7f3a --page 2 --per-page 1 --format agent"
 
     last = Fixtures.run() |> Brief.agent(@opts) |> Jason.encode!() |> Jason.decode!()
     assert last["page"]["next"] == nil
+  end
+
+  test "the agent summary counts the files mutated, whatever the scope" do
+    run = Fixtures.run()
+
+    # Only a --files scope lists files; the count is of the files with mutants.
+    for scope <- [%{kind: :full, ref: nil, files: []}, %{kind: :since, ref: "main", files: []}] do
+      decoded = %{run | scope: scope} |> Brief.agent(@opts) |> Jason.encode!() |> Jason.decode!()
+      assert decoded["summary"]["scope"]["files"] == 2
+    end
+  end
+
+  test "the agent document lists every mutant that was not scored, with its reason" do
+    run = Fixtures.run()
+    [first | _] = run.mutants
+    harness = %Result{mutant_id: first.id, status: :harness_error, reason: "worker died twice"}
+    run = %{run | results: Map.put(run.results, first.id, harness)}
+
+    decoded = run |> Brief.agent(@opts) |> Jason.encode!() |> Jason.decode!()
+
+    assert [
+             %{"id" => id, "status" => "harness_error", "reason" => "worker died twice"},
+             %{"id" => "Client.retry/2:integer:77ab012", "status" => "pending"}
+           ] = Enum.sort_by(decoded["not_scored"], &(&1["status"] != "harness_error"))
+
+    assert id == first.id
+    assert Enum.all?(decoded["not_scored"], &(&1["file"] && &1["line"] && &1["function"]))
   end
 
   defp reuse_run do

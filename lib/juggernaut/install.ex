@@ -111,8 +111,9 @@ defmodule Juggernaut.Install do
     ## Mutation testing (Juggernaut)
 
     - After changing code, run `mix juggernaut --lane inner --format agent` and read the
-      `summary` first. Each survivor has a diff, the tests that ran, the nearest miss and a
-      suggested test file.
+      `summary` first. Each survivor has a diff, its selection and the tests that ran.
+      Mutants that could not be scored (exit 3, or left pending) are in `not_scored`, each
+      with its reason.
     - Add or strengthen a test, then confirm with the survivor's `verify` command
       (`mix juggernaut.check ID --format agent`). Repeat until it is killed.
     - Before handing work over, run `mix juggernaut` (the gate). Exit codes: 0 passed,
