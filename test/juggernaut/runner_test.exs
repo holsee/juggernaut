@@ -163,11 +163,11 @@ defmodule Juggernaut.RunnerTest do
              ["test/k_test.exs:11", "test/t_test.exs:3", "test/t_test.exs:7"]
   end
 
-  test "a controlled kill reruns its killing test with every mutant off" do
+  test "a controlled kill reruns the tests its job ran, in the same order, with every mutant off" do
     opts = [control?: true] ++ scripted(&answer(&1, @a))
     %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], opts)
 
-    assert requests() == [{:w1, 4, [@a, @b]}, {:w1, 0, [@a]}]
+    assert requests() == [{:w1, 4, [@a, @b]}, {:w1, 0, [@a, @b]}]
     assert result.status == :killed and result.control == :passed
     assert recycles() == []
   end
@@ -184,7 +184,7 @@ defmodule Juggernaut.RunnerTest do
       Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
 
     # The fresh worker's first job is the control, before the mutant can write anything.
-    assert [{:w1, 4, _}, {:w1, 0, [@a]}, {:w1, 0, [@a]}, {:w1, 4, _}] = requests()
+    assert [{:w1, 4, _}, {:w1, 0, [@a, @b]}, {:w1, 0, [@a, @b]}, {:w1, 4, _}] = requests()
 
     assert [{:w1, "the control failed: " <> _}, {:w1, "the control passed on a fresh" <> _}] =
              recycles()
@@ -256,7 +256,7 @@ defmodule Juggernaut.RunnerTest do
     assert [{:w1, "a survivor on a worker holding earlier jobs' state: the state of Memo" <> _}] =
              recycles()
 
-    assert [{:w1, 4, _}, {:w1, 4, _}, {:w1, 0, [@a]}] = requests()
+    assert [{:w1, 4, _}, {:w1, 4, _}, {:w1, 0, [@a, @b]}] = requests()
     assert result.status == :killed and result.control == :passed
   end
 
@@ -304,6 +304,34 @@ defmodule Juggernaut.RunnerTest do
 
     assert Enum.map(result.tests, &{&1.id, &1.outcome}) ==
              [{"test/t_test.exs:3", nil}, {"test/t_test.exs:7", nil}]
+  end
+
+  test "a kill that an earlier test of the job causes fails its control and is never scored" do
+    # @a leaves state that makes @b fail whenever @a ran before it on the VM, mutant or
+    # not. @b alone passes, so a control of the killing test alone would pass.
+    fun = fn request ->
+      ids = Enum.sort(request.only_test_ids)
+      leak? = @a in ids
+      ran(for id <- ids, do: outcome(id, if(leak? and id == @b, do: :failed, else: :passed)))
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, [@a, @b]}, {:w1, 0, [@a, @b]}, {:w1, 0, [@a, @b]}] = requests()
+    assert result.status == :harness_error and result.control == :failed
+    assert result.reason == "test fails without the mutant: test/t_test.exs:7"
+  end
+
+  test "a kill in the rest after a strike controls the strike, then the rest" do
+    job = job("m", 5, tests: [@k, @a, @b], strike: [@k])
+    opts = [control?: true] ++ scripted(&answer(&1, @b))
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+
+    assert requests() ==
+             [{:w1, 5, [@k]}, {:w1, 5, [@a, @b]}, {:w1, 0, [@k]}, {:w1, 0, [@a, @b]}]
+
+    assert result.status == :killed and result.control == :passed
   end
 
   test "a harness error is retried twice on a recycled worker, then reported" do
@@ -414,37 +442,87 @@ defmodule Juggernaut.RunnerTest do
     assert result.status == :killed and result.selection == :reconfirm
   end
 
-  test "a boot-lane job runs through the boot lane and is classified without control" do
+  # A boot lane answering each switch: 0 (the lane's control) with `control`, 1 a boot
+  # kill, 2 a test kill by @a, 3 a survivor; each call is reported to the test process.
+  defp boot_lane(control) do
     test = self()
 
-    boot_run = fn switch, opts ->
+    fn switch, opts ->
       send(test, {:boot, switch, opts[:tests]})
 
       case switch do
+        0 -> control
         1 -> {:killed, :boot, "worker boot failed to boot (start): no"}
         2 -> {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: 2}, @a)}
         3 -> {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: 3}, nil)}
       end
     end
+  end
 
-    jobs =
-      for {id, switch} <- [{"stop", 1}, {"kill", 2}, {"live", 3}],
-          do: job(id, switch, selection: :boot, boot: [tests: [@a, @b]])
+  defp boot_jobs,
+    do:
+      for(
+        {id, switch} <- [{"stop", 1}, {"kill", 2}, {"live", 3}],
+        do: job(id, switch, selection: :boot, boot: [tests: [@a, @b]])
+      )
 
-    opts = [control?: true, boot_run: boot_run] ++ scripted(&answer(&1, nil))
-    %{results: results} = Runner.run(jobs, [{:boot, :boot}], opts)
+  defp boot_calls do
+    receive do
+      {:boot, switch, _tests} -> [switch | boot_calls()]
+    after
+      0 -> []
+    end
+  end
+
+  test "a boot-lane job runs through the boot lane, uncontrolled without control?" do
+    opts = [control?: false, boot_run: boot_lane(:unused)] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(boot_jobs(), [{:boot, :boot}], opts)
 
     assert requests() == []
-    assert_received {:boot, 1, [@a, @b]}
+    assert boot_calls() == [1, 2, 3]
 
-    assert %{status: :killed, kill_kind: :boot, worker: :boot, control: nil, tests: []} =
+    assert %{status: :killed, kill_kind: :boot, worker: :boot, control: :skipped, tests: []} =
              results["stop"]
 
     assert results["stop"].reason =~ "failed to boot (start)"
-    assert %{status: :killed, kill_kind: :assertion} = results["kill"]
+    assert %{status: :killed, kill_kind: :assertion, control: :skipped} = results["kill"]
     assert results["kill"].killed_by.id == "test/t_test.exs:3"
-    assert %{status: :survived, selection: :boot} = results["live"]
+    assert %{status: :survived, selection: :boot, control: nil} = results["live"]
     assert length(results["live"].tests) == 2
+  end
+
+  test "with control? the boot lane first runs its suite on a fresh worker with every mutant off" do
+    control = {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
+    opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(boot_jobs(), [{:boot, :boot}], opts)
+
+    assert boot_calls() == [0, 1, 2, 3]
+    assert %{status: :killed, kill_kind: :boot, control: :passed} = results["stop"]
+    assert %{status: :killed, kill_kind: :assertion, control: :passed} = results["kill"]
+    assert %{status: :survived, control: nil} = results["live"]
+  end
+
+  test "a boot lane whose suite fails with every mutant off runs no mutant and scores none" do
+    failing = {:ran, ran([outcome(@a, :passed), outcome(@b, :failed)])}
+    down = {:error, Error.infrastructure("worker boot failed to boot (setup): no db")}
+    no_app = {:killed, :boot, "worker boot failed to boot (start): no"}
+
+    for {control, reason} <- [
+          {failing, "test fails without the mutant: test/t_test.exs:7"},
+          {down, "worker boot failed to boot (setup): no db"},
+          {no_app, "the app does not start without the mutant: worker boot failed"}
+        ] do
+      opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(boot_jobs(), [{:boot, :boot}], opts)
+
+      assert boot_calls() == [0]
+
+      for id <- ~w(stop kill live) do
+        assert %{status: :harness_error, control: :failed, kill_kind: nil} = results[id]
+        assert results[id].reason =~ "the boot lane's control failed: "
+        assert results[id].reason =~ reason
+      end
+    end
   end
 
   test "an unknown or mistyped option, or a missing inventory, raises" do

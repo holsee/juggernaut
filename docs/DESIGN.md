@@ -1524,21 +1524,25 @@ Baseline and probe:
 
 ### 10.8 Control, reconfirm, boot lane (I7, I17)
 
-- Control (gate, release): after a kill, rerun the killing test (the job's tests when the
-  kill named none: a deadline or a dead worker) with switch 0 on the same worker and
-  seed. Fails: recycle and run the control first on the fresh worker, before the mutant
+- Control (gate, release): after a kill, replay the job's runs (the strike, then the rest
+  when it ran) with the same tests and seed, so in the same order, with switch 0 on the
+  same worker. Fails: recycle and run the control first on the fresh worker, before the mutant
   can write anything there. Fails there too: `harness_error` "test fails without the
   mutant: FILE:LINE", `control: :failed`. Passes: recycle again and rerun the mutant (no
   strike) on that fresh worker; its verdict stands (`control: :recovered`). R1 decision:
   the first design reran the mutant and then controlled on the same fresh worker, so a
   mutant that writes a wrong value into shared state (an ETS memo) failed its control
-  twice and became a `harness_error`, a false exit 3.
+  twice and became a `harness_error`, a false exit 3. R1 final review: the control first
+  reran the killing test alone, so a kill caused by state an earlier test of the same run
+  leaked (each test passes alone, the second to run fails) passed its control and stood,
+  and was cached; the verdict then depended on the worker count. Replaying the same
+  ordered tests costs a control as long as the killing run, not one test.
 - Cold survivor (all lanes): a survivor whose runs reported `residue` (§10.5) recycles
   its worker and runs again (with its strike); the fresh worker's verdict stands. A
   reconfirmation (already fresh) is not run again.
   `control` is `:passed`, `:recovered`, `:failed`, `:skipped` (a kill in the inner lane)
-  or `nil` (no kill, or the boot lane, whose suite passed every test with the mutant off
-  in the baseline).
+  or `nil` (no kill). A boot-lane kill is `:passed` once the lane's control passed,
+  `:skipped` in the inner lane.
 - Reconfirm (gate, release): a survivor on a core file is rerun on a fresh worker (its
   worker recycled first) with every test of the test files whose probe hit its source
   file. Killed there: status killed, selection `reconfirm`, reason "a selection miss",
@@ -1561,6 +1565,16 @@ Baseline and probe:
   lost before the mark (switch not yet on), is an infrastructure error (the mutant's
   `harness_error`); otherwise `{:ran, result}`, classified as a job. The worker is
   stopped (unlinked first, so only its peer takes the shutdown).
+- Boot-lane control (gate, release; R1 final review): before the first boot-lane mutant,
+  the lane runs its suite once on a fresh boot worker with switch 0, the same tests and
+  the same seed as every boot-lane job. The pool baseline is sharded, so it never showed
+  the whole suite passing in one VM, nor the `boot` partition at all; without this, a
+  boot-lane kill could come from an order-dependent suite and stand uncontrolled. It
+  passes: every boot-lane kill is `control: :passed`. It fails (a test fails, the app
+  does not start, the worker does not boot): no boot-lane mutant runs; each is a
+  `harness_error` "the boot lane's control failed: ...", `control: :failed` (exit 3).
+  Not run in the inner lane, nor when dispatch has already stopped. Cost: one boot and
+  one whole-suite run per run that has boot-lane mutants.
 
 ### 10.9 Hot loading (server and watch)
 
@@ -1711,7 +1725,7 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 | `.gates.exs` `mutation.excluded` | `exclude:` the same paths |
 | `.gates.exs` `mutation.paths: ["lib", "credo", "gates"]` | `paths:` the same |
 | gate: NoCoverage fails, timeouts count as survivors | `no_coverage: :fail`, `timeouts: :survived` |
-| gate: kill in doubt is a survivor | control re-run; a doubtful kill becomes `harness_error` (exit 3), never killed |
+| gate: kill in doubt is a survivor | control replays the job's ordered tests (and the boot lane's suite once) with every mutant off; a doubtful kill becomes `harness_error` (exit 3), never killed |
 | `GATES_BASE` (default main, then origin/main) | `JUGGERNAUT_BASE`, or `base:`; notbot's wrapper may pass `GATES_BASE` through |
 | secret-name refusal (`mutation_scope.ex`) | `refuse_env: :secrets` (same pattern) |
 | `MIX_TEST_PARTITION` per checkout (`bin/dev`) | worker env `${MIX_TEST_PARTITION}_jg{worker}`, DB `notbot_test_<checkout>_jg<i>` |

@@ -667,7 +667,8 @@ defmodule Juggernaut.Engine do
   defp run_boot_lane(plan, main, state) do
     max = state.request.max_mutants
     {jobs, cut} = boot_share(boot_jobs(plan, state.request), max, main.results)
-    opts = state |> runner_opts(plan, false, false) |> Keyword.put(:max_mutants, nil)
+    control? = state.request.lane != :inner
+    opts = state |> runner_opts(plan, control?, false) |> Keyword.put(:max_mutants, nil)
     boot = Runner.run(jobs, [{:boot, :boot}], opts)
     {put_results(state, Map.values(boot.results) ++ cut, false), boot}
   end

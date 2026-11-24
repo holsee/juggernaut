@@ -62,10 +62,13 @@ defmodule Mix.Tasks.JuggernautBootLaneRunTest do
   test "a mutant that stops the app from starting is a boot kill", %{run: run} do
     assert %{status: :killed, kill_kind: :boot, selection: :boot, worker: :boot} =
              result(run, {:init, 1}, "{:ok, nil}")
+
+    # The lane's control (its suite once with every mutant off) passed.
+    assert result(run, {:init, 1}, "{:ok, nil}").control == :passed
   end
 
   test "a boot mutant the app survives runs the suite, which kills it", %{run: run} do
-    assert %{status: :killed, kill_kind: :assertion, selection: :boot} =
+    assert %{status: :killed, kill_kind: :assertion, selection: :boot, control: :passed} =
              result(run, {:build, 1}, ~s("hello, "))
   end
 

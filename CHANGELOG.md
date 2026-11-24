@@ -386,6 +386,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A kill caused by an earlier test of the same run no longer passes its control. The
+  control reran the killing test alone, so when one test leaked state that made a later
+  one fail, the kill stood (and was cached) and the verdict depended on the worker count.
+  The control now replays the job's runs (strike, then rest) with the same tests and
+  seed, so in the same order, with every mutant off; such a kill is a harness error
+  (exit 3). A controlled kill now costs as long as the killing run instead of one test.
+- Boot-lane kills are controlled in the gate and release lanes. Before the first
+  boot-lane mutant the lane runs its suite once on a fresh boot worker with every mutant
+  off; when that fails, no boot-lane mutant runs and each is a harness error naming the
+  failing test (exit 3). Before, boot-lane kills had no control at all, and the sharded
+  pool baseline never showed the suite passing in one VM.
 - A cached verdict no longer survives a change to a data file the tests read. The cache
   rested only on code, tests, `config/`, `priv/` and `mix.lock`, so a commit that changed
   only, say, `data/limit.txt` reused a kill that the honest run reported as a survivor.
