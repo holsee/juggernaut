@@ -103,10 +103,4 @@ defmodule Juggernaut.CLI do
       doc: "Output format."
     ]
   end
-
-  @doc "The outcome of a task whose implementation lands in a later slice."
-  @spec unavailable(module(), String.t()) :: {:error, Error.t()}
-  def unavailable(task, slice) do
-    {:error, Error.unavailable("mix " <> Mix.Task.task_name(task), slice)}
-  end
 end

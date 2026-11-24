@@ -113,7 +113,7 @@ defmodule Juggernaut.Engine do
 
     with {:ok, reuse} <- Reuse.start(request, test_paths(request.config)) do
       state = %{run: run, request: request, store: store, phases: [], mutants: [], reuse: reuse}
-      locked(store, run.id, fn -> spanned(state) end)
+      locked(store, run.id, request, fn -> spanned(state) end)
     end
   end
 
@@ -151,13 +151,16 @@ defmodule Juggernaut.Engine do
         record?: true,
         reconfirm?: true,
         cache: true,
-        inventory_filter: &{:ok, &1}
+        inventory_filter: &{:ok, &1},
+        lock?: true
       },
       request
     )
   end
 
-  defp locked(store, run_id, fun) do
+  defp locked(_store, _run_id, %{lock?: false}, fun), do: fun.()
+
+  defp locked(store, run_id, _request, fun) do
     with {:ok, _layout} <- Layout.ensure(store),
          {:ok, lock} <- Lock.acquire(store, run_id) do
       refresher = spawn_link(fn -> refresh(lock) end)
@@ -333,12 +336,18 @@ defmodule Juggernaut.Engine do
 
   defp pooled(%{mutants: []}, state), do: {:ok, %{plan: nil, main: nil, recycles: []}, state}
 
+  # The server's warm pool (`DESIGN.md` §12): reused, never stopped here; its workers load
+  # the beams this run's compile changed before any job (`Juggernaut.Pool.Worker.reload/1`).
+  defp pooled(build, %{request: %{pool: provider}} = state) when is_function(provider, 1) do
+    with {:ok, pool} <- provider.(state.request), do: with_pool(pool, build, state, :warm)
+  end
+
   defp pooled(build, state) do
-    with {:ok, pool_opts} <- pool_opts(state.request) do
+    with {:ok, pool_opts} <- pool_options(state.request) do
       {:ok, pool} = Pool.start_link(pool_opts)
 
       try do
-        with_pool(pool, build, state)
+        with_pool(pool, build, state, :cold)
       after
         Process.unlink(pool)
         Supervisor.stop(pool, :shutdown)
@@ -346,7 +355,13 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  defp pool_opts(request) do
+  @doc """
+  The `Juggernaut.Pool.start_link/1` options of a run's request: the size within the
+  connection budget (at most `request.workers`), the worker environment and the sandbox.
+  The server starts its warm pool with them.
+  """
+  @spec pool_options(map()) :: {:ok, keyword()} | {:error, Error.t()}
+  def pool_options(request) do
     with {:ok, opts} <- Pool.options(request.config, System.schedulers_online()) do
       size = min(request.workers || opts[:size], opts[:size])
 
@@ -360,18 +375,46 @@ defmodule Juggernaut.Engine do
       request.worker_opts
   end
 
-  defp with_pool(pool, build, state) do
-    {booted, state} = phase(state, :pool_boot, fn -> Pool.await(pool) end)
+  defp with_pool(pool, build, state, temperature) do
+    {booted, state} = phase(state, :pool_boot, fn -> ready(pool, temperature) end)
 
     with {:ok, infos} <- booted,
          workers = Pool.workers(pool),
+         seen = seen_recycles(workers),
          {:ok, plan, state} <- probe(build, workers, infos, state) do
       state = %{state | run: %{state.run | workers: length(workers)}}
       {state, main} = phase_with_state(state, :mutants, &run_jobs(plan, workers, &1))
-      recycles = Enum.flat_map(workers, fn {_index, pid} -> Worker.stats(pid).recycles end)
+      recycles = new_recycles(workers, seen)
       Enum.each(recycles, &notify_recycle(state, &1))
       {:ok, %{plan: plan, main: main, recycles: recycles}, state}
     end
+  end
+
+  defp ready(pool, :cold), do: Pool.await(pool)
+
+  defp ready(pool, :warm) do
+    with {:ok, _infos} <- Pool.await(pool),
+         :ok <- reload_all(Pool.workers(pool)),
+         do: Pool.await(pool)
+  end
+
+  defp reload_all(workers) do
+    Enum.reduce_while(workers, :ok, fn {_index, pid}, :ok ->
+      case Worker.reload(pid) do
+        :ok -> {:cont, :ok}
+        error -> {:halt, error}
+      end
+    end)
+  end
+
+  # A warm pool's workers carry the recycles of earlier runs; a run reports its own.
+  defp seen_recycles(workers),
+    do: Map.new(workers, fn {index, pid} -> {index, length(Worker.stats(pid).recycles)} end)
+
+  defp new_recycles(workers, seen) do
+    Enum.flat_map(workers, fn {index, pid} ->
+      Enum.drop(Worker.stats(pid).recycles, Map.get(seen, index, 0))
+    end)
   end
 
   # Coverage, the cache lookup, then the baseline over every test the jobs will run.

@@ -1,0 +1,70 @@
+defmodule Juggernaut.Peer.Reload do
+  @moduledoc """
+  Hot loading in a warm worker after the sandbox was compiled again (`DESIGN.md` §10.9):
+  the server's pool outlives a run, so before the next run's jobs every loaded module
+  whose beam under the sandbox changed is loaded again.
+
+  For each such module, `:code.soft_purge/1` first; if a process still runs the module's
+  old code the worker must be recycled instead (nothing is loaded, the answer names the
+  module). Otherwise the changed modules are loaded together with `:code.atomic_load/1`.
+  Call counting (`Juggernaut.Peer.Footprint`) is armed per loaded module, so it is
+  disarmed after a reload and arms again on the next measured job.
+
+  Modules not loaded yet are left to the code server, which loads them from the sandbox
+  on first use. This module runs inside workers and is never mutated.
+  """
+
+  alias Juggernaut.Peer.Footprint
+
+  @doc """
+  Loads again every module loaded from under `root` (the sandbox) whose beam on disk
+  differs from the loaded code. Returns `{:ok, modules}` (possibly empty) or
+  `{:recycle, reason}`.
+  """
+  @spec run(Path.t()) :: {:ok, [module()]} | {:recycle, String.t()}
+  def run(root) do
+    root = Path.expand(root)
+
+    case stale(root) do
+      [] -> {:ok, []}
+      modules -> reload(modules)
+    end
+  end
+
+  @doc "The loaded modules whose beam file under `root` differs from the loaded code."
+  @spec stale(Path.t()) :: [module()]
+  def stale(root) do
+    for {module, path} <- :code.all_loaded(),
+        is_list(path),
+        under?(List.to_string(path), root),
+        changed?(module, path),
+        do: module
+  end
+
+  defp under?(path, root), do: String.starts_with?(path, root <> "/")
+
+  defp changed?(module, path) do
+    case :beam_lib.md5(path) do
+      {:ok, {^module, md5}} -> md5 != module.module_info(:md5)
+      _missing -> false
+    end
+  end
+
+  defp reload(modules) do
+    case Enum.reject(modules, &:code.soft_purge/1) do
+      [] -> load(modules)
+      busy -> {:recycle, "old code still running in #{Enum.map_join(busy, ", ", &inspect/1)}"}
+    end
+  end
+
+  defp load(modules) do
+    case :code.atomic_load(modules) do
+      :ok ->
+        Footprint.disarm()
+        {:ok, modules}
+
+      {:error, errors} ->
+        {:recycle, "hot loading failed: #{inspect(errors, limit: 10)}"}
+    end
+  end
+end

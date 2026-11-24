@@ -342,6 +342,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   reuse). Every figure is recorded or counted from the recorded results, and each
   section says which; reused time is labelled as recorded, never measured.
 
+- `mix juggernaut.server`: one warm daemon per checkout. It holds the checkout lock and
+  one pool of workers that later runs reuse (the workers load only the code a run's
+  compile changed), queues requests first in, first out and tells a waiting client its
+  position, listens on 127.0.0.1 with a token file readable only by the owner, checks
+  `refuse_env` on every client's variable names (never sending their values), and stops
+  after `--idle-timeout`, on `--stop` or Ctrl-C. `--status` shows the port, the pool and
+  the queue. `mix juggernaut` and `mix juggernaut.check` attach to a running server
+  unless `--no-server`, with the same output and exit code as a standalone run.
+- `mix juggernaut --watch` (and `mix juggernaut.server --watch`): starts or attaches to
+  the server and runs the inner lane after every saved change under `paths`,
+  `test_paths` and `config/`.
+
 ### Fixed
 
 - The dashboard's mutant inspector centres the source view on the mutant's line from the

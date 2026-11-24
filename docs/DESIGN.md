@@ -295,7 +295,9 @@ A malformed triage file (not JSON, another format, an entry without `key`, `id`,
 Starts the single warm daemon for this checkout (§12): one pool, a job queue, file
 watching optional (`--watch`). Flags: `--workers N`, `--idle-timeout DURATION` (default
 `30m`; `0` = never), `--stop` (stop a running server), `--status`. Exit 0 on clean stop,
-2 if one is already running (prints its address), 3 on boot failure.
+2 if one is already running (prints its address), 3 when it cannot start (lock held,
+cannot listen); the pool boots with the first run, so a pool boot failure is that run's
+exit 3.
 
 ### `mix juggernaut.install` (Igniter)
 
@@ -1527,6 +1529,39 @@ internals.
   (no new dependency), debounces 300 ms, and queues an inner-lane run of the changed
   clauses.
 
+S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
+
+- Modules: `Juggernaut.Server` (GenServer: lock, listener, queue, pool), `.Server.Protocol`
+  (frames, token check with `:crypto.hash_equals/2`), `.Server.Queue` (pure FIFO),
+  `.Server.Shell` (the Mix shell while a server runs: output of the job running in the
+  calling process goes to its client), `.Server.Client`, `Juggernaut.Watch` and
+  `Juggernaut.Peer.Reload` (hot loading, §10.9).
+- A job runs the task itself (`CLI.run/3` of `mix juggernaut` or `juggernaut.check`) with
+  the client's argv, so an attached run is the standalone run with a warm pool: the test
+  asserts equal counts, scores, verdict, exit code and survivors on `plain_lib`.
+- Decided while building: the pool boots with the first job, not when the server starts,
+  because the workers boot in the sandbox that a run's compile builds. The pool is kept
+  while the config fingerprint (it covers `mix.lock`) and the test files (path and
+  content) stay the same, else stopped and booted again; its size is the server's
+  `--workers` or the config's, never a run's `--workers`. Before a warm run's jobs each
+  worker loads the beams whose MD5 changed (`:code.soft_purge/1` then
+  `:code.atomic_load/1`; old code still running recycles the worker) and disarms call
+  counting, which arms again on the next measured job. Worker recycles of earlier runs
+  are not reported by a later one.
+- The client sends the values of its `JUGGERNAUT_*` variables and only the names of the
+  others; `refuse_env` runs on those names before a job is queued (exit 2, the name
+  printed, never a value). The server holds the checkout lock, so `--no-server` while it
+  runs is exit 3 naming the lock: never two pools.
+- `plain_lib` core file, 2 workers [M]: `pool_boot` 1,814 ms standalone, 1,736 ms for the
+  first attached run (it boots the pool), 2 ms for the next attached run (hot load
+  only); `compile` 4,101 ms cold, then 1,188 and 1,229 ms; `mutants` 4,580 to 4,836 ms
+  in all three (core reconfirmations recycle workers, which a warm pool does not avoid).
+- Not done: `server/server.json` is not re-checked against a running pid beyond a
+  connection attempt (a stale file is treated as no server); the client does not
+  reconnect if the server stops mid-job (exit 3); `--watch` queues runs of the inner
+  lane's default scope (`--since base`), not of the exact changed files; a job is not
+  cancelled when its client disconnects; `events.ndjson` is not written.
+
 ## 13. notbot mapping
 
 | notbot today | Juggernaut |
@@ -1597,7 +1632,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.View` (options, survivor listing, paging, excerpts, shared text), `.View.JSON` (ordered objects, UTF-8 scrub), `.View.Human`, `.View.Live` (the live terminal view, a reducer over run events), `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
 | `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.View.Compare`, `.Compare`, `.Import.MTE`, `.CLI.Inputs` | Analysis views; `Compare` pairs and scores two sides; `Import.MTE` reads a report as a side; `CLI.Inputs` loads a run and the view options (config, sources, test files) for the tasks. | V2 |
 | `Juggernaut.Report` (reads the store, writes the page), `.Report.Data` (the embedded document), `.Report.Overview`, `.Report.CodeMap`, `.Report.Tests`, `.Report.Trends`, `.Report.Html`, `.Report.Assets` (`assets/report.css`, `report.js`, read at compile time) | Dashboard. | V3 |
-| `Juggernaut.Server`, `.Server.Queue`, `.Server.Protocol`, `.Server.Client`, `.Watch` | Daemon. | S1 |
+| `Juggernaut.Server`, `.Server.Queue`, `.Server.Protocol`, `.Server.Client`, `.Server.Shell`, `.Watch`, `.Peer.Reload` | Daemon, its Mix shell, file watching, hot loading in workers. | S1 |
 
 Processes (all in the controller VM unless noted):
 

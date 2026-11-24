@@ -37,12 +37,13 @@ defmodule Juggernaut.Peer.Boot do
   alias Juggernaut.Peer.Formatter
   alias Juggernaut.Peer.Health
   alias Juggernaut.Peer.Recorder
+  alias Juggernaut.Peer.Reload
   alias Juggernaut.Peer.Runner
   alias Juggernaut.Peer.Snapshot
   alias Juggernaut.Peer.Switch
 
   @state_key {__MODULE__, :state}
-  @peer_modules [Formatter, Health, Recorder, Runner, Snapshot, Switch]
+  @peer_modules [Formatter, Health, Recorder, Reload, Runner, Snapshot, Switch]
 
   @type opts :: %{
           required(:sandbox) => Path.t(),

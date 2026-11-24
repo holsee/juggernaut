@@ -4,7 +4,7 @@ defmodule Juggernaut.Error do
 
   The `type` decides the exit code (`Juggernaut.CLI.ExitCode`):
 
-    * `:usage` - a bad flag, an unknown id, a task not yet available: exit 2;
+    * `:usage` - a bad flag, an unknown id: exit 2;
     * `:config` - an invalid `.juggernaut.exs` or environment: exit 2;
     * `:infrastructure` - the harness failed (lock held, worker boot, ...): exit 3.
 
@@ -28,14 +28,6 @@ defmodule Juggernaut.Error do
   @doc "An infrastructure or harness error. Exit 3, never scored as a verdict."
   @spec infrastructure(String.t(), map()) :: t()
   def infrastructure(message, details \\ %{}), do: build(:infrastructure, message, details)
-
-  @doc """
-  The usage error a task returns while the slice that implements it has not landed.
-  """
-  @spec unavailable(String.t(), String.t()) :: t()
-  def unavailable(task, slice) do
-    usage("#{task} is not yet available (slice #{slice})", %{task: task, slice: slice})
-  end
 
   @doc """
   The `error` object of the agent and JSON error document (`DESIGN.md` §5.2): `type`,

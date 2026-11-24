@@ -30,7 +30,13 @@ defmodule Juggernaut.Engine.Request do
     inventory_filter: [
       type: {:fun, 1},
       doc: "Called with the inventory; returns `{:ok, inventory}` or `{:error, error}`."
-    ]
+    ],
+    pool: [
+      type: {:fun, 1},
+      doc:
+        "The server's warm pool: called with the request, returns `{:ok, pool}`; never stopped."
+    ],
+    lock?: [type: :boolean, doc: "Take the checkout lock (true; the server holds it itself)."]
   ]
 
   @common [

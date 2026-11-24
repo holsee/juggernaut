@@ -23,7 +23,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], nil},
     {Mix.Tasks.Juggernaut.Report, [], nil},
     {Mix.Tasks.Juggernaut.Triage, ["--list"], nil},
-    {Mix.Tasks.Juggernaut.Server, [], "S1"}
+    {Mix.Tasks.Juggernaut.Server, ["--status"], nil}
   ]
 
   setup %{tmp_dir: dir} do
@@ -70,17 +70,6 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     test "has a short doc", %{ctx: _ctx} do
       for {task, _args, _slice} <- @tasks do
         assert is_binary(Mix.Task.shortdoc(task)), inspect(task)
-      end
-    end
-
-    test "valid arguments reach the task, which says which slice it waits for", %{ctx: ctx} do
-      for {task, args, slice} <- @tasks, slice do
-        assert Mix.Task.shortdoc(task) =~ ~r/^Not yet available: /
-        assert CLI.run(task, args, ctx) == 2
-
-        assert errors() == [
-                 "error: mix #{Mix.Task.task_name(task)} is not yet available (slice #{slice})"
-               ]
       end
     end
 
@@ -337,6 +326,43 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert CLI.run(Mix.Tasks.Juggernaut.Server, ~w(--idle-timeout forever), ctx) == 2
       assert [message] = errors()
       assert message =~ "--idle-timeout"
+    end
+
+    test "the watch sends the inner lane unless a lane is named, without --watch", %{ctx: _ctx} do
+      alias Mix.Tasks.Juggernaut, as: Task
+      assert Task.watch_argv(~w(--watch --format agent)) == ~w(--lane inner --format agent)
+      assert Task.watch_argv(~w(--lane gate --watch)) == ~w(--lane gate)
+    end
+
+    test "a server's status reads as one line", %{ctx: ctx} do
+      alias Mix.Tasks.Juggernaut.Server
+
+      status = %{
+        "port" => 4001,
+        "os_pid" => "12",
+        "pool" => nil,
+        "running" => nil,
+        "queued" => 0,
+        "jobs" => 0
+      }
+
+      assert Server.status_text(status) =~ "127.0.0.1:4001 (os pid 12): pool not booted yet"
+
+      busy = %{
+        status
+        | "pool" => %{"workers" => 2},
+          "running" => "--full",
+          "queued" => 1,
+          "jobs" => 3
+      }
+
+      assert Server.status_text(busy) ==
+               "Server on 127.0.0.1:4001 (os pid 12): pool of 2 workers, running: mix juggernaut --full, 1 queued, 3 jobs done"
+
+      assert CLI.run(Server, ["--status"], ctx) == 0
+      assert infos() == ["No server is running for this checkout."]
+      assert CLI.run(Server, ["--stop"], ctx) == 0
+      assert infos() == ["No server is running for this checkout."]
     end
 
     test "triage needs exactly one well-formed action", %{ctx: _ctx} do

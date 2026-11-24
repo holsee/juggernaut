@@ -7,6 +7,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
   alias Juggernaut.Config
   alias Juggernaut.Engine
   alias Juggernaut.Run
+  alias Juggernaut.Server.Client
   alias Juggernaut.View
   alias Juggernaut.View.Agent
   alias Juggernaut.View.MTE
@@ -66,6 +67,19 @@ defmodule Mix.Tasks.Juggernaut.Check do
   def execute(opts, ids, ctx) do
     format = Keyword.get(opts, :format, :human)
 
+    if RunTask.attach?(opts, ctx),
+      do: attached(opts, ids, format, ctx),
+      else: standalone(opts, ids, format, ctx)
+  end
+
+  defp attached(opts, ids, format, ctx) do
+    case Client.attach("check", Map.get(ctx, :argv, []), ctx) do
+      {:attached, code} -> {:ok, code}
+      :none -> standalone(opts, ids, format, ctx)
+    end
+  end
+
+  defp standalone(opts, ids, format, ctx) do
     with {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env),
          {:ok, checked} <- Engine.check(request(opts, ids, config, ctx)) do

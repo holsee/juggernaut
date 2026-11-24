@@ -1,9 +1,13 @@
 defmodule Mix.Tasks.Juggernaut.Server do
-  @shortdoc "Not yet available: runs the warm worker pool as a daemon that other tasks attach to"
+  @shortdoc "Runs the warm worker pool as a daemon that other tasks attach to"
 
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.Error
+  alias Juggernaut.Server
+  alias Juggernaut.Server.Client
+  alias Mix.Tasks.Juggernaut, as: RunTask
 
   @behaviour Juggernaut.CLI.Task
 
@@ -24,9 +28,6 @@ defmodule Mix.Tasks.Juggernaut.Server do
   ]
 
   @moduledoc """
-  **Not yet available.** The task checks its arguments, then exits 2 naming the slice
-  it waits for; what follows describes it as designed.
-
   Starts the single warm daemon for this checkout: one pool of test workers and a job
   queue. `mix juggernaut` and `mix juggernaut.check` attach to it when it is reachable
   (unless given `--no-server`), which skips booting workers for each run.
@@ -35,8 +36,16 @@ defmodule Mix.Tasks.Juggernaut.Server do
       mix juggernaut.server --status
       mix juggernaut.server --stop
 
-  It listens on `127.0.0.1` only and requires the token in
-  `_build/juggernaut/server/token`.
+  It listens on `127.0.0.1` only and every request must carry the token in
+  `_build/juggernaut/server/token` (mode 0600). It holds the checkout lock while it runs,
+  so a run with `--no-server` meanwhile is refused (exit 3) rather than booting a second
+  pool. Requests queue first in, first out; a client waiting behind others is told its
+  position. The pool boots with the first run (that run's compile builds the sandbox the
+  workers load) and is kept while the config fingerprint and the test files stay the
+  same; before each run its workers load the beams the run's compile changed. A run's own
+  `--workers` does not resize a warm pool. With `--watch` it also runs the inner lane on
+  every saved change. It stops after `--idle-timeout` without requests, on `--stop`, or on
+  Ctrl-C.
 
   ## Options
 
@@ -46,7 +55,7 @@ defmodule Mix.Tasks.Juggernaut.Server do
 
     * 0 - stopped cleanly
     * 2 - a server is already running (its address is printed), or a usage error
-    * 3 - the pool failed to boot
+    * 3 - the server could not start (the checkout lock is held, or it cannot listen)
   """
 
   @impl Mix.Task
@@ -56,5 +65,94 @@ defmodule Mix.Tasks.Juggernaut.Server do
   def cli, do: @cli
 
   @impl Juggernaut.CLI.Task
-  def execute(_opts, _args, _ctx), do: CLI.unavailable(__MODULE__, "S1")
+  def execute(opts, [], ctx) do
+    cond do
+      opts[:status] -> status(ctx)
+      opts[:stop] -> stop(ctx)
+      true -> serve(opts, ctx)
+    end
+  end
+
+  defp status(ctx) do
+    case Client.request(ctx.root, "status", %{}) do
+      {:ok, %{"status" => status}} -> Mix.shell().info(status_text(status))
+      :none -> Mix.shell().info("No server is running for this checkout.")
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  @doc "The human line of a server's status."
+  @spec status_text(map()) :: String.t()
+  def status_text(status) do
+    pool =
+      case status["pool"] do
+        nil -> "pool not booted yet (it boots with the first run)"
+        %{"workers" => n} -> "pool of #{n} workers"
+      end
+
+    running =
+      if status["running"], do: "running: mix juggernaut #{status["running"]}", else: "idle"
+
+    "Server on 127.0.0.1:#{status["port"]} (os pid #{status["os_pid"]}): #{pool}, " <>
+      "#{running}, #{status["queued"]} queued, #{status["jobs"]} jobs done"
+  end
+
+  defp stop(ctx) do
+    case Client.request(ctx.root, "stop", %{}) do
+      {:ok, _frame} -> Mix.shell().info("Stopping the server.")
+      :none -> Mix.shell().info("No server is running for this checkout.")
+      {:error, error} -> {:error, error}
+    end
+  end
+
+  defp serve(opts, ctx) do
+    case Client.request(ctx.root, "status", %{}) do
+      {:ok, %{"status" => status}} ->
+        {:error,
+         Error.usage(
+           "a server is already running for this checkout on 127.0.0.1:#{status["port"]} " <>
+             "(os pid #{status["os_pid"]})"
+         )}
+
+      _none ->
+        start(opts, ctx)
+    end
+  end
+
+  defp start(opts, ctx) do
+    case Server.start(server_opts(opts, ctx)) do
+      {:ok, server} ->
+        ref = Process.monitor(server)
+        {:ok, %{port: port}} = Client.address(ctx.root)
+
+        Mix.shell().info(
+          "Juggernaut server on 127.0.0.1:#{port}; the pool boots with the first run."
+        )
+
+        if opts[:watch], do: RunTask.watch_loop([], ctx)
+        wait(server, ref, opts[:watch])
+
+      {:error, %Error{} = error} ->
+        {:error, error}
+    end
+  end
+
+  defp wait(server, _ref, true), do: Server.stop(server)
+
+  defp wait(_server, ref, _watch) do
+    receive do
+      {:DOWN, ^ref, :process, _pid, :normal} ->
+        :ok
+
+      {:DOWN, ^ref, :process, _pid, reason} ->
+        {:error, Error.infrastructure("the server stopped: #{inspect(reason)}")}
+    end
+  end
+
+  @doc "The `Juggernaut.Server` options of this task's flags and context."
+  @spec server_opts(keyword(), map()) :: keyword()
+  def server_opts(opts, ctx) do
+    [root: ctx.root, env: ctx.env, idle_timeout_ms: opts[:idle_timeout], workers: opts[:workers]] ++
+      Enum.to_list(Map.take(ctx, [:deps_path, :worker_opts]))
+  end
 end

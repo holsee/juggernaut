@@ -10,7 +10,10 @@ defmodule Mix.Tasks.Juggernaut do
   alias Juggernaut.Engine
   alias Juggernaut.Error
   alias Juggernaut.Plan
+  alias Juggernaut.Server
+  alias Juggernaut.Server.Client
   alias Juggernaut.View.DryRun
+  alias Juggernaut.Watch
 
   @behaviour Juggernaut.CLI.Task
 
@@ -119,6 +122,84 @@ defmodule Mix.Tasks.Juggernaut do
 
   @impl Juggernaut.CLI.Task
   def execute(opts, args, ctx) do
+    cond do
+      opts[:watch] -> watch(opts, ctx)
+      attach?(opts, ctx) -> attached(opts, args, ctx)
+      true -> standalone(opts, args, ctx)
+    end
+  end
+
+  @doc """
+  Whether this run goes to a running server: not with `--no-server`, `--dry-run` (it runs
+  nothing) or inside the server itself (its jobs carry the pool).
+  """
+  @spec attach?(keyword(), map()) :: boolean()
+  def attach?(opts, ctx),
+    do: opts[:server] != false and !opts[:dry_run] and not Map.has_key?(ctx, :pool)
+
+  defp attached(opts, args, ctx) do
+    case Client.attach("run", Map.get(ctx, :argv, []), ctx) do
+      {:attached, code} -> {:ok, code}
+      :none -> standalone(opts, args, ctx)
+    end
+  end
+
+  defp watch(opts, ctx) do
+    with {:ok, config} <- Config.load(ctx.root, ctx.env),
+         :ok <- Config.check_env(config, ctx.env),
+         {:ok, owned} <- ensure_server(opts, ctx) do
+      watch_loop(Map.get(ctx, :argv, []), ctx, config)
+      if owned, do: Server.stop(owned)
+      :ok
+    end
+  end
+
+  defp ensure_server(opts, ctx) do
+    case Client.request(ctx.root, "status", %{}) do
+      {:ok, %{"status" => _running}} ->
+        {:ok, nil}
+
+      _none ->
+        server_opts = Mix.Tasks.Juggernaut.Server.server_opts([idle_timeout: 0] ++ opts, ctx)
+        Server.start(server_opts)
+    end
+  end
+
+  @doc """
+  Watches the checkout and sends an inner-lane run of what changed to the server after
+  every settled change (`Juggernaut.Watch`), until interrupted. `argv` is the watching
+  command line: its other flags are kept, `--watch` is dropped and `--lane inner` added
+  unless a lane is given. `ctx.watch_opts` passes `Juggernaut.Watch.loop/3` options (tests).
+  """
+  @spec watch_loop([String.t()], map(), Juggernaut.Config.t() | nil) :: :ok
+  def watch_loop(argv, ctx, config \\ nil) do
+    config = config || elem(Config.load(ctx.root, ctx.env), 1)
+    dirs = Watch.dirs(config)
+    run_argv = watch_argv(argv)
+
+    Mix.shell().info(
+      "Watching #{Enum.join(dirs, ", ")}: mix juggernaut #{Enum.join(run_argv, " ")} on each saved change."
+    )
+
+    opts = [dirs: dirs] ++ Map.get(ctx, :watch_opts, [])
+
+    Watch.loop(ctx.root, opts, fn changed ->
+      Mix.shell().info("Changed: #{Enum.join(changed, ", ")}")
+      Client.attach("run", run_argv, ctx)
+    end)
+  end
+
+  @doc "The run each change sends: `argv` without `--watch`, in the inner lane unless one is named."
+  @spec watch_argv([String.t()]) :: [String.t()]
+  def watch_argv(argv) do
+    argv = Enum.reject(argv, &(&1 == "--watch"))
+
+    if Enum.any?(argv, &String.starts_with?(&1, "--lane")),
+      do: argv,
+      else: ["--lane", "inner" | argv]
+  end
+
+  defp standalone(opts, args, ctx) do
     with {:ok, scope} <- scope(opts, args),
          {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env) do
@@ -195,7 +276,7 @@ defmodule Mix.Tasks.Juggernaut do
 
   @doc false
   @spec put_pool(map(), map()) :: map()
-  def put_pool(request, %{pool: pool}), do: Map.put(request, :pool, pool)
+  def put_pool(request, %{pool: pool}), do: Map.merge(request, %{pool: pool, lock?: false})
   def put_pool(request, _ctx), do: request
 
   @doc """

@@ -25,7 +25,8 @@ Fixture-only packages (`test/fixtures/ecto_app`, never Juggernaut's own): see
 [fixtures](fixtures.md). OTP and Elixir features with notes: [peer](peer.md),
 [exunit](exunit.md), [code-loading](code-loading.md), [mix-compile](mix-compile.md),
 [cover](cover.md), [sys-debug](sys-debug.md) (`:sys` debug functions and process
-provenance), [trace-call-count](trace-call-count.md) (call counting in a trace session).
+provenance), [trace-call-count](trace-call-count.md) (call counting in a trace session),
+[gen-tcp](gen-tcp.md) (the server socket and token check).
 
 Transitive packages locked (all published before 2026-11-09): boundary 0.12.0, bunt 1.0.0,
 earmark_parser 1.4.46, ex_ast 0.16.0, file_system 1.1.1, finch 0.24.0, glob_ex 0.1.12,

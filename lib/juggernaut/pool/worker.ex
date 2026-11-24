@@ -37,6 +37,7 @@ defmodule Juggernaut.Pool.Worker do
   alias Juggernaut.Error
   alias Juggernaut.Peer.Boot
   alias Juggernaut.Peer.Footprint
+  alias Juggernaut.Peer.Reload
   alias Juggernaut.Peer.Runner
   alias Juggernaut.Pool.Env
   alias Juggernaut.Pool.Output
@@ -61,6 +62,15 @@ defmodule Juggernaut.Pool.Worker do
           reason: String.t(),
           after_job: non_neg_integer()
         }
+
+  @doc """
+  Loads into the peer the beams that changed under the sandbox since they were loaded
+  (`Juggernaut.Peer.Reload`), as the server does before a run on its warm pool. A module
+  whose old code is still running, or a load that fails, recycles the worker instead.
+  `:ok`, or the error of a worker that failed to boot again.
+  """
+  @spec reload(GenServer.server()) :: :ok | {:error, Error.t()}
+  def reload(worker), do: GenServer.call(worker, :reload, :infinity)
 
   @doc "Starts a worker; its peer boots right after. Unknown options raise."
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -147,6 +157,17 @@ defmodule Juggernaut.Pool.Worker do
     {result, state} = job(state, job, deadline_ms + state.opts.slack_ms)
     GenServer.reply(from, {:ok, result})
     {:noreply, after_job(state, result)}
+  end
+
+  def handle_call(:reload, _from, state) do
+    state =
+      case call(state.peer, Reload, :run, [state.opts.sandbox], 60_000) do
+        {:ok, {:recycle, reason}} -> recycled(state, "hot load: " <> reason)
+        {:ok, _modules} -> state
+        other -> recycled(state, "hot load: #{inspect(other, limit: 10)}")
+      end
+
+    {:reply, reply(state), state}
   end
 
   def handle_call({:recycle, reason}, _from, state) do
