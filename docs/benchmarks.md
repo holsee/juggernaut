@@ -103,3 +103,21 @@ Open (not fixed here): workers share one sandbox directory, so isolating relativ
 writes per worker is left to the project's tests; a test that reads the project's own
 sources sees metamutants; Mix's own "Compiling N files" line precedes the agent JSON on
 stdout when the project needs compiling; each core survivor costs a fresh worker.
+
+## Quality gates at `ec27357`
+
+`bin/dev mix precommit` in the `juggernaut-dev` image, 2026-11-24, exit 0; `time` around
+the command measured 300 s (includes the container start and a forced compile).
+
+| Gate | Result |
+| --- | --- |
+| `format --check-formatted` | clean |
+| `compile --warnings-as-errors --force` | 159 files, no warnings |
+| `credo --strict` | 246 files, 2,720 mods/funs, no issues |
+| `test --cover` | 890 passed, 0 failed; 290.5 s (32.8 s async, 257.7 s sync) |
+| `gates.crap` | 1,458 functions; 256 above the ideal of 4; highest 11.0; none above 12 |
+
+## notbot verification
+
+Not run yet: no Juggernaut-versus-Mutare comparison on notbot has been recorded (no
+speedup, parity or disagreement numbers exist), so none are given here.
