@@ -216,9 +216,8 @@ defmodule Juggernaut.Server do
   def handle_cast({:enqueue, request, client}, state) do
     case refused(state, request) do
       nil ->
-        job = %{client: client, request: request}
-        {position, queue} = Queue.push(state.queue, job)
-        send(client, {:queued, position})
+        {position, queue} = Queue.push(state.queue, %{client: client, request: request})
+        tell_waiting(client, position)
         {:noreply, state |> Map.put(:queue, queue) |> cancel_idle() |> dispatch()}
 
       error ->
@@ -297,10 +296,7 @@ defmodule Juggernaut.Server do
   defp dispatch(%{job: nil} = state) do
     case Queue.next(state.queue) do
       {job, queue} ->
-        Enum.each(Queue.positions(queue), fn {waiting, n} ->
-          send(waiting.client, {:queued, n})
-        end)
-
+        tell_positions(queue)
         send(job.client, {:queued, 0})
         server = self()
         {pid, ref} = spawn_monitor(fn -> run_job(job, state, server) end)
@@ -312,6 +308,15 @@ defmodule Juggernaut.Server do
   end
 
   defp dispatch(state), do: state
+
+  # Each client hears `{"queued": n}` when it joins behind others, when the queue moves,
+  # and `{"queued": 0}` once, when its job starts (`dispatch/1`).
+  defp tell_waiting(_client, 0), do: :ok
+  defp tell_waiting(client, position), do: send(client, {:queued, position})
+
+  defp tell_positions(queue) do
+    Enum.each(Queue.positions(queue), fn {waiting, n} -> send(waiting.client, {:queued, n}) end)
+  end
 
   defp run_job(%{client: client, request: request}, state, server) do
     Shell.sink(client)

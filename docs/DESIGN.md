@@ -1567,6 +1567,8 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 - The token file is created 0600 before the token is written to it
   (`Store.write_atomic/3` with `mode:`), in a `server/` directory set to 0700, so the
   token is never on disk with wider permissions.
+- Each client hears `{"queued": n}` when it waits behind others and whenever the queue
+  moves, and `{"queued": 0}` exactly once, when its job starts.
 - `plain_lib` core file, 2 workers [M]: `pool_boot` 1,814 ms standalone, 1,736 ms for the
   first attached run (it boots the pool), 2 ms for the next attached run (hot load
   only); `compile` 4,101 ms cold, then 1,188 and 1,229 ms; `mutants` 4,580 to 4,836 ms

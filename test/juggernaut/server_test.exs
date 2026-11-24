@@ -253,9 +253,9 @@ defmodule Juggernaut.ServerTest do
     %{first: first_frames, second: second_frames} = context.queue
     assert %{"exit" => _} = List.last(first_frames)
     assert %{"exit" => _} = List.last(second_frames)
-    assert %{"queued" => 0} in first_frames
-    assert %{"queued" => 1} in second_frames
-    assert %{"queued" => 0} in second_frames
+    assert Enum.count(first_frames, &(&1 == %{"queued" => 0})) == 1
+    assert Enum.count(second_frames, &(&1 == %{"queued" => 1})) == 1
+    assert Enum.count(second_frames, &(&1 == %{"queued" => 0})) == 1
   end
 
   test "--watch runs the inner lane on a saved change", context do

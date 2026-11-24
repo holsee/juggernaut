@@ -14,7 +14,8 @@ defmodule Juggernaut.Server.Protocol do
 
   Replies (server to client), one or more frames:
 
-    * `{"queued": n}` - the request waits, `n` jobs ahead of it (0: it runs now);
+    * `{"queued": n}` - the request waits, `n` jobs ahead of it, sent again as the queue
+      moves; `{"queued": 0}` comes once, when the job starts;
     * `{"out": "stdout" | "stderr", "data": text}` - output of the job, in order;
     * `{"exit": code}` - the job's exit code, the last frame;
     * `{"status": {...}}` - the answer to `status`;

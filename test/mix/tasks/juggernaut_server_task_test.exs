@@ -11,6 +11,7 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
   alias Juggernaut.CLI
   alias Juggernaut.Server
   alias Juggernaut.Server.Client
+  alias Juggernaut.Server.Protocol
   alias Juggernaut.TestPaths
   alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Server, as: ServerTask
@@ -208,5 +209,32 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     assert Bitwise.band(File.stat!(Path.dirname(token)).mode, 0o777) == 0o700
     assert File.ls!(Path.dirname(token)) |> Enum.sort() == ["server.json", "token"]
     Server.stop(server)
+  end
+
+  test "a job that starts at once is told its position once", %{ctx: ctx} do
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    socket = waiting_client(ctx.root, "check", ["--format", "agent"])
+    frames = all_frames(socket)
+
+    assert [%{"queued" => 0} | rest] = frames
+    refute %{"queued" => 0} in rest
+    assert %{"exit" => _code} = List.last(frames)
+    Server.stop(server)
+  end
+
+
+  defp waiting_client(root, kind \\ "run", argv \\ []) do
+    {:ok, %{port: port, token: token}} = Client.address(root)
+    {:ok, socket} = :gen_tcp.connect({127, 0, 0, 1}, port, Protocol.socket_opts())
+    fields = Map.put(Protocol.client_env(%{}), "argv", argv)
+    :ok = :gen_tcp.send(socket, Protocol.request(kind, token, fields))
+    socket
+  end
+
+  defp all_frames(socket) do
+    case :gen_tcp.recv(socket, 0, 60_000) do
+      {:ok, binary} -> [Jason.decode!(binary) | all_frames(socket)]
+      {:error, :closed} -> []
+    end
   end
 end
