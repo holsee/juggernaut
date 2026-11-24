@@ -6,8 +6,9 @@ defmodule Juggernaut.Engine.Reuse do
     * `start/2`, when the run starts: the cache mode of the lane and request
       (`Juggernaut.Cache.mode/3`), the triage file, and whether this run may write the
       cache: the gate lane with the cache on, a commit, and a tree clean under `paths`,
-      the test paths, `config/`, `priv/` and `mix.lock` (the clean-HEAD rule). Only such
-      a run measures footprints;
+      the test paths, `config/`, `priv/`, `mix.lock` and the data files of `cache_inputs`
+      (the clean-HEAD rule). Only such a run measures footprints. The digest of the data
+      files (`data_files/2`) joins the cache's globals;
     * `triage/3`, before compile: the mutants whose claim applies become `equivalent`
       results and are not compiled; every claim on a mutant of the run is surfaced;
     * `lookup/5`, after the probe: the cache is loaded under the run's globals, the tests
@@ -33,7 +34,8 @@ defmodule Juggernaut.Engine.Reuse do
           claims: [map()],
           weakening: [map()],
           cache: Cache.t() | nil,
-          tests: %{String.t() => String.t()}
+          tests: %{String.t() => String.t()},
+          data: String.t() | nil
         }
 
   @doc """
@@ -46,6 +48,7 @@ defmodule Juggernaut.Engine.Reuse do
 
     with {:ok, triage} <- Triage.read(request.root) do
       commit = if mode == :read_write, do: clean_commit(request, test_paths)
+      data = if mode != :off, do: Cache.data_digest(request.root, data_files(request, test_paths))
 
       {:ok,
        %{
@@ -56,14 +59,16 @@ defmodule Juggernaut.Engine.Reuse do
          claims: [],
          weakening: [],
          cache: nil,
-         tests: %{}
+         tests: %{},
+         data: data
        }}
     end
   end
 
   @doc """
   The full commit when the project at `request.root` is clean under what cached results
-  rest on, else `nil`. Clean means `git status` lists nothing there and the project's
+  rest on, else `nil`. Clean means `git status` lists nothing there nor among the data
+  files of `cache_inputs` (with `:tracked`, no tracked file is modified) and the project's
   `mix.exs` is tracked: a project inside a directory its repository ignores (whose files
   git status never lists) is never clean. Without git, or before the first commit, `nil`.
   """
@@ -72,6 +77,7 @@ defmodule Juggernaut.Engine.Reuse do
     specs = inputs(request.config.paths, test_paths)
 
     with {:ok, ""} <- request.git.(["status", "--porcelain", "--" | specs], request.root),
+         {:ok, ""} <- request.git.(data_status(request.config.cache_inputs), request.root),
          {:ok, "mix.exs" <> _tracked} <- request.git.(["ls-files", "--", "mix.exs"], request.root),
          {:ok, head} <- request.git.(["rev-parse", "HEAD"], request.root) do
       String.trim(head)
@@ -79,6 +85,46 @@ defmodule Juggernaut.Engine.Reuse do
       _dirty_or_no_git -> nil
     end
   end
+
+  defp data_status(:tracked), do: ["status", "--porcelain", "--untracked-files=no", "--", "."]
+
+  defp data_status(globs),
+    do: ["status", "--porcelain", "--" | Enum.map(globs, &(":(glob)" <> &1))]
+
+  @doc """
+  The files outside the code and the tests that cached results rest on (`cache_inputs`),
+  relative to `request.root` and sorted: with `:tracked`, every file git tracks except
+  those under `paths` and `test_paths` (their functions and test files are hashed
+  one by one) and the triage file (claims apply on their own); none without git. With
+  a list of globs, every regular file matching one.
+  """
+  @spec data_files(map(), [String.t()]) :: [String.t()]
+  def data_files(%{config: %{cache_inputs: :tracked}} = request, test_paths) do
+    case request.git.(["ls-files", "-z"], request.root) do
+      {:ok, out} ->
+        dirs = Enum.map(request.config.paths ++ test_paths, &String.trim_trailing(&1, "/"))
+
+        out
+        |> String.split(<<0>>, trim: true)
+        |> Enum.reject(&(&1 == Triage.file_name() or under?(&1, dirs)))
+        |> Enum.sort()
+
+      {:error, _reason} ->
+        []
+    end
+  end
+
+  def data_files(%{config: %{cache_inputs: globs}} = request, _test_paths) do
+    globs
+    |> Enum.flat_map(&Path.wildcard(Path.join(request.root, &1), match_dot: true))
+    |> Enum.filter(&File.regular?/1)
+    |> Enum.map(&Path.relative_to(&1, request.root))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp under?(file, dirs),
+    do: Enum.any?(dirs, &(file == &1 or String.starts_with?(file, &1 <> "/")))
 
   @doc "The pathspecs a run's results rest on: `paths`, the test paths, `config`, `priv`, `mix.lock`."
   @spec inputs([String.t()], [String.t()]) :: [String.t()]
@@ -117,7 +163,7 @@ defmodule Juggernaut.Engine.Reuse do
   def lookup(%{mode: :off} = reuse, jobs, _ctx), do: {[], jobs, reuse}
 
   def lookup(reuse, jobs, ctx) do
-    globals = Cache.globals(ctx.root, ctx.fingerprint, ctx.current.globals)
+    globals = Cache.globals(ctx.root, ctx.fingerprint, ctx.current.globals, reuse.data)
     cache = Cache.load(Layout.cache_file(ctx.store), globals)
     weakened = Weakening.check(ctx.root, Cache.commits(cache), ctx.test_paths, ctx.git)
     invalid = MapSet.new(weakened.failed ++ Enum.map(weakened.findings, & &1.commit))

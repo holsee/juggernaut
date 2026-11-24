@@ -39,6 +39,7 @@ defmodule Juggernaut.Config do
     :lasting_supervisors,
     :connections,
     :cache,
+    :cache_inputs,
     :refuse_env
   ]
 
@@ -76,6 +77,7 @@ defmodule Juggernaut.Config do
           lasting_supervisors: [atom()],
           connections: [budget: :none | pos_integer(), per_worker: :auto | pos_integer()],
           cache: boolean(),
+          cache_inputs: :tracked | [String.t()],
           refuse_env: :secrets | [String.t()]
         }
 

@@ -72,10 +72,11 @@ defmodule Juggernaut.Cache do
   @doc """
   The cache's `globals`: SHA-256 over the config fingerprint, the coverage index's
   globals (`mix.lock`, `config/`, every non-test file under the test paths;
-  `Juggernaut.Coverage.Index.current/4`) and every file under `root`'s `priv/`.
+  `Juggernaut.Coverage.Index.current/4`), every file under `root`'s `priv/` and the
+  digest of the data files (`data_digest/2` of `cache_inputs`).
   """
-  @spec globals(Path.t(), String.t() | nil, String.t()) :: String.t()
-  def globals(root, fingerprint, index_globals) do
+  @spec globals(Path.t(), String.t() | nil, String.t(), String.t()) :: String.t()
+  def globals(root, fingerprint, index_globals, data) do
     priv =
       root
       |> Path.join("priv/**/*")
@@ -85,7 +86,25 @@ defmodule Juggernaut.Cache do
       |> Enum.map(&{Path.relative_to(&1, root), Footprint.sha(File.read!(&1))})
 
     # Strings and lists only (no maps), so the encoding is stable.
-    Footprint.sha(:erlang.term_to_binary({fingerprint, index_globals, priv}))
+    Footprint.sha(:erlang.term_to_binary({fingerprint, index_globals, priv, data}))
+  end
+
+  @doc """
+  SHA-256 over each of `files` (relative to `root`) with the SHA-256 of its content, or
+  `"missing"` for a file that cannot be read: the files outside the code and tests that
+  results rest on, such as data a test reads at run time.
+  """
+  @spec data_digest(Path.t(), [String.t()]) :: String.t()
+  def data_digest(root, files) do
+    hashes =
+      Enum.map(files, fn file ->
+        case File.read(Path.join(root, file)) do
+          {:ok, content} -> {file, Footprint.sha(content)}
+          {:error, _reason} -> {file, "missing"}
+        end
+      end)
+
+    Footprint.sha(:erlang.term_to_binary(hashes))
   end
 
   @doc """

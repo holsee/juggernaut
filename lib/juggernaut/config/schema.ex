@@ -142,6 +142,13 @@ defmodule Juggernaut.Config.Schema do
               ]
             ],
             cache: [type: :boolean, default: true, doc: "Per-mutant result cache."],
+            cache_inputs: [
+              type: {:or, [{:in, [:tracked]}, {:list, :string}]},
+              default: :tracked,
+              doc:
+                "Files outside `paths` and the test paths that cached results rest on: " <>
+                  "`:tracked` (every git-tracked file) or a list of globs."
+            ],
             refuse_env: [
               type: {:custom, __MODULE__, :refuse_env, []},
               default: :secrets,

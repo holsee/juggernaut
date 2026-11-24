@@ -194,7 +194,8 @@ defmodule Juggernaut.Engine.ReuseTest do
       store = Store.root(ctx.root)
       {:ok, _layout} = Layout.ensure(store)
       lookup = reuse_ctx(ctx, store)
-      globals = Cache.globals(ctx.root, ctx.config.fingerprint, "index-globals")
+      {:ok, reuse} = Reuse.start(request(ctx, :inner, git({:ok, ""})), ["test"])
+      globals = Cache.globals(ctx.root, ctx.config.fingerprint, "index-globals", reuse.data)
       :ok = Cache.write(Layout.cache_file(store), recorded(ctx.root, globals))
 
       skip =
@@ -205,7 +206,6 @@ defmodule Juggernaut.Engine.ReuseTest do
         _args, _root -> {:ok, ""}
       end
 
-      {:ok, reuse} = Reuse.start(request(ctx, :inner, git({:ok, ""})), ["test"])
       {reused, jobs, reuse} = Reuse.lookup(reuse, jobs(), %{lookup | git: weak_git})
 
       assert reused == [] and length(jobs) == 2
@@ -218,6 +218,94 @@ defmodule Juggernaut.Engine.ReuseTest do
                  "commit" => "c0ffee"
                }
              ]
+    end
+  end
+
+  describe "data files (cache_inputs)" do
+    defp tracked_git(tracked, tracked_status \\ "") do
+      fn
+        ["ls-files", "-z"], _root -> {:ok, tracked}
+        ["ls-files", "--", "mix.exs"], _root -> {:ok, "mix.exs\n"}
+        ["status", "--porcelain", "--untracked-files=no" | _], _root -> {:ok, tracked_status}
+        ["status" | _], _root -> {:ok, ""}
+        ["rev-parse" | _], _root -> {:ok, "c0ffee\n"}
+        _args, _root -> {:ok, ""}
+      end
+    end
+
+    test ":tracked takes every tracked file outside paths, the test paths and the triage file",
+         ctx do
+      tracked =
+        "lib/shop.ex\0test/shop_test.exs\0data/limit.txt\0.juggernaut.triage.json\0" <>
+          "personas/a.md\0libx/b.txt\0"
+
+      request = request(ctx, :gate, tracked_git(tracked))
+
+      assert Reuse.data_files(request, ["test"]) ==
+               ["data/limit.txt", "libx/b.txt", "personas/a.md"]
+    end
+
+    test "a list of globs takes the files matching them, tracked or not", ctx do
+      write!(ctx.root, "data/limit.txt", "5\n")
+      write!(ctx.root, "data/notes.md", "notes\n")
+      config = %{ctx.config | cache_inputs: ["data/*.txt", "none/**"]}
+      request = request(ctx, :gate, tracked_git(""), config: config)
+      assert Reuse.data_files(request, ["test"]) == ["data/limit.txt"]
+    end
+
+    test "a changed tracked file outside the code keeps a gate run from writing the cache",
+         ctx do
+      assert {:ok, %{writable?: true}} =
+               Reuse.start(request(ctx, :gate, tracked_git("data/limit.txt\0")), ["test"])
+
+      dirty = tracked_git("data/limit.txt\0", " M data/limit.txt\n")
+      assert {:ok, %{writable?: false}} = Reuse.start(request(ctx, :gate, dirty), ["test"])
+
+      config = %{ctx.config | cache_inputs: ["data/*.txt"]}
+
+      globbed = fn
+        ["status", "--porcelain", "--", ":(glob)data/*.txt"], _root ->
+          {:ok, " M data/limit.txt\n"}
+
+        args, root ->
+          tracked_git("").(args, root)
+      end
+
+      assert {:ok, %{writable?: false}} =
+               Reuse.start(request(ctx, :gate, globbed, config: config), ["test"])
+    end
+
+    test "a changed data file brings down every recorded result", ctx do
+      write!(ctx.root, "data/limit.txt", "5\n")
+      git = tracked_git("data/limit.txt\0")
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+
+      ran =
+        run(%{
+          results.killed.mutant_id => results.killed,
+          results.survived.mutant_id => results.survived
+        })
+
+      footprints = %{
+        results.killed.mutant_id => killed_footprint(),
+        results.survived.mutant_id => survived_footprint()
+      }
+
+      record_ctx = Map.merge(lookup, %{config: ctx.config, footprints: footprints})
+      assert Reuse.record(reuse, ran, jobs, record_ctx) == :ok
+
+      {:ok, same} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[_, _], [], _reuse} = Reuse.lookup(same, jobs(), lookup)
+
+      write!(ctx.root, "data/limit.txt", "10\n")
+      {:ok, changed} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[], [_, _], _reuse} = Reuse.lookup(changed, jobs(), lookup)
     end
   end
 end

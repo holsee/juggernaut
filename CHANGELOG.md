@@ -386,6 +386,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A cached verdict no longer survives a change to a data file the tests read. The cache
+  rested only on code, tests, `config/`, `priv/` and `mix.lock`, so a commit that changed
+  only, say, `data/limit.txt` reused a kill that the honest run reported as a survivor.
+  Every git-tracked file outside `paths` and the test paths now joins the cache's
+  globals, and the cache is written only when no tracked file is modified. The new
+  `cache_inputs` key narrows this to a list of globs (default `:tracked`), for a project
+  whose docs change often and whose tests read only known files.
 - `mix juggernaut.install --from-mutare` writes `.juggernaut.exs` when a `.mutare.exs`
   exists. It crashed in Igniter's write step (`Rewrite.SourceKeyError`, key `:quoted`)
   and wrote nothing, because `.mutare.exs` was kept in the igniter as plain text.

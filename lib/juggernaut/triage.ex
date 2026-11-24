@@ -38,6 +38,10 @@ defmodule Juggernaut.Triage do
   @spec path(Path.t()) :: Path.t()
   def path(root), do: Path.join(root, @file_name)
 
+  @doc "The triage file's name, relative to the project root."
+  @spec file_name() :: String.t()
+  def file_name, do: @file_name
+
   @doc "The triage of the project at `root`: empty when there is no file."
   @spec read(Path.t()) :: {:ok, t()} | {:error, Error.t()}
   def read(root) do

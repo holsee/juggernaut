@@ -68,7 +68,7 @@ defmodule Juggernaut.CachePropertyTest do
   defp globals(root, fingerprint) do
     tests = ["test/shop_test.exs", "test/other_test.exs"]
     index = Index.current(root, ["test"], tests, ["lib/shop.ex"])
-    Cache.globals(root, fingerprint, index.globals)
+    Cache.globals(root, fingerprint, index.globals, Cache.data_digest(root, []))
   end
 
   # Applies the edits; returns the keys expected to be reused and how to look up.

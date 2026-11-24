@@ -383,6 +383,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `lasting_supervisors` | list of atoms | F0 (B1). Registered supervisors under which tests may leave state that is meant to last: a pool started on first use (`Req.FinchSupervisor`), sessions or watchers the app keeps (notbot: `Notbot.Sessions.Supervisor`, `Notbot.Computers.WatcherSupervisor`). Their subtrees are not drift (§10.5); a supervisor not running is ignored. |
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
 | `cache` | boolean | Per-mutant result cache (§7.3). |
+| `cache_inputs` | `:tracked` or list of globs | Files outside `paths` and the test paths that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but those and the triage file; a list of globs narrows it, for a project whose tests read only known data files. |
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
 
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
@@ -733,7 +734,8 @@ Keyed by canonical mutant key. Entry:
 
 - Whole file is invalid (rebuilt empty) when its `globals` differ: config fingerprint,
   SHA-256 of `mix.lock`, of every file under `priv/`, of `test_helper.exs` and test support
-  (`elixirc_paths(:test)` outside `lib`), and of `config/`.
+  (`elixirc_paths(:test)` outside `lib`), of `config/`, and of the data files
+  (`cache_inputs`).
 - `footprint`: the `{module, fun/arity}` set executed by the killing (or, for a survivor,
   every covering) run with the mutant active, each with its function AST hash (SHA-256 of
   the Sourceror AST of all clauses, metadata stripped). Recorded in the peer by the probe
@@ -748,7 +750,8 @@ Keyed by canonical mutant key. Entry:
   test support or config, deletes a test module, adds a `skip` or excluded tag, or
   configures ExUnit inside a test module invalidates every entry.
 - Written only when the working tree is clean under `paths`, `test_paths`, `config/`,
-  `priv/` and `mix.lock` (clean-HEAD rule). The inner lane only reads. `--no-cache` and the
+  `priv/`, `mix.lock` and the data files (clean-HEAD rule; with `cache_inputs: :tracked`,
+  no tracked file of the project may be modified). The inner lane only reads. `--no-cache` and the
   release lane neither read nor write.
 
 E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`,
@@ -769,7 +772,15 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   not parsed at all. The file holds `{"format": 1, "globals", "entries"}`.
 - `globals` = SHA-256 of the config fingerprint (which already covers `mix.lock` and the
   versions), the coverage index's globals (`mix.lock`, `config/`, every non-test file
-  under the test paths: helper and support) and every file under `priv/`.
+  under the test paths: helper and support), every file under `priv/` and the digest of
+  the data files (`Juggernaut.Engine.Reuse.data_files/2`: each file with its content SHA,
+  `"missing"` when unreadable).
+- Data files (R1 final review): a test can read a file at run time that is neither code
+  nor a test, such as notbot's `personas/*.md`. The sandbox mirrors it, so a change
+  reaches the tests, but no footprint hashes it; a cached verdict stood while the honest
+  run failed. By default every tracked file outside `paths` and the test paths counts, so
+  a docs-only commit drops the cache too; that is the safe default, and `cache_inputs`
+  lists globs to narrow it.
 - The footprint is measured in the worker with call counting in a trace session of its
   own (deps:trace-call-count), armed once per worker, for jobs of runs that may write.
   It is every function of the project's own modules (sources under the sandbox, kept

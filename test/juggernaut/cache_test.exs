@@ -317,20 +317,37 @@ defmodule Juggernaut.CacheTest do
     end
   end
 
-  describe "globals/3" do
+  describe "globals/4" do
     test "every file under priv/, dotfiles included, the fingerprint and index globals count",
          %{root: root} do
-      base = Cache.globals(root, "fp", "ig")
-      assert base == Cache.globals(root, "fp", "ig")
-      refute Cache.globals(root, "fp2", "ig") == base
-      refute Cache.globals(root, "fp", "ig2") == base
+      base = Cache.globals(root, "fp", "ig", "data")
+      assert base == Cache.globals(root, "fp", "ig", "data")
+      refute Cache.globals(root, "fp2", "ig", "data") == base
+      refute Cache.globals(root, "fp", "ig2", "data") == base
+      refute Cache.globals(root, "fp", "ig", "data2") == base
 
       write!(root, "priv/.hidden", "x")
-      hidden = Cache.globals(root, "fp", "ig")
+      hidden = Cache.globals(root, "fp", "ig", "data")
       refute hidden == base
 
       write!(root, "priv/.hidden", "y")
-      refute Cache.globals(root, "fp", "ig") == hidden
+      refute Cache.globals(root, "fp", "ig", "data") == hidden
+    end
+  end
+
+  describe "data_digest/2" do
+    test "changes with a data file's content, and tells a missing file apart", %{root: root} do
+      write!(root, "data/limit.txt", "5\n")
+      five = Cache.data_digest(root, ["data/limit.txt"])
+      assert five == Cache.data_digest(root, ["data/limit.txt"])
+
+      write!(root, "data/limit.txt", "10\n")
+      ten = Cache.data_digest(root, ["data/limit.txt"])
+      refute ten == five
+
+      File.rm!(Path.join(root, "data/limit.txt"))
+      refute Cache.data_digest(root, ["data/limit.txt"]) in [five, ten]
+      refute Cache.data_digest(root, []) == Cache.data_digest(root, ["data/limit.txt"])
     end
   end
 
