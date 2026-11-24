@@ -6,7 +6,7 @@ defmodule Juggernaut.VerdictTest do
   alias Juggernaut.Result
   alias Juggernaut.Verdict
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   defp config(dir, opts \\ []) do
     File.mkdir_p!(Path.join(dir, "lib"))

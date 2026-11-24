@@ -6,6 +6,9 @@ defmodule Juggernaut.Schemata.CorpusTest do
   """
   use ExUnit.Case, async: true
 
+  # Reads the project's own sources: in a mutation worker those are metamutants.
+  @moduletag :source_corpus
+
   alias Juggernaut.Mutator.ModuleScan
   alias Juggernaut.Schemata
   alias Juggernaut.Schemata.Unit

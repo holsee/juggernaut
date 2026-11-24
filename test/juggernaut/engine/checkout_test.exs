@@ -3,7 +3,7 @@ defmodule Juggernaut.Engine.CheckoutTest do
 
   alias Juggernaut.Engine.Checkout
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   # A git runner answering from `answers` (args => output) and failing on anything else.
   defp git(answers) do
@@ -57,7 +57,7 @@ defmodule Juggernaut.Engine.CheckoutTest do
 
   test "without git or outside a repository nothing is recorded", %{tmp_dir: dir} do
     assert Checkout.read(dir, git(%{})) == %{commit: nil, dirty?: false, dirty_hash: nil}
-    outside = Path.join(System.tmp_dir!(), "jg-no-repo-#{System.unique_integer([:positive])}")
+    outside = Juggernaut.TestPaths.unique_tmp("jg-no-repo")
     File.mkdir_p!(outside)
     on_exit(fn -> File.rm_rf!(outside) end)
     assert {:error, message} = Checkout.quiet(["rev-parse", "HEAD"], outside)

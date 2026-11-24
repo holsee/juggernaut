@@ -3,7 +3,7 @@ defmodule Juggernaut.Peer.BootTest do
 
   alias Juggernaut.Peer.Boot
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   test "mark_switched/1 marks the progress file, and tolerates none or an unwritable one",
        %{tmp_dir: dir} do

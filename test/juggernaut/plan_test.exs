@@ -5,7 +5,7 @@ defmodule Juggernaut.PlanTest do
   alias Juggernaut.Error
   alias Juggernaut.Plan
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   @a """
   defmodule A do

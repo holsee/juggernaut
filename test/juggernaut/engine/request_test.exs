@@ -5,7 +5,7 @@ defmodule Juggernaut.Engine.RequestTest do
   alias Juggernaut.Engine.Request
   alias Juggernaut.Error
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
   @scope %{kind: :full, ref: nil, files: []}
 
   setup %{tmp_dir: dir} do

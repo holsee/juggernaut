@@ -8,7 +8,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
   alias Mix.Tasks.Juggernaut.Explain
   alias Mix.Tasks.Juggernaut.Profile
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   @tasks [
     {Mix.Tasks.Juggernaut, [], nil},

@@ -308,7 +308,7 @@ defmodule Juggernaut.RunnerTest do
     assert results["c"].reason == "not run: the budget of 10 ms was spent"
   end
 
-  @tag :tmp_dir
+  @tag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
   test "--fail-fast stops dispatch once the gate has failed", %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
     {:ok, config} = Config.load(dir, %{})

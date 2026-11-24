@@ -87,7 +87,7 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
   end
 
   describe "ignore problems" do
-    @moduletag :tmp_dir
+    @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
     defp project(dir, source, config \\ "[]") do
       File.mkdir_p!(Path.join(dir, "lib"))
@@ -131,7 +131,7 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
   end
 
   describe "scopes needing git" do
-    @moduletag :tmp_dir
+    @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
     test "without git, the default scope is exit 2 and says to name files", %{tmp_dir: dir} do
       File.mkdir_p!(Path.join(dir, "lib"))

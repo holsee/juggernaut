@@ -85,7 +85,7 @@ defmodule Juggernaut.Cache.WeakeningTest do
 
   describe "check/4 against a git repository" do
     setup do
-      root = Path.join(System.tmp_dir!(), "jg-weak-#{System.unique_integer([:positive])}")
+      root = Juggernaut.TestPaths.unique_tmp("jg-weak")
       File.mkdir_p!(Path.join(root, "test"))
       git = fn args -> System.cmd("git", args, cd: root, stderr_to_stdout: true) end
       {_out, 0} = git.(["init", "-q"])

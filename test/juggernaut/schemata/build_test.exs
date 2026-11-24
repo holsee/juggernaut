@@ -13,7 +13,7 @@ defmodule Juggernaut.Schemata.BuildTest do
   alias Juggernaut.SchemataHelpers
 
   @moduletag :fixture
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
   @moduletag timeout: 300_000
 
   @files ~w(lib/plain_lib/query.ex lib/plain_lib/core.ex lib/plain_lib/text.ex lib/plain_lib/lookup.ex)

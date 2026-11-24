@@ -4,7 +4,7 @@ defmodule Juggernaut.ConfigTest do
   alias Juggernaut.Config
   alias Juggernaut.Error
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   defp project(dir, config \\ nil, lock \\ "%{}\n") do
     File.mkdir_p!(Path.join(dir, "lib"))

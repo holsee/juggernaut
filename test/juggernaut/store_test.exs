@@ -8,7 +8,7 @@ defmodule Juggernaut.StoreTest do
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   defp prepare(%{tmp_dir: dir}) do
     {:ok, :created} = Layout.ensure(dir)

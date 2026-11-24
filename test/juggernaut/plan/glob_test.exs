@@ -28,7 +28,7 @@ defmodule Juggernaut.Plan.GlobTest do
     refute Glob.match?("lib/a.ex", "lib/aXex")
   end
 
-  @tag :tmp_dir
+  @tag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
   test "[...] classes match as Path.wildcard/1 matches them", %{tmp_dir: dir} do
     names = ~w(a b c , - x z ab) |> Enum.map(&"#{&1}.ex")
     for name <- names, do: File.write!(Path.join(dir, name), "")

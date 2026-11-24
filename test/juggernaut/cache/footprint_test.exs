@@ -95,7 +95,7 @@ defmodule Juggernaut.Cache.FootprintTest do
 
   describe "record/2 and stands?/2" do
     setup do
-      root = Path.join(System.tmp_dir!(), "jg-footprint-#{System.unique_integer([:positive])}")
+      root = Juggernaut.TestPaths.unique_tmp("jg-footprint")
       File.mkdir_p!(Path.join(root, "lib"))
       File.write!(Path.join(root, "lib/cart.ex"), @source)
       on_exit(fn -> File.rm_rf!(root) end)

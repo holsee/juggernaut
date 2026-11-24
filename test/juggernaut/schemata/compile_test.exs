@@ -3,7 +3,7 @@ defmodule Juggernaut.Schemata.CompileTest do
 
   alias Juggernaut.Schemata.Compile
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   # A System.cmd/3 stand-in: records its call and writes `results` in turn.
   defp fake(results) do

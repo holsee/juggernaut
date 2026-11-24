@@ -10,7 +10,7 @@ defmodule Mix.Tasks.JuggernautTriageTest do
   alias Juggernaut.Triage
   alias Mix.Tasks.Juggernaut.Triage, as: Task
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   @grant """
   defmodule Demo.Grant do

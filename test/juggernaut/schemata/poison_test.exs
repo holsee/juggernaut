@@ -223,7 +223,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
   end
 
   describe "build/3 with a compile in this VM" do
-    @describetag :tmp_dir
+    @describetag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
     setup %{tmp_dir: root} do
       File.mkdir_p!(Path.join(root, "lib"))

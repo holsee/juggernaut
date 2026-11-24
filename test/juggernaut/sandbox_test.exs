@@ -7,7 +7,7 @@ defmodule Juggernaut.SandboxTest do
   alias Juggernaut.Schemata
   alias Juggernaut.Schemata.Compile
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   setup %{tmp_dir: dir} do
     root = Path.join(dir, "project")

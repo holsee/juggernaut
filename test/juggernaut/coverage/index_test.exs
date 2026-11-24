@@ -3,7 +3,7 @@ defmodule Juggernaut.Coverage.IndexTest do
 
   alias Juggernaut.Coverage.Index
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   @current %{
     globals: "g1",

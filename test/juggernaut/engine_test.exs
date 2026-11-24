@@ -14,7 +14,7 @@ defmodule Juggernaut.EngineTest do
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
 
-  @moduletag :tmp_dir
+  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
 
   describe "killers/1" do
     test "no recorded run has no killers", %{tmp_dir: dir} do

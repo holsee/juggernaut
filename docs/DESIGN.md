@@ -947,6 +947,8 @@ events (§15).
   notbot has no Juggernaut dependency, and appending the path did not survive Mix's code
   path pruning [M]. In-VM compile in the server is a later optimisation, measured first.
 - Only files with switchable mutants get a metamutant; others are copied verbatim.
+- Known limit (self-run): the sandbox's source files are the metamutant text, so a test
+  that reads the project's own sources (`File.read!("lib/...")`) sees the metamutants.
   Ignored mutants are not compiled.
 
 ### 10.4 Poison isolation (I10)
@@ -1623,6 +1625,14 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
   `Verdict`, `Runner.Classify`, `Cache`, `Cache.Weakening`, `Plan.Hunks`) held to 100%,
   others 80%, first under Mutare, later under Juggernaut. One mutation job at a time
   across notbot and Juggernaut (shared `nbdev-db`).
+  Self-run setup (`.juggernaut.exs`): workers get `JUGGERNAUT_SELF_RUN`, and the test
+  helper then leaves out `:fixture` tests (they build fixture projects and pools of their
+  own under shared build paths) and `:source_corpus` tests (they read `lib/`, which in
+  the sandbox holds metamutants, §10.3). Workers share the sandbox directory, so, as
+  notbot does for Mutare, tests keep their files apart per partition:
+  `tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()` and `TestPaths.unique_tmp/1` (a bare
+  `@tag :tmp_dir` is one path for every worker, emptied when the test starts; the
+  first self-run had 20 harness errors from two workers sharing `plan_test`'s git repo).
 
 ## 17. Slice plan
 
