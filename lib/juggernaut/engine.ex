@@ -23,7 +23,8 @@ defmodule Juggernaut.Engine do
        control, and the reconfirmation of core survivors on a fresh worker, in the gate
        and release lanes;
     6. `:boot_lane` - after the pool stops, each boot-set mutant on a fresh worker of
-       its own, one at a time (they share the `boot` partition);
+       its own, as many at once as `Juggernaut.Runner.BootLane.concurrency/2` allows,
+       each slot with its own partition;
     7. `:report` - the verdict (`Juggernaut.Verdict`); then the run files and the history
        line are written (`Juggernaut.Store`), then the cache entries of the jobs that ran
        (gate lane, clean tree).
@@ -58,6 +59,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Result
   alias Juggernaut.Run
   alias Juggernaut.Runner
+  alias Juggernaut.Runner.BootLane
   alias Juggernaut.Runner.Schedule
   alias Juggernaut.Sandbox
   alias Juggernaut.Schemata
@@ -432,7 +434,8 @@ defmodule Juggernaut.Engine do
       {state, main} = phase_with_state(state, :mutants, &run_jobs(plan, workers, &1))
       recycles = new_recycles(workers, seen)
       Enum.each(recycles, &notify_recycle(state, &1))
-      {:ok, %{plan: plan, main: main, recycles: recycles}, state}
+      live = if temperature == :warm, do: length(workers), else: 0
+      {:ok, %{plan: plan, main: main, recycles: recycles, live: live}, state}
     end
   end
 
@@ -657,17 +660,18 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  defp boot_lane(%{plan: %{boot: [_ | _]} = plan, main: main}, state) do
-    {state, _boot} = phase_with_state(state, :boot_lane, &run_boot_lane(plan, main, &1))
+  # The boot set runs on as many fresh workers at once as `BootLane.concurrency/2` allows.
+  defp boot_lane(%{plan: %{boot: [_ | _]} = plan} = outcome, state) do
+    {state, _lane} = phase_with_state(state, :boot_lane, &run_boot_lane(plan.boot, outcome, &1))
     state
   end
 
   defp boot_lane(_outcome, state), do: state
 
   # Dispatch that stopped in the main jobs stops the boot lane too.
-  defp run_boot_lane(plan, %{stopped: stopped}, state) when is_binary(stopped) do
+  defp run_boot_lane(mutants, %{main: %{stopped: stopped}}, state) when is_binary(stopped) do
     pending =
-      for mutant <- plan.boot,
+      for mutant <- mutants,
           do: %Result{
             mutant_id: mutant.id,
             status: :pending,
@@ -678,28 +682,35 @@ defmodule Juggernaut.Engine do
     {put_results(state, pending, false), nil}
   end
 
-  defp run_boot_lane(plan, main, state) do
-    max = state.request.max_mutants
-    {jobs, cut} = boot_share(boot_jobs(plan, state.request), max, main.results)
-    control? = state.request.lane != :inner
+  defp run_boot_lane(mutants, %{plan: plan, main: main, live: live}, state) do
+    request = state.request
+    control? = request.lane != :inner
+    jobs = boot_jobs(mutants, plan, request)
+    {jobs, cut} = boot_share(jobs, request.max_mutants, main.results)
+    pool = %{jobs: length(jobs), pool: state.run.workers || 1, live: live}
+    {concurrency, reason} = BootLane.concurrency(request.config, pool)
+    lane = %{mutants: length(jobs), concurrency: concurrency, reason: reason}
+    request.on_event.({:boot_lane, lane})
+    slots = for slot <- 1..max(concurrency, 1)//1, do: {:boot, slot}
     opts = state |> runner_opts(plan, control?, false) |> Keyword.put(:max_mutants, nil)
-    boot = Runner.run(jobs, [{:boot, :boot}], opts)
-    {put_results(state, Map.values(boot.results) ++ cut, false), boot}
+    boot = Runner.run(jobs, slots, opts)
+    {put_results(state, Map.values(boot.results) ++ cut, false), lane}
   end
 
-  defp boot_jobs(plan, request) do
+  defp boot_jobs(mutants, plan, request) do
     {timeout_ms, deadline_ms} =
       Schedule.timeouts(plan.runnable, plan.durations, request.config.timeout)
 
     lane = [
       tests: plan.runnable,
       worker: boot_worker_opts(request),
+      slot_env: &Env.render(request.config.env, {:boot, &1}, request.env),
       seed: request.seed,
       timeout_ms: timeout_ms,
       deadline_ms: deadline_ms
     ]
 
-    for mutant <- plan.boot do
+    for mutant <- mutants do
       %{
         mutant: mutant,
         selection: :boot,
@@ -744,7 +755,7 @@ defmodule Juggernaut.Engine do
     [
       sandbox: Sandbox.dir(request.root),
       boot: boot_opts(request.config),
-      env: Env.render(request.config.env, :boot, request.env),
+      env: Env.render(request.config.env, {:boot, 1}, request.env),
       schedulers: request.config.worker_schedulers
     ] ++ request.worker_opts
   end

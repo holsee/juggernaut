@@ -142,7 +142,8 @@ defmodule Juggernaut.Pool.Worker do
       status: :booting,
       info: nil,
       jobs: 0,
-      recycles: []
+      recycles: [],
+      cover_id: System.unique_integer([:positive])
     }
 
     {:ok, state, {:continue, :boot}}
@@ -389,13 +390,18 @@ defmodule Juggernaut.Pool.Worker do
     state
   end
 
+  # Boot-lane workers share the index `:boot` and can run at once, so each exports to a
+  # file of its own.
+  defp cover_tag(%{opts: %{index: :boot}, cover_id: id}), do: "boot-#{id}"
+  defp cover_tag(state), do: state.opts.index
+
   defp cover_export(%{opts: %{cover: nil}} = state), do: state
 
   defp cover_export(state) do
     file =
       Path.join(
         state.opts.cover,
-        "worker-#{state.opts.index}-#{length(state.recycles)}.coverdata"
+        "worker-#{cover_tag(state)}-#{length(state.recycles)}.coverdata"
       )
 
     :ok = :peer.call(state.peer, :cover, :export, [String.to_charlist(file)], 60_000)

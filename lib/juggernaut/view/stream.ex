@@ -42,6 +42,8 @@ defmodule Juggernaut.View.Stream do
                duration_ms: non_neg_integer() | nil
              }}
           | {:mutant, Mutant.t(), Result.t()}
+          | {:boot_lane,
+             %{mutants: non_neg_integer(), concurrency: pos_integer(), reason: String.t()}}
           | {:warning,
              %{
                code: atom(),
@@ -136,6 +138,17 @@ defmodule Juggernaut.View.Stream do
          {"state", worker.state},
          {"reason", worker.reason},
          {"duration_ms", worker.duration_ms}
+       ]}
+    ]
+  end
+
+  defp body({:boot_lane, lane}) do
+    [
+      {"boot_lane",
+       [
+         {"mutants", lane.mutants},
+         {"concurrency", lane.concurrency},
+         {"reason", lane.reason}
        ]}
     ]
   end

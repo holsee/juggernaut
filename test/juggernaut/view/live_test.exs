@@ -104,6 +104,13 @@ defmodule Juggernaut.View.LiveTest do
     assert Live.progress(Live.new()) == "0/? mutants · 0 killed · 0 survived · 0 ms"
   end
 
+  test "the boot lane's concurrency and why" do
+    live = Live.new()
+    lane = %{mutants: 40, concurrency: 8, reason: "8 at once (40 mutants, a pool of 8): why"}
+    {[{:stderr, line}], _} = Live.handle(live, {:boot_lane, lane}, 1)
+    assert IO.iodata_to_binary(line) == "boot lane: 8 at once (40 mutants, a pool of 8): why\n"
+  end
+
   test "a run without workers, and a warning without a file" do
     run = %{run() | workers: nil}
     {[{:stderr, line}], live} = Live.handle(Live.new(), {:run_started, run}, 0)

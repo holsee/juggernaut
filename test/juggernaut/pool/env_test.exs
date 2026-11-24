@@ -37,6 +37,14 @@ defmodule Juggernaut.Pool.EnvTest do
              ]
     end
 
+    test "each boot-lane slot gets a partition of its own" do
+      templates = [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}]
+      env = %{"MIX_TEST_PARTITION" => "_notbot"}
+
+      assert Env.render(templates, {:boot, 1}, env) == [{"MIX_TEST_PARTITION", "_notbot_jgboot1"}]
+      assert Env.render(templates, {:boot, 2}, env) == [{"MIX_TEST_PARTITION", "_notbot_jgboot2"}]
+    end
+
     test "leaves text that only looks like a reference alone" do
       assert Env.render([{"A", "$HOME ${1BAD} {other}"}], 1, %{"HOME" => "/h"}) ==
                [{"A", "$HOME ${1BAD} {other}"}]

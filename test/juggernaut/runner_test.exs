@@ -443,12 +443,14 @@ defmodule Juggernaut.RunnerTest do
   end
 
   # A boot lane answering each switch: 0 (the lane's control) with `control`, 1 a boot
-  # kill, 2 a test kill by @a, 3 a survivor; each call is reported to the test process.
+  # kill, 2 a test kill by @a, 3 a survivor; each call is reported to the test process
+  # with the slot it ran in.
   defp boot_lane(control) do
     test = self()
 
     fn switch, opts ->
       send(test, {:boot, switch, opts[:tests]})
+      send(test, {:slot, switch, opts[:slot]})
 
       case switch do
         0 -> control
@@ -491,18 +493,39 @@ defmodule Juggernaut.RunnerTest do
     assert length(results["live"].tests) == 2
   end
 
-  test "with control? the boot lane first runs its suite on a fresh worker with every mutant off" do
+  test "with control? the first boot-lane kill starts the lane's control, which its kills wait for" do
     control = {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
-    opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
-    %{results: results} = Runner.run(boot_jobs(), [{:boot, :boot}], opts)
+    test = self()
+    on_result = fn {result, _job} -> send(test, {:result, result.mutant_id, result.control}) end
+    opts = [control?: true, boot_run: boot_lane(control), on_result: on_result]
 
-    assert boot_calls() == [0, 1, 2, 3]
+    %{results: results} =
+      Runner.run(boot_jobs(), [{:boot, :boot}], opts ++ scripted(&answer(&1, nil)))
+
+    # One slot: the kill of "stop" asks for the control, which runs before the next job.
+    assert boot_calls() == [1, 0, 2, 3]
     assert %{status: :killed, kill_kind: :boot, control: :passed} = results["stop"]
     assert %{status: :killed, kill_kind: :assertion, control: :passed} = results["kill"]
     assert %{status: :survived, control: nil} = results["live"]
+
+    # No kill is reported before its control has passed.
+    assert_received {:result, "stop", :passed}
+    assert_received {:result, "kill", :passed}
+    assert_received {:result, "live", nil}
   end
 
-  test "a boot lane whose suite fails with every mutant off runs no mutant and scores none" do
+  test "a boot lane that kills nothing never runs its control" do
+    jobs =
+      for {id, switch} <- [{"live", 3}, {"also", 3}], do: job(id, switch, boot: [tests: [@a, @b]])
+
+    opts = [control?: true, boot_run: boot_lane(:unused)] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(jobs, [{:boot, :boot}], opts)
+
+    assert boot_calls() == [3, 3]
+    assert results["live"].status == :survived and results["also"].status == :survived
+  end
+
+  test "a boot lane whose suite fails with every mutant off scores none of its kills" do
     failing = {:ran, ran([outcome(@a, :passed), outcome(@b, :failed)])}
     down = {:error, Error.infrastructure("worker boot failed to boot (setup): no db")}
     no_app = {:killed, :boot, "worker boot failed to boot (start): no"}
@@ -515,13 +538,71 @@ defmodule Juggernaut.RunnerTest do
       opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
       %{results: results} = Runner.run(boot_jobs(), [{:boot, :boot}], opts)
 
-      assert boot_calls() == [0]
+      assert boot_calls() == [1, 0, 2, 3]
 
-      for id <- ~w(stop kill live) do
-        assert %{status: :harness_error, control: :failed, kill_kind: nil} = results[id]
+      for id <- ~w(stop kill) do
+        assert %{status: :harness_error, control: :failed, kill_kind: nil, killed_by: nil} =
+                 results[id]
+
         assert results[id].reason =~ "the boot lane's control failed: "
         assert results[id].reason =~ reason
       end
+
+      # A survivor ran the whole suite with the mutant on and nothing failed: it stands.
+      assert %{status: :survived, control: nil} = results["live"]
+    end
+  end
+
+  test "boot-lane jobs run at once, one per slot, each told its slot" do
+    test = self()
+
+    # Each boot waits until the test lets it finish, so two in flight prove two slots.
+    boot_run = fn switch, opts ->
+      send(test, {:started, switch, opts[:slot], self()})
+
+      receive do
+        :finish -> {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: switch}, nil)}
+      end
+    end
+
+    jobs = for i <- 1..3, do: job("b#{i}", 10 + i, boot: [tests: [@a]])
+    opts = [control?: true, boot_run: boot_run] ++ scripted(&answer(&1, nil))
+    runner = Task.async(fn -> Runner.run(jobs, [{:boot, 1}, {:boot, 2}], opts) end)
+
+    assert_receive {:started, 11, slot_a, first}
+    assert_receive {:started, 12, slot_b, second}
+    assert Enum.sort([slot_a, slot_b]) == [1, 2]
+    refute_received {:started, 13, _slot, _pid}
+
+    send(first, :finish)
+    assert_receive {:started, 13, ^slot_a, third}
+    send(second, :finish)
+    send(third, :finish)
+
+    %{results: results} = Task.await(runner)
+    assert Enum.map(~w(b1 b2 b3), &results[&1].status) == [:survived, :survived, :survived]
+    assert Enum.all?(~w(b1 b2 b3), &(results[&1].worker == :boot))
+  end
+
+  test "the control takes the next free slot while the other slots go on" do
+    control = {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
+    jobs = boot_jobs() ++ [job("live2", 3, boot: [tests: [@a, @b]])]
+    opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(jobs, [{:boot, 1}, {:boot, 2}], opts)
+
+    calls = boot_calls()
+    assert Enum.sort(calls) == [0, 1, 2, 3, 3]
+    assert hd(calls) in [1, 2] and List.last(calls) != 1
+    assert results["stop"].control == :passed and results["kill"].control == :passed
+    slots = slot_calls()
+    assert slots |> Map.values() |> Enum.uniq() |> Enum.sort() == [1, 2]
+  end
+
+  defp slot_calls do
+    receive do
+      {:slot, switch, slot} -> Map.put(slot_calls(), switch, slot)
+    after
+      0 -> %{}
     end
   end
 

@@ -133,6 +133,8 @@ defmodule Juggernaut.View.Live do
   defp notice({:worker, %{state: state} = worker}, _tty?) when state != :up,
     do: line("worker #{worker.worker} #{state}" <> suffix(": ", worker.reason))
 
+  defp notice({:boot_lane, lane}, _tty?), do: line("boot lane: " <> lane.reason)
+
   defp notice({:warning, warning}, _tty?),
     do: line("warning: #{warning.message}" <> location(warning))
 

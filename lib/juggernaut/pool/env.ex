@@ -3,9 +3,10 @@ defmodule Juggernaut.Pool.Env do
   What a worker's `:peer` is started with, as pure functions (`DESIGN.md` §10.5).
 
     * `render/3` - the configured `env` templates for one worker: `${NAME}` is the
-      controller's value (empty when unset), `{worker}` the worker index or `boot`. With
-      notbot's `MIX_TEST_PARTITION=_notbot`, worker 3 gets `_notbot_jg3`, so its
-      `config/test.exs` names its own database;
+      controller's value (empty when unset), `{worker}` the worker index, or `bootN` for
+      the boot lane's slot N (`boot` for `:boot`). With notbot's
+      `MIX_TEST_PARTITION=_notbot`, worker 3 gets `_notbot_jg3` and boot slot 2
+      `_notbot_jgboot2`, so each `config/test.exs` names its own database;
     * `os_env/3` - the whole OS environment change: `MIX_ENV=test`, `MIX_DEPS_PATH` (the
       sandbox's dependency mirror), Mix's build-location variables unset (the sandbox has
       its own `_build`), then the rendered templates;
@@ -22,8 +23,11 @@ defmodule Juggernaut.Pool.Env do
   @unset ~w(MIX_BUILD_PATH MIX_BUILD_ROOT MIX_EXS MIX_TARGET)
 
   @doc "The configured `templates` rendered for `worker`, with the controller's `env`."
-  @spec render([{String.t(), String.t()}], pos_integer() | :boot, %{String.t() => String.t()}) ::
-          [{String.t(), String.t()}]
+  @spec render(
+          [{String.t(), String.t()}],
+          pos_integer() | :boot | {:boot, pos_integer()},
+          %{String.t() => String.t()}
+        ) :: [{String.t(), String.t()}]
   def render(templates, worker, env) do
     for {name, template} <- templates, do: {name, render_one(template, worker, env)}
   end
@@ -33,8 +37,11 @@ defmodule Juggernaut.Pool.Env do
     |> String.replace(~r/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/, fn match ->
       Map.get(env, String.slice(match, 2..-2//1), "")
     end)
-    |> String.replace("{worker}", to_string(worker))
+    |> String.replace("{worker}", worker_name(worker))
   end
+
+  defp worker_name({:boot, slot}), do: "boot#{slot}"
+  defp worker_name(worker), do: to_string(worker)
 
   @doc """
   The OS environment change for a worker's peer, as `:peer` takes it: charlist pairs,

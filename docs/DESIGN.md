@@ -379,7 +379,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `skip_calls` | list | Same shapes without positions: the call, its arguments and its piped upstream are never mutated (Mutare `:skip`). |
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
-| `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index or `boot`. |
+| `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
 | `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start, each retried 4 times before exit 3. `:test_alias` = the string steps of the project's `test` alias other than `test` (a Phoenix project: `ecto.create --quiet`, `ecto.migrate --quiet`); a function alias gives none (E4: notbot's is `&test/1`, so notbot lists its steps). |
 | `lasting_supervisors` | list of atoms | F0 (B1). Registered supervisors under which tests may leave state that is meant to last: a pool started on first use (`Req.FinchSupervisor`), sessions or watchers the app keeps (notbot: `Notbot.Sessions.Supervisor`, `Notbot.Computers.WatcherSupervisor`). Their subtrees are not drift (§10.5); a supervisor not running is ignored. |
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
@@ -538,7 +538,8 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `worker` | `worker`, `state` (`up`, `recycled`, `down`), `reason`, `duration_ms` |
 | `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
-| `warning` | `code`, `message`, `file`, `line` |
+| `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
+| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1) |
 | `run_finished` | `verdict`, `exit_code`, `counts`, `durations_ms` |
 | `report` | with `--format agent`: the agent document as `document` (after `run_finished`) |
 
@@ -1275,7 +1276,7 @@ them):
   `Config.workers/2` cut to `div(budget, per_worker)` (`Pool.Env.size/2`);
   `per_worker: :auto` is twice `worker_schedulers` (a repo sized from
   `schedulers_online * 2` under `+S`). A budget below one worker is exit 2. Boot-lane
-  workers count toward `workers` (§10.8).
+  workers are counted against the same budget and the same pool size (§10.8).
 - Recycle: after a job reporting drift, past its deadline (the peer is stopped), when
   the peer died, when a canary fails, or on request; each recycle is recorded with its
   reason and the job count. A boot that fails leaves the worker failed: every later call
@@ -1497,7 +1498,8 @@ Baseline and probe:
   first (LPT, ties by mutant id) to the first idle worker. Each job runs in its own
   process, so a crash on the controller's side is that mutant's `harness_error`. A worker
   that cannot boot again after a recycle takes no more jobs; jobs left with no worker are
-  `harness_error`. Boot-lane jobs are queued separately and run after the pool stops.
+  `harness_error`. Boot-lane jobs are queued separately and run after the pool stops,
+  as many at once as the lane's concurrency.
 - `--max-mutants N` takes the first N in dispatch order (boot-lane jobs get what is
   left of N); `--budget` stops dispatch once spent, counted from the start of the run;
   `--fail-fast` stops dispatch once `Verdict.failed_already?/3` holds: the gate fails
@@ -1566,11 +1568,24 @@ Baseline and probe:
   survivor it could not confirm (R1: such results were dropped). Not run when dispatch stopped
   early (`--fail-fast`, `--budget`, `--max-mutants`), nor by `check`. [M] Each
   reconfirmation costs a worker boot (about 1.5-1.8 s on `plain_lib`).
-- Boot lane: each boot-set mutant runs on a fresh worker (partition `{worker}` = `boot`)
-  with the switch set before app start. App fails to start: killed `boot`. Otherwise the
-  whole suite runs with `max_failures: 1`. E6: the boot lane runs after the pool has
-  stopped, one mutant at a time, so its worker takes the place of the pool's and two
-  boot workers never share the `boot` partition's database.
+- Boot lane: each boot-set mutant runs on a fresh worker with the switch set before
+  app start. App fails to start: killed `boot`. Otherwise the whole suite runs with
+  `max_failures: 1`. It runs after the pool has stopped. B1 decision (replaces E6's one
+  at a time): up to `BootLane.concurrency/2` boot workers run at once, one per slot
+  (`{:boot, slot}` in the runner), each with its own partition (`{worker}` = `boot<slot>`,
+  so its own database, created and migrated by its `worker_setup` once and reused by the
+  slot's later boots) and its own progress file and cover export; a slot never runs two
+  boots at once, so no two boots share a database or a file. Concurrency: every peer
+  holds the same connections (`per_worker`, §4), so with a `connections` budget the lane
+  gets what the pool workers still up leave of it (none in a run of its own; the
+  server's stay up); with no budget and the pool stopped, as many as the pool had, whose
+  connections the pool's boot already held at once; with no budget beside a live pool
+  (server), one at a time. Never more than the pool size or the jobs. The choice and its
+  reason go out as a `boot_lane` event (shown live). notbot
+  (`SHOW max_connections` on `nbdev-db`: 100; 4 connections a peer) runs 8 at once.
+  Limit: a mutant that writes outside the test sandbox at boot can leave data in its
+  slot's database for that slot's later boots; a kill it causes there would fail the
+  lane's control only if the control runs on that slot.
   `Juggernaut.Runner.BootLane.run/2` (E5): a boot that fails in the `start` or `tests`
   stage (switch on) is `{:killed, :boot, message}`; a peer lost once the switch is on
   (the boot marks a progress file just before setting it, `Boot.mark_switched/1`) is
@@ -1580,16 +1595,25 @@ Baseline and probe:
   lost before the mark (switch not yet on), is an infrastructure error (the mutant's
   `harness_error`); otherwise `{:ran, result}`, classified as a job. The worker is
   stopped (unlinked first, so only its peer takes the shutdown).
-- Boot-lane control (gate, release; R1 final review): before the first boot-lane mutant,
-  the lane runs its suite once on a fresh boot worker with switch 0, the same tests and
-  the same seed as every boot-lane job. The pool baseline is sharded, so it never showed
-  the whole suite passing in one VM, nor the `boot` partition at all; without this, a
-  boot-lane kill could come from an order-dependent suite and stand uncontrolled. It
-  passes: every boot-lane kill is `control: :passed`. It fails (a test fails, the app
-  does not start, the worker does not boot): no boot-lane mutant runs; each is a
-  `harness_error` "the boot lane's control failed: ...", `control: :failed` (exit 3).
-  Not run in the inner lane, nor when dispatch has already stopped. Cost: one boot and
-  one whole-suite run per run that has boot-lane mutants.
+- Boot-lane control (gate, release; R1 final review): the lane runs its suite once on a
+  fresh boot worker with switch 0, the same tests and the same seed as every boot-lane
+  job. The pool baseline is sharded, so it never showed the whole suite passing in one
+  VM, nor a boot partition at all; without this, a boot-lane kill could come from an
+  order-dependent suite and stand uncontrolled. B1 decision (item 3 of round 5: f13131c
+  ran it before the first mutant, serially, in every run with boot-lane mutants): it is
+  the cheapest sound control, one whole-suite run that serves every kill, since a
+  boot-lane job's order is fixed by the seed over the whole suite and any shorter replay
+  would change it. So it is kept, but made lazy and parallel: the first boot-lane kill
+  asks for it, it takes the next free slot while the others go on, and the kills wait
+  for it (held, not reported). It passes: those and every later kill are
+  `control: :passed`. It fails (a test fails, the app does not start, the worker does
+  not boot): each kill is a `harness_error` "the boot lane's control failed: ...",
+  `control: :failed` (exit 3); survivors stand, since they ran the whole suite with the
+  mutant on and nothing failed. Kills at boot (`boot`, a dead or hung peer) wait for it
+  too: the pool's boots used other partitions, and a slot's environment (its database)
+  is what the control proves. Not run in the inner lane (kills `:skipped`), nor when no
+  boot-lane mutant is killed. Cost: at
+  most one boot and one whole-suite run per run, overlapped with the lane's other slots.
 
 ### 10.9 Hot loading (server and watch)
 

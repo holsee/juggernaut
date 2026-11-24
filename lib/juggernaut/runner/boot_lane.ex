@@ -21,7 +21,9 @@ defmodule Juggernaut.Runner.BootLane do
   file removed either way.
   """
 
+  alias Juggernaut.Config
   alias Juggernaut.Error
+  alias Juggernaut.Pool.Env
   alias Juggernaut.Pool.Worker
 
   @mutant_stages [:start, :tests]
@@ -38,12 +40,16 @@ defmodule Juggernaut.Runner.BootLane do
     * `:worker` (required) - `Juggernaut.Pool.Worker` options other than `:index`
       (`:sandbox`, `:env`, `:boot`, ...);
     * `:seed` (0), `:timeout_ms` (per test, 60 000), `:deadline_ms` (the job's, default
-      the per-test timeout for each test).
+      the per-test timeout for each test);
+    * `:slot` (1) and `:slot_env` - the runner's slot this boot takes, and a function of
+      the slot giving the worker's `:env` (`Juggernaut.Pool.Env.render/3` with
+      `{:boot, slot}`), so boots running at once in different slots each have their own
+      test partition and database.
   """
   @spec run(pos_integer(), keyword()) :: outcome()
   def run(switch, opts) do
     progress = progress_path()
-    worker_opts = Keyword.fetch!(opts, :worker)
+    worker_opts = opts |> Keyword.fetch!(:worker) |> slot_env(opts)
 
     boot =
       worker_opts
@@ -59,6 +65,13 @@ defmodule Juggernaut.Runner.BootLane do
       Process.unlink(worker)
       GenServer.stop(worker, :shutdown)
       File.rm(progress)
+    end
+  end
+
+  defp slot_env(worker_opts, opts) do
+    case Keyword.fetch(opts, :slot_env) do
+      {:ok, env_for} -> Keyword.put(worker_opts, :env, env_for.(Keyword.get(opts, :slot, 1)))
+      :error -> worker_opts
     end
   end
 
@@ -88,6 +101,60 @@ defmodule Juggernaut.Runner.BootLane do
       {:error, error} -> {:error, error}
     end
   end
+
+  @doc """
+  How many boot-lane workers run at once, and why, as `{n, reason}` (`DESIGN.md` §10.8).
+
+  `lane` gives the boot-lane `jobs`, the run's `pool` size (its `workers` within the
+  connection budget, `Juggernaut.Pool.Env.size/2`) and the pool workers still `live`
+  while the lane runs (none in a run of its own, whose pool has stopped; the server's,
+  which stay up). Every peer holds the same connections (`Env.per_worker/1`), whatever
+  its kind, so:
+
+    * with a `connections` budget, the lane gets what the live workers leave of it;
+    * with no budget and no live worker, as many as the pool had: the pool's boot has
+      already held that many peers' connections at once;
+    * with no budget and live workers, one at a time: nothing says the database takes
+      more (set `connections: [budget: N]` to allow more).
+
+  Never more than the pool size or the jobs, never fewer than one.
+  """
+  @spec concurrency(Config.t(), %{
+          jobs: non_neg_integer(),
+          pool: pos_integer(),
+          live: non_neg_integer()
+        }) :: {pos_integer(), String.t()}
+  def concurrency(%Config{} = config, %{jobs: jobs, pool: pool, live: live}) do
+    per_worker = Env.per_worker(config)
+    {room, why} = room(Keyword.get(config.connections, :budget, :none), per_worker, pool, live)
+    n = Enum.min([room, pool, max(jobs, 1)])
+
+    {n, "#{n} at once (#{plural(jobs, "mutant")}, a pool of #{pool}): #{why}"}
+  end
+
+  defp room(:none, _per_worker, pool, 0),
+    do:
+      {pool,
+       "no connection budget is set, so as many as the pool's workers, whose connections " <>
+         "the pool's boot held at once"}
+
+  defp room(:none, _per_worker, _pool, live),
+    do:
+      {1,
+       "#{plural(live, "pool worker")} stay up and no connection budget is set, so one " <>
+         "at a time (set connections: [budget: N] to run more)"}
+
+  defp room(budget, per_worker, _pool, live) do
+    fits = div(budget, per_worker) - live
+
+    {max(fits, 1),
+     "a budget of #{budget} connections at #{per_worker} per worker" <>
+       if(live > 0, do: ", less #{plural(live, "live pool worker")}", else: "") <>
+       if(fits < 1, do: " leaves no room, so one at a time", else: "")}
+  end
+
+  defp plural(1, noun), do: "1 #{noun}"
+  defp plural(n, noun), do: "#{n} #{noun}s"
 
   @doc """
   How the boot-lane worker's boot `error` counts (see the module doc), given whether the

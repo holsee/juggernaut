@@ -94,10 +94,16 @@ defmodule Juggernaut.Runner do
     * `:run_job`, `:recycle`, `:boot_run` - the worker calls (see the module doc).
 
   A job with a `:boot` key (`Juggernaut.Runner.BootLane.run/2` options) is a boot-lane
-  job: it runs on a fresh worker of its own through `:boot_run`. With `control?`, the
-  first boot-lane job's suite runs once through `:boot_run` with switch 0 before any of
-  them; failing, every boot-lane job is a `harness_error` with `control: :failed` and
-  none runs; passing, their kills are `control: :passed`.
+  job: it runs on a fresh worker of its own through `:boot_run`, given its worker's slot
+  (the workers are then `{:boot, slot}`: one boot at a time per slot, so as many run at
+  once as there are slots). With `control?`, a boot-lane kill is
+  held until the lane's control has passed: the first boot-lane job's suite run once
+  through `:boot_run` with switch 0, started on the next free slot when the first kill
+  arrives (never when none does), while the other slots go on. Passing, the held kills
+  and every later one are `control: :passed`; failing, each of them is a `harness_error`
+  with `control: :failed`, while survivors stand. Without `control?` every boot-lane kill
+  is `:skipped`.
+
   A job with `fresh?: true` (a reconfirmation) recycles its worker first. Unknown or
   mistyped options raise `NimbleOptions.ValidationError`.
   """
@@ -114,14 +120,13 @@ defmodule Juggernaut.Runner do
       footprints: %{},
       stopped: nil,
       limited: if(cut != [], do: "--max-mutants #{opts[:max_mutants]}"),
-      started: opts[:clock].()
+      started: opts[:clock].(),
+      control: if(opts[:control?], do: :idle, else: :skipped),
+      control_job: Enum.find(queue, &Map.has_key?(&1, :boot)),
+      held: []
     }
 
-    state =
-      case boot_control(state, opts) do
-        {:failed, reason} -> boot_control_failed(state, reason)
-        control -> loop(state, Keyword.put(opts, :boot_control, control))
-      end
+    state = loop(state, opts)
 
     %{
       results: state.results,
@@ -130,24 +135,29 @@ defmodule Juggernaut.Runner do
     }
   end
 
-  # The boot lane's control (`DESIGN.md` §10.8): before any boot-lane mutant, the lane's
-  # suite runs once on a fresh boot worker with every mutant off, with the same tests and
-  # seed as each boot-lane job, so in the same order. The warm pool's baseline is sharded
-  # and never shows the whole suite passing in one VM, nor the `boot` partition at all.
-  # Passing, every boot-lane kill stands controlled (`:passed`); failing, no boot-lane
-  # mutant is run or scored. Without `control?` the kills are `:skipped`.
-  defp boot_control(%{queue: queue} = state, opts) do
-    job = Enum.find(queue, &Map.has_key?(&1, :boot))
+  # The boot lane's control (`DESIGN.md` §10.8): the lane's suite once on a fresh boot
+  # worker with every mutant off, with the same tests and seed as each boot-lane job, so
+  # in the same order. The warm pool's baseline is sharded and never shows the whole
+  # suite passing in one VM, nor a boot partition at all. The first kill by a test of the
+  # suite asks for it (`:wanted`); it starts on the next free slot, and its verdict
+  # settles the kills held meanwhile.
+  defp launch_control(%{control: :wanted, idle: [worker | idle]} = state, opts) do
+    parent = self()
+    job = state.control_job
 
-    cond do
-      job == nil -> nil
-      not opts[:control?] or stop_reason(state, opts) != nil -> :skipped
-      true -> boot_baseline(job, opts)
-    end
+    {pid, ref} =
+      spawn_monitor(fn ->
+        send(parent, {:control_done, self(), boot_baseline(job, worker, opts)})
+      end)
+
+    running = Map.put(state.running, pid, {ref, :control, worker})
+    %{state | idle: idle, running: running, control: :pending}
   end
 
-  defp boot_baseline(job, opts) do
-    case opts[:boot_run].(0, job.boot) do
+  defp launch_control(state, _opts), do: state
+
+  defp boot_baseline(job, {_index, slot}, opts) do
+    case opts[:boot_run].(0, Keyword.put(job.boot, :slot, slot)) do
       {:ran, result} ->
         baseline_verdict(Classify.job(result), opts[:inventory])
 
@@ -167,21 +177,21 @@ defmodule Juggernaut.Runner do
   defp baseline_verdict(verdict, _inventory),
     do: {:failed, "the suite fails without the mutant: " <> verdict.reason}
 
-  defp boot_control_failed(state, reason) do
-    results =
-      Map.new(state.queue, fn job ->
-        {job.mutant.id,
-         %Result{
-           mutant_id: job.mutant.id,
-           status: :harness_error,
-           selection: job.selection,
-           worker: :boot,
-           control: :failed,
-           reason: "the boot lane's control failed: " <> reason
-         }}
-      end)
+  defp control_failed_result(result, reason),
+    do: %{
+      result
+      | status: :harness_error,
+        kill_kind: nil,
+        killed_by: nil,
+        control: :failed,
+        reason: "the boot lane's control failed: " <> reason
+    }
 
-    %{state | queue: [], results: Map.merge(state.results, results)}
+  # The control's verdict: `:passed` or `{:failed, reason}`; the held kills follow it.
+  defp control_done(state, verdict, opts) do
+    held = Enum.reverse(state.held)
+    state = %{state | control: verdict, held: []}
+    Enum.reduce(held, state, fn {job, result}, acc -> record_boot(acc, job, result, opts) end)
   end
 
   defp limit(jobs, nil), do: {jobs, []}
@@ -200,7 +210,7 @@ defmodule Juggernaut.Runner do
   end
 
   defp loop(state, opts) do
-    state = dispatch(state, opts)
+    state = state |> launch_control(opts) |> dispatch(opts)
 
     if state.running == %{} do
       finish(state)
@@ -208,6 +218,10 @@ defmodule Juggernaut.Runner do
       state |> await(opts) |> loop(opts)
     end
   end
+
+  # Kills held for a control that could not start (no slot left) are not scored.
+  defp finish(%{held: [_ | _]} = state),
+    do: finish(control_done(state, {:failed, "no worker was left to run it"}, []))
 
   defp finish(%{queue: []} = state), do: state
 
@@ -269,6 +283,11 @@ defmodule Juggernaut.Runner do
 
   defp await(state, opts) do
     receive do
+      {:control_done, pid, verdict} ->
+        {{ref, :control, worker}, running} = Map.pop!(state.running, pid)
+        Process.demonitor(ref, [:flush])
+        control_done(%{state | running: running, idle: state.idle ++ [worker]}, verdict, opts)
+
       {:job_done, pid, {result, worker_ok?, footprint}} ->
         {{ref, job, worker}, running} = Map.pop!(state.running, pid)
         Process.demonitor(ref, [:flush])
@@ -277,9 +296,18 @@ defmodule Juggernaut.Runner do
 
       {:DOWN, _ref, :process, pid, reason} when is_map_key(state.running, pid) ->
         {{_ref, job, worker}, running} = Map.pop!(state.running, pid)
-        result = harness(job, worker, "the job's process crashed: #{inspect(reason, limit: 20)}")
-        record(%{state | running: running}, job, worker, result, true, opts)
+        crashed(%{state | running: running}, job, worker, inspect(reason, limit: 20), opts)
     end
+  end
+
+  defp crashed(state, :control, worker, reason, opts) do
+    state = %{state | idle: state.idle ++ [worker]}
+    control_done(state, {:failed, "its process crashed: " <> reason}, opts)
+  end
+
+  defp crashed(state, job, worker, reason, opts) do
+    result = harness(job, worker, "the job's process crashed: " <> reason)
+    record(state, job, worker, result, true, opts)
   end
 
   defp put_footprint(state, _result, nil), do: state
@@ -288,18 +316,41 @@ defmodule Juggernaut.Runner do
     do: %{state | footprints: Map.put(state.footprints, result.mutant_id, footprint)}
 
   defp record(state, job, worker, result, worker_ok?, opts) do
-    opts[:on_result].({result, job})
     idle = if worker_ok?, do: state.idle ++ [worker], else: state.idle
-    %{state | idle: idle, results: Map.put(state.results, result.mutant_id, result)}
+    state = %{state | idle: idle}
+
+    if Map.has_key?(job, :boot),
+      do: record_boot(state, job, result, opts),
+      else: put_result(state, job, result, opts)
   end
+
+  defp put_result(state, job, result, opts) do
+    Keyword.get(opts, :on_result, &ignore/1).({result, job})
+    %{state | results: Map.put(state.results, result.mutant_id, result)}
+  end
+
+  # A boot-lane result. A kill stands only once the lane's control has passed: it is held
+  # until then, and the first one asks for the control. Anything else is recorded as it
+  # is: a survivor ran the whole suite with the mutant on and nothing failed.
+  defp record_boot(state, job, %Result{status: :killed} = result, opts) do
+    case state.control do
+      :passed -> put_result(state, job, %{result | control: :passed}, opts)
+      :skipped -> put_result(state, job, %{result | control: :skipped}, opts)
+      {:failed, reason} -> put_result(state, job, control_failed_result(result, reason), opts)
+      :idle -> %{state | held: [{job, result} | state.held], control: :wanted}
+      _wanted_or_pending -> %{state | held: [{job, result} | state.held]}
+    end
+  end
+
+  defp record_boot(state, job, result, opts), do: put_result(state, job, result, opts)
 
   @doc false
   # One job on one worker: `{result, whether the worker can take another job, the
   # functions its runs with the mutant on executed (nil when not all were measured)}`.
   @spec execute(map(), worker(), keyword()) :: {Result.t(), boolean(), list() | nil}
-  def execute(%{boot: boot_opts} = job, worker, opts) do
+  def execute(%{boot: boot_opts} = job, {_index, slot} = worker, opts) do
     started = opts[:clock].()
-    outcome = opts[:boot_run].(job.mutant.switch, boot_opts)
+    outcome = opts[:boot_run].(job.mutant.switch, Keyword.put(boot_opts, :slot, slot))
 
     runs =
       case outcome do
@@ -308,8 +359,7 @@ defmodule Juggernaut.Runner do
       end
 
     verdict = Classify.boot(outcome)
-    control = if verdict.status == :killed, do: opts[:boot_control]
-    {build(job, worker, verdict, runs, control, opts[:clock].() - started, opts), true, nil}
+    {build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts), true, nil}
   end
 
   def execute(job, {_index, pid} = worker, opts) do

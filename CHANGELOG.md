@@ -377,6 +377,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The boot lane runs its mutants at once on as many fresh workers as the pool had, each
+  in its own test partition and database (`boot1`, `boot2`, ...), within the connection
+  budget: every peer counts the same, the server's live workers are subtracted, and with
+  no budget beside a live pool it stays at one at a time. The chosen concurrency and why
+  are shown as the lane starts (a `boot_lane` event).
+- The boot lane's control (its suite once with every mutant off) now starts only when
+  the lane first kills a mutant, on the next free slot while the others go on, instead
+  of before every boot lane; kills wait for it. When it fails, the kills are harness
+  errors and the survivors stand. A run whose boot lane kills nothing runs no control.
 - `dirty` and `dirty_hash` look only at a run's inputs: `paths`, the test paths,
   `config`, `priv`, `mix.exs` and `mix.lock`. A notes file or a log directory beside the
   project no longer marks every run `+dirty`.

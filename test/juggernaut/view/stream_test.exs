@@ -108,6 +108,21 @@ defmodule Juggernaut.View.StreamTest do
     assert report["document"]["kind"] == "run"
   end
 
+  test "a boot_lane line" do
+    lane = %{mutants: 40, concurrency: 8, reason: "why"}
+    [line] = EventStream.objects({:boot_lane, lane}, "r1", 7, @opts)
+
+    assert Jason.decode!(Jason.encode!(line)) == %{
+             "v" => 1,
+             "event" => "boot_lane",
+             "run_id" => "r1",
+             "t_ms" => 7,
+             "mutants" => 40,
+             "concurrency" => 8,
+             "reason" => "why"
+           }
+  end
+
   test "plan, worker and warning lines" do
     lines =
       stream(run(), @opts)
