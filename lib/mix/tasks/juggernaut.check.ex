@@ -12,9 +12,13 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   @cli [
     options: [
-      format: CLI.format_option([:human, :agent, :json]),
+      format: CLI.format_option([:human, :agent]),
       seed: [type: :non_neg_integer, doc: "ExUnit seed (random and recorded if absent)."],
-      server: [type: :boolean, default: true, doc: "Never attach to a running server."]
+      server: [
+        type: :boolean,
+        default: true,
+        doc: "Never attach to a running server (there is no server yet: accepted, no effect)."
+      ]
     ],
     positional: {1, :infinity}
   ]
@@ -22,10 +26,11 @@ defmodule Mix.Tasks.Juggernaut.Check do
   @moduledoc """
   Re-runs the named mutants now, usually after adding a test.
 
-      mix juggernaut.check ID... [--format human|agent|json] [--seed N] [--no-server]
+      mix juggernaut.check ID... [--format human|agent] [--seed N] [--no-server]
 
-  Uses the warm server's pool when one is reachable, otherwise a pool of
-  `min(workers, number of ids)`. An id is a short id
+  Boots a pool of `min(workers, number of ids)` (the warm server is not built yet). A
+  mutant killed only by a timeout counts as a survivor under `timeouts: :survived`, as it
+  does in the gate. An id is a short id
   (`Grant.check/2:relational:4be1c09`), its hash part, or a unique hex prefix of at least
   four characters. The result cache is not written.
 
@@ -55,18 +60,14 @@ defmodule Mix.Tasks.Juggernaut.Check do
   def execute(opts, ids, ctx) do
     format = Keyword.get(opts, :format, :human)
 
-    with :ok <- supported(format),
-         {:ok, config} <- Config.load(ctx.root, ctx.env),
+    with {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env),
          {:ok, checked} <- Engine.check(request(opts, ids, config, ctx)) do
-      code = exit_code(checked)
+      code = exit_code(checked, config.timeouts)
       Mix.shell().info(render(format, checked, code))
       {:ok, code}
     end
   end
-
-  defp supported(:json), do: CLI.unavailable(__MODULE__, "V1 (--format json)")
-  defp supported(_format), do: :ok
 
   defp request(opts, ids, config, ctx) do
     print = Map.get(ctx, :progress, fn line -> IO.puts(:stderr, line) end)
@@ -89,19 +90,24 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   @doc """
   The exit code of a check: 3 when a named mutant hit a harness error, 1 when one
-  survived or no test covers it, else 0 (killed, ignored, equivalent, or a mutant that
-  does not compile).
+  survived or no test covers it (or, under `timeouts: :survived`, was killed only by a
+  timeout, as the gate scores it), else 0 (killed, ignored, equivalent, or a mutant
+  that does not compile).
   """
-  @spec exit_code(%{mutants: list(), results: map()}) :: 0..3
-  def exit_code(%{mutants: mutants, results: results}) do
-    statuses = Enum.map(mutants, &results[&1.id].status)
+  @spec exit_code(%{mutants: list(), results: map()}, :killed | :survived) :: 0..3
+  def exit_code(%{mutants: mutants, results: results}, timeouts \\ :killed) do
+    found = Enum.map(mutants, &results[&1.id])
 
     cond do
-      :harness_error in statuses -> 3
-      Enum.any?(statuses, &(&1 in [:survived, :no_coverage])) -> 1
+      Enum.any?(found, &(&1.status == :harness_error)) -> 3
+      Enum.any?(found, &survivor?(&1, timeouts)) -> 1
       true -> 0
     end
   end
+
+  defp survivor?(%{status: status}, _timeouts) when status in [:survived, :no_coverage], do: true
+  defp survivor?(%{status: :killed, kill_kind: :timeout}, :survived), do: true
+  defp survivor?(_result, _timeouts), do: false
 
   defp render(:agent, checked, code) do
     Jason.encode!(
