@@ -21,6 +21,7 @@ defmodule Juggernaut.Store.LockTest do
     holder = dir |> Layout.lock_file() |> File.read!() |> Jason.decode!()
     assert %{"format" => 1, "run_id" => "run-1", "os_pid" => "100", "host" => "box"} = holder
     assert holder["pid"] == inspect(self())
+    assert holder["heartbeat_ms"] == Lock.heartbeat_ms()
     assert {:ok, _, 0} = DateTime.from_iso8601(holder["started_at"])
 
     assert Lock.release(lock) == :ok
@@ -56,6 +57,81 @@ defmodule Juggernaut.Store.LockTest do
     later = DateTime.add(DateTime.utc_now(), 301, :second)
     assert {:ok, lock} = Lock.acquire(dir, "run-2", opts(host: "container-b", now: later))
     assert lock.replaced["host"] == "container-a"
+  end
+
+  test "a lock from another host is taken over once two of its heartbeats are missed", %{
+    tmp_dir: dir
+  } do
+    {:ok, _} = Lock.acquire(dir, "run-1", opts(host: "container-a", heartbeat_ms: 10_000))
+    now = DateTime.utc_now()
+
+    assert {:error, %Error{} = error} =
+             Lock.acquire(dir, "run-2", opts(host: "container-b", now: DateTime.add(now, 18)))
+
+    assert error.message =~ "run again with --force-unlock"
+
+    assert {:ok, lock} =
+             Lock.acquire(dir, "run-2", opts(host: "container-b", now: DateTime.add(now, 21)))
+
+    assert Lock.takeover_message(lock) ==
+             "took over the checkout lock of run run-1 (OS pid 100 on container-a): its " <>
+               "last heartbeat is over 20 s old, twice the 10 s interval it states, so its " <>
+               "holder is gone"
+  end
+
+  test "a lock record without a heartbeat interval is held for 5 minutes", %{tmp_dir: dir} do
+    record = %{"format" => 1, "run_id" => "old", "os_pid" => "7", "host" => "container-a"}
+    File.write!(Layout.lock_file(dir), Jason.encode!(record))
+    now = DateTime.utc_now()
+
+    assert {:error, %Error{}} =
+             Lock.acquire(dir, "run-2", opts(host: "b", now: DateTime.add(now, 299)))
+
+    assert {:ok, lock} = Lock.acquire(dir, "run-2", opts(host: "b", now: DateTime.add(now, 301)))
+    assert Lock.takeover_message(lock) =~ "its record states no interval"
+  end
+
+  test "force removes a lock whose holder is alive and says so", %{tmp_dir: dir} do
+    {:ok, _} = Lock.acquire(dir, "run-1", opts(host: "container-a"))
+
+    assert {:ok, lock} = Lock.acquire(dir, "run-2", opts(host: "container-b", force: true))
+    assert lock.replaced["run_id"] == "run-1"
+
+    assert Lock.takeover_message(lock) ==
+             "removed the checkout lock of run run-1 (OS pid 100 on container-a), " <>
+               "as --force-unlock asked"
+
+    assert (dir |> Layout.lock_file() |> File.read!() |> Jason.decode!())["run_id"] == "run-2"
+  end
+
+  test "force with no lock, or an unreadable one, takes it", %{tmp_dir: dir} do
+    assert {:ok, lock} = Lock.acquire(dir, "run-1", opts(force: true))
+    assert lock.replaced == nil and Lock.takeover_message(lock) == nil
+    Lock.release(lock)
+
+    File.write!(Layout.lock_file(dir), "garbage")
+    assert {:ok, lock} = Lock.acquire(dir, "run-2", opts(force: true))
+    assert Lock.takeover_message(lock) =~ "removed an unreadable checkout lock"
+  end
+
+  test "a process gone on this host and an unreadable lock say why they were taken", %{
+    tmp_dir: dir
+  } do
+    {:ok, _} = Lock.acquire(dir, "run-1", opts([]))
+    {:ok, lock} = Lock.acquire(dir, "run-2", opts(os_pid: "200", alive?: &(&1 != "100")))
+    assert Lock.takeover_message(lock) =~ "run run-1 (OS pid 100 on box): that process is gone"
+    Lock.release(lock)
+
+    File.write!(Layout.lock_file(dir), "garbage")
+    later = DateTime.add(DateTime.utc_now(), 3, :second)
+    {:ok, lock} = Lock.acquire(dir, "run-3", opts(now: later))
+    assert Lock.takeover_message(lock) =~ "replaced an unreadable checkout lock"
+  end
+
+  test "stale_after_ms/1 is twice a stated interval, else 5 minutes" do
+    assert Lock.stale_after_ms(%{"heartbeat_ms" => 60_000}) == 120_000
+    assert Lock.stale_after_ms(%{"heartbeat_ms" => 0}) == 300_000
+    assert Lock.stale_after_ms(%{}) == 300_000
   end
 
   test "an unreadable lock file is stale once it is old, and is reported", %{tmp_dir: dir} do

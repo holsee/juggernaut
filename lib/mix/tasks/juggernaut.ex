@@ -67,6 +67,12 @@ defmodule Mix.Tasks.Juggernaut do
         type: :boolean,
         default: true,
         doc: "Never attach to a running server (`--no-server`)."
+      ],
+      force_unlock: [
+        type: :boolean,
+        doc:
+          "Remove the checkout lock first, whoever holds it: for a run whose container was " <>
+            "removed before its lock went stale."
       ]
     ],
     aliases: [],
@@ -280,6 +286,7 @@ defmodule Mix.Tasks.Juggernaut do
           plan_opts: Map.get(ctx, :plan_opts, []),
           deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
           worker_opts: Map.get(ctx, :worker_opts, []),
+          force_unlock: opts[:force_unlock],
           on_event: &event(sink, &1, ctx)
         }
         |> put_pool(ctx)

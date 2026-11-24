@@ -70,7 +70,6 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.TestRef
   alias Juggernaut.Verdict
 
-  @refresh_ms 60_000
   @progress {__MODULE__, :progress}
   @boot_reason "it runs while the app starts or the tests load"
 
@@ -117,7 +116,10 @@ defmodule Juggernaut.Engine do
 
     with {:ok, reuse} <- Reuse.start(request, test_paths(request.config)) do
       state = %{run: run, request: request, store: store, phases: [], mutants: [], reuse: reuse}
-      locked(store, run.id, request, fn -> spanned(state) end)
+
+      locked(store, run.id, request, fn takeover ->
+        spanned(Map.put(state, :takeover, takeover))
+      end)
     end
   end
 
@@ -181,21 +183,22 @@ defmodule Juggernaut.Engine do
         reconfirm?: true,
         cache: true,
         inventory_filter: &{:ok, &1},
-        lock?: true
+        lock?: true,
+        force_unlock: false
       },
       request
     )
   end
 
-  defp locked(_store, _run_id, %{lock?: false}, fun), do: fun.()
+  defp locked(_store, _run_id, %{lock?: false}, fun), do: fun.(nil)
 
-  defp locked(store, run_id, _request, fun) do
+  defp locked(store, run_id, request, fun) do
     with {:ok, _layout} <- Layout.ensure(store),
-         {:ok, lock} <- Lock.acquire(store, run_id) do
+         {:ok, lock} <- Lock.acquire(store, run_id, force: request.force_unlock) do
       refresher = spawn_link(fn -> refresh(lock) end)
 
       try do
-        fun.()
+        fun.(Lock.takeover_message(lock))
       after
         Process.unlink(refresher)
         Process.exit(refresher, :kill)
@@ -205,19 +208,30 @@ defmodule Juggernaut.Engine do
   end
 
   defp refresh(lock) do
-    Process.sleep(@refresh_ms)
+    Process.sleep(Lock.heartbeat_ms())
     Lock.refresh(lock)
     refresh(lock)
   end
 
   defp pipeline(state) do
     state.request.on_event.({:run_started, state.run})
+    takeover_warning(state)
 
     with {:ok, state} <- plan(state),
          {:ok, outcome, state} <- test_mutants(state.mutants, state) do
       finish(outcome, state)
     end
   end
+
+  # A checkout lock taken over from a run that is gone (or removed by --force-unlock) is
+  # said once the run has started, so every output format shows it.
+  defp takeover_warning(%{takeover: message} = state) when is_binary(message),
+    do:
+      state.request.on_event.(
+        {:warning, %{code: :lock_takeover, message: message, file: nil, line: nil}}
+      )
+
+  defp takeover_warning(_state), do: :ok
 
   defp plan(state) do
     %{config: config, scope: scope, lane: lane} = request = state.request

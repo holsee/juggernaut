@@ -21,7 +21,9 @@ defmodule Juggernaut.Server do
 
   Options of `start_link/1`: `:root` (required), `:env` (`System.get_env/0`),
   `:idle_timeout_ms` (default 30 minutes; 0 never), `:workers` (pool size; default from
-  the config), `:deps_path`, `:worker_opts` (extra worker options, for tests).
+  the config), `:deps_path`, `:worker_opts` (extra worker options, for tests),
+  `:force_unlock` (remove the checkout lock first, whoever holds it). A lock taken over
+  from a holder that is gone is named by `status/1` under `"takeover"`.
   """
 
   use GenServer
@@ -41,7 +43,6 @@ defmodule Juggernaut.Server do
   alias Juggernaut.Store.Lock
 
   @tasks %{"run" => Mix.Tasks.Juggernaut, "check" => Mix.Tasks.Juggernaut.Check}
-  @refresh_ms 60_000
 
   @doc "Starts the server (see the module doc)."
   @spec start_link(keyword()) :: GenServer.on_start()
@@ -80,7 +81,10 @@ defmodule Juggernaut.Server do
     store = Store.root(root)
 
     with {:ok, _layout} <- Layout.ensure(store),
-         {:ok, lock} <- Lock.acquire(store, "server-#{System.os_time(:millisecond)}"),
+         {:ok, lock} <-
+           Lock.acquire(store, "server-#{System.os_time(:millisecond)}",
+             force: Keyword.get(opts, :force_unlock, false)
+           ),
          {:ok, listen} <-
            :gen_tcp.listen(0, [ip: {127, 0, 0, 1}, reuseaddr: true] ++ Protocol.socket_opts()) do
       {:ok, port} = :inet.port(listen)
@@ -89,13 +93,14 @@ defmodule Juggernaut.Server do
       Shell.install()
       server = self()
       acceptor = spawn_link(fn -> accept(listen, server, token) end)
-      Process.send_after(self(), :refresh, @refresh_ms)
+      Process.send_after(self(), :refresh, Lock.heartbeat_ms())
 
       state = %{
         root: root,
         env: Keyword.get_lazy(opts, :env, &System.get_env/0),
         opts: Map.new(opts),
         lock: lock,
+        takeover: Lock.takeover_message(lock),
         listen: listen,
         acceptor: acceptor,
         port: port,
@@ -249,7 +254,8 @@ defmodule Juggernaut.Server do
       "running" => state.job && Enum.join(state.job.request.argv, " "),
       "queued" => Queue.waiting(state.queue),
       "jobs" => state.jobs,
-      "pools" => state.pools
+      "pools" => state.pools,
+      "takeover" => state.takeover
     }
 
     {:reply, status, state}
@@ -292,7 +298,7 @@ defmodule Juggernaut.Server do
 
   defp refresh(state) do
     Lock.refresh(state.lock)
-    Process.send_after(self(), :refresh, @refresh_ms)
+    Process.send_after(self(), :refresh, Lock.heartbeat_ms())
     state
   end
 

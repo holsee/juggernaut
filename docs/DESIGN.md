@@ -117,6 +117,7 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 | `--output PATH` | | Also write the chosen format's document to PATH. |
 | `--strict-ignores` | config | Ignore warnings (§8.3) become exit 2 before any mutant runs. |
 | `--no-server` | off | Never attach to a running server. |
+| `--force-unlock` | off | Remove the checkout lock first, whoever holds it (§7.1), and say whose it was. For a run or server whose container was removed before its lock went stale. `mix juggernaut.server` takes it too. |
 
 I1 status (supersedes the E6 and R1 notes, which kept unbuilt surface out of the CLI): a
 run renders through the V1 views. The engine calls `on_event` with the §5.3 events as
@@ -668,18 +669,26 @@ Rules:
 ### 7.1 Checkout lock
 
 One mutation run per checkout. The lock holds
-`{"format","run_id","pid","os_pid","host","started_at"}`. It is never visible half-written:
+`{"format","run_id","pid","os_pid","host","started_at","heartbeat_ms"}`: the holder's host
+name and the interval of its heartbeat (`Store.Lock.heartbeat_ms/0`, 60 s), the refresh of
+the file's modification time. It is never visible half-written:
 the record is written to a temporary file that is then hard-linked to `lock` (a link fails
 when `lock` exists, so exactly one of several concurrent acquirers creates it). A held
 lock is exit 3 naming the holder and the lock path. A stale lock is replaced, and the
 replaced holder is returned so the caller warns about it. Stale means:
 
 - same host: the holder OS pid is gone;
-- another host: the lock file has not been modified for 5 minutes. Decision (E1): each
-  `bin/dev` run is a fresh container with its own pid namespace and host name, so a pid
-  from another container cannot be checked. A holder that runs longer than that calls
-  `Store.Lock.refresh/1` at least once a minute (E6 runner, S1 server), which touches the
-  file only while it still holds that run's record (it never creates it);
+- another host: the last heartbeat (the file's modification time) is older than twice the
+  interval the record states; a record without one (an older Juggernaut) after 5
+  minutes. Decision (E1): each `bin/dev` run is a fresh container with its own pid
+  namespace and host name, so a pid from another container cannot be checked. Every
+  holder calls `Store.Lock.refresh/1` each `heartbeat_ms` (E6 runner, S1 server), which
+  touches the file only while it still holds that run's record (it never creates it).
+  B1 decision (round 4: a server container removed with `docker rm -f` left its lock,
+  and the next run was refused for 5 minutes): two missed beats prove the holder gone
+  (one is tolerated: a slow file system, a busy scheduler); sooner than that nothing can
+  tell a removed container from a live one on another host, so the lock is still
+  refused, naming the holder and `--force-unlock`;
 - the file is unreadable and was last modified at least 2 seconds ago (so a lock being
   written by another tool is not taken for an abandoned one); `replaced` is then
   `%{"unreadable" => true}`.
@@ -689,6 +698,12 @@ Replacing a stale lock is a compare-and-swap. The acquirer hard-links its record
 that record stale succeeds. It checks that `lock` still holds the stale record and renames
 its own record over it; the others judge again and find the new holder, or report the lock
 as contended (exit 3). A marker left by a crashed acquirer is cleared once 2 seconds old.
+
+A lock taken over carries a message saying whose it was and why its holder is known to be
+gone (`Store.Lock.takeover_message/1`); a run shows it as a `warning` event (code
+`lock_takeover`), the server task on stderr. `--force-unlock` (`force: true`) removes any
+lock first, whoever holds it, and says so the same way: the user's call that the holder is
+gone, for the case the rules above cannot prove.
 
 The server holds the lock for its lifetime; clients attach instead of locking.
 

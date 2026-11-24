@@ -36,7 +36,11 @@ defmodule Juggernaut.Engine.Request do
       doc:
         "The server's warm pool: called with the request, returns `{:ok, pool}`; never stopped."
     ],
-    lock?: [type: :boolean, doc: "Take the checkout lock (true; the server holds it itself)."]
+    lock?: [type: :boolean, doc: "Take the checkout lock (true; the server holds it itself)."],
+    force_unlock: [
+      type: :boolean,
+      doc: "Remove the checkout lock first, whoever holds it (`--force-unlock`; false)."
+    ]
   ]
 
   @common [

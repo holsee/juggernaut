@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `--force-unlock` on `mix juggernaut` and `mix juggernaut.server` removes the checkout
+  lock first, whoever holds it, and says whose it was: for a run or server whose
+  container was removed before its lock went stale. A refused run's message names it.
 - `mix juggernaut.survivors` lists a recorded run's survivors (and NoCoverage), core
   first, grouped by file, module or operator, paged (`--page`, `--per-page`), optionally
   core only, in `human` or `agent` format. The agent document's `page.next` from a run
@@ -386,6 +389,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A checkout lock left by a removed container is taken over sooner, and only when its
+  holder is provably gone. The lock now records its holder's heartbeat interval (60 s),
+  and a holder on another host counts as gone once two heartbeats are missed, instead of
+  after 5 minutes; until then the run is still refused. A taken-over lock is reported as
+  a warning naming the run, its host and why (before, it was replaced silently).
 - A kill caused by an earlier test of the same run no longer passes its control. The
   control reran the killing test alone, so when one test leaked state that made a later
   one fail, the kill stood (and was cached) and the verdict depended on the worker count.

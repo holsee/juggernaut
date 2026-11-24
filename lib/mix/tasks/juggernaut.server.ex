@@ -26,6 +26,12 @@ defmodule Mix.Tasks.Juggernaut.Server do
             "as the watch, with no idle timeout."
       ],
       stop: [type: :boolean, doc: "Stop the running server."],
+      force_unlock: [
+        type: :boolean,
+        doc:
+          "Remove the checkout lock first, whoever holds it: for a server or run whose " <>
+            "container was removed before its lock went stale."
+      ],
       status: [type: :boolean, doc: "Show the running server's address, pool and queue."]
     ],
     positional: {0, 0},
@@ -130,6 +136,7 @@ defmodule Mix.Tasks.Juggernaut.Server do
     with {:ok, watch} <- watch_config(opts[:watch], ctx),
          {:ok, server} <- Server.start(server_opts(watch_idle(opts), ctx)) do
       {:ok, %{port: port}} = Client.address(ctx.root)
+      takeover_warning(Server.status(server))
 
       Mix.shell().info(
         "Juggernaut server on 127.0.0.1:#{port}; the pool boots with the first run."
@@ -138,6 +145,11 @@ defmodule Mix.Tasks.Juggernaut.Server do
       serve_until_stopped(server, ctx, watch)
     end
   end
+
+  defp takeover_warning(%{"takeover" => message}) when is_binary(message),
+    do: Mix.shell().error("warning: " <> message)
+
+  defp takeover_warning(_status), do: :ok
 
   defp watch_config(true, ctx), do: RunTask.watch_config(ctx)
   defp watch_config(_no_watch, _ctx), do: {:ok, nil}
@@ -171,7 +183,13 @@ defmodule Mix.Tasks.Juggernaut.Server do
   @doc "The `Juggernaut.Server` options of this task's flags and context."
   @spec server_opts(keyword(), map()) :: keyword()
   def server_opts(opts, ctx) do
-    [root: ctx.root, env: ctx.env, idle_timeout_ms: opts[:idle_timeout], workers: opts[:workers]] ++
+    [
+      root: ctx.root,
+      env: ctx.env,
+      idle_timeout_ms: opts[:idle_timeout],
+      workers: opts[:workers],
+      force_unlock: opts[:force_unlock] == true
+    ] ++
       Enum.to_list(Map.take(ctx, [:deps_path, :worker_opts]))
   end
 end
