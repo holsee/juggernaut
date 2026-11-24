@@ -159,6 +159,55 @@ defmodule Juggernaut.VerdictTest do
     assert summarize(mutants, results, config(dir)).score.run == 66.6
   end
 
+  test "without options the lane is the gate's and the wall clock 0; reuse sums its time",
+       %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex"), mutant("b", "lib/a.ex")]
+
+    results = [
+      result("a", :killed, kill_kind: :assertion, reused_from: "run-1", duration_ms: 2),
+      result("b", :killed, kill_kind: :assertion, reused_from: "run-1", duration_ms: 3)
+    ]
+
+    summary = summarize(mutants, results, config(dir))
+    assert summary.advisory? == false and summary.wall_ms == 0
+    assert summary.reused == %{results: 2, recorded_ms: 5}
+  end
+
+  test "failures come core, changed, no_coverage, incomplete; files in order",
+       %{tmp_dir: dir} do
+    core = [mutant("c", "lib/core.ex", true)]
+    # More files than a small map holds in key order.
+    files = for i <- 1..40, do: "lib/f#{String.pad_leading("#{i}", 2, "0")}.ex"
+    other = Enum.map(files, &mutant(&1, &1))
+    uncovered = [mutant("u", "lib/u.ex"), mutant("p", "lib/u.ex")]
+
+    results =
+      [result("c", :survived), result("u", :no_coverage), result("p", :pending)] ++
+        Enum.map(files, &result(&1, :survived))
+
+    summary = summarize(core ++ other ++ uncovered, results, config(dir, no_coverage: :fail))
+
+    assert Enum.map(summary.failures, &{&1.rule, &1.file}) ==
+             [{:core, "lib/core.ex"}] ++
+               Enum.map(files ++ ["lib/u.ex"], &{:changed, &1}) ++
+               [{:no_coverage, "lib/u.ex"}, {:incomplete, nil}]
+  end
+
+  test "one pending mutant makes the run incomplete; a timeout count is of kills only",
+       %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex"), mutant("b", "lib/a.ex"), mutant("c", "lib/a.ex")]
+
+    results = [
+      result("a", :pending),
+      result("b", :killed, kill_kind: :assertion),
+      result("c", :killed, kill_kind: :timeout)
+    ]
+
+    summary = summarize(mutants, results, config(dir))
+    assert summary.verdict == :incomplete and summary.exit_code == 1
+    assert summary.counts.timeout == 1 and summary.counts.killed == 2
+  end
+
   describe "failed_already?/3" do
     test "a core survivor has failed the gate whatever comes next", %{tmp_dir: dir} do
       config = config(dir)

@@ -37,14 +37,15 @@ defmodule Juggernaut.Verdict do
   def summarize(mutants, results, %Config{} = config, opts \\ []) do
     rows = rows(mutants, results, config)
     failures = failures(rows, config)
-    counts = counts(rows)
+    kill_kinds = kill_kinds(rows)
+    counts = counts(rows, kill_kinds)
     {verdict, exit_code} = verdict(counts, failures)
 
     %Summary{
       verdict: verdict,
       exit_code: exit_code,
       counts: counts,
-      kill_kinds: kill_kinds(rows),
+      kill_kinds: kill_kinds,
       score: %{
         run: display(score(rows)),
         core: display(score(Enum.filter(rows, & &1.core?))),
@@ -54,7 +55,7 @@ defmodule Juggernaut.Verdict do
           |> Enum.flat_map(fn {file, file_rows} -> file_score(file, file_rows) end)
           |> Map.new()
       },
-      advisory?: Keyword.get(opts, :lane, :gate) == :inner,
+      advisory?: Keyword.get(opts, :lane) == :inner,
       failures: failures,
       reused: %{
         results: counts.reused,
@@ -79,10 +80,11 @@ defmodule Juggernaut.Verdict do
         end
       end)
 
+    # No row is pending here, so the incomplete rule never fires.
     mutants
     |> rows(optimistic, config)
     |> failures(config)
-    |> Enum.any?(&(&1.rule != :incomplete))
+    |> Enum.any?()
   end
 
   # One row per mutant: what the rules need.
@@ -96,26 +98,26 @@ defmodule Juggernaut.Verdict do
         core?: mutant.core?,
         status: result.status,
         kill_kind: result.kill_kind,
-        scored: scored(result, config),
+        scored?: Result.scored?(result.status),
+        killed?: killed?(result, config),
         reused?: result.reused_from != nil,
         duration_ms: result.duration_ms
       }
     end
   end
 
-  defp scored(%Result{status: :killed, kill_kind: :timeout}, %Config{timeouts: :survived}),
-    do: :survived
+  # Under `timeouts: :survived` a timeout kill is scored, as a survivor.
+  defp killed?(%Result{status: :killed, kill_kind: :timeout}, %Config{timeouts: :survived}),
+    do: false
 
-  defp scored(%Result{status: status}, _config) do
-    if Result.scored?(status), do: status, else: nil
-  end
+  defp killed?(%Result{status: status}, _config), do: status == :killed
 
   defp score(rows) do
-    scored = Enum.filter(rows, & &1.scored)
+    scored = Enum.filter(rows, & &1.scored?)
 
     case length(scored) do
       0 -> nil
-      n -> Enum.count(scored, &(&1.scored == :killed)) * 100 / n
+      n -> Enum.count(scored, & &1.killed?) * 100 / n
     end
   end
 
@@ -181,13 +183,13 @@ defmodule Juggernaut.Verdict do
   defp failure(rule, file, mutant_id, score, threshold),
     do: %{rule: rule, file: file, mutant_id: mutant_id, score: score, threshold: threshold}
 
-  defp counts(rows) do
+  defp counts(rows, kill_kinds) do
     by_status = Enum.frequencies_by(rows, & &1.status)
     statuses = Map.new(Result.statuses(), &{&1, Map.get(by_status, &1, 0)})
 
     Map.merge(statuses, %{
       mutants: length(rows),
-      timeout: Enum.count(rows, &(&1.status == :killed and &1.kill_kind == :timeout)),
+      timeout: kill_kinds.timeout,
       reused: Enum.count(rows, & &1.reused?)
     })
   end
