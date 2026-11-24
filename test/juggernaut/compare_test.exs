@@ -113,6 +113,77 @@ defmodule Juggernaut.CompareTest do
     end
   end
 
+  describe "pairing a report where the tools place a mutant differently" do
+    defp e(id, line, column, operator, replacement, status \\ :killed) do
+      %{
+        id: id,
+        key: nil,
+        file: "lib/a.ex",
+        line: line,
+        column: column,
+        end: {line, column + 5},
+        operator: operator,
+        variant: nil,
+        replacement: replacement,
+        status: status,
+        kill_kind: if(status == :killed, do: :assertion),
+        duration_ms: 1,
+        reused?: false,
+        core?: true,
+        doubt?: false
+      }
+    end
+
+    defp side(kind, entries),
+      do: %{kind: kind, label: "x", entries: entries, phases: [], wall_ms: nil}
+
+    test "a column one apart, a moved pipe, a clause-start pattern and the tool's own name pair" do
+      # As Mutare 0.5.1 and Juggernaut place them on notbot (B7): convention columns one
+      # apart, a pipe's call_removal on the pipe's first line or on the call's, and
+      # pattern_wildcard at the clause start or at each variable.
+      report =
+        side(:report, [
+          e("#1", 39, 8, "convention", ":ok"),
+          e("#2", 39, 28, "convention", ":ok"),
+          e("#3", 26, 5, "call_removal", "input |> Enum.map(f)"),
+          e("#4", 47, 8, "pattern_wildcard", "f(%{a: _, b: b})"),
+          e("#5", 47, 8, "pattern_wildcard", "f(%{a: a, b: _})"),
+          e("#6", 84, 20, "string", ~s("mutare")),
+          e("#7", 90, 3, "convention", ":ok")
+        ])
+
+      run =
+        side(:run, [
+          e("C.f/1:convention:1", 39, 7, "convention", "{:ok, reason}"),
+          e("C.f/1:convention:2", 39, 27, "convention", "{:ok, reason}", :survived),
+          e("C.f/1:call_removal:3", 28, 5, "call_removal", ""),
+          e("C.f/1:pattern_wildcard:4", 47, 51, "pattern_wildcard", "_"),
+          e("C.f/1:pattern_wildcard:5", 47, 73, "pattern_wildcard", "_"),
+          e("C.f/1:string:6", 84, 20, "string", ~s("juggernaut")),
+          e("C.f/1:conditional:7", 90, 3, "conditional", "true")
+        ])
+
+      c = Compare.compare(report, run)
+
+      pairs = for %{a: a, b: b} <- c.changes, do: {a.id, b.id}
+      assert c.paired == 6
+      assert c.near == 5
+      # The status difference on a near pair is seen, and blocking (core).
+      assert pairs == [{"#2", "C.f/1:convention:2"}]
+      assert c.blocking == 1
+      # A different family at the same place is never paired.
+      assert Enum.map(c.only_a, & &1.id) == ["#7"]
+      assert Enum.map(c.only_b, & &1.id) == ["C.f/1:conditional:7"]
+    end
+
+    test "mutants at one place that cannot be told apart stay unpaired" do
+      report = side(:report, [e("#1", 5, 3, "string", "a"), e("#2", 5, 3, "string", "b")])
+      run = side(:run, [e("M:1", 5, 4, "string", "c"), e("M:2", 5, 4, "string", "d")])
+      c = Compare.compare(report, run)
+      assert c.paired == 0 and c.near == 0
+    end
+  end
+
   describe "a Mutare report against a run" do
     setup do
       {:ok, report} = MTE.read(@report)

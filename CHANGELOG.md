@@ -444,3 +444,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whose gitdir is not mounted), the run stops with an infrastructure error that names
   git and its message. Before, the sandbox silently mirrored only `lib`, `test`,
   `config` and `priv`, and the app failed to boot on a missing file far from the cause.
+- `mix juggernaut.compare --mutare` pairs mutants that Mutare and Juggernaut place
+  differently: the tool's own name in a replacement reads as one, then the same family on
+  the same line is paired in column order, then the one mutant of a family left in a file
+  is paired when it is at most three lines away. Such pairs are counted as `near` and
+  shown. On the notbot trial the unpaired mutants fell from 46 to 24, all real inventory
+  or family differences, so a status difference on the others is no longer unseen.

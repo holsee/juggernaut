@@ -14,7 +14,8 @@ defmodule Juggernaut.View.Compare do
   scored.
 
   The JSON document is `{"format": 1, "kind": "compare", "timeouts", "a", "b", "pairing",
-  "paired", "blocking", "changes", "only_a", "only_b", "doubtful", "phases", "durations"}`.
+  "paired", "near", "blocking", "changes", "only_a", "only_b", "doubtful", "phases",
+  "durations"}`; `near` counts the pairs made at a nearby place (`Juggernaut.Compare`).
   """
 
   alias Juggernaut.Compare
@@ -40,6 +41,7 @@ defmodule Juggernaut.View.Compare do
       {"b", side(c.b)},
       {"pairing", c.pairing},
       {"paired", c.paired},
+      {"near", c.near},
       {"blocking", c.blocking},
       {"changes", Enum.map(c.changes, &change_object/1)},
       {"only_a", Enum.map(c.only_a, &entry_object/1)},
@@ -118,6 +120,7 @@ defmodule Juggernaut.View.Compare do
     [
       "Compare A #{name(c.a)} with B #{name(c.b)}\n",
       "Paired #{View.count(c.paired, "mutant", "mutants")} #{pairing(c.pairing)}; only in A: #{length(c.only_a)}, only in B: #{length(c.only_b)}\n",
+      near(c.near),
       timeouts(c.timeouts),
       doubtful(c.doubtful),
       section(
@@ -143,6 +146,14 @@ defmodule Juggernaut.View.Compare do
 
   defp pairing(:key), do: "by stable key"
   defp pairing(:location), do: "by file, location, operator family and replacement"
+
+  defp near(0), do: []
+
+  defp near(n) do
+    "Of these, #{n} paired at a nearby place (the same line and family, or the one mutant " <>
+      "of a family moved at most 3 lines), where the two tools place a mutant differently
+"
+  end
 
   defp timeouts(:killed), do: []
 
@@ -278,6 +289,7 @@ defmodule Juggernaut.View.Compare do
     [
       "## Juggernaut comparison\n\n",
       "A: #{name(c.a)} · B: #{name(c.b)} · paired #{c.paired} #{pairing(c.pairing)}; only in A: #{length(c.only_a)}, only in B: #{length(c.only_b)}\n\n",
+      md_note(near(c.near)),
       md_note(timeouts(c.timeouts)),
       md_note(doubtful(c.doubtful)),
       md_changes("Blocking: killed in A, not killed in B, on core", blocking),

@@ -255,6 +255,14 @@ V2 decisions (`Juggernaut.Compare`, `Juggernaut.Import.MTE`, `Juggernaut.View.Co
   replacement with whitespace removed; second pass, for what is left: file, start, end and
   family when exactly one mutant remains on each side. Several left at one place stay
   unpaired rather than being guessed.
+- F0 (B7: on notbot 46 of 397 stayed unpaired, so a status difference on them would
+  have gone unseen): the tool's own name in a replacement (`mutare`, `juggernaut`) reads
+  as one; then near passes for what is left, counted as `near`: the same family on the
+  same line, as many on each side, at distinct columns on at least one side, paired in
+  column order (convention columns one apart; pattern_wildcard at the clause start or at
+  each variable); then the single mutant of a family left in a file on each side, at
+  most three lines apart (a pipe's call_removal). On the notbot trial this left 24
+  unpaired, all real inventory or family differences.
 - Blocking: killed in A and `survived` or `no_coverage` in B, core on either side (a
   report knows no core, so the run's flag decides).
 - Durations: wall and phases as each run measured them (a report has neither); per-mutant

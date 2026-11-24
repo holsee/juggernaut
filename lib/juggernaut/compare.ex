@@ -6,8 +6,14 @@ defmodule Juggernaut.Compare do
 
   Pairing: two runs pair by canonical mutant key. A report's ids are run-local, so a
   report pairs by location: first by file, start, end, operator family and replacement
-  (whitespace ignored), then, for what is left, by file, start, end and family where
-  exactly one mutant on each side remains. The rest is listed as unpaired on each side.
+  (whitespace ignored, and the tool's own name, `mutare` or `juggernaut`, read as one),
+  then, for what is left, by file, start, end and family where exactly one mutant on each
+  side remains. Then, where the tools place a mutant differently (B7), the near passes:
+  the same family on the same line, as many on each side, paired in column order (a
+  convention column one apart, pattern_wildcard at the clause start or at each
+  variable); then the one mutant of a family left in a file on each side, at most three
+  lines apart (a pipe's call_removal). `near` counts these. The rest is listed as
+  unpaired on each side.
 
   Statuses are compared as scored: with `timeouts: :survived` (the configuration's
   `timeouts`, `DESIGN.md` §16) a timeout kill, on either side and from a run or a report,
@@ -60,6 +66,7 @@ defmodule Juggernaut.Compare do
   @type t :: map()
 
   @top 10
+  @moved_lines 3
   @ran [:killed, :survived]
 
   @doc "The comparison side of a run."
@@ -106,7 +113,7 @@ defmodule Juggernaut.Compare do
     a = scored(a, timeouts)
     b = scored(b, timeouts)
     pairing = if a.kind == :run and b.kind == :run, do: :key, else: :location
-    {pairs, only_a, only_b} = pair(pairing, a.entries, b.entries)
+    {pairs, near, only_a, only_b} = pair(pairing, a.entries, b.entries)
     changes = pairs |> Enum.filter(fn {x, y} -> x.scored != y.scored end) |> Enum.map(&change/1)
 
     %{
@@ -115,6 +122,7 @@ defmodule Juggernaut.Compare do
       timeouts: timeouts,
       pairing: pairing,
       paired: length(pairs),
+      near: near,
       changes: Enum.sort_by(changes, &{not &1.blocking, &1.a.file, &1.a.line, &1.a.id}),
       blocking: Enum.count(changes, & &1.blocking),
       only_a: only_a,
@@ -146,18 +154,72 @@ defmodule Juggernaut.Compare do
       end)
 
     paired = MapSet.new(pairs, fn {_x, y} -> y.key end)
-    {Enum.reverse(pairs), Enum.reverse(only_a), Enum.reject(bs, &MapSet.member?(paired, &1.key))}
+
+    {Enum.reverse(pairs), 0, Enum.reverse(only_a),
+     Enum.reject(bs, &MapSet.member?(paired, &1.key))}
   end
 
   defp pair(:location, as, bs) do
     {exact, as, bs} = match(as, bs, &{place(&1), normalise(&1.replacement)}, false)
     {loose, as, bs} = match(as, bs, &place/1, true)
-    {exact ++ loose, as, bs}
+    {line, as, bs} = same_line(as, bs)
+    {moved, as, bs} = moved(as, bs)
+    near = line ++ moved
+    {exact ++ loose ++ near, length(near), as, bs}
+  end
+
+  # Near pairs (B7: Mutare 0.5.1 and Juggernaut place some mutants differently): the same
+  # family on the same line, as many on each side, at distinct columns on at least one
+  # side, paired in column order (a side whose mutants share a column keeps its own
+  # order): a convention mutant one column apart; pattern_wildcard at the clause start
+  # on one side and at each variable on the other. Mutants that share a column on both
+  # sides cannot be told apart and stay unpaired.
+  defp same_line(as, bs) do
+    groups_b = Enum.group_by(bs, &line_key/1)
+
+    pairs =
+      for {key, xs} <- Enum.group_by(as, &line_key/1),
+          ys = Map.get(groups_b, key, []),
+          length(xs) == length(ys),
+          xs = Enum.sort_by(xs, & &1.column),
+          ys = Enum.sort_by(ys, & &1.column),
+          distinct_columns?(xs) or distinct_columns?(ys),
+          pair <- Enum.zip(xs, ys),
+          do: pair
+
+    take(pairs, as, bs)
+  end
+
+  defp line_key(entry), do: {entry.file, entry.line, entry.operator}
+
+  defp distinct_columns?(entries),
+    do: entries |> Enum.map(& &1.column) |> Enum.uniq() |> length() == length(entries)
+
+  # The one mutant of a family left in a file on each side, at most #{} lines
+  # apart (a pipe's call_removal on the pipe's first line or on the call's own).
+  defp moved(as, bs) do
+    groups_b = Enum.group_by(bs, &{&1.file, &1.operator})
+
+    pairs =
+      for {key, [x]} <- Enum.group_by(as, &{&1.file, &1.operator}),
+          [y] <- [Map.get(groups_b, key, [])],
+          abs(x.line - y.line) <= @moved_lines,
+          do: {x, y}
+
+    take(pairs, as, bs)
+  end
+
+  defp take(pairs, as, bs) do
+    {xs, ys} = Enum.unzip(pairs)
+    {Enum.sort_by(pairs, fn {x, _} -> {x.file, x.line, x.column, x.id} end), as -- xs, bs -- ys}
   end
 
   defp place(entry), do: {entry.file, entry.line, entry.column, entry.end, entry.operator}
 
-  defp normalise(text), do: String.replace(text, ~r/\s+/, "")
+  # Whitespace aside, and each tool's own name (the sentinel it writes into a mutated atom
+  # or string) read as one.
+  defp normalise(text),
+    do: text |> String.replace(~r/\s+/, "") |> String.replace("mutare", "juggernaut")
 
   # Pairs entries with equal `key_fun` values in order; with `unique?`, only keys held by
   # exactly one entry on each side.
