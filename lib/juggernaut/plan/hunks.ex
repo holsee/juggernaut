@@ -6,7 +6,8 @@ defmodule Juggernaut.Plan.Hunks do
   Only the new side of each hunk counts: `@@ -a,b +c,d @@` changes lines `c..c+d-1` of
   the new file. A hunk that only deletes (`d = 0`) touches the lines on both sides of
   the deletion (`c` and `c + 1`), so removing code inside a clause selects that clause.
-  A deleted file (`+++ /dev/null`) has no lines.
+  A deleted file (`+++ /dev/null`) has no lines. A header whose new side is not
+  `c` or `c,d` (digits) adds nothing.
   """
 
   @type t :: %{String.t() => MapSet.t(pos_integer())}
@@ -18,27 +19,17 @@ defmodule Juggernaut.Plan.Hunks do
   def parse(diff) do
     diff
     |> String.split("\n")
-    |> Enum.reduce({:header, nil, %{}}, &line/2)
+    |> Enum.reduce({true, nil, %{}}, &line/2)
     |> elem(2)
   end
 
-  # A file's `+++` header is read only before its first hunk, so an added line that
-  # reads `++ b/x` is never taken for one.
-  defp line("diff " <> _rest, {_mode, _file, acc}), do: {:header, nil, acc}
-  defp line("+++ " <> name, {:header, _file, acc}), do: file({:header, name(name), acc})
+  # The state is `{header?, file, acc}`. A file's `+++` header is read once, before its
+  # first hunk, so an added line that reads `++ b/x` is never taken for one.
+  defp line("diff " <> _rest, {_header?, _file, acc}), do: {true, nil, acc}
+  defp line("+++ " <> name, {true, _file, acc}), do: file(name(name), acc)
 
-  defp line("@@ " <> _rest = header, {_mode, file, acc}) when is_binary(file) do
-    case Regex.run(~r/\A@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/, header) do
-      [_all, start] ->
-        {:hunks, file, add(acc, file, lines(String.to_integer(start), 1))}
-
-      [_all, start, count] ->
-        {:hunks, file, add(acc, file, lines(String.to_integer(start), String.to_integer(count)))}
-
-      nil ->
-        {:hunks, file, acc}
-    end
-  end
+  defp line("@@ " <> header, {_header?, file, acc}) when is_binary(file),
+    do: {false, file, add(acc, file, hunk_lines(header))}
 
   defp line(_other, state), do: state
 
@@ -49,21 +40,40 @@ defmodule Juggernaut.Plan.Hunks do
   defp name("\"" <> quoted), do: unquote_c(quoted, <<>>)
   defp name(name), do: String.trim_trailing(name, "\t")
 
-  defp file({mode, "b/" <> path, acc}), do: {mode, path, Map.put_new(acc, path, MapSet.new())}
-  defp file({mode, _name, acc}), do: {mode, nil, acc}
+  defp file("b/" <> path, acc), do: {false, path, Map.put_new(acc, path, MapSet.new())}
+  defp file(_name, acc), do: {false, nil, acc}
 
   # C escapes and octal bytes, up to the closing quote.
   defp unquote_c(<<"\"", _rest::binary>>, acc), do: acc
 
   defp unquote_c(<<"\\", a, b, c, rest::binary>>, acc)
        when a in ?0..?3 and b in ?0..?7 and c in ?0..?7,
-       do: unquote_c(rest, <<acc::binary, (a - ?0) * 64 + (b - ?0) * 8 + (c - ?0)>>)
+       do: unquote_c(rest, <<acc::binary, String.to_integer(<<a, b, c>>, 8)>>)
 
   defp unquote_c(<<"\\", char, rest::binary>>, acc),
     do: unquote_c(rest, <<acc::binary, Map.get(@escapes, char, char)>>)
 
   defp unquote_c(<<char, rest::binary>>, acc), do: unquote_c(rest, <<acc::binary, char>>)
   defp unquote_c(<<>>, acc), do: acc
+
+  # `-a,b +c,d @@ context`: the lines of the new side `c,d`.
+  defp hunk_lines(header) do
+    case String.split(header, " ", parts: 3) do
+      [_old, "+" <> new, "@@" <> _context] -> new |> String.split(",") |> new_lines()
+      _malformed -> []
+    end
+  end
+
+  defp new_lines([start]), do: new_lines([start, "1"])
+
+  defp new_lines([start, count]) do
+    case {Integer.parse(start), Integer.parse(count)} do
+      {{start, ""}, {count, ""}} -> lines(start, count)
+      _not_digits -> []
+    end
+  end
+
+  defp new_lines(_parts), do: []
 
   defp lines(start, 0), do: [start, start + 1]
   defp lines(start, count), do: Enum.to_list(start..(start + count - 1))
