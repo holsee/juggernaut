@@ -83,6 +83,19 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
   end
 
   describe "--from-mutare" do
+    test "writes the converted config, with .mutare.exs on disk and unchanged" do
+      mutare = "[call_routes: [{Ecto.Query, :from, :raw}]]\n"
+
+      igniter =
+        test_project(files: %{".mutare.exs" => mutare})
+        |> install(["--from-mutare"])
+        |> apply_igniter!()
+
+      written = igniter.assigns.test_files[".juggernaut.exs"]
+      assert written =~ "raw_calls: [{Ecto.Query, :from}]"
+      assert_unchanged(igniter, ".mutare.exs")
+    end
+
     test "converts notbot's three Ecto routes" do
       mutare = """
       [

@@ -122,6 +122,19 @@ Sources: <https://hexdocs.pm/igniter/0.8.5/readme.html>,
 - `Igniter.compose_task/3` (`lib/igniter.ex:485-560`) runs another Igniter task inside
   ours. List such tasks in `Info.composes`.
 
+- **Reading a file without writing it (failure mode).** Igniter's write step,
+  `Igniter.prepare_for_write/1` (`lib/igniter.ex:1809`), runs
+  `Igniter.Project.Module.move_files/2` over every `.ex`/`.exs` source the igniter holds
+  and asks each for `:quoted` (`lib/igniter/project/module.ex:744`). A `.exs` included with
+  `source_handler: Rewrite.Source` (plain text) has no `:quoted`, so the write raises
+  `Rewrite.SourceKeyError` and nothing is written. Including it with the default
+  `Rewrite.Source.Ex` handler instead parses it at once with `Sourceror.parse_string!/2`
+  (`lib/igniter.ex:1791`), which raises on a file that does not parse. To read a file such
+  as `.mutare.exs` as data, include it as text on a copy of the igniter, read the content
+  and carry on with the original igniter. `Igniter.Test.apply_igniter!/1` calls
+  `prepare_for_write/1` (`lib/igniter/test.ex:163`); the `assert_*` helpers do not, so
+  only a test that applies the igniter catches this.
+
 ## Testing installers
 
 - `Igniter.Test.test_project(files: %{path => contents}, app_name: :test)`

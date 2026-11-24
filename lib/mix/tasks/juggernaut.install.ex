@@ -33,6 +33,7 @@ if Code.ensure_loaded?(Igniter) do
     alias Juggernaut.Install
 
     @config ".juggernaut.exs"
+    @mutare ".mutare.exs"
 
     @impl Igniter.Mix.Task
     def info(_argv, _composing_task) do
@@ -61,17 +62,26 @@ if Code.ensure_loaded?(Igniter) do
     defp from_mutare(igniter, false), do: {igniter, []}
 
     defp from_mutare(igniter, true) do
-      if Igniter.exists?(igniter, ".mutare.exs") do
-        igniter =
-          Igniter.include_existing_file(igniter, ".mutare.exs", source_handler: Rewrite.Source)
-
-        contents =
-          igniter.rewrite |> Rewrite.source!(".mutare.exs") |> Rewrite.Source.get(:content)
-
-        convert(igniter, Mutare.parse(contents))
+      if Igniter.exists?(igniter, @mutare) do
+        convert(igniter, Mutare.parse(read_untracked(igniter, @mutare)))
       else
         {Igniter.add_warning(igniter, "--from-mutare: no .mutare.exs found; nothing converted"),
          []}
+      end
+    end
+
+    # Reads a file as text without leaving it in the igniter: Igniter's write step parses
+    # every `.exs` source it holds (`Igniter.Project.Module.move_files/2` asks for
+    # `:quoted`), which a plain-text source lacks and a file that does not parse fails.
+    defp read_untracked(igniter, path) do
+      if Rewrite.has_source?(igniter.rewrite, path) do
+        igniter.rewrite |> Rewrite.source!(path) |> Rewrite.Source.get(:content)
+      else
+        igniter
+        |> Igniter.include_existing_file(path, source_handler: Rewrite.Source)
+        |> Map.fetch!(:rewrite)
+        |> Rewrite.source!(path)
+        |> Rewrite.Source.get(:content)
       end
     end
 

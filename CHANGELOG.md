@@ -386,6 +386,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mix juggernaut.install --from-mutare` writes `.juggernaut.exs` when a `.mutare.exs`
+  exists. It crashed in Igniter's write step (`Rewrite.SourceKeyError`, key `:quoted`)
+  and wrote nothing, because `.mutare.exs` was kept in the igniter as plain text.
 - A task that raises, or a run whose `--output` document cannot be written, now ends
   with exit 3 and an `internal error:` / `cannot write PATH` message in the requested
   format (an error document with `--format agent`), never exit 1 and a stack trace. An
