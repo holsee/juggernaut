@@ -188,9 +188,7 @@ defmodule Juggernaut.Config.Schema do
          "use :default, :all or name at least one family or category"}
 
   def operators(names) when is_list(names) do
-    known = Catalog.families() ++ Catalog.categories()
-
-    case Enum.reject(names, &(&1 in known)) do
+    case Enum.reject(names, &(&1 in Catalog.families() or &1 in Catalog.categories())) do
       [] ->
         {:ok, names}
 
@@ -216,15 +214,18 @@ defmodule Juggernaut.Config.Schema do
   def calls(other, positions?),
     do: {:error, "expected a list of #{call_shapes(positions?)}, got: #{inspect(other)}"}
 
-  defp call?({mod, fun}, _positions?), do: is_atom(mod) and is_atom(fun)
+  # The module and function are checked through `names?/1`, so the pattern never binds
+  # them by name (two names checked alike read the same swapped).
+  defp call?({_mod, _fun} = call, _positions?), do: names?(call)
+  defp call?({_mod, _fun, arity} = call, _positions?), do: names?(call) and arity?(arity)
 
-  defp call?({mod, fun, arity}, _positions?),
-    do: is_atom(mod) and is_atom(fun) and is_integer(arity) and arity >= 0
-
-  defp call?({mod, fun, arity, positions}, true),
-    do: call?({mod, fun, arity}, true) and positions?(positions)
+  defp call?({_mod, _fun, arity, positions} = call, true),
+    do: names?(call) and arity?(arity) and positions?(positions)
 
   defp call?(_other, _positions?), do: false
+
+  defp names?(call), do: is_atom(elem(call, 0)) and is_atom(elem(call, 1))
+  defp arity?(arity), do: is_integer(arity) and arity >= 0
 
   defp positions?(positions),
     do: is_list(positions) and Enum.all?(positions, &(is_integer(&1) and &1 >= 0))
