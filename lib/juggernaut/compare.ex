@@ -195,8 +195,8 @@ defmodule Juggernaut.Compare do
   defp distinct_columns?(entries),
     do: entries |> Enum.map(& &1.column) |> Enum.uniq() |> length() == length(entries)
 
-  # The one mutant of a family left in a file on each side, at most #{} lines
-  # apart (a pipe's call_removal on the pipe's first line or on the call's own).
+  # The one mutant of a family left in a file on each side, at most `@moved_lines`
+  # lines apart (a pipe's call_removal on the pipe's first line or on the call's own).
   defp moved(as, bs) do
     groups_b = Enum.group_by(bs, &{&1.file, &1.operator})
 

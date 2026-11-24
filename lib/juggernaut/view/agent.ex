@@ -221,8 +221,9 @@ defmodule Juggernaut.View.Agent do
     ])
   end
 
-  # Why the job ran the tests it ran (`Juggernaut.Coverage.Selection`); `nil` for a
-  # `tests` selection, which needs no reason.
+  # Why the job ran the tests it ran: the result's own reason, for a survivor or a
+  # NoCoverage only, whatever its selection (`nil` when the result has none, as a `tests`
+  # selection from `Juggernaut.Coverage.Selection` has none); `nil` for every other status.
   defp selection_reason(%{status: status, reason: reason})
        when status in [:survived, :no_coverage],
        do: reason
