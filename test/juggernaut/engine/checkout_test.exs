@@ -55,6 +55,27 @@ defmodule Juggernaut.Engine.CheckoutTest do
     assert is_binary(hash)
   end
 
+  test "only the run's inputs count: an untracked file elsewhere leaves the tree clean",
+       %{tmp_dir: dir} do
+    Juggernaut.FixtureProject.commit!(dir)
+    File.mkdir_p!(Path.join(dir, "lib"))
+    File.write!(Path.join(dir, "notes.md"), "scratch")
+    File.mkdir_p!(Path.join(dir, "verify"))
+    File.write!(Path.join(dir, "verify/log.txt"), "a log")
+    specs = ["lib", "test", "mix.exs"]
+
+    assert %{dirty?: false, dirty_hash: nil, commit: commit} =
+             Checkout.read(dir, &Checkout.quiet/2, specs)
+
+    assert commit =~ ~r/\A[0-9a-f]{7}\z/
+    # The whole tree is dirty.
+    assert Checkout.read(dir).dirty?
+
+    File.write!(Path.join(dir, "lib/new.ex"), "defmodule New, do: nil")
+    assert %{dirty?: true, dirty_hash: hash} = Checkout.read(dir, &Checkout.quiet/2, specs)
+    assert hash =~ ~r/\A[0-9a-f]{64}\z/
+  end
+
   test "without git or outside a repository nothing is recorded", %{tmp_dir: dir} do
     assert Checkout.read(dir, git(%{})) == %{commit: nil, dirty?: false, dirty_hash: nil}
     outside = Juggernaut.TestPaths.unique_tmp("jg-no-repo")

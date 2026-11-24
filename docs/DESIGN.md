@@ -686,8 +686,11 @@ The server holds the lock for its lifetime; clients attach instead of locking.
 "boot"}}`
 
 - `actor` = `JUGGERNAUT_ACTOR` (trimmed) or `null` when unset or blank.
-- `dirty_hash` = SHA-256 of `git diff HEAD` plus the contents of untracked files under
-  `paths` and `test_paths`; `null` when clean.
+- `dirty` and `dirty_hash` look only at the run's inputs (F0, B6: `git status -- .`
+  counted a log directory beside notbot, so every trial run read `+dirty`): `paths`,
+  the test paths, `config`, `priv`, `mix.exs` and `mix.lock`, the pathspecs the cache's
+  clean check uses. `dirty_hash` = SHA-256 of `git diff HEAD` plus the contents of
+  untracked files there; `null` when clean.
 - `error` (F0, B5): the message of the infrastructure error that ended the run with
   exit 3, else `null`. Such a run is recorded too (verdict `error`, the phases it got
   through, the results it had, no cache entries), so `profile`, `history` and `report`

@@ -69,7 +69,7 @@ defmodule Juggernaut.Engine.Reuse do
   """
   @spec clean_commit(map(), [String.t()]) :: String.t() | nil
   def clean_commit(request, test_paths) do
-    specs = Enum.uniq(request.config.paths ++ test_paths ++ ["config", "priv", "mix.lock"])
+    specs = inputs(request.config.paths, test_paths)
 
     with {:ok, ""} <- request.git.(["status", "--porcelain", "--" | specs], request.root),
          {:ok, "mix.exs" <> _tracked} <- request.git.(["ls-files", "--", "mix.exs"], request.root),
@@ -79,6 +79,11 @@ defmodule Juggernaut.Engine.Reuse do
       _dirty_or_no_git -> nil
     end
   end
+
+  @doc "The pathspecs a run's results rest on: `paths`, the test paths, `config`, `priv`, `mix.lock`."
+  @spec inputs([String.t()], [String.t()]) :: [String.t()]
+  def inputs(paths, test_paths),
+    do: Enum.uniq(paths ++ test_paths ++ ["config", "priv", "mix.lock"])
 
   @doc """
   Splits `mutants` by their triage claims: `{equivalent results, the mutants still to

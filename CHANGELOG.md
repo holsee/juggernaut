@@ -370,6 +370,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sessions an app keeps. Changes in their subtrees are no longer drift. A survivor found
   on a worker holding such state still runs again on a fresh worker.
 
+### Changed
+
+- `dirty` and `dirty_hash` look only at a run's inputs: `paths`, the test paths,
+  `config`, `priv`, `mix.exs` and `mix.lock`. A notes file or a log directory beside the
+  project no longer marks every run `+dirty`.
+
 ### Fixed
 
 - The dashboard's mutant inspector centres the source view on the mutant's line from the
