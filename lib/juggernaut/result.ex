@@ -39,7 +39,7 @@ defmodule Juggernaut.Result do
   ]
   @kill_kinds [:assertion, :exception, :timeout, :crash, :boot]
   @selections [:tests, :file, :suite, :boot, :reconfirm, :none]
-  @controls [:passed, :recovered, :skipped]
+  @controls [:passed, :recovered, :failed, :skipped]
 
   @type status ::
           :killed
@@ -52,7 +52,7 @@ defmodule Juggernaut.Result do
           | :pending
   @type kill_kind :: :assertion | :exception | :timeout | :crash | :boot
   @type selection :: :tests | :file | :suite | :boot | :reconfirm | :none
-  @type control :: :passed | :recovered | :skipped
+  @type control :: :passed | :recovered | :failed | :skipped
 
   @type t :: %__MODULE__{
           mutant_id: String.t(),

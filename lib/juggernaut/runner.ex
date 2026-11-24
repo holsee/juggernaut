@@ -18,7 +18,7 @@ defmodule Juggernaut.Runner do
        same worker. It passes: `control: :passed`. It fails: the worker is recycled, the
        mutant runs again on the fresh worker and its verdict stands (`:recovered`), unless
        it kills again and the control fails again: `harness_error` "test fails without
-       the mutant".
+       the mutant", `control: :failed`.
 
   Dispatch stops early on `--max-mutants` (only the first N jobs are taken), `--budget`
   (no job starts once the budget is spent) and `--fail-fast` (no job starts once
@@ -304,7 +304,7 @@ defmodule Juggernaut.Runner do
       # The fresh worker's verdict stands, unless its kill fails the control again.
       if again.status != :killed or control_passes?(again, job, pid, opts),
         do: {again, again_runs, :recovered},
-        else: {control_failed(again, opts[:inventory]), again_runs, :recovered}
+        else: {control_failed(again, opts[:inventory]), again_runs, :failed}
     end
   end
 

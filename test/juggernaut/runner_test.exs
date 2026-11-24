@@ -212,6 +212,7 @@ defmodule Juggernaut.RunnerTest do
       Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
 
     assert result.status == :harness_error and result.kill_kind == nil
+    assert result.control == :failed
     assert result.reason == "test fails without the mutant: test/t_test.exs:3"
   end
 

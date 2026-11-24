@@ -37,8 +37,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Trustworthy kills: in the gate and release lanes every kill is checked by running the
   killing test again with the mutant off; a test that fails then gets a fresh worker,
   whose verdict stands, and a test that fails there too is reported as a harness error
-  rather than a kill. A surviving core mutant is run again on a fresh worker with every
-  test of the files that cover it. A harness error is retried twice on a fresh worker.
+  (control `failed`) rather than a kill. A surviving core mutant is run again on a fresh
+  worker with every test of the files that cover it. A harness error is retried twice on
+  a fresh worker.
 - `--fail-fast` (stop once the gate cannot pass), `--max-mutants N` and `--budget
   DURATION` stop dispatching early and leave the rest `pending`, with the reason.
 - `mix juggernaut.check ID...` runs named mutants of the latest run again (usually after

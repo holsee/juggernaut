@@ -1198,9 +1198,10 @@ Baseline and probe:
   kill named none: a deadline or a dead worker) with switch 0 on the same worker and
   seed. Fails: recycle, rerun the mutant (no strike) then control on the fresh worker; the
   fresh worker's verdict stands (`control: :recovered`). Control fails there too:
-  `harness_error` "test fails without the mutant: FILE:LINE". `control` is `:passed`,
-  `:recovered`, `:skipped` (a kill in the inner lane) or `nil` (no kill, or the boot
-  lane, whose suite passed every test with the mutant off in the baseline).
+  `harness_error` "test fails without the mutant: FILE:LINE", `control: :failed`.
+  `control` is `:passed`, `:recovered`, `:failed`, `:skipped` (a kill in the inner lane)
+  or `nil` (no kill, or the boot lane, whose suite passed every test with the mutant off
+  in the baseline).
 - Reconfirm (gate, release): a survivor on a core file is rerun on a fresh worker (its
   worker recycled first) with every test of the test files whose probe hit its source
   file. Killed there: status killed, selection `reconfirm`, reason "a selection miss",
@@ -1381,7 +1382,7 @@ functions that only send a message (to `Store.Writer`, or any pid through
   tests: [Juggernaut.TestRef.t()], killed_by: Juggernaut.TestRef.t() | nil,
   nearest_miss: %{test: String.t(), site_hits: pos_integer()} | nil,
   duration_ms: non_neg_integer(), worker: non_neg_integer() | :boot | nil,
-  reused_from: String.t() | nil, control: :passed | :recovered | :skipped | nil,
+  reused_from: String.t() | nil, control: :passed | :recovered | :failed | :skipped | nil,
   reason: String.t() | nil
 }
 
