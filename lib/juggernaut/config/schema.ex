@@ -116,6 +116,14 @@ defmodule Juggernaut.Config.Schema do
               default: :test_alias,
               doc: "Mix tasks run once per worker before the app starts."
             ],
+            lasting_supervisors: [
+              type: {:list, :atom},
+              default: [],
+              doc:
+                "Registered supervisors under which tests may leave state that is meant to " <>
+                  "last (a pool started on first use, such as `Req.FinchSupervisor`; " <>
+                  "sessions the app keeps): changes in their subtrees are not drift."
+            ],
             connections: [
               type: :keyword_list,
               default: [],

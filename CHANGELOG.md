@@ -365,6 +365,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server starts. The server a watch runs on has no idle timeout, so it never stops while
   the watch waits for the next save; a change that finds no server (one stopped from
   another shell) is reported, not skipped, and the watch still ends with exit 0.
+- `lasting_supervisors` in `.juggernaut.exs`: registered supervisors under which tests may
+  leave state that is meant to last, such as Req's `Req.FinchSupervisor` pools or the
+  sessions an app keeps. Changes in their subtrees are no longer drift. A survivor found
+  on a worker holding such state still runs again on a fresh worker.
 
 ### Fixed
 
@@ -414,3 +418,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the app's tree (`DBConnection.ConnectionPool.Queue`, `Registry` partitions) are
   neither restored nor reported. On notbot this state recycled a worker after almost
   every probe job (68 recycles in one 3-file run).
+- A baseline that drifts now names the test modules of the shard that left the state,
+  and the supervisors (registered at boot) the new state was created under, with the
+  setting that accepts them. Before, notbot's baseline stopped with exit 3 on every
+  attempt and named no test.

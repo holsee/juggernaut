@@ -292,8 +292,13 @@ defmodule Juggernaut.Runner do
 
   defp cold_survivor(verdict, runs, _job, _pid, _fresh?, _opts), do: {verdict, runs}
 
-  defp residue(runs),
-    do: Enum.flat_map(runs, fn {_tests, result} -> Map.get(result, :residue, []) end)
+  # State under a lasting supervisor (`lasting`) may spare a mutant as a memo can; the
+  # probe ignores it, a survivor does not.
+  defp residue(runs) do
+    Enum.flat_map(runs, fn {_tests, result} ->
+      Map.get(result, :residue, []) ++ Map.get(result, :lasting, [])
+    end)
+  end
 
   # The mutant's run: the strike first, then the rest; retried on a harness error.
   defp attempt(job, pid, opts, strike, retries) do

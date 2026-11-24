@@ -44,6 +44,7 @@ defmodule Juggernaut.ConfigTest do
       assert config.timeout == [multiplier: 3.0, min_ms: 1_000]
       assert config.env == [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}]
       assert config.worker_setup == :test_alias
+      assert config.lasting_supervisors == []
       assert config.connections == [budget: :none, per_worker: :auto]
       assert config.cache == true
       assert config.refuse_env == :secrets
@@ -121,6 +122,16 @@ defmodule Juggernaut.ConfigTest do
       message = error_message(dir, "[wokers: 2, foo: 1]")
       assert message =~ ".juggernaut.exs: unknown options [:wokers, :foo]"
       assert message =~ "valid options are:"
+    end
+
+    test "lasting_supervisors takes registered supervisor names", %{tmp_dir: dir} do
+      assert {:ok, config} =
+               load(project(dir, "[lasting_supervisors: [Req.FinchSupervisor, :my_sessions]]"))
+
+      assert config.lasting_supervisors == [Req.FinchSupervisor, :my_sessions]
+
+      assert error_message(dir, ~s([lasting_supervisors: ["Req.FinchSupervisor"]])) =~
+               "invalid list in :lasting_supervisors option"
     end
 
     test "a nested value error carries its path", %{tmp_dir: dir} do

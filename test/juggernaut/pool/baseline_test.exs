@@ -114,14 +114,22 @@ defmodule Juggernaut.Pool.BaselineTest do
     end
 
     test "drift on the run that proves a worker fails the baseline" do
-      drifted = result([passed(:a)], %{drift: ["registered names drifted: added [:x]"]})
-      results = [{2, [:a], {:ok, %{first: drifted, again: nil}}}]
+      drift = ["registered names drifted: added [:x]", "ETS tables grew: 1 after boot, 2 now"]
+      drifted = result([passed({ATest, :t1})], %{drift: drift})
+      shard = [{ATest, :t1}, {BTest, :t2}, {ATest, :t3}]
+      results = [{2, shard, {:ok, %{first: drifted, again: nil}}}]
 
-      assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+      assert {:error,
+              %Juggernaut.Error{type: :infrastructure, message: message, details: details}} =
                Baseline.verdict(results)
 
+      # The tests that left the state are named, so it can be found.
       assert message ==
-               ~s(the baseline drifts on a fresh worker: [{2, ["registered names drifted: added [:x]"]}])
+               "the baseline drifts on a fresh worker: worker 2, after the 3 tests of " <>
+                 "[ATest, BTest]: registered names drifted: added [:x]; " <>
+                 "ETS tables grew: 1 after boot, 2 now"
+
+      assert details.phase == "baseline"
     end
 
     test "a first run that drifted and recycled the worker is named in the summary" do

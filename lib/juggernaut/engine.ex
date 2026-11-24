@@ -370,8 +370,11 @@ defmodule Juggernaut.Engine do
     end
   end
 
+  defp boot_opts(config),
+    do: %{setup: config.worker_setup, lasting: config.lasting_supervisors}
+
   defp worker_opts(request) do
-    [sandbox: Sandbox.dir(request.root), boot: %{setup: request.config.worker_setup}] ++
+    [sandbox: Sandbox.dir(request.root), boot: boot_opts(request.config)] ++
       request.worker_opts
   end
 
@@ -696,7 +699,7 @@ defmodule Juggernaut.Engine do
   defp boot_worker_opts(request) do
     [
       sandbox: Sandbox.dir(request.root),
-      boot: %{setup: request.config.worker_setup},
+      boot: boot_opts(request.config),
       env: Env.render(request.config.env, :boot, request.env),
       schedulers: request.config.worker_schedulers
     ] ++ request.worker_opts

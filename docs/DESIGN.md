@@ -343,6 +343,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   timeout: [multiplier: 3.0, min_ms: 1_000],
   env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],
   worker_setup: :test_alias,
+  lasting_supervisors: [],
   connections: [budget: :none, per_worker: :auto],
   cache: true,
   refuse_env: :secrets
@@ -370,6 +371,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index or `boot`. |
 | `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start, each retried 4 times before exit 3. `:test_alias` = the string steps of the project's `test` alias other than `test` (a Phoenix project: `ecto.create --quiet`, `ecto.migrate --quiet`); a function alias gives none (E4: notbot's is `&test/1`, so notbot lists its steps). |
+| `lasting_supervisors` | list of atoms | F0 (B1). Registered supervisors under which tests may leave state that is meant to last: a pool started on first use (`Req.FinchSupervisor`), sessions or watchers the app keeps (notbot: `Notbot.Sessions.Supervisor`, `Notbot.Computers.WatcherSupervisor`). Their subtrees are not drift (§10.5); a supervisor not running is ignored. |
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
 | `cache` | boolean | Per-mutant result cache (§7.3). |
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
@@ -1272,7 +1274,20 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
    tables, Logger level and handler ids, the app's supervision tree (each child with an
    id by pid, so a restart shows; the child count of supervisors whose children have no
    id), and growth of the ETS table, process, port and live `{:sql_sandbox_owner, _}`
-   process counts, and of modules loaded from memory. E4 decision: counts are checked
+   process counts, and of modules loaded from memory. F0 decision (B1: notbot's
+   baseline exited 3 on every attempt because a Req request started a Finch pool under
+   `Req.FinchSupervisor` and tests left children under
+   `Notbot.Computers.WatcherSupervisor`, state meant to last, as it does in a plain `mix
+   test`): the subtrees of the `lasting_supervisors` (§4) are left out of the
+   fingerprint (their processes, and those naming one among their `$ancestors` or as
+   their parent, the names and ETS tables and ports they own, their children); the
+   supervisor itself is still watched for a restart. A change there is reported per
+   job as `lasting` (the process count under each, against boot), which makes a
+   survivor run again on a fresh worker as residue does; the probe ignores it. Drift
+   names the supervisors registered at boot that the new state was created under ("the
+   new state is under [...]: if tests are meant to leave it there, list them in
+   :lasting_supervisors"), and the baseline's error names the test modules of each
+   drifted shard. Limit: lasting state accumulates on a worker between recycles. E4 decision: counts are checked
    for growth only (ports opened during boot close later [M]), and loaded modules are
    those with no file on disk (modules a test defines), since modules from beams load
    lazily on first use and would recycle a healthy worker. ExUnit's config is restored
@@ -1606,6 +1621,7 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 | pool `schedulers_online * 2` | `worker_schedulers: 2` → pool 4 per worker; 8 workers ≈ 32 connections [E]; `connections: [budget: N]` caps the pool once `max_connections` on nbdev-db is read (not read in E4) |
 | `cover/mutation-cache.json` (per file) | per-mutant cache in `_build/juggernaut/cache` (the file cache stays notbot's until cutover) |
 | reports in `cover/mutation.json` | `runs/<id>/mutation.json`; `--output cover/mutation.json` keeps the old path |
+| state tests leave that lasts (Req's Finch pools, sessions, computer watchers) | `lasting_supervisors: [Req.FinchSupervisor, Notbot.Sessions.Supervisor, Notbot.Computers.WatcherSupervisor]` (F0, B1; the drift message names them) |
 
 The resulting notbot `.juggernaut.exs`:
 
@@ -1618,6 +1634,8 @@ The resulting notbot `.juggernaut.exs`:
   no_coverage: :fail,
   timeouts: :survived,
   worker_setup: ["ecto.create --quiet", "ecto.migrate --quiet"],
+  lasting_supervisors: [Req.FinchSupervisor, Notbot.Sessions.Supervisor,
+                        Notbot.Computers.WatcherSupervisor],
   raw_calls: [{Ecto.Query, :from}, {Ecto.Schema, :schema}, {Ecto.Schema, :embedded_schema}]
 ]
 ```

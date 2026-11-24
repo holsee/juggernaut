@@ -48,6 +48,7 @@ defmodule Juggernaut.Peer.Boot do
   @type opts :: %{
           required(:sandbox) => Path.t(),
           optional(:setup) => :test_alias | [String.t()],
+          optional(:lasting) => [atom()],
           optional(:retries) => non_neg_integer(),
           optional(:backoff_ms) => non_neg_integer(),
           optional(:switch) => integer(),
@@ -67,7 +68,7 @@ defmodule Juggernaut.Peer.Boot do
           schedulers: pos_integer()
         }
 
-  @defaults %{setup: :test_alias, retries: 4, backoff_ms: 500, switch: 0}
+  @defaults %{setup: :test_alias, lasting: [], retries: 4, backoff_ms: 500, switch: 0}
 
   @doc "Boots the worker (see the module doc)."
   @spec boot(opts()) :: {:ok, info()} | {:error, %{stage: atom(), message: String.t()}}
@@ -303,8 +304,10 @@ defmodule Juggernaut.Peer.Boot do
     :persistent_term.put(@state_key, %{
       tests: tests,
       apps: [app],
+      lasting: acc.opts.lasting,
+      lasting_counts: Health.lasting_counts(acc.opts.lasting),
       snapshot: Snapshot.take(owners, [app]),
-      fingerprint: Health.fingerprint([app])
+      fingerprint: Health.fingerprint([app], acc.opts.lasting)
     })
 
     {:ok,

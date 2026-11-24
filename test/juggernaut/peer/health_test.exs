@@ -83,6 +83,94 @@ defmodule Juggernaut.Peer.HealthTest do
       assert Health.check(boot, [], attempts: 5, pause_ms: 5) == []
     end
 
+    test "state a lasting supervisor's subtree gains is not drift; anything else still is" do
+      lasting =
+        start_supervised!({DynamicSupervisor, strategy: :one_for_one, name: :jg_health_lasting})
+
+      boot = Health.fingerprint([], [:jg_health_lasting])
+      plain = Health.fingerprint([])
+
+      # A pool started on first use: a named child, its own ETS table, a helper it spawns.
+      {:ok, pool} =
+        DynamicSupervisor.start_child(lasting, %{
+          id: :pool,
+          start:
+            {Agent, :start_link,
+             [
+               fn ->
+                 :ets.new(:jg_health_pool_table, [:named_table, :public])
+                 spawn_link(fn -> Process.sleep(:infinity) end)
+                 :pool
+               end,
+               [name: :jg_health_pool]
+             ]}
+        })
+
+      assert is_pid(pool)
+      assert Health.check(boot, [], attempts: 1, lasting: [:jg_health_lasting]) == []
+
+      # Without the setting the same state is drift, and the check names where it lives.
+      reasons = Health.check(plain, [], attempts: 1)
+      assert Enum.any?(reasons, &(&1 =~ "registered names drifted: added [:jg_health_pool]"))
+
+      assert Enum.any?(
+               reasons,
+               &(&1 =~ "named ETS tables drifted: added [:jg_health_pool_table]")
+             )
+
+      assert List.last(reasons) ==
+               "the new state is under [:jg_health_lasting]: if tests are meant to leave it " <>
+                 "there, list them in :lasting_supervisors (.juggernaut.exs)"
+
+      # A leak outside the lasting subtree is drift with the setting too.
+      leak = spawn(fn -> receive do: (:stop -> :ok) end)
+      Process.register(leak, :jg_health_other_leak)
+      ref = Process.monitor(leak)
+
+      assert [reason | _] = Health.check(boot, [], attempts: 1, lasting: [:jg_health_lasting])
+      assert reason =~ "added [:jg_health_other_leak]"
+      send(leak, :stop)
+      assert_receive {:DOWN, ^ref, :process, ^leak, :normal}
+    end
+
+    test "a lasting supervisor in an app's tree is watched for a restart, not its children" do
+      kept_spec = %{
+        id: :kept,
+        type: :supervisor,
+        start: {DynamicSupervisor, :start_link, [[name: :jg_health_tree]]}
+      }
+
+      outer =
+        start_supervised!(%{
+          id: :outer,
+          type: :supervisor,
+          start: {Supervisor, :start_link, [[kept_spec], [strategy: :one_for_one]]}
+        })
+
+      kept = Process.whereis(:jg_health_tree)
+      {:ok, _child} = DynamicSupervisor.start_child(kept, {Agent, fn -> :ok end})
+
+      assert Health.tree(outer, [:app], MapSet.new([kept])) == [{[:app, :kept], kept}]
+
+      assert Health.tree(outer, [:app]) ==
+               [{[:app, :kept], kept}, {[:app, :kept], {:children, 1}}]
+    end
+
+    test "lasting_residue/2 names a lasting supervisor whose subtree changed since boot" do
+      lasting =
+        start_supervised!({DynamicSupervisor, strategy: :one_for_one, name: :jg_health_kept})
+
+      boot = Health.lasting_counts([:jg_health_kept, :jg_health_not_running])
+      assert boot == %{jg_health_kept: 1}
+      assert Health.lasting_residue(boot, [:jg_health_kept]) == []
+
+      {:ok, _child} = DynamicSupervisor.start_child(lasting, {Agent, fn -> :ok end})
+
+      assert Health.lasting_residue(boot, [:jg_health_kept]) == [
+               "processes under :jg_health_kept: 1 at boot, 2 now"
+             ]
+    end
+
     test "the supervision tree of an application lists children by path" do
       boot = Health.fingerprint([:logger])
       assert is_map(boot.supervisors)

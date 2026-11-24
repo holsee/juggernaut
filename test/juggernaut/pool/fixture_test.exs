@@ -33,6 +33,7 @@ defmodule Juggernaut.Pool.FixtureTest do
   @changes {PlainLib.PoolStateTest, :"test changes the environment"}
   @pristine {PlainLib.PoolStateTest, :"test sees the environment as it was at boot"}
   @writes {PlainLib.PoolWriteTest, :"test writes a file under its working directory"}
+  @lasting {PlainLib.PoolLastingTest, :"test starts a pool on first use"}
 
   setup_all do
     repo = Path.expand("../../..", __DIR__)
@@ -106,7 +107,7 @@ defmodule Juggernaut.Pool.FixtureTest do
              infos[1].tests[hd(@core)]
 
     assert is_integer(line)
-    assert map_size(infos[1].tests) == 10
+    assert map_size(infos[1].tests) == 11
     assert beams(context.sandbox) == before
     assert [{1, _}, {2, _}] = Pool.workers(pool)
   end
@@ -274,10 +275,34 @@ defmodule Juggernaut.Pool.FixtureTest do
     assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
              Baseline.run(workers, [@leak])
 
-    assert message =~ "the baseline drifts on a fresh worker: [{1, "
+    assert message =~
+             "the baseline drifts on a fresh worker: worker 1, after the 1 tests of " <>
+               "[PlainLib.PoolLeakTest]: "
+
     assert message =~ "registered names drifted: added [:jg_leaked]"
     # Both runs drifted, so both recycled the worker: the second ran on a fresh peer.
     assert [%{after_job: 1}, %{after_job: 2}] = Worker.stats(worker).recycles
+  end
+
+  test "a pool a test starts under a lasting supervisor is drift that names the " <>
+         "supervisor, until it is listed in lasting_supervisors",
+       context do
+    {pool, {:ok, _infos}} = pool(context, size: 1)
+    workers = Pool.workers(pool)
+
+    assert {:error, %Juggernaut.Error{message: message}} = Baseline.run(workers, [@lasting])
+    assert message =~ "after the 1 tests of [PlainLib.PoolLastingTest]"
+    assert message =~ "registered names drifted: added [:jg_lasting_pool]"
+    assert message =~ "the new state is under [:jg_lasting_pools]"
+
+    {pool, {:ok, _infos}} = pool(context, size: 1, boot: %{lasting: [:jg_lasting_pools]})
+    [{_, worker}] = workers = Pool.workers(pool)
+
+    assert {:ok, %{shards: [%{drift: []}]}} = Baseline.run(workers, [@lasting])
+    # The pool lasts on the worker: a survivor found there would run again on a fresh one.
+    assert %{drift: [], lasting: [reason]} = run!(worker, job(@core))
+    assert reason == "processes under :jg_lasting_pools: 1 at boot, 2 now"
+    assert Worker.stats(worker).recycles == []
   end
 
   test "a failing or flaky baseline is an infrastructure error", context do

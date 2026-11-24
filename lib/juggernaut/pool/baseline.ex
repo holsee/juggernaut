@@ -158,13 +158,27 @@ defmodule Juggernaut.Pool.Baseline do
 
   defp drift(results) do
     drifted =
-      for {index, _shard, {:ok, %{first: %{drift: [_ | _] = drift}}}} <- results,
-          do: {index, drift}
+      for {index, shard, {:ok, %{first: %{drift: [_ | _] = drift}}}} <- results,
+          do: drifted_shard(index, shard, drift)
 
-    if drifted == [],
-      do: :ok,
-      else: baseline_error("the baseline drifts on a fresh worker", drifted)
+    if drifted == [] do
+      :ok
+    else
+      message = "the baseline drifts on a fresh worker: " <> Enum.join(drifted, " | ")
+      {:error, Error.infrastructure(message, %{phase: "baseline", tests: message})}
+    end
   end
+
+  # Names the test modules whose run left the state, so that it can be found.
+  defp drifted_shard(index, shard, drift) do
+    modules = shard |> Enum.map(&test_module/1) |> Enum.uniq()
+
+    "worker #{index}, after the #{length(shard)} tests of #{inspect(modules, limit: 10)}: " <>
+      Enum.join(drift, "; ")
+  end
+
+  defp test_module({module, _name}), do: module
+  defp test_module(test), do: test
 
   defp failures(results) do
     {failing, flaky} =
