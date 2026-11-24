@@ -104,35 +104,95 @@ writes per worker is left to the project's tests; a test that reads the project'
 sources sees metamutants; Mix's own "Compiling N files" line precedes the agent JSON on
 stdout when the project needs compiling; each core survivor costs a fresh worker.
 
-## Quality gates at `ec27357`
+## Quality gates at `f7a9451`
 
 `bin/dev mix precommit` in the `juggernaut-dev` image, 2026-11-24, exit 0; `time` around
-the command measured 300 s (includes the container start and a forced compile).
+the command measured 700 s (11 min 40 s; includes the container start and a forced
+compile).
 
 | Gate | Result |
 | --- | --- |
 | `format --check-formatted` | clean |
-| `compile --warnings-as-errors --force` | 159 files, no warnings |
-| `credo --strict` | 246 files, 2,720 mods/funs, no issues |
-| `test --cover` | 890 passed, 0 failed; 290.5 s (32.8 s async, 257.7 s sync) |
-| `gates.crap` | 1,458 functions; 256 above the ideal of 4; highest 11.0; none above 12 |
+| `compile --warnings-as-errors --force` | 195 files, no warnings |
+| `credo --strict` | 315 files, 3,713 mods/funs, no issues |
+| `test --cover` | 1,200 passed, 0 failed; 687.7 s (46.8 s async, 640.9 s sync) |
+| `gates.crap` | 1,984 functions; 335 above the ideal of 4; highest 11.0; none above 12 |
+
+The earlier gate run at `ec27357` measured 890 tests, 159 files and 1,458 functions
+(256 above 4, highest 11.0) in 300 s.
 
 ## notbot verification
 
-Recorded in the notbot trial worktree (`notbot-jugg-trial`, branch `trial/juggernaut`),
-`jugg-verify/RESULTS.md` §6. The run was the gate lane, cold (no cache, no coverage index,
-`--no-server`), on notbot's 10 core files, with 8 workers in the `notbot-dev` image (Elixir
-1.20.5, OTP 29). Juggernaut was at `fb9736e`, with `lasting_supervisors` set. It was the only
-mutation job on `nbdev-db`.
+Recorded in the notbot trial worktree (`notbot-jugg-trial`, branch `trial/juggernaut` at
+`0471cf4`), `jugg-verify/RESULTS.md`, round 4. Juggernaut was at `7c04fe4`, with
+`lasting_supervisors` set. Every run had 8 workers in the `notbot-dev` image (Elixir
+1.20.5, OTP 29, 20 CPUs as Docker sees them, 16 GB) and was the only mutation job on
+`nbdev-db`. Mutare 0.5.1's reports are from round 1 (`d896009`; `lib`, `test`, `config`
+and `priv` are the same in every later trial commit). Speedups are ratios of measured
+numbers.
 
-| | Mutare 0.5.1 | Juggernaut `20261124T104024Z-517a` |
+### Decision core, 10 files, gate lane, cold
+
+No server, no cache, no coverage index (`--no-server`, `_build/juggernaut` removed first).
+
+| | Mutare 0.5.1 | Juggernaut `20261124T135646Z-bdaa` |
 | --- | ---: | ---: |
-| result | exit 0 | exit 0 |
-| killed / survived / no coverage (ignored) | 2099 / 0 / 0 (15) | 2052 / 0 / 0 (15) |
-| wall, command start to exit | 3898.61 s | 2696 s |
-| mutants phase | 3605.07 s | 56.0 s, plus boot lane 2319 s |
+| result | exit 0 | exit 0, PASS |
+| mutants (ignored) | 2114 (15) | 2067 (15) |
+| killed / survived / no coverage | 2099 / 0 / 0 | 2052 / 0 / 0 (1496 assertion, 373 exception, 183 boot) |
+| wall, container start to exit | 3898.61 s | 2631 s |
+| compile | 48.58 s | 43.6 s |
+| probe | 59.41 s | 51.2 s |
+| mutant execution | 3605.07 s | 43.1 s mutants + 2317 s boot lane |
+| worker recycles | - | 10, all on `Notbot.Computers.Client` state |
 
-- Wall speedup 1.45x (measured ratio). The boot lane (430 `Notbot.Bots.Config` mutants, one
-  fresh worker each, run one at a time, p50 7.8 s) is 93.1% of the run.
-- Parity (`mix juggernaut.compare --mutare`): 2002 pairs, 0 status changes, 0 blocking.
-  The 112 Mutare-only and 65 Juggernaut-only mutants are all killed.
+| Speedup | ratio |
+| --- | ---: |
+| wall, cold | 3898.61 / 2631 = 1.48x |
+| mutant execution | 3605.07 / 2360.1 = 1.53x |
+| probe | 59.41 / 51.2 = 1.16x |
+| compile | 48.58 / 43.6 = 1.11x |
+
+The boot lane (430 `Notbot.Bots.Config` mutants, one fresh worker each, p50 7.8 s) is
+93.3% of the wall time. Round 3 (`4367b7d`, same engine) measured 2607 s for the same
+run, so the two runs differ by 24 s (0.9%) from one run to the next.
+
+Per-mutant job time by test selection (round 4, `profile.txt`): tests 1192 jobs, p50
+55 ms; file 48 jobs, p50 361 ms; suite 382 jobs, p50 151 ms; boot 430 jobs, p50 7.8 s.
+Mutare's per-mutant p50 / p90 / p99 was 9031 / 19328 / 22501 ms.
+
+### Parity (`mix juggernaut.compare 20261124T135646Z-bdaa --mutare mutare-core/report.json`)
+
+- 2002 mutants paired, 0 status changes, 0 blocking (killed by Mutare, not by
+  Juggernaut, on core). Both score formulas give 100.0% on both sides.
+- 112 Mutare-only and 65 Juggernaut-only mutants, all killed by the tool that made them
+  (different inventories, or a different operator family at the same site).
+- For the 1987 mutants both tools ran, the recorded per-mutant time is 370 min 47 s for
+  Mutare and 42 min 57 s for Juggernaut.
+
+### Small-diff inner loop (one line in `Notbot.Status.blocked?/1`)
+
+A warm server (`mix juggernaut.server`), then `mix juggernaut --lane inner --since HEAD~1`
+after the edit. Times include the client's `mix` start.
+
+| | mutants | killed / survived | first verdict | full verdict |
+| --- | ---: | ---: | ---: | ---: |
+| `mutare --since HEAD~1 --only lib/notbot/status.ex --baseline-runs 1` | 7 | 6 / 1 | 177.32 s | 201.92 s |
+| Juggernaut, first run after the edit (`20261124T144230Z-bc48`) | 15 | 14 / 1 | 35.13 s | 44.11 s |
+| Juggernaut, repeated runs (human, tty, agent format) | 15 | 14 / 1 | - | 36.26 s, 37 s, 36.64 s |
+
+- Speedup against `mutare --since`: first verdict 5.05x, full verdict 4.58x. Round 1
+  (before the probe fix, B4) measured 0.88x.
+- Phases of the first run after the edit: plan 1.87 s, compile 15.11 s, pool_boot
+  0.25 s, probe 10.02 s, mutants 10.12 s.
+- Both tools find the same survivor, `:revoked` -> `:juggernaut` at `status.ex:56:59`.
+
+### Not yet measured
+
+The notbot figures are for `7c04fe4`. The commits after it (`3eacf09` scope defaults,
+`ffdc3a7` task exit codes, `871f322` installer, `3b2d0f3` cache rests on tracked data
+files, `f13131c` kill controls over the ordered tests and the boot lane) change engine
+and runner code and have not been run against notbot. `f13131c` adds control runs to the
+boot lane (one suite run on a fresh boot worker before the first boot-lane mutant) and
+makes a controlled kill replay the whole killing run instead of one test, so its effect
+on the 2631 s cold wall and the 44.11 s inner loop is unmeasured.
