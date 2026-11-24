@@ -30,7 +30,8 @@ defmodule Mix.Tasks.Juggernaut.Survivors do
   next page (the agent document's `page.next`): nothing is silently cut. Timeouts count
   as survivors under `timeouts: :survived` in `.juggernaut.exs`, as in the gate.
 
-      mix juggernaut.survivors [--run RUN] [--group-by module|file|operator] [--format human|agent]
+      mix juggernaut.survivors [--run RUN] [--group-by module|file|operator]
+        [--page N] [--per-page N] [--core-only] [--format human|agent]
 
   ## Options
 
