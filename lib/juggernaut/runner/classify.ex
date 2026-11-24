@@ -67,15 +67,15 @@ defmodule Juggernaut.Runner.Classify do
 
   @doc "The kill kind of a failed test's outcome (`Juggernaut.Peer.Formatter.outcome/1`)."
   @spec kind(map()) :: Result.kill_kind()
-  def kind(%{state: :invalid}), do: :exception
   def kind(%{failure: %{exception: ExUnit.AssertionError}}), do: :assertion
   def kind(%{failure: %{exception: ExUnit.TimeoutError}}), do: :timeout
   def kind(%{failure: %{kind: :EXIT}}), do: :crash
+  # An invalid test (its `setup_all` failed) carries no failure, so it lands here too.
   def kind(_failed), do: :exception
 
   defp failure_reason(%{failure: %{message: message}}), do: message
+  # A failed outcome always carries its failure (`Juggernaut.Peer.Formatter`).
   defp failure_reason(%{state: :invalid}), do: "the module's setup_all failed"
-  defp failure_reason(_outcome), do: nil
 
   defp verdict(status, kind, killed_by, reason),
     do: %{status: status, kill_kind: kind, killed_by: killed_by, reason: reason}
