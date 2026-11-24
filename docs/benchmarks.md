@@ -196,3 +196,51 @@ and runner code and have not been run against notbot. `f13131c` adds control run
 boot lane (one suite run on a fresh boot worker before the first boot-lane mutant) and
 makes a controlled kill replay the whole killing run instead of one test, so its effect
 on the 2631 s cold wall and the 44.11 s inner loop is unmeasured.
+
+## Boot lane: parallel slots and warm-first (B1, round 5)
+
+Fixture: `test/fixtures/genserver_app` with `GenserverApp.Limits` added (the app computes
+a limit while it starts, and `limits_test.exs` calls it again). Scope: `greeter.ex`,
+`counter.ex`, `limits.ex`; `mix juggernaut --no-server --workers 4 --seed 7 --no-cache`
+in the `juggernaut-dev` image, on a copy of the fixture with `MIX_DEPS_PATH` set to the
+repo's deps (`tmp/bench_boot.sh`, not committed). "Before" is `ce167af` (the boot lane
+one mutant at a time, its control first) with the same fixture files; "after" is this
+change. 121 mutants, 44 in the boot set. Runs alternated before/after, one at a time,
+on a host whose load varied: the mutants phase, whose code did not change, took 74 s to
+110 s across the six runs, so compare medians, not single runs.
+
+| Run | boot_lane phase | boot-lane jobs | boot p50 | settled warm | mutants phase | wall (`time`) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| before 1 `20261124T203120Z-58fa` | 76 s | 44 | 1.6 s | - | 74 s | 170.0 s |
+| before 2 `20261124T204344Z-84b4` | 135 s | 44 | 2.7 s | - | 96 s | 259.0 s |
+| before 3 `20261124T205231Z-aab9` | 136 s | 44 | 2.8 s | - | 109 s | 273.8 s |
+| after 1 `20261124T203448Z-395f` | 45.2 s | 37, 4 at once | 4.3 s | 7 | 69 s | 128.3 s |
+| after 2 `20261124T204841Z-5ae3` | 97 s | 37, 4 at once | 9.0 s | 7 | 91 s | 210.7 s |
+| after 3 `20261124T205723Z-b54a` | 90 s | 37, 4 at once | 8.7 s | 7 | 110 s | 226.4 s |
+| after, `--workers 1` `20261124T203744Z-812c` | 124 s | 37, 1 at once | 3.0 s | 7 | 150 s | 287.2 s |
+
+- Median boot_lane phase: before 135 s, after 90 s (1.5x, measured medians).
+- Status parity: in every after run the 121 mutants have the same ids and statuses as
+  before (`tmp/bench/compare.exs`): 0 status changes. One kill kind changed:
+  `Limits.limit/1:clause_drop:3eba4e2` was a `boot` kill (the app could not start) and is
+  now an `exception` kill on a warm worker, its control passed.
+- Warm-first: 13 of the 44 boot-set mutants were tried warm (the ones tests run again
+  after boot), 7 settled there in 61-152 ms of job time in all; in the before runs the
+  same 7 took 11.5 s of boot-lane job time (run 1). The other 6 were not settled warm and went
+  to the boot lane, which decided them as before. The greeter's and counter's mutants
+  run only at boot and still get boot-lane verdicts (`Greeter.init/1` boot kills
+  included).
+- Parallel slots scale poorly here: with 4 boots at once, the boot-lane job p50 rose
+  from 2.7-3.0 s (one at a time) to 8.7-9.0 s, so 4 slots bought about 1.4x on the
+  phase, not 4x. The cause is not isolated [E: each fresh boot is CPU-heavy (starting a
+  VM, `app.config`, loading the test files), and Mix's build lock serialises the no-op
+  compile of boots that share the sandbox]. To be measured on notbot, where warm-first
+  is expected to settle most of the 430 `Notbot.Bots.Config` boot-set mutants [E: they
+  are called directly by `config_test.exs`; not yet run].
+- The lane's control ran once per after run, on a free slot alongside the mutants; its
+  time is in the boot_lane phase, not in any job.
+- Concurrency chosen (recorded in the run, shown by `profile`): "4 at once (37 mutants,
+  a pool of 4): no connection budget is set, so as many as the pool's workers, whose
+  connections the pool's boot held at once". On `nbdev-db`, `SHOW max_connections` is
+  100 (read with `psql` in the `nbdev-db` container); notbot's repo opens
+  `schedulers_online * 2` = 4 connections a peer, so 8 boot workers hold 32.
