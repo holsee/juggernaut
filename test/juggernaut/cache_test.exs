@@ -109,6 +109,72 @@ defmodule Juggernaut.CacheTest do
       footprint = [{"lib/gone.ex", Gone, :f, 0} | killed_footprint()]
       assert Cache.entry(m.killed, r.killed, footprint, record_ctx(root)) == :skip
     end
+
+    test "a kill or survivor without a covering selection, and a kill with no test files",
+         %{root: root, mutants: m, results: r} do
+      ctx = record_ctx(root)
+      foot = killed_footprint()
+
+      assert Cache.entry(m.killed, struct!(r.killed, selection: :none), foot, ctx) == :skip
+      assert Cache.entry(m.survived, struct!(r.survived, selection: :none), nil, ctx) == :skip
+
+      lone = struct!(r.killed, killed_by: nil, kill_kind: :timeout, tests: [])
+      assert Cache.entry(m.killed, lone, foot, ctx) == :skip
+    end
+
+    test "a kill whose control recovered on a fresh worker is recorded",
+         %{root: root, mutants: m, results: r} do
+      recovered = struct!(r.killed, control: :recovered)
+
+      assert {:ok, _entry} =
+               Cache.entry(m.killed, recovered, killed_footprint(), record_ctx(root))
+    end
+
+    test "a named killer's file is the only one a kill rests on",
+         %{root: root, mutants: m, results: r} do
+      killed = struct!(r.killed, tests: r.killed.tests ++ r.survived.tests)
+      assert {:ok, entry} = Cache.entry(m.killed, killed, killed_footprint(), record_ctx(root))
+      assert Map.keys(entry["tests"]) == ["test/shop_test.exs"]
+    end
+
+    test "the footprint keeps functions under any path, given with or without a slash",
+         %{root: root, mutants: m, results: r} do
+      write!(root, "src/extra.ex", "defmodule Extra do\n  def f, do: 1\nend\n")
+      write!(root, "libx/near.ex", "defmodule Near do\n  def f, do: 1\nend\n")
+      ctx = %{record_ctx(root) | paths: ["src/", "lib"]}
+
+      footprint = [
+        {"src/extra.ex", Extra, :f, 0},
+        {"libx/near.ex", Near, :f, 0} | killed_footprint()
+      ]
+
+      assert {:ok, entry} = Cache.entry(m.killed, r.killed, footprint, ctx)
+      assert entry["footprint"] |> Map.keys() |> Enum.sort() == ["lib/shop.ex", "src/extra.ex"]
+    end
+  end
+
+  describe "two test files" do
+    test "a kill resting on two test files is recorded only when both are hashed, and stands only while both are unchanged",
+         %{root: root, mutants: m, results: r} do
+      deadline =
+        struct!(r.killed,
+          killed_by: nil,
+          kill_kind: :timeout,
+          tests: r.killed.tests ++ r.survived.tests
+        )
+
+      ctx = record_ctx(root)
+      partial = %{ctx | tests: Map.delete(ctx.tests, "test/other_test.exs")}
+      assert Cache.entry(m.killed, deadline, killed_footprint(), partial) == :skip
+
+      {:ok, entry} = Cache.entry(m.killed, deadline, killed_footprint(), ctx)
+      cache = Cache.put(%Cache{globals: "g"}, %{m.killed.key => entry})
+      [killed_job, _survived_job] = jobs()
+      assert Cache.lookup(cache, [killed_job], lookup_ctx(root)).stats.hits == 1
+
+      write!(root, "test/other_test.exs", "defmodule OtherTest do\nend\n")
+      assert Cache.lookup(cache, [killed_job], lookup_ctx(root)).stats.reasons == %{tests: 1}
+    end
   end
 
   describe "lookup/3" do
@@ -156,6 +222,32 @@ defmodule Juggernaut.CacheTest do
       assert outcome.stats.reasons == %{coverage: 1}
       assert [%{mutant: %{id: "Shop.unused/1:return_value:bbbb222"}}] = outcome.misses
     end
+
+    test "reused results and misses keep the order of the jobs, with each miss's reason",
+         %{root: root} do
+      [killed, survived] = jobs()
+      cache = recorded(root)
+      fresh = fn id -> %{killed | mutant: %{killed.mutant | id: id, key: "new-" <> id}} end
+      jobs = [fresh.("z"), survived, fresh.("a"), killed, fresh.("m")]
+
+      outcome = Cache.lookup(cache, jobs, lookup_ctx(root))
+      assert Enum.map(outcome.reused, &elem(&1, 0)) == [survived, killed]
+      assert Enum.map(outcome.misses, & &1.mutant.id) == ["z", "a", "m"]
+
+      # The killed entry rests on lib/shop.ex, the survivor on test/other_test.exs.
+      write!(root, "lib/shop.ex", String.replace(source(), "x * @rate", "x * @rate + 0"))
+      write!(root, "test/other_test.exs", "defmodule OtherTest do\nend\n")
+
+      assert Cache.lookup(cache, jobs(), lookup_ctx(root)).stats.reasons ==
+               %{code: 1, tests: 1}
+    end
+
+    test "a covering test missing from the inventory brings a survivor down", %{root: root} do
+      [killed, survived] = jobs()
+      survived = %{survived | tests: survived.tests ++ [{GoneTest, :"test gone"}]}
+      outcome = Cache.lookup(recorded(root), [killed, survived], lookup_ctx(root))
+      assert outcome.stats.reasons == %{coverage: 1}
+    end
   end
 
   describe "load/2, write/2 and commits/1" do
@@ -181,6 +273,44 @@ defmodule Juggernaut.CacheTest do
 
       assert {:error, %{type: :infrastructure}} =
                Cache.write(Path.join(root, "blocker/c.json"), recorded(root))
+    end
+
+    test "commits are listed once each, sorted", %{root: root} do
+      cache = recorded(root)
+      [entry | _] = Map.values(cache.entries)
+
+      cache =
+        Cache.put(cache, %{
+          "a" => %{entry | "commit" => "c2"},
+          "b" => %{entry | "commit" => "c3"},
+          "c" => %{entry | "commit" => "c1"}
+        })
+
+      assert Cache.commits(cache) == ["c0ffee", "c1", "c2", "c3"]
+    end
+
+    test "an unwritable path is named in the error", %{root: root} do
+      File.write!(Path.join(root, "blocker"), "")
+      path = Path.join(root, "blocker/c.json")
+      assert {:error, error} = Cache.write(path, recorded(root))
+      assert error.message =~ "cannot write #{path}: "
+    end
+  end
+
+  describe "globals/3" do
+    test "every file under priv/, dotfiles included, the fingerprint and index globals count",
+         %{root: root} do
+      base = Cache.globals(root, "fp", "ig")
+      assert base == Cache.globals(root, "fp", "ig")
+      refute Cache.globals(root, "fp2", "ig") == base
+      refute Cache.globals(root, "fp", "ig2") == base
+
+      write!(root, "priv/.hidden", "x")
+      hidden = Cache.globals(root, "fp", "ig")
+      refute hidden == base
+
+      write!(root, "priv/.hidden", "y")
+      refute Cache.globals(root, "fp", "ig") == hidden
     end
   end
 

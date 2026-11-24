@@ -48,7 +48,7 @@ defmodule Juggernaut.CacheHelpers do
   @doc "Writes the project into a fresh directory and returns it."
   @spec project!() :: Path.t()
   def project! do
-    root = Path.join(System.tmp_dir!(), "jg-cache-#{System.unique_integer([:positive])}")
+    root = Juggernaut.TestPaths.unique_tmp("jg-cache")
     write!(root, "lib/shop.ex", @source)
     write!(root, "test/shop_test.exs", @shop_test)
     write!(root, "test/other_test.exs", @other_test)

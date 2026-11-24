@@ -77,12 +77,13 @@ defmodule Juggernaut.Cache do
     priv =
       root
       |> Path.join("priv/**/*")
+      # `Path.wildcard/2` returns its matches sorted.
       |> Path.wildcard(match_dot: true)
       |> Enum.filter(&File.regular?/1)
-      |> Enum.sort()
       |> Enum.map(&{Path.relative_to(&1, root), Footprint.sha(File.read!(&1))})
 
-    Footprint.sha(:erlang.term_to_binary({fingerprint, index_globals, priv}, [:deterministic]))
+    # Strings and lists only (no maps), so the encoding is stable.
+    Footprint.sha(:erlang.term_to_binary({fingerprint, index_globals, priv}))
   end
 
   @doc """
@@ -178,9 +179,8 @@ defmodule Juggernaut.Cache do
   defp covered_within?(_killed, _job, _inventory), do: true
 
   defp test_files(test_ids, inventory) do
-    test_ids
-    |> Enum.map(fn id -> inventory |> Map.get(id, %{file: "unknown"}) |> Map.fetch!(:file) end)
-    |> Enum.uniq()
+    # A test missing from the inventory has no file (`nil`), so no entry covers it.
+    Enum.map(test_ids, &get_in(inventory, [&1, :file]))
   end
 
   defp reused_result(entry, mutant) do
@@ -230,13 +230,14 @@ defmodule Juggernaut.Cache do
   defp recordable?(_result, _controlled?), do: false
 
   defp build(mutant, %Result{status: :killed} = result, functions, ctx) when is_list(functions) do
-    refs = [own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))] |> Enum.uniq()
+    # Duplicates are harmless: a footprint is keyed by file and function.
+    refs = [own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))]
     files = killer_files(result)
     finish(mutant, result, refs, files, ctx)
   end
 
   defp build(mutant, %Result{status: :survived} = result, _functions, ctx) do
-    files = result.tests |> Enum.map(& &1.file) |> Enum.uniq()
+    files = Enum.map(result.tests, & &1.file)
     finish(mutant, result, [own(mutant)], files, ctx)
   end
 
@@ -266,13 +267,13 @@ defmodule Juggernaut.Cache do
     do: {file, module, fun, arity}
 
   defp killer_files(%Result{killed_by: %{file: file}}), do: [file]
-  defp killer_files(%Result{tests: tests}), do: tests |> Enum.map(& &1.file) |> Enum.uniq()
+  defp killer_files(%Result{tests: tests}), do: Enum.map(tests, & &1.file)
 
   defp under?({file, _module, _fun, _arity}, paths),
     do:
       Enum.any?(
         paths,
-        &(file == &1 or String.starts_with?(file, String.trim_trailing(&1, "/") <> "/"))
+        &String.starts_with?(file, String.trim_trailing(&1, "/") <> "/")
       )
 
   @doc "`cache` with `entries` (by mutant key) put in, replacing any earlier entry."
