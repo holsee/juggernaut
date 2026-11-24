@@ -86,7 +86,9 @@ defmodule Juggernaut.View.ProfileTest do
           {:reconfirm, 50, 3}
         ])
 
-      profile = Profile.profile(run)
+      # The boot worker's share is of the boot lane phase, not of the mutants phase.
+      boot_lane = %Juggernaut.Phase{name: :boot_lane, started_ms: 41_000, duration_ms: 4_000}
+      profile = Profile.profile(%{run | phases: run.phases ++ [boot_lane]})
 
       assert [file, suite, boot] = profile.fallbacks
       assert %{selection: :file, mutants: 2, total_ms: 400} = file
@@ -110,7 +112,7 @@ defmodule Juggernaut.View.ProfileTest do
                :reconfirm
              ]
 
-      assert List.last(profile.workers) == %{worker: :boot, jobs: 1, busy_ms: 2_000, share: 8.0}
+      assert List.last(profile.workers) == %{worker: :boot, jobs: 1, busy_ms: 2_000, share: 50.0}
     end
 
     test "stats/1 uses nearest rank" do
@@ -171,7 +173,7 @@ defmodule Juggernaut.View.ProfileTest do
       assert output =~ "no test ran"
 
       assert output =~
-               "Workers (busy time in mutant jobs, share of the mutants phase)\n  none recorded\n"
+               "Workers (busy time in mutant jobs, share of the mutants phase; boot: of the boot lane)\n  none recorded\n"
 
       assert output =~ "Recycles\n  none\n"
       assert output =~ "Reused\n  none\n"

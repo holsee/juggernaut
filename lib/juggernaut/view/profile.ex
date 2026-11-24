@@ -47,7 +47,7 @@ defmodule Juggernaut.View.Profile do
   @spec profile(Run.t()) :: t()
   def profile(%Run{} = run) do
     jobs = jobs(run)
-    mutants_ms = Enum.find_value(run.phases, fn p -> p.name == :mutants && p.duration_ms end)
+    phase_ms = Map.new(run.phases, &{&1.name, &1.duration_ms})
 
     %{
       run_id: run.id,
@@ -56,7 +56,7 @@ defmodule Juggernaut.View.Profile do
       selection: selection(jobs),
       fallbacks: fallbacks(jobs),
       tests: tests(jobs),
-      workers: workers(run, jobs, mutants_ms),
+      workers: workers(run, jobs, phase_ms),
       recycles: recycles(run.recycles),
       reused: reused(run),
       misses: for({mutant, %Result{selection: :reconfirm}} <- jobs, do: mutant.id)
@@ -141,7 +141,9 @@ defmodule Juggernaut.View.Profile do
     %{top: Enum.take(ranked, @top), total: length(ranked)}
   end
 
-  defp workers(run, jobs, mutants_ms) do
+  # A pool worker's share is of the mutants phase; the boot lane's worker (`:boot`) runs
+  # after the pool stops, so its share is of the boot_lane phase.
+  defp workers(run, jobs, phase_ms) do
     busy = Enum.group_by(jobs, fn {_m, r} -> r.worker end)
     pool = Enum.to_list(1..(run.workers || 0)//1)
 
@@ -159,10 +161,13 @@ defmodule Juggernaut.View.Profile do
         worker: id,
         jobs: length(worker_jobs),
         busy_ms: busy_ms,
-        share: share(busy_ms, mutants_ms)
+        share: share(busy_ms, Map.get(phase_ms, worker_phase(id)))
       }
     end
   end
+
+  defp worker_phase(:boot), do: :boot_lane
+  defp worker_phase(_pool_worker), do: :mutants
 
   defp share(_busy_ms, phase_ms) when not is_integer(phase_ms) or phase_ms == 0, do: nil
   defp share(busy_ms, phase_ms), do: Float.round(busy_ms * 100 / phase_ms, 1)
@@ -244,7 +249,7 @@ defmodule Juggernaut.View.Profile do
       section("Fallbacks", fallback_rows(profile.fallbacks)),
       section(tests_title(profile.tests), test_rows(profile.tests.top)),
       section(
-        "Workers (busy time in mutant jobs, share of the mutants phase)",
+        "Workers (busy time in mutant jobs, share of the mutants phase; boot: of the boot lane)",
         worker_rows(profile.workers)
       ),
       section("Recycles", recycle_rows(profile.recycles)),

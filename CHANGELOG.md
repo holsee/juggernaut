@@ -386,6 +386,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mix juggernaut.profile` and the dashboard measured the boot lane worker's busy time
+  against the mutants phase, so a run with a long boot lane showed shares such as
+  4077%. The boot worker's share is now of the `boot_lane` phase.
 - The dashboard's mutant inspector centres the source view on the mutant's line from the
   row's own position in the box, and again once fonts and the page have loaded, so a
   late layout change no longer leaves the source scrolled to its top.
