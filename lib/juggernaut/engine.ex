@@ -29,7 +29,9 @@ defmodule Juggernaut.Engine do
        (gate lane, clean tree).
 
   The checkout lock is held for the whole run and refreshed every minute. A phase that
-  fails with an infrastructure error ends the run (exit 3) and records nothing.
+  fails with an infrastructure error ends the run (exit 3); the run is still recorded,
+  with the phases it got through, the results it had, `summary.error` and verdict
+  `:error` (no cache entries), and the error's details name it (`run_id`).
   `--budget` counts from the start of the run. The previous killer of each mutant comes
   from the latest recorded run.
 
@@ -69,6 +71,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Verdict
 
   @refresh_ms 60_000
+  @progress {__MODULE__, :progress}
   @boot_reason "it runs while the app starts or the tests load"
 
   @typedoc """
@@ -121,10 +124,35 @@ defmodule Juggernaut.Engine do
     meta = %{run_id: run.id, lane: run.lane, scope: run.scope.kind}
 
     Telemetry.span_run(meta, fn ->
-      result = pipeline(Map.put(state, :t0, now()))
+      state = Map.put(state, :t0, now())
+      Process.put(@progress, state)
+
+      result =
+        try do
+          state |> pipeline() |> record_failure()
+        after
+          Process.delete(@progress)
+        end
+
       {result, stop_meta(result)}
     end)
   end
+
+  # A run ended by an infrastructure error (exit 3) is recorded with the phases it got
+  # through, the results it had and the error, so `profile` and `report` can show where
+  # its time went. The state is the one the last phase left (`phase/3`).
+  defp record_failure({:error, %Error{type: :infrastructure} = error}) do
+    state = Process.get(@progress)
+    summary = %{summarize(state) | verdict: :error, exit_code: 3, error: error.message}
+    run = finished_run(state, %{recycles: []}, summary)
+
+    case record(state, run) do
+      :ok -> {:error, %{error | details: Map.put(error.details, :run_id, run.id)}}
+      {:error, _not_recorded} -> {:error, error}
+    end
+  end
+
+  defp record_failure(result), do: result
 
   defp stop_meta({:ok, %Run{summary: summary}}),
     do: %{verdict: summary.verdict, exit_code: summary.exit_code, counts: summary.counts}
@@ -756,13 +784,18 @@ defmodule Juggernaut.Engine do
     {result, ms} = Telemetry.span_phase(state.run.id, name, fun)
     phase = %Phase{name: name, started_ms: started_ms, duration_ms: ms}
     state.request.on_event.({:phase_finished, phase})
-    {result, %{state | phases: [phase | state.phases]}}
+    state = %{state | phases: [phase | state.phases]}
+    # Kept for a run that a later error ends: it is recorded as far as it got.
+    Process.put(@progress, state)
+    {result, state}
   end
 
   # A phase whose function takes and returns the state: `{state, value}`.
   defp phase_with_state(state, name, fun) do
     {{inner, value}, outer} = phase(state, name, fn -> fun.(state) end)
-    {%{inner | phases: outer.phases}, value}
+    state = %{inner | phases: outer.phases}
+    Process.put(@progress, state)
+    {state, value}
   end
 
   defp now, do: System.monotonic_time(:millisecond)

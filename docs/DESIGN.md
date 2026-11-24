@@ -682,11 +682,16 @@ The server holds the lock for its lifetime; clients attach instead of locking.
 `{"format":1,"run_id","started_at","finished_at","actor","commit","dirty","dirty_hash",
 "base","lane","scope","argv","config_fingerprint","juggernaut","elixir","otp","seed",
 "workers","phases":[{"name","ms"}],"counts","kill_kinds","score","verdict","exit_code",
-"reused":{"results","recorded_ms"},"recycles","selection":{"tests","file","suite","boot"}}`
+"error","reused":{"results","recorded_ms"},"recycles","selection":{"tests","file","suite",
+"boot"}}`
 
 - `actor` = `JUGGERNAUT_ACTOR` (trimmed) or `null` when unset or blank.
 - `dirty_hash` = SHA-256 of `git diff HEAD` plus the contents of untracked files under
   `paths` and `test_paths`; `null` when clean.
+- `error` (F0, B5): the message of the infrastructure error that ended the run with
+  exit 3, else `null`. Such a run is recorded too (verdict `error`, the phases it got
+  through, the results it had, no cache entries), so `profile`, `history` and `report`
+  show where its time went; the error's details name the run (`run_id`).
 - `base` is the run's `scope.ref`; `scope` is the scope kind; `recycles` is a count;
   `selection` counts results per selection reason. Summary fields (`counts`,
   `kill_kinds`, `score`, `verdict`, `exit_code`, `reused`) are `null` for a run without a

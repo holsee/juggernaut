@@ -9,7 +9,9 @@ defmodule Juggernaut.Summary do
   JSON (§5.2).
   `reused.recorded_ms` is the sum of the recorded durations of the reused results: the
   only basis on which time saved is ever reported. `timeouts` is the `timeouts` setting
-  the run was scored with (`nil` for a run recorded before it was kept).
+  the run was scored with (`nil` for a run recorded before it was kept). `error` is the
+  message of the infrastructure error that ended a run with exit 3 before its verdict
+  (`nil` otherwise): such a run is recorded with the phases it got through.
   """
 
   @enforce_keys [:verdict, :exit_code]
@@ -26,7 +28,8 @@ defmodule Juggernaut.Summary do
     weakening: [],
     reused: %{results: 0, recorded_ms: 0},
     wall_ms: 0,
-    timeouts: nil
+    timeouts: nil,
+    error: nil
   ]
 
   @verdicts [:pass, :fail, :incomplete, :error]
@@ -68,7 +71,8 @@ defmodule Juggernaut.Summary do
           weakening: [map()],
           reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
           wall_ms: non_neg_integer(),
-          timeouts: :killed | :survived | nil
+          timeouts: :killed | :survived | nil,
+          error: String.t() | nil
         }
 
   @doc "Every verdict."

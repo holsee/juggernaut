@@ -307,6 +307,7 @@ defmodule Juggernaut.StoreTest do
       assert record["counts"]["killed"] == 2
       assert record["verdict"] == "incomplete"
       assert record["exit_code"] == 1
+      assert record["error"] == nil
       assert record["reused"] == %{"results" => 1, "recorded_ms" => 3020}
       assert record["recycles"] == 2
       assert record["selection"] == %{"tests" => 2, "file" => 1, "suite" => 0, "boot" => 0}
@@ -314,7 +315,7 @@ defmodule Juggernaut.StoreTest do
       expected =
         ~w(format run_id started_at finished_at actor commit dirty dirty_hash base lane scope argv
            config_fingerprint juggernaut elixir otp seed workers phases counts kill_kinds score
-           verdict exit_code reused recycles selection)
+           verdict exit_code error reused recycles selection)
 
       assert Enum.sort(Map.keys(record)) == Enum.sort(expected)
     end

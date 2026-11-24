@@ -10,7 +10,7 @@ defmodule Juggernaut.Store.History do
   `commit`, `dirty`, `dirty_hash`, `base`, `lane`, `scope`, `argv`,
   `config_fingerprint`, `juggernaut`, `elixir`, `otp`, `seed`, `workers`,
   `phases` (`[{"name", "ms"}]`), `counts`, `kill_kinds`, `score`, `verdict`,
-  `exit_code`, `reused` (`{"results", "recorded_ms"}`), `recycles` (a count) and
+  `exit_code`, `error` (why a run ended in exit 3, else `null`), `reused` (`{"results", "recorded_ms"}`), `recycles` (a count) and
   `selection` (results per selection reason: `tests`, `file`, `suite`, `boot`).
   Summary fields are `null` for a run without a summary.
   """
@@ -58,6 +58,7 @@ defmodule Juggernaut.Store.History do
       "score" => summary["score"],
       "verdict" => summary["verdict"],
       "exit_code" => summary["exit_code"],
+      "error" => summary["error"],
       "reused" => summary["reused"],
       "recycles" => length(run.recycles),
       "selection" => selection(run)
