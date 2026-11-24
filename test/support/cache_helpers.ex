@@ -163,6 +163,14 @@ defmodule Juggernaut.CacheHelpers do
       {"deps/x/x.ex", X, :f, 0}
     ]
 
+  @doc """
+  The functions the surviving mutant's job executed with it on: `unused/1` itself and,
+  as a collaborator whose use of its value could kill it, `price/1`.
+  """
+  @spec survived_footprint() :: [{String.t(), module(), atom(), arity()}]
+  def survived_footprint,
+    do: [{"lib/shop.ex", Shop, :unused, 1}, {"lib/shop.ex", Shop, :price, 1}]
+
   @doc "The jobs a run over the project would schedule now."
   @spec jobs() :: [map()]
   def jobs do
@@ -181,7 +189,7 @@ defmodule Juggernaut.CacheHelpers do
     %{killed: killed, survived: survived} = mutants()
     results = results()
     {:ok, k} = Cache.entry(killed, results.killed, killed_footprint(), ctx)
-    {:ok, s} = Cache.entry(survived, results.survived, nil, ctx)
+    {:ok, s} = Cache.entry(survived, results.survived, survived_footprint(), ctx)
     Cache.put(%Cache{globals: globals}, %{killed.key => k, survived.key => s})
   end
 

@@ -13,8 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   clean, committed tree records each kill and survivor, and later runs reuse them instead
   of running their jobs while nothing they rest on changed. A kill stands while its
   killing test's file and every function the job ran with the mutant on (measured in the
-  workers with call counting) hash the same; a survivor while its function and the test
-  files that covered it do and no other test covers it now. Function hashes ignore
+  workers with call counting) hash the same; a survivor while the test files that covered
+  it and every function its job ran with the mutant on (its own, its callers and
+  collaborators) do and no other test covers it now, so a caller that starts to use the
+  mutated value runs it again. Function hashes ignore
   comments and layout but include what the module gives the function (attributes,
   aliases, `use`). A change to the config, `mix.lock`, `config/`, `priv/`, the test
   helper or test support drops the whole cache. The inner lane only reads it; the

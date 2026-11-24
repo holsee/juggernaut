@@ -41,11 +41,20 @@ defmodule Juggernaut.CacheTest do
       refute Map.has_key?(entry["footprint"], "deps/x/x.ex")
     end
 
-    test "a survivor records its own function and every test file that ran",
+    test "a survivor records every function its job ran and every test file that ran",
          %{root: root, mutants: m, results: r} do
-      assert {:ok, entry} = Cache.entry(m.survived, r.survived, nil, record_ctx(root))
+      assert {:ok, entry} =
+               Cache.entry(m.survived, r.survived, survived_footprint(), record_ctx(root))
+
       assert Map.keys(entry["tests"]) == ["test/other_test.exs"]
-      assert Map.keys(entry["footprint"]["lib/shop.ex"]["functions"]) == ["Elixir.Shop|unused/1"]
+
+      assert entry["footprint"]["lib/shop.ex"]["functions"] |> Map.keys() |> Enum.sort() ==
+               ["Elixir.Shop|price/1", "Elixir.Shop|unused/1"]
+    end
+
+    test "a survivor whose job was not traced is not recorded",
+         %{root: root, mutants: m, results: r} do
+      assert Cache.entry(m.survived, r.survived, nil, record_ctx(root)) == :skip
     end
 
     test "results that are not recorded", %{root: root, mutants: m, results: r} do
@@ -234,12 +243,23 @@ defmodule Juggernaut.CacheTest do
       assert Enum.map(outcome.reused, &elem(&1, 0)) == [survived, killed]
       assert Enum.map(outcome.misses, & &1.mutant.id) == ["z", "a", "m"]
 
-      # The killed entry rests on lib/shop.ex, the survivor on test/other_test.exs.
-      write!(root, "lib/shop.ex", String.replace(source(), "x * @rate", "x * @rate + 0"))
+      # The killed entry rests on total/1, the survivor on test/other_test.exs.
+      write!(root, "lib/shop.ex", String.replace(source(), "&price/1))", "&price/1)) + 0"))
       write!(root, "test/other_test.exs", "defmodule OtherTest do\nend\n")
 
       assert Cache.lookup(cache, jobs(), lookup_ctx(root)).stats.reasons ==
                %{code: 1, tests: 1}
+    end
+
+    test "a survivor falls when a function its job ran changes, though its own did not",
+         %{root: root} do
+      cache = recorded(root)
+      # price/1 ran in the survivor's job: a caller or collaborator now using the mutated
+      # value can kill it with the unchanged test, so the survivor must run again.
+      write!(root, "lib/shop.ex", String.replace(source(), "x * @rate", "x * @rate + 0"))
+      outcome = Cache.lookup(cache, jobs(), lookup_ctx(root))
+      assert outcome.stats.reasons == %{code: 2}
+      assert outcome.reused == []
     end
 
     test "a covering test missing from the inventory brings a survivor down", %{root: root} do

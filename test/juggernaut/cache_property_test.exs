@@ -7,8 +7,9 @@ defmodule Juggernaut.CachePropertyTest do
   applied edit touches what it rests on.
 
   The catalogue: an edit outside any function (a comment, a new function, a blank line)
-  keeps every entry; an edit in a footprint function brings down that kill only; an edit
-  in the survivor's function brings down the survivor only; an edit in what the module
+  keeps every entry; an edit in a footprint function brings down every entry whose
+  job ran it (`price/1` ran in both jobs, `total/1` in the kill's only); an edit in the
+  survivor's function brings down the survivor only; an edit in what the module
   gives its functions (an attribute) brings down both; a change to the killing test file,
   or its deletion, brings down the kill only; a change to the survivor's test file brings
   down the survivor only; a change to `priv/`, `config/`, `mix.lock`, the test helper or
@@ -38,7 +39,7 @@ defmodule Juggernaut.CachePropertyTest do
        &replace(&1, "def price", "def extra#{&2}(y), do: y + #{&2}\n\n  def price")},
       {:blank_lines, :none,
        fn root, _n -> replace(root, "defmodule Shop do\n", "defmodule Shop do\n\n\n") end},
-      {:footprint_price, :killed, &replace(&1, "x * @rate", "x * @rate + #{&2}")},
+      {:footprint_price, :all, &replace(&1, "x * @rate", "x * @rate + #{&2}")},
       {:footprint_total, :killed, &replace(&1, "Enum.sum(", "Enum.sum([#{&2}] ++ ")},
       {:survivor_function, :survived, &replace(&1, "do: x\n", "do: {x, #{&2}}\n")},
       {:module_attribute, :all, &replace(&1, "@rate 2", "@rate #{&2 + 3}")},

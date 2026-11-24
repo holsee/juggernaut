@@ -131,7 +131,10 @@ defmodule Juggernaut.Engine.ReuseTest do
           results.survived.mutant_id => results.survived
         })
 
-      footprints = %{results.killed.mutant_id => killed_footprint()}
+      footprints = %{
+        results.killed.mutant_id => killed_footprint(),
+        results.survived.mutant_id => survived_footprint()
+      }
 
       record_ctx =
         Map.merge(lookup, %{config: ctx.config, git: git({:ok, ""}), footprints: footprints})

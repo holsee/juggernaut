@@ -11,9 +11,11 @@ defmodule Juggernaut.Cache do
       when no single test is known, as for a deadline) and on every function the job
       executed with the mutant on, the mutated function included. It stands while every
       one of them hashes the same;
-    * a `survived` entry rests on the mutated function and on every test file whose
-      tests ran. It stands while they hash the same and the current coverage selects no
-      test outside those files.
+    * a `survived` entry rests on every test file whose tests ran and, like a kill, on
+      every function its runs executed with the mutant on, the mutated function
+      included: a caller that starts to use the mutated value can kill it with an
+      unchanged test. It stands while they hash the same and the current coverage
+      selects no test outside those files.
 
   The whole cache is dropped when its `globals` differ (`globals/2`: the config
   fingerprint, `mix.lock`, `config/`, test support and the helper, every file under
@@ -22,7 +24,7 @@ defmodule Juggernaut.Cache do
 
   Only `killed` (controlled, or the lane does not control) and `survived` results of
   jobs on the warm pool are recorded: boot-lane, reused, pending, harness, compile-error
-  and ignored results never are, nor a kill whose footprint is not complete. A
+  and ignored results never are, nor a kill or survivor whose footprint is not complete. A
   no-coverage mutant costs no job, so it is decided by the probe on every run.
 
   `mode/3`: the gate lane reads and writes, the inner lane only reads, the release lane,
@@ -229,19 +231,13 @@ defmodule Juggernaut.Cache do
   defp recordable?(%Result{status: :killed}, false), do: true
   defp recordable?(_result, _controlled?), do: false
 
-  defp build(mutant, %Result{status: :killed} = result, functions, ctx) when is_list(functions) do
+  defp build(mutant, result, functions, ctx) when is_list(functions) do
     # Duplicates are harmless: a footprint is keyed by file and function.
     refs = [own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))]
-    files = killer_files(result)
-    finish(mutant, result, refs, files, ctx)
+    finish(mutant, result, refs, result_files(result), ctx)
   end
 
-  defp build(mutant, %Result{status: :survived} = result, _functions, ctx) do
-    files = Enum.map(result.tests, & &1.file)
-    finish(mutant, result, [own(mutant)], files, ctx)
-  end
-
-  defp build(_mutant, _killed_untraced, nil, _ctx), do: :skip
+  defp build(_mutant, _untraced, nil, _ctx), do: :skip
 
   defp finish(_mutant, _result, _refs, [], _ctx), do: :skip
 
@@ -266,8 +262,8 @@ defmodule Juggernaut.Cache do
   defp own(%Mutant{file: file, module: module, function: {fun, arity}}),
     do: {file, module, fun, arity}
 
-  defp killer_files(%Result{killed_by: %{file: file}}), do: [file]
-  defp killer_files(%Result{tests: tests}), do: Enum.map(tests, & &1.file)
+  defp result_files(%Result{status: :killed, killed_by: %{file: file}}), do: [file]
+  defp result_files(%Result{tests: tests}), do: tests |> Enum.map(& &1.file) |> Enum.uniq()
 
   defp under?({file, _module, _fun, _arity}, paths),
     do:

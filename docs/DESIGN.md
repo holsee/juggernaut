@@ -580,8 +580,11 @@ Keyed by canonical mutant key. Entry:
   the Sourceror AST of all clauses, metadata stripped). Recorded in the peer by the probe
   recorder during that job.
 - A `killed` entry stands while every footprint hash and the killing test file hash match.
-- A `survived`/`no_coverage` entry stands while the mutated function's hash, every covering
-  test file's hash match and the coverage index lists no new covering test.
+- A `survived` entry stands while every footprint hash (as for a kill: every function its
+  covering run executed with the mutant on), every covering test file's hash match and
+  the coverage index lists no new covering test. (R1 decision: resting on the mutated
+  function alone reused a survivor after a caller started to use the mutated value, a
+  wrong verdict on an ordinary refactor.)
 - `weakening_patch?` (ported from notbot `gates/mutation_cache.ex`, same author): a diff since the entry's commit that changes
   test support or config, deletes a test module, adds a `skip` or excluded tag, or
   configures ExUnit inside a test module invalidates every entry.
@@ -619,8 +622,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
 - Lookup happens after the probe (in `:probe`), not at mutate: "no new covering test" needs
   this run's coverage. So a run whose results are all reused still compiles, boots the
   pool and probes (incrementally); only jobs, controls and reconfirmations are saved. A
-  survived entry stands while its function and every recorded test file hash the same
-  and the job's tests now are all in recorded files. A killed entry stands while every
+  survived entry stands while every footprint function and every recorded test file hash
+  the same and the job's tests now are all in recorded files (a survivor whose job was
+  not measured, or measured incomplete, is not recorded). A killed entry stands while every
   footprint function and the killing test's file (every job test file when the kill has
   no single test, a deadline or a crash) hash the same.
 - Not recorded: `no_coverage` (decided by the probe every run at no job cost), boot-lane
