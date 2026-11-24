@@ -56,6 +56,31 @@ defmodule Juggernaut.Engine.RequestTest do
     assert scope_message =~ ":kind in [:changed, :since, :files, :full]"
   end
 
+  test "a scope with only its kind gets ref nil and no files", c do
+    assert {:ok, %{scope: %{kind: :full, ref: nil, files: []}}} =
+             Request.validate(request(c, %{scope: %{kind: :full}}), :run)
+
+    assert {:ok, %{scope: %{kind: :since, ref: "main", files: []}}} =
+             Request.validate(request(c, %{scope: %{kind: :since, ref: "main"}}), :run)
+  end
+
+  test "a scope's ref must be a string or nil and its files a list of strings", c do
+    assert {:error, %Error{type: :usage, message: ref_message}} =
+             Request.validate(request(c, %{scope: %{kind: :since, ref: :main}}), :run)
+
+    assert ref_message =~ ":ref"
+
+    assert {:error, %Error{type: :usage, message: files_message}} =
+             Request.validate(request(c, %{scope: %{kind: :files, files: "lib/a.ex"}}), :run)
+
+    assert files_message =~ ":files"
+
+    assert {:error, %Error{type: :usage, message: extra_message}} =
+             Request.validate(request(c, %{scope: %{kind: :full, paths: []}}), :run)
+
+    assert extra_message =~ ":paths"
+  end
+
   test "keys must be atoms and the request a map", c do
     assert {:error, %Error{message: "invalid request: keys must be atoms" <> _}} =
              Request.validate(Map.put(request(c), "root", "/p"), :run)

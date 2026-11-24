@@ -125,10 +125,32 @@ defmodule Juggernaut.Engine.Request do
   @doc false
   # NimbleOptions custom type of `:scope`.
   @spec scope(term()) :: {:ok, map()} | {:error, String.t()}
-  def scope(%{kind: kind} = scope) when kind in @scope_kinds, do: {:ok, scope}
+  # `:ref` defaults to nil and `:files` to none, so every recorder can read both; any other
+  # key, or a mistyped one, is refused before a mutant runs.
+  def scope(%{kind: kind} = scope) when kind in @scope_kinds do
+    scope = Map.merge(%{ref: nil, files: []}, scope)
+
+    cond do
+      extra = Enum.find(Map.keys(scope), &(&1 not in [:kind, :ref, :files])) ->
+        {:error, "unknown scope key #{inspect(extra)}; a scope has :kind, :ref and :files"}
+
+      not ref?(scope.ref) ->
+        {:error, "expected the scope's :ref to be a string or nil, got: #{inspect(scope.ref)}"}
+
+      not files?(scope.files) ->
+        {:error,
+         "expected the scope's :files to be a list of strings, got: #{inspect(scope.files)}"}
+
+      true ->
+        {:ok, scope}
+    end
+  end
 
   def scope(value),
     do:
       {:error,
        "expected a scope map with :kind in #{inspect(@scope_kinds)}, got: #{inspect(value)}"}
+
+  defp ref?(ref), do: is_nil(ref) or is_binary(ref)
+  defp files?(files), do: is_list(files) and Enum.all?(files, &is_binary/1)
 end

@@ -386,6 +386,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `Juggernaut.run/1` refuses a scope it cannot record before any mutant runs: a scope
+  with only its `:kind` gets `ref: nil` and `files: []`, and an unknown key, a `:ref` that
+  is not a string or a `:files` that is not a list of strings is a usage error. Before,
+  `%{kind: :full}` ran every mutant and then crashed while recording the run.
 - The dashboard's inspector and `mix juggernaut.explain` no longer call a `file`
   selection "a whole test file": it runs every test of the file the unattributed hits
   came from and the tests of other files that ran the code too. Both now use the same
