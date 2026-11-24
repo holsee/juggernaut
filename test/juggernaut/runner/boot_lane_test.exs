@@ -47,21 +47,35 @@ defmodule Juggernaut.Runner.BootLaneTest do
 
       assert reason =~ ", less 8 live pool workers"
 
+      # The server's pool keeps one peer's room (Engine.pool_options/2): 7 live of 8 fit.
       assert {1, reason} =
+               BootLane.concurrency(config(budget: 32, per_worker: 4), %{
+                 jobs: 9,
+                 pool: 7,
+                 live: 7
+               })
+
+      assert reason =~ ", less 7 live pool workers"
+      refute reason =~ "no room"
+
+      assert {8, reason} =
+               BootLane.concurrency(config(budget: 400), %{jobs: 40, pool: 8, live: 0})
+
+      refute reason =~ "no room"
+    end
+
+    test "a budget the live workers fill gives no boot worker, never one over it" do
+      assert {0, reason} =
                BootLane.concurrency(config(budget: 32, per_worker: 4), %{
                  jobs: 9,
                  pool: 8,
                  live: 8
                })
 
-      assert reason =~
-               "leaves no room for a boot worker: one at a time, which goes over the " <>
-                 "budget by 4 connections (9 peers at 4)"
-
-      assert {8, reason} =
-               BootLane.concurrency(config(budget: 400), %{jobs: 40, pool: 8, live: 0})
-
-      refute reason =~ "over the budget"
+      assert reason ==
+               "0 at once (9 mutants, a pool of 8): a budget of 32 connections at 4 per " <>
+                 "worker, less 8 live pool workers leaves no room for a boot worker, so the " <>
+                 "boot lane does not run (a budget of 36 gives it one: 9 peers at 4)"
     end
   end
 

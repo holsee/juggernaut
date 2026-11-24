@@ -187,21 +187,24 @@ defmodule Juggernaut.Runner.BootLane do
   which stay up). Every peer holds the same connections (`Env.per_worker/1`), whatever
   its kind, so:
 
-    * with a `connections` budget, the lane gets what the live workers leave of it; when
-      they leave no room (the server's pool, sized to the budget), one boot worker runs
-      anyway, over the budget by one peer's connections, and the reason says so;
+    * with a `connections` budget, the lane gets what the live workers leave of it (the
+      server's pool keeps one peer's room for it: `Juggernaut.Engine.pool_options/2`);
+      it never goes over the budget, so when the live workers leave no room (a budget
+      that fits one peer, which the server's pool holds) it gets 0 and the reason says
+      what budget would give it one;
     * with no budget and no live worker, as many as the pool had: the pool's boot has
       already held that many peers' connections at once;
     * with no budget and live workers, one at a time: nothing says the database takes
       more (set `connections: [budget: N]` to allow more).
 
-  Never more than the pool size or the jobs, never fewer than one.
+  Never more than the pool size or the jobs, never fewer than one but for a budget with
+  no room left.
   """
   @spec concurrency(Config.t(), %{
           jobs: non_neg_integer(),
           pool: pos_integer(),
           live: non_neg_integer()
-        }) :: {pos_integer(), String.t()}
+        }) :: {non_neg_integer(), String.t()}
   def concurrency(%Config{} = config, %{jobs: jobs, pool: pool, live: live}) do
     per_worker = Env.per_worker(config)
     {room, why} = room(Keyword.get(config.connections, :budget, :none), per_worker, pool, live)
@@ -223,24 +226,22 @@ defmodule Juggernaut.Runner.BootLane do
          "at a time (set connections: [budget: N] to run more)"}
 
   defp room(budget, per_worker, _pool, live) do
-    fits = div(budget, per_worker) - live
+    fits = max(div(budget, per_worker) - live, 0)
 
-    {max(fits, 1),
+    {fits,
      "a budget of #{budget} connections at #{per_worker} per worker" <>
        if(live > 0, do: ", less #{plural(live, "live pool worker")}", else: "") <>
-       over_budget(budget, per_worker, live, fits)}
+       no_room(per_worker, live, fits)}
   end
 
-  # The lane never stops for want of room: with none left, one boot worker runs anyway,
-  # and the reason says by how many connections that goes over the budget.
-  defp over_budget(_budget, _per_worker, _live, fits) when fits >= 1, do: ""
+  # The lane never goes over the budget: with no room left it does not run, and the
+  # reason says what budget would give it one boot worker.
+  defp no_room(_per_worker, _live, fits) when fits >= 1, do: ""
 
-  defp over_budget(budget, per_worker, live, _fits) do
-    over = per_worker * (live + 1) - budget
-
-    " leaves no room for a boot worker: one at a time, which goes over the budget by " <>
-      "#{plural(over, "connection")} (#{live + 1} peers at #{per_worker})"
-  end
+  defp no_room(per_worker, live, _fits),
+    do:
+      " leaves no room for a boot worker, so the boot lane does not run (a budget of " <>
+        "#{per_worker * (live + 1)} gives it one: #{live + 1} peers at #{per_worker})"
 
   defp plural(1, noun), do: "1 #{noun}"
   defp plural(n, noun), do: "#{n} #{noun}s"

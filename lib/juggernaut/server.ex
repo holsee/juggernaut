@@ -399,7 +399,8 @@ defmodule Juggernaut.Server do
   end
 
   defp start_pool(state, request, key) do
-    with {:ok, opts} <- Engine.pool_options(request),
+    # One peer's room in the connection budget is kept for the boot lane's worker.
+    with {:ok, opts} <- Engine.pool_options(request, 1),
          {:ok, pid} <- Pool.start_link(opts) do
       {:ok, %{pid: pid, key: key, size: opts[:size]}, %{state | pools: state.pools + 1}}
     else

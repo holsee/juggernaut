@@ -407,11 +407,14 @@ defmodule Juggernaut.Engine do
   @doc """
   The `Juggernaut.Pool.start_link/1` options of a run's request: the size within the
   connection budget (at most `request.workers`), the worker environment and the sandbox.
-  The server starts its warm pool with them.
+  The server starts its warm pool with them and `reserve` 1: its pool stays up through
+  the boot lane, which then has one peer's room left in the budget for its boot worker
+  (`Juggernaut.Runner.BootLane.concurrency/2`). A run's own pool stops before its boot
+  lane and reserves none.
   """
-  @spec pool_options(map()) :: {:ok, keyword()} | {:error, Error.t()}
-  def pool_options(request) do
-    with {:ok, opts} <- Pool.options(request.config, System.schedulers_online()) do
+  @spec pool_options(map(), non_neg_integer()) :: {:ok, keyword()} | {:error, Error.t()}
+  def pool_options(request, reserve \\ 0) do
+    with {:ok, opts} <- Pool.options(request.config, System.schedulers_online(), reserve) do
       size = min(request.workers || opts[:size], opts[:size])
 
       {:ok,
@@ -718,17 +721,8 @@ defmodule Juggernaut.Engine do
   # Dispatch that stopped in the main jobs stops the boot lane too.
   defp run_boot_lane(_strikes, %{plan: plan, main: %{stopped: stopped}}, state)
        when is_binary(stopped) do
-    pending =
-      for mutant <- plan.boot,
-          do: %Result{
-            mutant_id: mutant.id,
-            status: :pending,
-            selection: :boot,
-            reason: "not run: #{stopped}"
-          }
-
     lane = %{jobs: 0, concurrency: 0, reason: "not run: #{stopped}"}
-    {put_results(state, pending, false), lane}
+    {put_results(state, boot_pending(plan.boot, lane.reason), false), lane}
   end
 
   defp run_boot_lane(strikes, %{plan: plan, main: main, live: live}, state) do
@@ -740,10 +734,24 @@ defmodule Juggernaut.Engine do
     {concurrency, reason} = BootLane.concurrency(request.config, pool)
     lane = %{jobs: length(jobs), concurrency: concurrency, reason: reason}
     request.on_event.({:boot_lane, lane})
-    slots = for slot <- 1..max(concurrency, 1)//1, do: {:boot, slot}
     opts = state |> runner_opts(plan, control?, false) |> Keyword.put(:max_mutants, nil)
-    boot = Runner.run(jobs, slots, opts)
-    {put_results(state, Map.values(boot.results) ++ cut, false), lane}
+    results = boot_results(jobs, concurrency, reason, opts)
+    {put_results(state, results ++ cut, false), lane}
+  end
+
+  # With no room in the connection budget for a boot worker the lane does not run: its
+  # mutants are pending, with the reason.
+  defp boot_results(jobs, 0, reason, _opts),
+    do: boot_pending(Enum.map(jobs, & &1.mutant), "not run: " <> reason)
+
+  defp boot_results(jobs, concurrency, _reason, opts) do
+    slots = for slot <- 1..concurrency, do: {:boot, slot}
+    Map.values(Runner.run(jobs, slots, opts).results)
+  end
+
+  defp boot_pending(mutants, reason) do
+    for mutant <- mutants,
+        do: %Result{mutant_id: mutant.id, status: :pending, selection: :boot, reason: reason}
   end
 
   defp boot_jobs(plan, deferred, strikes, request) do

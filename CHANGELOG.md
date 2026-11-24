@@ -392,10 +392,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The boot lane runs its mutants at once on as many fresh workers as the pool had, each
   in its own test partition and database (`boot1`, `boot2`, ...), within the connection
   budget: every peer counts the same, the server's live workers are subtracted, and with
-  no budget beside a live pool it stays at one at a time. When the server's pool already
-  fills the budget, one boot worker still runs, and the reason says by how many
-  connections that goes over it. The chosen concurrency and why are shown as the lane
-  starts (a `boot_lane` event).
+  no budget beside a live pool it stays at one at a time. The lane never goes over the
+  budget: when the budget sets the server's pool size, the server starts one worker
+  fewer, so its boot lane has room for one boot worker; a budget that fits a single
+  worker leaves the boot lane no room, and its mutants are `pending` with a reason that
+  names the budget that would give it one. The chosen concurrency and why are shown as
+  the lane starts (a `boot_lane` event).
 - The boot lane's control (its suite once with every mutant off) now starts only when
   the lane first kills a mutant, on the next free slot while the others go on, instead
   of before every boot lane; kills wait for it. When it fails, the kills are harness

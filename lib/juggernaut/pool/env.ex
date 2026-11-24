@@ -81,16 +81,26 @@ defmodule Juggernaut.Pool.Env do
   `per_worker` each; `:auto` per worker is twice `worker_schedulers`, the pool a repo
   sized from `schedulers_online` opens). A budget below one worker is a config error
   (exit 2).
+
+  `reserve` peers' connections are kept out of the budget for peers started beside the
+  pool (the server's pool keeps one for the boot lane), as long as one worker still fits;
+  with no budget it changes nothing.
   """
-  @spec size(Config.t(), pos_integer()) :: {:ok, pos_integer()} | {:error, Error.t()}
-  def size(%Config{} = config, schedulers) do
+  @spec size(Config.t(), pos_integer(), non_neg_integer()) ::
+          {:ok, pos_integer()} | {:error, Error.t()}
+  def size(%Config{} = config, schedulers, reserve \\ 0) do
     wanted = Config.workers(config, schedulers)
     per_worker = per_worker(config)
 
     case Keyword.get(config.connections, :budget, :none) do
-      :none -> {:ok, wanted}
-      budget when budget >= per_worker -> {:ok, min(wanted, div(budget, per_worker))}
-      budget -> {:error, budget_error(budget, per_worker)}
+      :none ->
+        {:ok, wanted}
+
+      budget when budget >= per_worker ->
+        {:ok, min(wanted, max(div(budget, per_worker) - reserve, 1))}
+
+      budget ->
+        {:error, budget_error(budget, per_worker)}
     end
   end
 

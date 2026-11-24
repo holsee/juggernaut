@@ -67,13 +67,14 @@ defmodule Juggernaut.Pool do
 
   @doc """
   The pool options a run's config gives: `size` within the connection budget
-  (`Juggernaut.Pool.Env.size/2`, a budget below one worker is a config error), the `env`
-  templates and each peer's `schedulers`. Merge the sandbox and worker options in and
-  pass the result to `start_link/1`.
+  (`Juggernaut.Pool.Env.size/3`, a budget below one worker is a config error; `reserve`
+  peers' room kept out of it), the `env` templates and each peer's `schedulers`. Merge the
+  sandbox and worker options in and pass the result to `start_link/1`.
   """
-  @spec options(Config.t(), pos_integer()) :: {:ok, keyword()} | {:error, Error.t()}
-  def options(%Config{} = config, schedulers) do
-    with {:ok, size} <- Env.size(config, schedulers) do
+  @spec options(Config.t(), pos_integer(), non_neg_integer()) ::
+          {:ok, keyword()} | {:error, Error.t()}
+  def options(%Config{} = config, schedulers, reserve \\ 0) do
+    with {:ok, size} <- Env.size(config, schedulers, reserve) do
       {:ok, [size: size, templates: config.env, schedulers: config.worker_schedulers]}
     end
   end

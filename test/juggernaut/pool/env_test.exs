@@ -94,6 +94,19 @@ defmodule Juggernaut.Pool.EnvTest do
                {:ok, 1}
     end
 
+    test "a reserve keeps peers' room out of a budget that binds, while one worker fits" do
+      budget = fn n -> config(workers: 8, connections: [budget: n, per_worker: 4]) end
+
+      # 32 fits 8: one kept for the server's boot worker leaves 7.
+      assert Env.size(budget.(32), 20, 1) == {:ok, 7}
+      # 40 fits 10, more than the 8 wanted: the reserve costs nothing.
+      assert Env.size(budget.(40), 20, 1) == {:ok, 8}
+      # 4 fits only 1, which the pool keeps.
+      assert Env.size(budget.(4), 20, 1) == {:ok, 1}
+      # No budget: nothing to keep room in.
+      assert Env.size(config(workers: 8), 20, 1) == {:ok, 8}
+    end
+
     test "a budget below one worker is a config error" do
       assert {:error, %Juggernaut.Error{type: :config, message: message, details: details}} =
                Env.size(config(connections: [budget: 3, per_worker: :auto]), 20)
