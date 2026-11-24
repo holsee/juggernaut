@@ -7,7 +7,9 @@ defmodule Juggernaut.Coverage.Selection do
   hits). The selection, first rule that applies:
 
     1. `:boot` - the site ran while the app started or the tests loaded: the boot lane
-       (§10.8), whatever else hit it, since no job runs that code again;
+       (§10.8), whatever else hit it, since no job runs that code again. Its `warm` key
+       holds the selection the labels give by the rules below, for the tests that run
+       the code again after boot: the mutant is tried with them on a warm worker first;
     2. `:suite` - a hit no test or test file owns (a cast, a timer, a message, a call
        from a process no test owns): the whole suite, with the reasons;
     3. `:file` - a hit owed to a test file but no single test (`setup_all`, `on_exit`,
@@ -25,6 +27,7 @@ defmodule Juggernaut.Coverage.Selection do
           | {:file, String.t()}
           | {:none, {atom(), String.t()}}
   @type t :: %{
+          optional(:warm) => t(),
           selection: :boot | :suite | :file | :tests | :none,
           tests: [id()] | :all,
           reason: String.t() | nil
@@ -38,11 +41,12 @@ defmodule Juggernaut.Coverage.Selection do
   for a test not in the inventory is dropped (the test is gone or excluded).
   """
   @spec select([label()], boolean(), %{String.t() => [id()]}) :: t()
-  def select(_labels, true, _inventory),
+  def select(labels, true, inventory),
     do: %{
       selection: :boot,
       tests: :all,
-      reason: "it runs while the app starts or the tests load"
+      reason: "it runs while the app starts or the tests load",
+      warm: select(labels, false, inventory)
     }
 
   def select(labels, false, inventory) do

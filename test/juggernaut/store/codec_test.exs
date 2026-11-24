@@ -52,6 +52,26 @@ defmodule Juggernaut.Store.CodecTest do
              Codec.decode(:summary, Map.put(Codec.encode(summary), "timeouts", "sometimes"))
   end
 
+  test "a run's boot-set record round trips; older runs have none" do
+    lane = %{
+      boot_set: 9,
+      warm_tried: 6,
+      warm_settled: 5,
+      warm_ms: 1_234,
+      boot_lane: 4,
+      concurrency: 2,
+      reason: "2 at once"
+    }
+
+    run = Fixtures.run(boot_lane: lane)
+    assert Codec.encode(run)["boot_lane"]["warm_settled"] == 5
+    assert round_trip(:run, run).boot_lane == lane
+    assert round_trip(:run, Fixtures.run()).boot_lane == nil
+
+    broken = run |> Codec.encode() |> put_in(["boot_lane", "boot_set"], -1)
+    assert {:error, _message} = Codec.decode(:run, broken)
+  end
+
   test "a run with no summary and no finish time round trips" do
     run = Fixtures.run(summary: nil, finished_at: nil, recycles: [])
     assert round_trip(:run, run) == %{run | mutants: [], results: %{}}

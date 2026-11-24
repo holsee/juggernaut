@@ -94,6 +94,7 @@ defmodule Juggernaut.Coverage.FixtureTest do
                @counter_file,
                @format_file,
                "test/genserver_app/greeter_test.exs",
+               "test/genserver_app/limits_test.exs",
                "test/genserver_app/listener_test.exs"
              ]
   end

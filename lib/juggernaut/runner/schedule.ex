@@ -22,6 +22,11 @@ defmodule Juggernaut.Runner.Schedule do
 
   Jobs are dispatched longest first (LPT) by estimated cost, ties by mutant id, each to
   the first idle worker.
+
+  A boot-set mutant (`:boot`) is listed for the boot lane, and when tests run its code
+  again after boot (its selection's `warm` is `:tests`, `:file` or `:suite`) it also gets
+  a warm-first job (`warm_first: true`, selection `:warm_first`) with those tests: a
+  kill there settles it without a fresh worker (`Juggernaut.Runner.settled?/1`).
   """
 
   alias Juggernaut.Mutant
@@ -31,7 +36,7 @@ defmodule Juggernaut.Runner.Schedule do
   @type test_id :: {module(), atom()}
   @type job :: %{
           mutant: Mutant.t(),
-          selection: :tests | :file | :suite | :reconfirm,
+          selection: :tests | :file | :suite | :warm_first | :reconfirm,
           reason: String.t() | nil,
           tests: [test_id()],
           strike: [test_id()] | nil,
@@ -63,14 +68,30 @@ defmodule Juggernaut.Runner.Schedule do
     {jobs, boot, none} =
       Enum.reduce(mutants, {[], [], []}, fn mutant, {jobs, boot, none} ->
         case Map.fetch!(selections, mutant.id) do
-          %{selection: :boot} -> {jobs, [mutant | boot], none}
-          %{selection: :none, reason: reason} -> {jobs, boot, [{mutant, reason} | none]}
-          selection -> {[job(mutant, selection, opts) | jobs], boot, none}
+          %{selection: :boot} = chosen ->
+            {warm_first(mutant, chosen, opts) ++ jobs, [mutant | boot], none}
+
+          %{selection: :none, reason: reason} ->
+            {jobs, boot, [{mutant, reason} | none]}
+
+          selection ->
+            {[job(mutant, selection, opts) | jobs], boot, none}
         end
       end)
 
     %{jobs: queue(jobs), boot: Enum.reverse(boot), no_coverage: Enum.reverse(none)}
   end
+
+  @warm_reason "it runs while the app starts or the tests load: tried first on a warm " <>
+                 "worker with the tests that run it again"
+
+  defp warm_first(mutant, %{warm: %{selection: selection} = warm}, opts)
+       when selection in [:tests, :file, :suite] do
+    job = job(mutant, warm, opts)
+    [%{job | selection: :warm_first, reason: @warm_reason} |> Map.put(:warm_first, true)]
+  end
+
+  defp warm_first(_mutant, _boot, _opts), do: []
 
   @doc "One mutant's job from its selection (see `plan/2` for the options)."
   @spec job(Mutant.t(), map(), keyword()) :: job()

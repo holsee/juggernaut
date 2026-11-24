@@ -5,7 +5,11 @@ defmodule Juggernaut.Run do
   `id` is `YYYYMMDDTHHMMSSZ-<4 hex>` (UTC), so ids sort by start time. `actor` is
   `JUGGERNAUT_ACTOR` (trimmed; `nil` when unset or blank): who or what started the run,
   for example `holsee` or `agent:builder-3`. `results` is keyed by mutant id.
-  `elixir` and `otp` are the versions the controller ran on.
+  `elixir` and `otp` are the versions the controller ran on. `boot_lane` is what the run
+  did with its boot set (`nil` without one): `boot_set` mutants, `warm_tried` of them run
+  first on a warm worker, `warm_settled` killed there, `warm_ms` the job time those warm
+  attempts took, `boot_lane` mutants run in the boot lane, at `concurrency` at once for
+  `reason`.
   """
 
   alias Juggernaut.Mutant
@@ -29,6 +33,7 @@ defmodule Juggernaut.Run do
     :seed,
     :workers,
     :summary,
+    :boot_lane,
     format: @format,
     version: nil,
     elixir: nil,
@@ -73,7 +78,18 @@ defmodule Juggernaut.Run do
           mutants: [Mutant.t()],
           results: %{String.t() => Result.t()},
           summary: Summary.t() | nil,
-          recycles: [%{worker: term(), reason: String.t()}]
+          recycles: [%{worker: term(), reason: String.t()}],
+          boot_lane: boot_lane() | nil
+        }
+
+  @type boot_lane :: %{
+          boot_set: non_neg_integer(),
+          warm_tried: non_neg_integer(),
+          warm_settled: non_neg_integer(),
+          warm_ms: non_neg_integer(),
+          boot_lane: non_neg_integer(),
+          concurrency: non_neg_integer(),
+          reason: String.t()
         }
 
   @doc "The run file format version."

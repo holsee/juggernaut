@@ -111,6 +111,26 @@ defmodule Juggernaut.Runner.ScheduleTest do
     assert plan.no_coverage == [{none, "no test runs it"}]
   end
 
+  test "a boot-set mutant that tests run again also gets a warm-first job with those tests" do
+    [tested, suite, alone] = Enum.map(~w(tested suite alone), &mutant/1)
+    boot = %{selection: :boot, tests: :all, reason: "boot"}
+
+    selections = %{
+      "tested" => Map.put(boot, :warm, %{selection: :tests, tests: [@b, @a, @c], reason: nil}),
+      "suite" => Map.put(boot, :warm, %{selection: :suite, tests: :all, reason: "a cast"}),
+      "alone" => Map.put(boot, :warm, %{selection: :none, tests: [], reason: "no test runs it"})
+    }
+
+    plan = Schedule.plan([tested, suite, alone], opts(selections: selections))
+
+    assert plan.boot == [tested, suite, alone]
+    assert [%{mutant: ^suite} = all, %{mutant: ^tested} = warm] = plan.jobs
+    assert warm.selection == :warm_first and warm.warm_first == true
+    assert warm.tests == [@b, @c, @a] and warm.strike == [@b]
+    assert warm.reason =~ "tried first on a warm worker"
+    assert all.selection == :warm_first and all.tests == [@b, @c, @a, @d] and all.strike == nil
+  end
+
   test "a job keeps its selection" do
     job = Schedule.job(mutant("x"), %{selection: :file, tests: [@c, @a]}, opts())
     assert job.selection == :file and job.reason == nil and job.tests == [@c, @a]

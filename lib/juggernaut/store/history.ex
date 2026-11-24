@@ -11,7 +11,8 @@ defmodule Juggernaut.Store.History do
   `config_fingerprint`, `juggernaut`, `elixir`, `otp`, `seed`, `workers`,
   `phases` (`[{"name", "ms"}]`), `counts`, `kill_kinds`, `score`, `verdict`,
   `exit_code`, `error` (why a run ended in exit 3, else `null`), `reused` (`{"results", "recorded_ms"}`), `recycles` (a count) and
-  `selection` (results per selection reason: `tests`, `file`, `suite`, `boot`).
+  `selection` (results per selection reason: `tests`, `file`, `suite`, `warm_first`,
+  `boot`).
   Summary fields are `null` for a run without a summary.
   """
 
@@ -21,7 +22,7 @@ defmodule Juggernaut.Store.History do
   alias Juggernaut.Store.Layout
 
   @format 1
-  @selections ["tests", "file", "suite", "boot"]
+  @selections ["tests", "file", "suite", "warm_first", "boot"]
 
   @type entry :: %{String.t() => term()}
   @type skipped :: %{line: pos_integer(), reason: String.t()}

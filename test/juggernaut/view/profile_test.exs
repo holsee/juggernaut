@@ -6,6 +6,44 @@ defmodule Juggernaut.View.ProfileTest do
   alias Juggernaut.View.Profile
 
   defp text(run), do: :human |> Profile.render(run) |> IO.iodata_to_binary()
+
+  describe "the boot set" do
+    @lane %{
+      boot_set: 430,
+      warm_tried: 400,
+      warm_settled: 390,
+      warm_ms: 21_500,
+      boot_lane: 40,
+      concurrency: 8,
+      reason: "8 at once (40 mutants, a pool of 8): no connection budget is set"
+    }
+
+    test "shows how many were settled warm against run in the boot lane" do
+      out = text(Fixtures.run(boot_lane: @lane))
+
+      assert out =~
+               "Boot set (recorded)\n  430 mutants: 390 settled on a warm worker (400 tried " <>
+                 "there, 21.5 s of job time), 40 run in the boot lane\n  boot lane: 8 at once"
+
+      assert json(Fixtures.run(boot_lane: @lane))["boot_set"] == %{
+               "boot_set" => 430,
+               "warm_tried" => 400,
+               "warm_settled" => 390,
+               "warm_ms" => 21_500,
+               "boot_lane" => 40,
+               "concurrency" => 8,
+               "reason" => @lane.reason
+             }
+    end
+
+    test "a run without a boot set says so" do
+      assert text(Fixtures.run()) =~
+               "Boot set (recorded)\n  none: no mutant ran while the application started"
+
+      assert json(Fixtures.run())["boot_set"] == nil
+    end
+  end
+
   defp json(run), do: :json |> Profile.render(run) |> IO.iodata_to_binary() |> Jason.decode!()
 
   # The fixture run plus `specs` jobs `{selection, duration_ms, worker}`, each in its own
@@ -187,7 +225,7 @@ defmodule Juggernaut.View.ProfileTest do
       assert output =~ "no test ran"
 
       assert output =~
-               "Workers (busy time in mutant jobs, share of the mutants phase; boot: of the boot lane)\n  none recorded\n"
+               "Workers (busy time in mutant jobs, share of the mutants phase; boot: of the boot lane's slots)\n  none recorded\n"
 
       assert output =~ "Recycles\n  none\n"
       assert output =~ "Reused\n  none\n"
@@ -199,7 +237,7 @@ defmodule Juggernaut.View.ProfileTest do
 
     assert Map.keys(doc) |> Enum.sort() ==
              Enum.sort(
-               ~w(format kind run_id basis wall_ms phases selection fallbacks tests workers recycles reused selection_misses)
+               ~w(format kind run_id basis wall_ms phases selection fallbacks tests workers recycles reused selection_misses boot_set)
              )
 
     assert doc["kind"] == "profile"

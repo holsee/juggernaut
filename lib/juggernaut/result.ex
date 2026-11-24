@@ -38,7 +38,7 @@ defmodule Juggernaut.Result do
     :pending
   ]
   @kill_kinds [:assertion, :exception, :timeout, :crash, :boot]
-  @selections [:tests, :file, :suite, :boot, :reconfirm, :none]
+  @selections [:tests, :file, :suite, :warm_first, :boot, :reconfirm, :none]
   @controls [:passed, :recovered, :failed, :skipped]
 
   @type status ::
@@ -51,7 +51,7 @@ defmodule Juggernaut.Result do
           | :harness_error
           | :pending
   @type kill_kind :: :assertion | :exception | :timeout | :crash | :boot
-  @type selection :: :tests | :file | :suite | :boot | :reconfirm | :none
+  @type selection :: :tests | :file | :suite | :warm_first | :boot | :reconfirm | :none
   @type control :: :passed | :recovered | :failed | :skipped
 
   @type t :: %__MODULE__{

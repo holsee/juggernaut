@@ -606,6 +606,48 @@ defmodule Juggernaut.RunnerTest do
     end
   end
 
+  describe "warm-first jobs" do
+    defp warm(id, switch), do: job(id, switch, selection: :warm_first, warm_first: true)
+
+    test "a kill settles the mutant; a survivor is deferred to the boot lane, unreported" do
+      test = self()
+      on_result = fn {result, _job} -> send(test, {:reported, result.mutant_id}) end
+      killer = fn request -> answer(request, if(request.switch == 1, do: @a)) end
+      opts = [control?: true, on_result: on_result] ++ scripted(killer)
+
+      outcome = Runner.run([warm("dies", 1), warm("lives", 2)], [{1, :w1}], opts)
+
+      assert %{status: :killed, selection: :warm_first, control: :passed, kill_kind: :assertion} =
+               outcome.results["dies"]
+
+      refute Map.has_key?(outcome.results, "lives")
+      assert %{status: :survived, selection: :warm_first} = outcome.deferred["lives"]
+      assert_received {:reported, "dies"}
+      refute_received {:reported, "lives"}
+    end
+
+    test "a timeout kill or a harness error on a warm worker is deferred too" do
+      timeout = %{status: :timeout}
+      down = {:error, Error.infrastructure("worker 1 failed to boot (setup): db")}
+
+      outcome =
+        Runner.run([warm("slow", 1)], [{1, :w1}], scripted(fn _ -> timeout end))
+
+      assert %{status: :killed, kill_kind: :timeout} = outcome.deferred["slow"]
+      assert outcome.results == %{}
+
+      outcome = Runner.run([warm("lost", 1)], [{1, :w1}], scripted(fn _ -> down end))
+      assert %{status: :harness_error} = outcome.deferred["lost"]
+    end
+
+    test "settled?/1 takes kills other than timeouts" do
+      assert Runner.settled?(%Result{mutant_id: "a", status: :killed, kill_kind: :exception})
+      refute Runner.settled?(%Result{mutant_id: "a", status: :killed, kill_kind: :timeout})
+      refute Runner.settled?(%Result{mutant_id: "a", status: :survived})
+      refute Runner.settled?(%Result{mutant_id: "a", status: :harness_error})
+    end
+  end
+
   test "an unknown or mistyped option, or a missing inventory, raises" do
     opts = scripted(&answer(&1, nil))
 

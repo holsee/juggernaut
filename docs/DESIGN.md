@@ -1474,7 +1474,7 @@ Baseline and probe:
   it kills can read as survived or `no_coverage`; a core survivor's reconfirmation runs
   every test file that hit its source, which recovers the second case, not the first.
 - Selection per mutant (`Coverage.Selection`, E5), from the labels of every hit on its
-  site over every test file, first rule that applies: boot set → `boot` (§10.8); any
+  site over every test file, first rule that applies: boot set → `boot` (§10.8), keeping as `warm` the selection the rules below give, for its warm-first job; any
   `{:none, _}` → `suite`, reason naming up to three hits ("a cast to
   GenserverApp.Counter"); any `{:file, f}` → `file`, every test of those files plus the
   tests that hit it; tests → `tests`; nothing → `none` (`no_coverage`, no job). A label
@@ -1498,8 +1498,9 @@ Baseline and probe:
   first (LPT, ties by mutant id) to the first idle worker. Each job runs in its own
   process, so a crash on the controller's side is that mutant's `harness_error`. A worker
   that cannot boot again after a recycle takes no more jobs; jobs left with no worker are
-  `harness_error`. Boot-lane jobs are queued separately and run after the pool stops,
-  as many at once as the lane's concurrency.
+  `harness_error`. Warm-first jobs (§10.8) are ordinary jobs of the pool's queue. Boot-lane
+  jobs (the boot set less what warm-first settled) are queued separately and run after
+  the pool stops, as many at once as the lane's concurrency.
 - `--max-mutants N` takes the first N in dispatch order (boot-lane jobs get what is
   left of N); `--budget` stops dispatch once spent, counted from the start of the run;
   `--fail-fast` stops dispatch once `Verdict.failed_already?/3` holds: the gate fails
@@ -1559,7 +1560,7 @@ Baseline and probe:
   reconfirmation (already fresh) is not run again.
   `control` is `:passed`, `:recovered`, `:failed`, `:skipped` (a kill in the inner lane)
   or `nil` (no kill). A boot-lane kill is `:passed` once the lane's control passed,
-  `:skipped` in the inner lane.
+  `:skipped` in the inner lane; a warm-first kill is controlled as any job's.
 - Reconfirm (gate, release): a survivor on a core file is rerun on a fresh worker (its
   worker recycled first) with every test of the test files whose probe hit its source
   file. Killed there: status killed, selection `reconfirm`, reason "a selection miss",
@@ -1568,7 +1569,25 @@ Baseline and probe:
   survivor it could not confirm (R1: such results were dropped). Not run when dispatch stopped
   early (`--fail-fast`, `--budget`, `--max-mutants`), nor by `check`. [M] Each
   reconfirmation costs a worker boot (about 1.5-1.8 s on `plain_lib`).
-- Boot lane: each boot-set mutant runs on a fresh worker with the switch set before
+- Warm-first (B1, round 5: on notbot's core the boot lane ran 430 `Notbot.Bots.Config`
+  mutants one at a time on fresh workers, p50 7.8 s, 93.3% of the cold wall): a
+  boot-set mutant whose site the probe also saw tests run after boot (its selection's
+  `warm`, §10.5 rules without the boot set: `tests`, `file` or `suite`) first runs as an
+  ordinary job on a warm worker with those tests, the mutant switched on after boot
+  (selection `warm_first`). A kill there, controlled as any job's (§10.8 control:
+  replayed with switch 0 on the same worker, then on a fresh one), settles it with its
+  real kill kind: the tests fail with the mutant and pass without it, so they tell it
+  apart whatever it also does at boot. Anything else (a survivor, a timeout kill, a
+  failed control, a harness error) is deferred, never reported, and the mutant goes to
+  the boot lane as before (`Runner.settled?/1`); its boot-lane reason says what the warm
+  run found. So a mutant that only misbehaves at boot (`Greeter.init/1` in
+  `genserver_app`, which no test runs again) still gets its boot-lane verdict, and a
+  boot-lane verdict is never replaced by a weaker warm one. Warm-first kills are cached
+  like other kills (their footprint is a warm job's); boot-lane results are not.
+  Counted per run in `Run.boot_lane` (boot set, tried warm, settled warm and the job
+  time that took, run in the boot lane), shown by `profile` and the dashboard's
+  Performance page.
+- Boot lane: each boot-set mutant left runs on a fresh worker with the switch set before
   app start. App fails to start: killed `boot`. Otherwise the whole suite runs with
   `max_failures: 1`. It runs after the pool has stopped. B1 decision (replaces E6's one
   at a time): up to `BootLane.concurrency/2` boot workers run at once, one per slot
@@ -1581,7 +1600,7 @@ Baseline and probe:
   server's stay up); with no budget and the pool stopped, as many as the pool had, whose
   connections the pool's boot already held at once; with no budget beside a live pool
   (server), one at a time. Never more than the pool size or the jobs. The choice and its
-  reason go out as a `boot_lane` event (shown live). notbot
+  reason go out as a `boot_lane` event (shown live) and into `Run.boot_lane`. notbot
   (`SHOW max_connections` on `nbdev-db`: 100; 4 connections a peer) runs 8 at once.
   Limit: a mutant that writes outside the test sandbox at boot can leave data in its
   slot's database for that slot's later boots; a kill it causes there would fail the
@@ -1612,7 +1631,7 @@ Baseline and probe:
   mutant on and nothing failed. Kills at boot (`boot`, a dead or hung peer) wait for it
   too: the pool's boots used other partitions, and a slot's environment (its database)
   is what the control proves. Not run in the inner lane (kills `:skipped`), nor when no
-  boot-lane mutant is killed. Cost: at
+  boot-lane mutant is killed, nor when every boot-set mutant was settled warm. Cost: at
   most one boot and one whole-suite run per run, overlapped with the lane's other slots.
 
 ### 10.9 Hot loading (server and watch)
@@ -1871,7 +1890,7 @@ functions that only send a message (to `Store.Writer`, or any pid through
   mutant_id: String.t(),
   status: :killed | :survived | :no_coverage | :ignored | :equivalent | :compile_error | :harness_error | :pending,
   kill_kind: :assertion | :exception | :timeout | :crash | :boot | nil,
-  selection: :tests | :file | :suite | :boot | :reconfirm | :none,
+  selection: :tests | :file | :suite | :warm_first | :boot | :reconfirm | :none,
   tests: [Juggernaut.TestRef.t()], killed_by: Juggernaut.TestRef.t() | nil,
   nearest_miss: %{test: String.t(), site_hits: pos_integer()} | nil,
   duration_ms: non_neg_integer(), worker: non_neg_integer() | :boot | nil,
@@ -1905,7 +1924,9 @@ functions that only send a message (to `Store.Writer`, or any pid through
   config_fingerprint: String.t() | nil, seed: non_neg_integer() | nil, workers: pos_integer() | nil,
   argv: [String.t()], phases: [Juggernaut.Phase.t()],
   mutants: [Juggernaut.Mutant.t()], results: %{String.t() => Juggernaut.Result.t()},
-  summary: Juggernaut.Summary.t() | nil, recycles: [%{worker: non_neg_integer() | :boot, reason: String.t()}]
+  summary: Juggernaut.Summary.t() | nil, recycles: [%{worker: non_neg_integer() | :boot, reason: String.t()}],
+  boot_lane: %{boot_set:, warm_tried:, warm_settled:, warm_ms:, boot_lane:, concurrency:,
+               reason: String.t()} | nil   # B1: the boot set's record (§10.8); nil without one
 }
 ```
 

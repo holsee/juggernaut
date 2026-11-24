@@ -192,6 +192,7 @@ defmodule Juggernaut.Report.Data do
       recycles: profile.recycles,
       reused: Map.put(profile.reused, :basis, "recorded durations of the reused results"),
       misses: profile.misses,
+      boot_set: profile.boot_set,
       statuses: Enum.frequencies_by(run.mutants, &View.result(run, &1).status),
       jobs: Enum.count(run.mutants, &job?(View.result(run, &1))),
       phase_history: Trends.phases(history)

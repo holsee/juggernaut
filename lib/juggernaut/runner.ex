@@ -48,6 +48,7 @@ defmodule Juggernaut.Runner do
   @type worker :: {pos_integer(), term()}
   @type outcome :: %{
           results: %{String.t() => Result.t()},
+          deferred: %{String.t() => Result.t()},
           stopped: String.t() | nil,
           footprints: %{String.t() => [Juggernaut.Peer.Footprint.function_ref()]}
         }
@@ -104,6 +105,10 @@ defmodule Juggernaut.Runner do
   with `control: :failed`, while survivors stand. Without `control?` every boot-lane kill
   is `:skipped`.
 
+  A job with `warm_first: true` is a boot-set mutant tried on a warm worker first: its
+  result goes to `results` only when it settles the mutant (`settled?/1`: a kill other
+  than a timeout, controlled as any job's); otherwise it goes to the outcome's
+  `deferred`, is not passed to `:on_result`, and the boot lane decides the mutant.
   A job with `fresh?: true` (a reconfirmation) recycles its worker first. Unknown or
   mistyped options raise `NimbleOptions.ValidationError`.
   """
@@ -117,6 +122,7 @@ defmodule Juggernaut.Runner do
       idle: workers,
       running: %{},
       results: pending(cut, "not run: --max-mutants #{opts[:max_mutants]}"),
+      deferred: %{},
       footprints: %{},
       stopped: nil,
       limited: if(cut != [], do: "--max-mutants #{opts[:max_mutants]}"),
@@ -130,6 +136,7 @@ defmodule Juggernaut.Runner do
 
     %{
       results: state.results,
+      deferred: state.deferred,
       stopped: state.stopped || state.limited,
       footprints: state.footprints
     }
@@ -319,10 +326,23 @@ defmodule Juggernaut.Runner do
     idle = if worker_ok?, do: state.idle ++ [worker], else: state.idle
     state = %{state | idle: idle}
 
-    if Map.has_key?(job, :boot),
-      do: record_boot(state, job, result, opts),
-      else: put_result(state, job, result, opts)
+    cond do
+      Map.has_key?(job, :boot) -> record_boot(state, job, result, opts)
+      Map.get(job, :warm_first, false) and not settled?(result) -> defer(state, result)
+      true -> put_result(state, job, result, opts)
+    end
   end
+
+  @doc """
+  Whether a warm-first job's `result` settles its boot-set mutant: a kill, other than a
+  timeout (a slow test on a warm worker is no verdict on what the mutant does at boot).
+  """
+  @spec settled?(Result.t()) :: boolean()
+  def settled?(%Result{status: :killed, kill_kind: kind}), do: kind != :timeout
+  def settled?(%Result{}), do: false
+
+  defp defer(state, result),
+    do: %{state | deferred: Map.put(state.deferred, result.mutant_id, result)}
 
   defp put_result(state, job, result, opts) do
     Keyword.get(opts, :on_result, &ignore/1).({result, job})

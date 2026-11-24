@@ -360,7 +360,14 @@ defmodule Juggernaut.StoreTest do
       assert record["error"] == nil
       assert record["reused"] == %{"results" => 1, "recorded_ms" => 3020}
       assert record["recycles"] == 2
-      assert record["selection"] == %{"tests" => 2, "file" => 1, "suite" => 0, "boot" => 0}
+
+      assert record["selection"] == %{
+               "tests" => 2,
+               "file" => 1,
+               "suite" => 0,
+               "warm_first" => 0,
+               "boot" => 0
+             }
 
       expected =
         ~w(format run_id started_at finished_at actor commit dirty dirty_hash base lane scope argv

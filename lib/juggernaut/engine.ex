@@ -21,10 +21,11 @@ defmodule Juggernaut.Engine do
        the timeouts are calibrated from;
     5. `:mutants` - the jobs (`Juggernaut.Runner.Schedule`, `Juggernaut.Runner`), with
        control, and the reconfirmation of core survivors on a fresh worker, in the gate
-       and release lanes;
-    6. `:boot_lane` - after the pool stops, each boot-set mutant on a fresh worker of
-       its own, as many at once as `Juggernaut.Runner.BootLane.concurrency/2` allows,
-       each slot with its own partition;
+       and release lanes; a boot-set mutant that tests run again after boot is tried
+       here first (warm-first), and a kill settles it;
+    6. `:boot_lane` - after the pool stops, each boot-set mutant left on a fresh worker
+       of its own, as many at once as `Juggernaut.Runner.BootLane.concurrency/2` allows,
+       each slot with its own partition; the run records its boot set (`Run.boot_lane`);
     7. `:report` - the verdict (`Juggernaut.Verdict`); then the run files and the history
        line are written (`Juggernaut.Store`), then the cache entries of the jobs that ran
        (gate lane, clean tree).
@@ -71,6 +72,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Telemetry
   alias Juggernaut.TestRef
   alias Juggernaut.Verdict
+  alias Juggernaut.View
 
   @progress {__MODULE__, :progress}
   @boot_reason "it runs while the app starts or the tests load"
@@ -660,13 +662,43 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  # The boot set runs on as many fresh workers at once as `BootLane.concurrency/2` allows.
-  defp boot_lane(%{plan: %{boot: [_ | _]} = plan} = outcome, state) do
-    {state, _lane} = phase_with_state(state, :boot_lane, &run_boot_lane(plan.boot, outcome, &1))
-    state
+  # The boot set's mutants that a warm worker did not settle (`Runner.settled?/1`, or a
+  # reused kill) go to the boot lane, run on as many fresh workers at once as
+  # `BootLane.concurrency/2` allows.
+  defp boot_lane(%{plan: %{boot: [_ | _]} = plan, main: main} = outcome, state) do
+    unsettled = Enum.reject(plan.boot, &settled?(state.run.results[&1.id]))
+
+    {state, lane} =
+      case unsettled do
+        [] -> {state, %{jobs: 0, concurrency: 0, reason: "none was left for the boot lane"}}
+        _ -> phase_with_state(state, :boot_lane, &run_boot_lane(unsettled, outcome, &1))
+      end
+
+    %{state | run: %{state.run | boot_lane: boot_record(plan, main, lane, state)}}
   end
 
   defp boot_lane(_outcome, state), do: state
+
+  defp settled?(%Result{status: :killed}), do: true
+  defp settled?(_result), do: false
+
+  # What the run records of its boot set (`Run.boot_lane`): how many mutants it had, how
+  # many a warm worker tried and settled (and the job time that took), how many the boot
+  # lane ran, and at what concurrency and why.
+  defp boot_record(plan, main, lane, state) do
+    warm = for job <- plan.jobs, Map.get(job, :warm_first, false), do: job.mutant.id
+    tried = for id <- warm, result = main.results[id] || main.deferred[id], do: result
+
+    %{
+      boot_set: length(plan.boot),
+      warm_tried: Enum.count(tried, &(&1.status != :pending)),
+      warm_settled: Enum.count(warm, &settled?(state.run.results[&1])),
+      warm_ms: tried |> Enum.map(&(&1.duration_ms || 0)) |> Enum.sum(),
+      boot_lane: lane.jobs,
+      concurrency: lane.concurrency,
+      reason: lane.reason
+    }
+  end
 
   # Dispatch that stopped in the main jobs stops the boot lane too.
   defp run_boot_lane(mutants, %{main: %{stopped: stopped}}, state) when is_binary(stopped) do
@@ -679,17 +711,18 @@ defmodule Juggernaut.Engine do
             reason: "not run: #{stopped}"
           }
 
-    {put_results(state, pending, false), nil}
+    lane = %{jobs: 0, concurrency: 0, reason: "not run: #{stopped}"}
+    {put_results(state, pending, false), lane}
   end
 
   defp run_boot_lane(mutants, %{plan: plan, main: main, live: live}, state) do
     request = state.request
     control? = request.lane != :inner
-    jobs = boot_jobs(mutants, plan, request)
+    jobs = boot_jobs(mutants, plan, main.deferred, request)
     {jobs, cut} = boot_share(jobs, request.max_mutants, main.results)
     pool = %{jobs: length(jobs), pool: state.run.workers || 1, live: live}
     {concurrency, reason} = BootLane.concurrency(request.config, pool)
-    lane = %{mutants: length(jobs), concurrency: concurrency, reason: reason}
+    lane = %{jobs: length(jobs), concurrency: concurrency, reason: reason}
     request.on_event.({:boot_lane, lane})
     slots = for slot <- 1..max(concurrency, 1)//1, do: {:boot, slot}
     opts = state |> runner_opts(plan, control?, false) |> Keyword.put(:max_mutants, nil)
@@ -697,7 +730,7 @@ defmodule Juggernaut.Engine do
     {put_results(state, Map.values(boot.results) ++ cut, false), lane}
   end
 
-  defp boot_jobs(mutants, plan, request) do
+  defp boot_jobs(mutants, plan, deferred, request) do
     {timeout_ms, deadline_ms} =
       Schedule.timeouts(plan.runnable, plan.durations, request.config.timeout)
 
@@ -714,7 +747,7 @@ defmodule Juggernaut.Engine do
       %{
         mutant: mutant,
         selection: :boot,
-        reason: @boot_reason,
+        reason: boot_reason(deferred[mutant.id]),
         tests: plan.runnable,
         strike: nil,
         cost_ms: 0,
@@ -724,6 +757,20 @@ defmodule Juggernaut.Engine do
       }
     end
   end
+
+  # A boot-lane mutant's reason says what its warm-first attempt found, when it had one.
+  @doc false
+  @spec boot_reason(Result.t() | nil) :: String.t()
+  def boot_reason(nil), do: @boot_reason
+
+  def boot_reason(%Result{} = warm),
+    do:
+      "#{@boot_reason}; on a warm worker #{View.count(length(warm.tests), "test", "tests")} " <>
+        warm_outcome(warm)
+
+  defp warm_outcome(%Result{status: :survived}), do: "ran without killing it"
+  defp warm_outcome(%Result{status: :killed}), do: "killed it only by a timeout"
+  defp warm_outcome(%Result{reason: reason}), do: "gave no verdict: #{reason}"
 
   @doc """
   The boot-lane jobs that `--max-mutants` (`max`, or `nil`) still allows after the main

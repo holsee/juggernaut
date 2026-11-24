@@ -344,6 +344,9 @@ defmodule Juggernaut.View do
       "every test of the test file the unattributed hits came from (setup_all, on_exit " <>
         "or a process its tests started), with the tests of other files that ran the code",
     suite: "the whole suite: unattributed hits not confined to one test file",
+    warm_first:
+      "the code ran while the application started, and the tests that run it again " <>
+        "killed it on a warm worker (its control passed), so the boot lane did not run it",
     boot: "boot lane: the code ran while the application started",
     reconfirm: "reconfirmed on a fresh worker with every test file covering its module",
     none: "no tests ran"

@@ -9,6 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Boot-set mutants are tried first on a warm worker: a mutant whose code runs while the
+  app starts, and which tests also run again afterwards, first runs as an ordinary job
+  with those tests (selection `warm_first`). A kill there, with its control passed,
+  settles it with its real kill kind; anything else still goes to the boot lane, so a
+  mutant that only misbehaves at boot keeps its boot-lane verdict. Each run records its
+  boot set (how many mutants, how many were settled warm and the job time that took, how
+  many ran in the boot lane, at what concurrency and why), shown by
+  `mix juggernaut.profile` and on the dashboard's Performance page. With the parallel
+  boot lane, `genserver_app`'s boot lane (44 boot-set mutants, 4 workers, three runs
+  each) went from a median of 135 s to 90 s, with no status changed (`docs/benchmarks.md`).
 - `--force-unlock` on `mix juggernaut` and `mix juggernaut.server` removes the checkout
   lock first, whoever holds it, and says whose it was: for a run or server whose
   container was removed before its lock went stale. A refused run's message names it.

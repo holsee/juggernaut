@@ -8,13 +8,21 @@ defmodule Juggernaut.Coverage.SelectionTest do
   @b1 {BTest, :"test three"}
   @inventory %{"test/a_test.exs" => [@a1, @a2], "test/b_test.exs" => [@b1]}
 
-  test "the boot set goes to the boot lane whatever else hit it" do
-    assert Selection.select([{:test, @a1}, {:none, {:cast, "S"}}], true, @inventory) ==
+  test "the boot set goes to the boot lane whatever else hit it, keeping its warm selection" do
+    labels = [{:test, @a1}, {:none, {:cast, "S"}}]
+
+    assert Selection.select(labels, true, @inventory) ==
              %{
                selection: :boot,
                tests: :all,
-               reason: "it runs while the app starts or the tests load"
+               reason: "it runs while the app starts or the tests load",
+               warm: Selection.select(labels, false, @inventory)
              }
+
+    assert %{warm: %{selection: :tests, tests: [@a1]}} =
+             Selection.select([{:test, @a1}], true, @inventory)
+
+    assert %{warm: %{selection: :none}} = Selection.select([], true, @inventory)
   end
 
   test "an unattributed hit runs the suite, naming at most three reasons and counting the rest" do

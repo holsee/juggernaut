@@ -4,7 +4,9 @@ defmodule Juggernaut.View.Profile do
   the duration of mutant jobs by test selection (p50, p90, p99, max), the fallbacks to a
   whole file, the whole suite or the boot lane and the functions that caused them, the
   tests that cost the most across mutant jobs, worker utilisation and recycles, the
-  results reused (recorded time) and the selection misses found by reconfirmation.
+  results reused (recorded time), the selection misses found by reconfirmation, and the
+  boot set: how many of its mutants a warm worker settled and how many the boot lane ran,
+  at what concurrency and why (as the run recorded it, `Juggernaut.Run`).
 
   Every duration is measured by the run, except the reused results', which were recorded
   by the run each came from and are kept apart: they are not in the percentiles, the test
@@ -40,7 +42,8 @@ defmodule Juggernaut.View.Profile do
           workers: [map()],
           recycles: [map()],
           reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
-          misses: [String.t()]
+          misses: [String.t()],
+          boot_set: Run.boot_lane() | nil
         }
 
   @doc "The profile of `run`."
@@ -59,7 +62,8 @@ defmodule Juggernaut.View.Profile do
       workers: workers(run, jobs, phase_ms),
       recycles: recycles(run.recycles),
       reused: reused(run),
-      misses: for({mutant, %Result{selection: :reconfirm}} <- jobs, do: mutant.id)
+      misses: for({mutant, %Result{selection: :reconfirm}} <- jobs, do: mutant.id),
+      boot_set: run.boot_lane
     }
   end
 
@@ -145,8 +149,9 @@ defmodule Juggernaut.View.Profile do
   # A test is its id and name: the tests a `for` loop defines on one line share an id.
   defp test_key(test), do: {test.id, test.name}
 
-  # A pool worker's share is of the mutants phase; the boot lane's worker (`:boot`) runs
-  # after the pool stops, so its share is of the boot_lane phase.
+  # A pool worker's share is of the mutants phase; the boot lane's workers (`:boot`) run
+  # after the pool stops, as many at once as its concurrency, so their share is of the
+  # boot_lane phase times that concurrency.
   defp workers(run, jobs, phase_ms) do
     busy = Enum.group_by(jobs, fn {_m, r} -> r.worker end)
     pool = Enum.to_list(1..(run.workers || 0)//1)
@@ -165,13 +170,16 @@ defmodule Juggernaut.View.Profile do
         worker: id,
         jobs: length(worker_jobs),
         busy_ms: busy_ms,
-        share: share(busy_ms, Map.get(phase_ms, worker_phase(id)))
+        share: share(busy_ms, slot_ms(id, phase_ms, run.boot_lane))
       }
     end
   end
 
-  defp worker_phase(:boot), do: :boot_lane
-  defp worker_phase(_pool_worker), do: :mutants
+  defp slot_ms(:boot, phase_ms, %{concurrency: n}) when n > 1,
+    do: phase_ms[:boot_lane] && phase_ms[:boot_lane] * n
+
+  defp slot_ms(:boot, phase_ms, _lane), do: phase_ms[:boot_lane]
+  defp slot_ms(_pool_worker, phase_ms, _lane), do: phase_ms[:mutants]
 
   defp share(_busy_ms, phase_ms) when not is_integer(phase_ms) or phase_ms == 0, do: nil
   defp share(busy_ms, phase_ms), do: Float.round(busy_ms * 100 / phase_ms, 1)
@@ -225,9 +233,24 @@ defmodule Juggernaut.View.Profile do
          {"recorded_ms", profile.reused.recorded_ms},
          {"basis", "recorded durations of the reused results"}
        ])},
-      {"selection_misses", profile.misses}
+      {"selection_misses", profile.misses},
+      {"boot_set", boot_set_object(profile.boot_set)}
     ])
   end
+
+  defp boot_set_object(nil), do: nil
+
+  defp boot_set_object(lane),
+    do:
+      object(lane, [
+        :boot_set,
+        :warm_tried,
+        :warm_settled,
+        :warm_ms,
+        :boot_lane,
+        :concurrency,
+        :reason
+      ])
 
   defp object(map, keys),
     do: JSON.object(Enum.map(keys, &{Atom.to_string(&1), Map.fetch!(map, &1)}))
@@ -253,12 +276,26 @@ defmodule Juggernaut.View.Profile do
       section("Fallbacks", fallback_rows(profile.fallbacks)),
       section(tests_title(profile.tests), test_rows(profile.tests.top)),
       section(
-        "Workers (busy time in mutant jobs, share of the mutants phase; boot: of the boot lane)",
+        "Workers (busy time in mutant jobs, share of the mutants phase; boot: of the boot lane's slots)",
         worker_rows(profile.workers)
       ),
       section("Recycles", recycle_rows(profile.recycles)),
       section("Reused", [View.reused(profile.reused) || "none"]),
-      section("Selection misses", miss_rows(profile.misses))
+      section("Selection misses", miss_rows(profile.misses)),
+      section("Boot set (recorded)", boot_set_rows(profile.boot_set))
+    ]
+  end
+
+  @doc "The boot set's lines for people: settled warm against run in the boot lane."
+  @spec boot_set_rows(Run.boot_lane() | nil) :: [String.t()]
+  def boot_set_rows(nil), do: ["none: no mutant ran while the application started"]
+
+  def boot_set_rows(lane) do
+    [
+      "#{View.count(lane.boot_set, "mutant", "mutants")}: #{lane.warm_settled} settled on a " <>
+        "warm worker (#{lane.warm_tried} tried there, #{View.duration(lane.warm_ms)} of job " <>
+        "time), #{lane.boot_lane} run in the boot lane",
+      "boot lane: " <> lane.reason
     ]
   end
 

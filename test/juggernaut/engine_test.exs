@@ -103,6 +103,30 @@ defmodule Juggernaut.EngineTest do
     end
   end
 
+  describe "boot_reason/1" do
+    @boot "it runs while the app starts or the tests load"
+
+    test "a boot-lane mutant with no warm-first attempt keeps the boot reason" do
+      assert Engine.boot_reason(nil) == @boot
+    end
+
+    test "a warm-first attempt that did not settle the mutant says what it found" do
+      tests = [Fixtures.test_ref("a", 3), Fixtures.test_ref("b", 4)]
+      warm = %Result{mutant_id: "m", status: :survived, tests: tests}
+
+      assert Engine.boot_reason(warm) ==
+               @boot <> "; on a warm worker 2 tests ran without killing it"
+
+      assert Engine.boot_reason(%{warm | status: :killed, kill_kind: :timeout}) ==
+               @boot <> "; on a warm worker 2 tests killed it only by a timeout"
+
+      lost = %{warm | status: :harness_error, reason: "the worker failed"}
+
+      assert Engine.boot_reason(lost) ==
+               @boot <> "; on a warm worker 2 tests gave no verdict: the worker failed"
+    end
+  end
+
   describe "boot_share/3" do
     defp boot_job(id), do: %{mutant: %Mutant{id: id, key: id}, selection: :boot}
 

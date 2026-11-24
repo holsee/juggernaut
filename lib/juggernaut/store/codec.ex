@@ -52,7 +52,8 @@ defmodule Juggernaut.Store.Codec do
       "argv" => run.argv,
       "phases" => Enum.map(run.phases, &encode/1),
       "summary" => maybe(run.summary, &encode/1),
-      "recycles" => Enum.map(run.recycles, &recycle/1)
+      "recycles" => Enum.map(run.recycles, &recycle/1),
+      "boot_lane" => maybe(run.boot_lane, &boot_lane/1)
     }
   end
 
@@ -166,7 +167,8 @@ defmodule Juggernaut.Store.Codec do
       argv: get(m, "argv", [], :strings),
       phases: Enum.map(list(m, "phases"), &decode!(:phase, &1)),
       summary: maybe(m["summary"], &decode!(:summary, &1)),
-      recycles: Enum.map(list(m, "recycles"), &recycle!/1)
+      recycles: Enum.map(list(m, "recycles"), &recycle!/1),
+      boot_lane: maybe(m["boot_lane"], &boot_lane!/1)
     }
   end
 
@@ -401,6 +403,21 @@ defmodule Juggernaut.Store.Codec do
   defp worker!(other) when is_integer(other) or is_nil(other), do: other
 
   defp recycle(%{worker: w, reason: reason}), do: %{"worker" => worker(w), "reason" => reason}
+
+  @boot_lane_counts ~w(boot_set warm_tried warm_settled warm_ms boot_lane concurrency)a
+
+  defp boot_lane(lane) do
+    counts = for key <- @boot_lane_counts, into: %{}, do: {Atom.to_string(key), lane[key]}
+    Map.put(counts, "reason", lane.reason)
+  end
+
+  defp boot_lane!(m) do
+    counts =
+      for key <- @boot_lane_counts, into: %{}, do: {key, req(m, Atom.to_string(key), :count)}
+
+    Map.put(counts, :reason, req(m, "reason", :string))
+  end
+
   defp recycle!(m), do: %{worker: worker!(m["worker"]), reason: req(m, "reason", :string)}
 
   defp scope!(m) do
