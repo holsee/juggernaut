@@ -27,6 +27,24 @@ defmodule Juggernaut.StoreTest do
       assert File.ls!(Path.dirname(path)) == ["b.json"]
     end
 
+    test "mode: gives the file its mode before the contents are written" do
+      dir = Juggernaut.TestPaths.unique_tmp("store-mode")
+      on_exit(fn -> File.rm_rf!(dir) end)
+      path = Path.join(dir, "secret")
+
+      assert Store.write_atomic(path, "s3cret", mode: 0o600) == :ok
+      assert File.read!(path) == "s3cret"
+      assert Bitwise.band(File.stat!(path).mode, 0o777) == 0o600
+      assert File.ls!(dir) == ["secret"]
+    end
+
+    test "a parent that is a file is an error, leaving nothing behind", %{tmp_dir: dir} do
+      parent = Path.join(dir, "file")
+      File.write!(parent, "")
+      assert {:error, _} = Store.write_atomic(Path.join(parent, "f"), "x", mode: 0o600)
+      assert File.ls!(dir) == ["file"]
+    end
+
     test "a failed rename removes the temporary file", %{tmp_dir: dir} do
       target = Path.join(dir, "target")
       File.mkdir_p!(Path.join(target, "occupied"))

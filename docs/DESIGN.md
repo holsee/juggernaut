@@ -1564,6 +1564,9 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   watch, which may wait longer than any timeout for the next save. A change that finds no
   server (stopped from another shell) is reported on stderr, never skipped silently, and
   `Server.stop/1` on a server already gone is `:ok`, so the watch still exits 0.
+- The token file is created 0600 before the token is written to it
+  (`Store.write_atomic/3` with `mode:`), in a `server/` directory set to 0700, so the
+  token is never on disk with wider permissions.
 - `plain_lib` core file, 2 workers [M]: `pool_boot` 1,814 ms standalone, 1,736 ms for the
   first attached run (it boots the pool), 2 ms for the next attached run (hot load
   only); `compile` 4,101 ms cold, then 1,188 and 1,229 ms; `mutants` 4,580 to 4,836 ms

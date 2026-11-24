@@ -11,6 +11,7 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
   alias Juggernaut.CLI
   alias Juggernaut.Server
   alias Juggernaut.Server.Client
+  alias Juggernaut.TestPaths
   alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Server, as: ServerTask
 
@@ -191,5 +192,21 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     assert Server.stop(server) == :ok
     assert_receive {:DOWN, ^ref, :process, _pid, :normal}
     assert Server.stop(server) == :ok
+  end
+
+  test "the token is written owner-only, in an owner-only directory" do
+    root = TestPaths.unique_tmp("server-token")
+    File.mkdir_p!(root)
+    on_exit(fn -> File.rm_rf!(root) end)
+
+    {:ok, server} =
+      Server.start(ServerTask.server_opts([idle_timeout: 0], %{env: %{}, root: root}))
+
+    {_address, token} = Server.files(root)
+
+    assert Bitwise.band(File.stat!(token).mode, 0o777) == 0o600
+    assert Bitwise.band(File.stat!(Path.dirname(token)).mode, 0o777) == 0o700
+    assert File.ls!(Path.dirname(token)) |> Enum.sort() == ["server.json", "token"]
+    Server.stop(server)
   end
 end
