@@ -13,12 +13,17 @@ defmodule Juggernaut.Runner do
        the result is classified by `Juggernaut.Runner.Classify`;
     2. a harness error recycles the worker and runs the job again, at most twice more;
        still failing, the mutant is a `harness_error` (exit 3);
-    3. with `control?` (gate and release lanes), a kill is controlled: the killing test
+    3. a survivor whose runs found state that earlier jobs left on the worker and the
+       snapshot could not put back (the peer's `residue`: a protected ETS table's
+       contents, a project server's state) recycles the worker and runs again; the fresh
+       worker's verdict stands (a reconfirmation, already fresh, is never run again);
+    4. with `control?` (gate and release lanes), a kill is controlled: the killing test
        (or, when none is known, the job's tests) runs again with every mutant off on the
-       same worker. It passes: `control: :passed`. It fails: the worker is recycled, the
-       mutant runs again on the fresh worker and its verdict stands (`:recovered`), unless
-       it kills again and the control fails again: `harness_error` "test fails without
-       the mutant", `control: :failed`.
+       same worker. It passes: `control: :passed`. It fails: the worker is recycled and
+       the control runs first on the fresh worker, before anything the mutant could
+       write. Failing there: `harness_error` "test fails without the mutant",
+       `control: :failed`. Passing: the worker is recycled again, the mutant runs on it
+       and that verdict stands (`:recovered`).
 
   Dispatch stops early on `--max-mutants` (only the first N jobs are taken), `--budget`
   (no job starts once the budget is spent) and `--fail-fast` (no job starts once
@@ -247,8 +252,10 @@ defmodule Juggernaut.Runner do
 
   def execute(job, {_index, pid} = worker, opts) do
     started = opts[:clock].()
-    if Map.get(job, :fresh?, false), do: recycle!(pid, "a fresh worker to reconfirm", opts)
+    fresh? = Map.get(job, :fresh?, false)
+    if fresh?, do: recycle!(pid, "a fresh worker to reconfirm", opts)
     {:ok, verdict, runs} = attempt(job, pid, opts, job.strike, @retries)
+    {verdict, runs} = cold_survivor(verdict, runs, job, pid, fresh?, opts)
     {verdict, runs, control} = control(verdict, runs, job, pid, opts)
     result = build(job, worker, verdict, runs, control, opts[:clock].() - started, opts)
     {result, true, footprint(runs, opts[:footprint?])}
@@ -267,6 +274,26 @@ defmodule Juggernaut.Runner do
       do: footprints |> Enum.concat() |> Enum.uniq(),
       else: nil
   end
+
+  # A survivor on a worker that entered its runs holding state earlier jobs left (the
+  # peer's `residue`: a memo, a server's state) may have been spared by that state: it
+  # runs again on a fresh worker, whose verdict stands.
+  defp cold_survivor(%{status: :survived} = verdict, runs, job, pid, false, opts) do
+    case residue(runs) do
+      [] ->
+        {verdict, runs}
+
+      reasons ->
+        recycle!(pid, "a survivor on a worker holding earlier jobs' state: " <> hd(reasons), opts)
+        {:ok, again, again_runs} = attempt(job, pid, opts, job.strike, @retries)
+        {again, again_runs}
+    end
+  end
+
+  defp cold_survivor(verdict, runs, _job, _pid, _fresh?, _opts), do: {verdict, runs}
+
+  defp residue(runs),
+    do: Enum.flat_map(runs, fn {_tests, result} -> Map.get(result, :residue, []) end)
 
   # The mutant's run: the strike first, then the rest; retried on a harness error.
   defp attempt(job, pid, opts, strike, retries) do
@@ -329,17 +356,24 @@ defmodule Juggernaut.Runner do
 
   defp control(verdict, runs, _job, _pid, _opts), do: {verdict, runs, nil}
 
+  # A control that fails on the worker the mutant just ran on may only see what the
+  # mutant left there (a wrong value in a memo), so it runs again first thing on a fresh
+  # worker. Failing there, the test fails without the mutant. Passing, the mutant runs
+  # once more on a fresh worker of its own (a kill on a worker that held earlier jobs'
+  # state may come from that state), and that verdict stands.
   defp controlled(verdict, runs, job, pid, opts) do
     if control_passes?(verdict, job, pid, opts) do
       {verdict, runs, :passed}
     else
       recycle!(pid, "the control failed: a killing test fails without the mutant", opts)
-      {:ok, again, again_runs} = attempt(job, pid, opts, nil, @retries)
 
-      # The fresh worker's verdict stands, unless its kill fails the control again.
-      if again.status != :killed or control_passes?(again, job, pid, opts),
-        do: {again, again_runs, :recovered},
-        else: {control_failed(again, opts[:inventory]), again_runs, :failed}
+      if control_passes?(verdict, job, pid, opts) do
+        recycle!(pid, "the control passed on a fresh worker: the mutant runs there again", opts)
+        {:ok, again, again_runs} = attempt(job, pid, opts, nil, @retries)
+        {again, again_runs, :recovered}
+      else
+        {control_failed(verdict, opts[:inventory]), runs, :failed}
+      end
     end
   end
 

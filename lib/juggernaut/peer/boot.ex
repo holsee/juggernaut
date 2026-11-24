@@ -302,7 +302,7 @@ defmodule Juggernaut.Peer.Boot do
     :persistent_term.put(@state_key, %{
       tests: tests,
       apps: [app],
-      snapshot: Snapshot.take(owners),
+      snapshot: Snapshot.take(owners, [app]),
       fingerprint: Health.fingerprint([app])
     })
 

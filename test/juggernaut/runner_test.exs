@@ -172,8 +172,9 @@ defmodule Juggernaut.RunnerTest do
     assert recycles() == []
   end
 
-  test "a failing control recycles the worker and the fresh worker's verdict stands" do
-    # Request 2 (the first control) fails; afterwards the test passes with the mutant off.
+  test "a failing control runs first on a fresh worker, then the mutant on another" do
+    # Request 2 (the first control) fails, as it would on a worker the mutant left a
+    # wrong value on; afterwards the test passes with the mutant off.
     fun =
       counted(fn request, n ->
         if n == 2, do: ran([outcome(@a, :failed)]), else: answer(request, @a)
@@ -182,9 +183,45 @@ defmodule Juggernaut.RunnerTest do
     %{results: %{"m" => result}} =
       Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
 
-    assert [{:w1, 4, _}, {:w1, 0, [@a]}, {:w1, 4, _}, {:w1, 0, [@a]}] = requests()
-    assert [{:w1, "the control failed: " <> _}] = recycles()
+    # The fresh worker's first job is the control, before the mutant can write anything.
+    assert [{:w1, 4, _}, {:w1, 0, [@a]}, {:w1, 0, [@a]}, {:w1, 4, _}] = requests()
+
+    assert [{:w1, "the control failed: " <> _}, {:w1, "the control passed on a fresh" <> _}] =
+             recycles()
+
     assert result.status == :killed and result.control == :recovered
+  end
+
+  test "a mutant that leaves state failing its control on the warm worker is still killed" do
+    # The warm worker's control sees what the mutant wrote (it fails whenever a mutant ran
+    # last on the VM); every run on a fresh VM sees a clean one.
+    {:ok, vm} = Agent.start_link(fn -> :clean end)
+
+    run_job = fn _pid, request, _deadline ->
+      dirty? =
+        Agent.get_and_update(vm, &{&1 == :dirty, if(request.switch != 0, do: :dirty, else: &1)})
+
+      killer = if request.switch != 0 or dirty?, do: @a
+
+      {:ok,
+       ran(
+         for id <- Enum.sort(request.only_test_ids),
+             do: outcome(id, if(id == killer, do: :failed, else: :passed))
+       )}
+    end
+
+    recycle = fn _pid, _reason -> Agent.update(vm, fn _ -> :clean end) end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}],
+        control?: true,
+        run_job: run_job,
+        recycle: recycle,
+        inventory: @inventory
+      )
+
+    assert result.status == :killed and result.kill_kind == :assertion
+    assert result.control == :recovered
   end
 
   test "a fresh worker that lets the mutant survive gives a survivor" do
@@ -192,7 +229,7 @@ defmodule Juggernaut.RunnerTest do
       counted(fn request, n ->
         cond do
           n == 2 -> ran([outcome(@a, :failed)])
-          n >= 3 -> answer(request, nil)
+          n >= 4 -> answer(request, nil)
           true -> answer(request, @a)
         end
       end)
@@ -201,6 +238,43 @@ defmodule Juggernaut.RunnerTest do
       Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
 
     assert result.status == :survived and result.control == :recovered
+  end
+
+  test "a survivor on a worker holding earlier jobs' state runs again on a fresh worker" do
+    # The first run finds a memo an earlier job filled and survives; the fresh worker's
+    # run computes and kills.
+    fun =
+      counted(fn request, n ->
+        if n == 1,
+          do: Map.put(answer(request, nil), :residue, ["the state of Memo changed since boot"]),
+          else: answer(request, @a)
+      end)
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, "a survivor on a worker holding earlier jobs' state: the state of Memo" <> _}] =
+             recycles()
+
+    assert [{:w1, 4, _}, {:w1, 4, _}, {:w1, 0, [@a]}] = requests()
+    assert result.status == :killed and result.control == :passed
+  end
+
+  test "a survivor on a clean worker, or on a reconfirmation's fresh one, is not run again" do
+    dirty = fn request -> Map.put(answer(request, nil), :residue, ["left state"]) end
+
+    %{results: %{"m" => clean}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(&answer(&1, nil)))
+
+    assert clean.status == :survived and recycles() == []
+    assert [_one] = requests()
+
+    %{results: %{"f" => fresh}} =
+      Runner.run([job("f", 4, fresh?: true)], [{1, :w1}], [control?: true] ++ scripted(dirty))
+
+    assert fresh.status == :survived
+    assert [{:w1, "a fresh worker to reconfirm"}] = recycles()
+    assert [_one] = requests()
   end
 
   test "a control that fails on the fresh worker too is a harness error" do

@@ -3,6 +3,8 @@ defmodule Juggernaut.Peer.SnapshotTest do
   # module never runs alongside others.
   use ExUnit.Case, async: false
 
+  @moduletag capture_log: true
+
   # Drives the worker-side harness (switch, recorder, snapshot) that a mutation worker
   # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).
   @moduletag :harness
@@ -46,7 +48,13 @@ defmodule Juggernaut.Peer.SnapshotTest do
     :persistent_term.put(@owned, :before)
     snapshot = Snapshot.take([Juggernaut.Peer.SnapshotTest])
 
-    assert Snapshot.restore(snapshot) == %{app_env: [], os_env: [], terms: [], modules: []}
+    assert Snapshot.restore(snapshot) == %{
+             app_env: [],
+             os_env: [],
+             terms: [],
+             modules: [],
+             tables: []
+           }
 
     Application.put_env(:juggernaut, :jg_snapshot_changed, :during)
     Application.put_env(:juggernaut, :jg_snapshot_added, :during)
@@ -147,5 +155,115 @@ defmodule Juggernaut.Peer.SnapshotTest do
     :code.purge(JgSnapshotDefined)
     :code.delete(JgSnapshotDefined)
     :code.purge(JgSnapshotDefined)
+  end
+
+  # A process of the :jg_snapshot_app application (its group leader is the app's master) that
+  # owns a public and a protected table, each holding {:seed, 1}, and writes into the
+  # protected one on request.
+  defp app_owner! do
+    test = self()
+
+    pid =
+      spawn_link(fn ->
+        Process.group_leader(self(), :application_controller.get_master(:jg_snapshot_app))
+        :ets.new(:jg_snapshot_public, [:named_table, :public, :set])
+        :ets.new(:jg_snapshot_protected, [:named_table, :protected, :set])
+        :ets.insert(:jg_snapshot_public, {:seed, 1})
+        :ets.insert(:jg_snapshot_protected, {:seed, 1})
+        send(test, :tables_ready)
+        owner_loop()
+      end)
+
+    assert_receive :tables_ready
+    pid
+  end
+
+  defp owner_loop do
+    receive do
+      {:insert, from, object} ->
+        :ets.insert(:jg_snapshot_protected, object)
+        send(from, :inserted)
+        owner_loop()
+    end
+  end
+
+  # An application with no processes of its own, started for its master alone.
+  defp start_app! do
+    app = Juggernaut.SnapshotApp.start!()
+    on_exit(&Juggernaut.SnapshotApp.stop/0)
+    app
+  end
+
+  test "an app's public table is put back as it was at boot; a protected one is residue" do
+    start_app!()
+    owner = app_owner!()
+    # A table of no application of the project is not recorded.
+    :ets.new(:jg_snapshot_foreign, [:named_table, :public])
+    snapshot = Snapshot.take([], [:jg_snapshot_app])
+
+    assert snapshot.tables |> Map.keys() |> Enum.sort() ==
+             [:jg_snapshot_protected, :jg_snapshot_public]
+
+    assert Snapshot.residue(snapshot) == []
+
+    # A memo a job filled, and a wrong value written over a boot object.
+    :ets.insert(:jg_snapshot_public, [{:memo, 5}, {:seed, 99}])
+    send(owner, {:insert, self(), {:memo, 7}})
+    assert_receive :inserted
+    :ets.insert(:jg_snapshot_foreign, {:left, 1})
+
+    assert Snapshot.residue(snapshot) == [
+             "ETS table :jg_snapshot_protected (protected) differs from boot",
+             "ETS table :jg_snapshot_public (public) differs from boot"
+           ]
+
+    assert Snapshot.restore(snapshot).tables == [:jg_snapshot_public]
+    assert :ets.tab2list(:jg_snapshot_public) == [{:seed, 1}]
+    assert Enum.sort(:ets.tab2list(:jg_snapshot_protected)) == [{:memo, 7}, {:seed, 1}]
+    assert :ets.tab2list(:jg_snapshot_foreign) == [{:left, 1}]
+
+    assert Snapshot.residue(snapshot) == [
+             "ETS table :jg_snapshot_protected (protected) differs from boot"
+           ]
+
+    # Nothing differs any more in the public table, so nothing is written again.
+    assert Snapshot.restore(snapshot).tables == []
+  end
+
+  test "a project server whose state changed since boot is residue, never put back" do
+    start_app!()
+    sup = Juggernaut.SnapshotApp.supervisor()
+    # An agent started from {Map, :new, []} carries that initial call, as a GenServer
+    # carries {Module, :init, 1}: Map stands for a project module here.
+    spec = %{id: :memo, start: {Agent, :start_link, [Map, :new, []]}}
+    {:ok, memo} = Supervisor.start_child(sup, spec)
+
+    # Only servers of the owners' modules are watched.
+    assert Snapshot.take([], [:jg_snapshot_app]).servers == %{}
+    snapshot = Snapshot.take([Map], [:jg_snapshot_app])
+    assert snapshot.servers == %{memo => {Map, %{}}}
+    assert Snapshot.residue(snapshot) == []
+
+    Agent.update(memo, &Map.put(&1, 2, 5))
+    assert Snapshot.residue(snapshot) == ["the state of Map differs from boot"]
+    Snapshot.restore(snapshot)
+    assert Agent.get(memo, & &1) == %{2 => 5}
+
+    # A server gone since boot is the health check's to report.
+    :ok = Supervisor.terminate_child(sup, :memo)
+    assert Snapshot.residue(snapshot) == []
+  end
+
+  test "server_state/1 reads a server's state, and tells a silent server from a dead one" do
+    {:ok, agent} = Agent.start_link(fn -> %{memo: 1} end)
+    assert Snapshot.server_state(agent) == {:ok, %{memo: 1}}
+
+    silent = spawn_link(fn -> receive(do: (:stop -> :ok)) end)
+    assert Snapshot.server_state(silent) == :timeout
+
+    ref = Process.monitor(silent)
+    send(silent, :stop)
+    assert_receive {:DOWN, ^ref, :process, ^silent, :normal}
+    assert Snapshot.server_state(silent) == :gone
   end
 end

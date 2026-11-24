@@ -27,7 +27,9 @@ defmodule Juggernaut.Peer.Runner do
     5. checks health against the boot fingerprint (`Juggernaut.Peer.Health.check/3`).
 
   The result has `status: :ok` or `:harness_error` (with a `message`; never a verdict),
-  the outcome of each test that ran, the counts, what was restored, the drift reasons,
+  the outcome of each test that ran, the counts, what was restored, `residue` (what
+  earlier jobs left that a restore cannot put back, found before this job ran:
+  `Juggernaut.Peer.Snapshot.residue/1`), the drift reasons,
   the job's clock in microseconds, memory and atom counts after the job, and `hits`: a
   probe job's `{site, label}` pairs (`Juggernaut.Peer.Recorder`), `[]` for any other, and
   `footprint`: the functions run (or `:incomplete`) when measured, else `nil`.
@@ -62,12 +64,15 @@ defmodule Juggernaut.Peer.Runner do
   def run_job(job) do
     started = System.monotonic_time(:microsecond)
     state = Boot.state()
+    # What earlier jobs left that the restore could not put back, before this job runs.
+    residue = Snapshot.residue(state.snapshot)
     outcome = guarded(fn -> run_selected(Map.merge(@defaults, job), state) end)
     restored = Snapshot.restore(state.snapshot)
     drift = Health.check(state.fingerprint, state.apps)
 
     Map.merge(outcome, %{
       restored: restored,
+      residue: residue,
       drift: drift,
       us: System.monotonic_time(:microsecond) - started,
       memory: :erlang.memory(:total),

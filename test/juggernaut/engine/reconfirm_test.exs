@@ -191,16 +191,23 @@ defmodule Juggernaut.Engine.ReconfirmTest do
   end
 
   describe "replacements/1" do
-    test "keeps only the kills, each with the miss reason, by mutant id" do
+    test "replaces every survivor whose reconfirmation did not survive, by mutant id" do
+      failed = %{result("d", :harness_error) | reason: "test fails without the mutant: t:1"}
+
       again = %{
         "b" => result("b", :killed),
         "a" => result("a", :killed),
         "c" => result("c", :survived),
-        "d" => result("d", :harness_error)
+        "d" => failed
       }
 
-      assert [%{mutant_id: "a"}, %{mutant_id: "b"}] = kills = Reconfirm.replacements(again)
+      assert [%{mutant_id: "a"}, %{mutant_id: "b"}, %{mutant_id: "d"}] =
+               replaced = Reconfirm.replacements(again)
+
+      {kills, [harness]} = Enum.split(replaced, 2)
       assert Enum.all?(kills, &(&1.reason == Reconfirm.miss_reason() and &1.status == :killed))
+      # A harness error is kept with its own reason, never dropped for the survivor.
+      assert harness == failed
     end
   end
 end

@@ -1115,6 +1115,20 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
    finding: Juggernaut's own suite compiles code in tests, so every job drifted, and the
    baseline, recycling on the first run and drifting again on the fresh worker, failed
    with exit 3.
+   R1 decision (a review reproduced false survivors from a memo): the ETS tables of the
+   project's applications (owner's application is the project's), public and protected,
+   are recorded at boot with their contents; after a job a public table whose contents
+   differ is put back (objects deleted, the boot objects inserted). A protected table
+   (only its owner may write) and the state of a project server (a worker of the app's
+   supervision tree whose initial-call module is one of the project's, read with
+   `:sys.get_state/2`, 200 ms) are not written back, since a server's state may hold
+   pids, refs and timers; at the start of each job the peer reports what of them differs
+   from boot as `residue`. Residue is not drift (a memo filled by the baseline would
+   recycle every worker and fail the baseline): it makes a survivor run again on a
+   fresh worker (§10.8). Limits: private tables cannot be read; state in other
+   libraries' processes is not watched; a probe job that finds a memo filled by an
+   earlier probe job records no hit for the memoised sites (public tables are put back
+   between probe jobs, so this applies to server state only).
 6. Health check (`Peer.Health`) against the boot fingerprint, compared up to 5 times 20 ms
    apart (processes a test left can take a moment to exit): registered names, named ETS
    tables, Logger level and handler ids, the app's supervision tree (each child with an
@@ -1286,16 +1300,25 @@ Baseline and probe:
 
 - Control (gate, release): after a kill, rerun the killing test (the job's tests when the
   kill named none: a deadline or a dead worker) with switch 0 on the same worker and
-  seed. Fails: recycle, rerun the mutant (no strike) then control on the fresh worker; the
-  fresh worker's verdict stands (`control: :recovered`). Control fails there too:
-  `harness_error` "test fails without the mutant: FILE:LINE", `control: :failed`.
+  seed. Fails: recycle and run the control first on the fresh worker, before the mutant
+  can write anything there. Fails there too: `harness_error` "test fails without the
+  mutant: FILE:LINE", `control: :failed`. Passes: recycle again and rerun the mutant (no
+  strike) on that fresh worker; its verdict stands (`control: :recovered`). R1 decision:
+  the first design reran the mutant and then controlled on the same fresh worker, so a
+  mutant that writes a wrong value into shared state (an ETS memo) failed its control
+  twice and became a `harness_error`, a false exit 3.
+- Cold survivor (all lanes): a survivor whose runs reported `residue` (§10.5) recycles
+  its worker and runs again (with its strike); the fresh worker's verdict stands. A
+  reconfirmation (already fresh) is not run again.
   `control` is `:passed`, `:recovered`, `:failed`, `:skipped` (a kill in the inner lane)
   or `nil` (no kill, or the boot lane, whose suite passed every test with the mutant off
   in the baseline).
 - Reconfirm (gate, release): a survivor on a core file is rerun on a fresh worker (its
   worker recycled first) with every test of the test files whose probe hit its source
   file. Killed there: status killed, selection `reconfirm`, reason "a selection miss",
-  for `profile`. Survived there: the first result stands. Not run when dispatch stopped
+  for `profile`. Survived there: the first result stands. Any other result there (a
+  `harness_error`) replaces the survivor's, so the run exits 3 instead of reporting a
+  survivor it could not confirm (R1: such results were dropped). Not run when dispatch stopped
   early (`--fail-fast`, `--budget`, `--max-mutants`), nor by `check`. [M] Each
   reconfirmation costs a worker boot (about 1.5-1.8 s on `plain_lib`).
 - Boot lane: each boot-set mutant runs on a fresh worker (partition `{worker}` = `boot`)

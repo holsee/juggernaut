@@ -24,6 +24,17 @@ defmodule Juggernaut.Peer.Snapshot do
   so when the project is Juggernaut itself a restore never erases the boot state that
   `Juggernaut.Peer.Boot` writes after the snapshot.
 
+  ETS tables of the project's applications (owned by a process whose application is one
+  of `apps`) are recorded with their contents. After a job, a public table whose
+  contents differ is put back as it was at boot (every object deleted, the boot objects
+  inserted again): a memo a test filled, or a wrong value a mutant wrote, never reaches
+  the next job. A protected table can be written only by its owner, so it is not put
+  back; nor is the state of a project server (a worker of the apps' supervision trees
+  whose module is one of `owners`, read with `:sys.get_state/2`), which may hold pids,
+  refs and timers. `residue/1` names what of either differs from boot, so that the
+  controller runs a survivor found on such a worker again on a fresh one
+  (`Juggernaut.Runner`). Private tables cannot be read and are left out (a known limit).
+
   This module runs inside workers and is never mutated.
   """
 
@@ -32,8 +43,15 @@ defmodule Juggernaut.Peer.Snapshot do
           os_env: %{String.t() => String.t()},
           owners: MapSet.t(atom()),
           terms: %{term() => term()},
-          modules: MapSet.t(module())
+          modules: MapSet.t(module()),
+          tables: %{:ets.table() => table()},
+          servers: %{pid() => {module(), term()}}
         }
+
+  @typedoc "An application's ETS table at boot: its protection and its objects, sorted."
+  @type table :: %{protection: :public | :protected, objects: [tuple()]}
+
+  @state_timeout_ms 200
 
   @harness [
     Juggernaut.Peer.Boot,
@@ -49,12 +67,17 @@ defmodule Juggernaut.Peer.Snapshot do
           app_env: [{atom(), atom()}],
           os_env: [String.t()],
           terms: [term()],
-          modules: [module()]
+          modules: [module()],
+          tables: [atom() | :ets.tid()]
         }
 
-  @doc "Records the state; `owners` are the atoms whose `persistent_term` keys are put back."
-  @spec take([atom()]) :: t()
-  def take(owners) do
+  @doc """
+  Records the state. `owners` are the atoms whose `persistent_term` keys are put back
+  and whose modules' servers are watched; `apps` the applications whose ETS tables and
+  supervision trees are recorded.
+  """
+  @spec take([atom()], [atom()]) :: t()
+  def take(owners, apps \\ []) do
     owners = owners |> MapSet.new() |> MapSet.difference(MapSet.new(@harness))
 
     %{
@@ -62,7 +85,9 @@ defmodule Juggernaut.Peer.Snapshot do
       os_env: System.get_env(),
       owners: owners,
       terms: terms(owners),
-      modules: memory_modules()
+      modules: memory_modules(),
+      tables: tables(apps),
+      servers: servers(apps, owners)
     }
   end
 
@@ -73,8 +98,137 @@ defmodule Juggernaut.Peer.Snapshot do
       app_env: restore_app_env(snapshot.app_env, app_env()),
       os_env: restore_os_env(snapshot.os_env, System.get_env()),
       terms: restore_terms(snapshot.terms, terms(snapshot.owners)),
-      modules: restore_modules(snapshot.modules, memory_modules())
+      modules: restore_modules(snapshot.modules, memory_modules()),
+      tables: restore_tables(snapshot.tables)
     }
+  end
+
+  @doc """
+  What differs from `snapshot` that `restore/1` does not put back, as readable reasons
+  (`[]` when nothing): an application's ETS table whose contents changed, and a project
+  server whose state changed or could not be read in time. A table or server gone since
+  boot is left to `Juggernaut.Peer.Health`.
+  """
+  @spec residue(t()) :: [String.t()]
+  def residue(snapshot) do
+    tables =
+      for {table, boot} <- snapshot.tables,
+          now <- [objects(table)],
+          now not in [nil, boot.objects],
+          do: "ETS table #{inspect(table_name(table))} (#{boot.protection}) differs from boot"
+
+    servers =
+      for {pid, {module, boot}} <- snapshot.servers,
+          now <- [server_state(pid)],
+          now not in [:gone, {:ok, boot}],
+          do: "the state of #{inspect(module)} #{server_change(now)}"
+
+    Enum.sort(tables) ++ Enum.sort(servers)
+  end
+
+  defp server_change(:timeout), do: "could not be read"
+  defp server_change({:ok, _state}), do: "differs from boot"
+
+  # The applications' tables that can be read: public and protected ones.
+  defp tables(apps) do
+    apps = MapSet.new(apps)
+
+    for table <- :ets.all(),
+        app_table?(table, apps),
+        protection <- [:ets.info(table, :protection)],
+        protection in [:public, :protected],
+        objects <- [objects(table)],
+        objects != nil,
+        into: %{},
+        do: {table, %{protection: protection, objects: objects}}
+  end
+
+  defp app_table?(table, apps) do
+    case :ets.info(table, :owner) do
+      owner when is_pid(owner) -> owner_app(owner) in apps
+      :undefined -> false
+    end
+  end
+
+  defp owner_app(owner) do
+    case :application.get_application(owner) do
+      {:ok, app} -> app
+      :undefined -> nil
+    end
+  end
+
+  # Sorted, so that tables equal in contents compare equal whatever their history; nil
+  # for a table that is gone.
+  defp objects(table) do
+    table |> :ets.tab2list() |> Enum.sort()
+  rescue
+    ArgumentError -> nil
+  end
+
+  defp table_name(table) do
+    case :ets.info(table, :name) do
+      :undefined -> table
+      name -> name
+    end
+  end
+
+  defp restore_tables(tables) do
+    for {table, %{protection: :public, objects: wanted}} <- tables,
+        now <- [objects(table)],
+        now not in [nil, wanted] do
+      :ets.delete_all_objects(table)
+      :ets.insert(table, wanted)
+      table_name(table)
+    end
+  end
+
+  # The project's servers: the workers of the apps' supervision trees whose module (the
+  # one `:proc_lib` started them with) is one of `owners`, with their state.
+  defp servers(apps, owners) do
+    for app <- apps,
+        pid <- app_workers(app),
+        {module, _fun, _arity} <- [:proc_lib.translate_initial_call(pid)],
+        MapSet.member?(owners, module),
+        {:ok, state} <- [server_state(pid)],
+        into: %{},
+        do: {pid, {module, state}}
+  end
+
+  defp app_workers(app) do
+    case :application_controller.get_master(app) do
+      :undefined -> []
+      master -> master |> :application_master.get_child() |> root_workers()
+    end
+  end
+
+  defp root_workers({pid, _module}) when is_pid(pid), do: workers(pid)
+  defp root_workers(_none), do: []
+
+  defp workers(supervisor) do
+    supervisor
+    |> which_children()
+    |> Enum.flat_map(fn
+      {_id, pid, :supervisor, _modules} when is_pid(pid) -> workers(pid)
+      {_id, pid, :worker, _modules} when is_pid(pid) -> [pid]
+      _not_running -> []
+    end)
+  end
+
+  defp which_children(supervisor) do
+    Supervisor.which_children(supervisor)
+  catch
+    :exit, _reason -> []
+  end
+
+  @doc """
+  The state of the server `pid`: `{:ok, state}`, `:timeout` when it did not answer
+  within #{@state_timeout_ms} ms (or is not a `:sys` process), `:gone` when it is dead.
+  """
+  @spec server_state(pid()) :: {:ok, term()} | :timeout | :gone
+  def server_state(pid) do
+    {:ok, :sys.get_state(pid, @state_timeout_ms)}
+  catch
+    :exit, _reason -> if Process.alive?(pid), do: :timeout, else: :gone
   end
 
   @doc "The worker-side modules whose `persistent_term` keys are Juggernaut's, never owned."

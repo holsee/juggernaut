@@ -7,7 +7,10 @@ defmodule Juggernaut.Engine.Reconfirm do
   (`fresh?: true`: its worker is recycled first) with every test of the test files whose
   coverage probe hit its source file. Killed there, its result is replaced: status
   killed, selection `:reconfirm`, the reason "a selection miss" (for `profile`).
-  Survived there (or no test file covers it), its first result stands. Nothing is
+  Survived there (or no test file covers it), its first result stands. Any other result
+  there (a `harness_error`: the worker failed, or the control failed on a fresh worker)
+  replaces the survivor, so the run reports it (exit 3) instead of a survivor it could
+  not confirm. Nothing is
   reconfirmed in the inner lane, when the request turns it off (`check`), or when
   dispatch stopped early.
   """
@@ -71,7 +74,7 @@ defmodule Juggernaut.Engine.Reconfirm do
 
   @doc """
   Runs the reconfirmation jobs on `workers` (`Juggernaut.Runner.run/3` with `opts`) and
-  returns the results that replace a survivor's: the kills, each with the miss reason.
+  returns the results that replace a survivor's (`replacements/1`).
   """
   @spec run(map(), [Runner.worker()], %{String.t() => Result.t()}, keyword()) :: [Result.t()]
   def run(plan, workers, results, opts) do
@@ -81,10 +84,16 @@ defmodule Juggernaut.Engine.Reconfirm do
     end
   end
 
-  @doc "The kills among reconfirmation results, with the miss reason, by mutant id."
+  @doc """
+  The reconfirmation results that replace a survivor's, by mutant id: every one that is
+  not `survived`. A kill carries the miss reason; any other (a `harness_error`, a
+  `pending`) keeps its own, so a reconfirmation that could not decide is never dropped
+  in favour of the survivor it was checking.
+  """
   @spec replacements(%{String.t() => Result.t()}) :: [Result.t()]
   def replacements(again) do
-    for {_id, %Result{status: :killed} = result} <- Enum.sort(again),
-        do: %{result | reason: @miss_reason}
+    for {_id, %Result{status: status} = result} <- Enum.sort(again), status != :survived do
+      if status == :killed, do: %{result | reason: @miss_reason}, else: result
+    end
   end
 end

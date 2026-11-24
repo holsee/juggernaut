@@ -246,6 +246,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Warm workers no longer let a memo hide a mutant. After each job a worker puts the
+  project's public ETS tables back as they were at boot, and a survivor found on a worker
+  that still holds state from earlier jobs (a protected table's contents, a project
+  server's state) runs again on a fresh worker, whose verdict stands. Mutants of a
+  memoised function were reported as survivors before.
+- A kill whose control fails on its warm worker runs the control first on a fresh
+  worker, then the mutant again on another: a mutant that leaves a wrong value in shared
+  state is now killed, where before it failed its control twice and was reported as a
+  harness error (exit 3). A reconfirmation that ends in a harness error now replaces the
+  core survivor it was checking instead of being dropped.
 - A suite whose tests define modules or compile code at run time (`Code.compile_string/2`,
   a fixture compiled into the VM) no longer fails the baseline with exit 3: after each
   job a worker deletes the modules the job loaded from memory, as it puts back the
