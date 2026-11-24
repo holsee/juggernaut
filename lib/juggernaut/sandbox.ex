@@ -8,7 +8,9 @@ defmodule Juggernaut.Sandbox do
   for it (tracked, and untracked but not ignored), so files the application reads at
   run time come along (notbot's `personas/`), plus everything under `lib`, `test`,
   `config`, `priv` and the configured `paths`, ignored files included, and `mix.exs`,
-  `mix.lock` and `.formatter.exs`. Without git only the latter are mirrored.
+  `mix.lock` and `.formatter.exs`. Outside a repository only the latter are mirrored; in
+  a repository root that git cannot read (a worktree whose gitdir is not mounted) the sync is
+  an infrastructure error naming git, never a partial mirror.
   Dependencies are mirrored too, into `deps_dir/1` next to the sandbox (`sync_deps/2`),
   and the compile reads them from there through `MIX_DEPS_PATH`: compiling a dependency
   can write into its own directory (phoenix copies templates into `priv/`), so the
@@ -77,11 +79,13 @@ defmodule Juggernaut.Sandbox do
     opts = NimbleOptions.validate!(opts, @sync_opts)
     git = Keyword.get(opts, :git, &listing/2)
 
-    Sync.run(root, Keyword.get(opts, :sandbox, dir(root)),
-      dirs: dirs(opts[:paths]),
-      files: @files ++ project_files(git, root),
-      overrides: opts[:overrides]
-    )
+    with {:ok, listed} <- project_files(git, root) do
+      Sync.run(root, Keyword.get(opts, :sandbox, dir(root)),
+        dirs: dirs(opts[:paths]),
+        files: @files ++ listed,
+        overrides: opts[:overrides]
+      )
+    end
   end
 
   # Outside a repository git has nothing to list: say so without letting it print
@@ -91,12 +95,30 @@ defmodule Juggernaut.Sandbox do
          do: Git.run(args, root)
   end
 
-  # The files git lists for the project; none when git cannot answer.
+  # The files git lists for the project: none when it is in no repository git can find,
+  # an error when it is the root of one git cannot read (its own `.git`, such as a
+  # worktree whose gitdir is not mounted): a mirror without them would lack files the app
+  # reads at run time, and the boot would fail far from the cause. A `.git` only above
+  # the root is left to git, which may rightly stop before it (a mount boundary).
   defp project_files(git, root) do
     case git.(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root) do
-      {:ok, out} -> out |> String.split(<<0>>, trim: true) |> Enum.reject(&skipped?/1)
-      {:error, _reason} -> []
+      {:ok, out} ->
+        {:ok, out |> String.split(<<0>>, trim: true) |> Enum.reject(&skipped?/1)}
+
+      {:error, reason} ->
+        if File.exists?(Path.join(root, ".git")),
+          do: {:error, git_error(root, reason)},
+          else: {:ok, []}
     end
+  end
+
+  defp git_error(root, reason) do
+    Juggernaut.Error.infrastructure(
+      "git cannot list the files of #{root}, which has a .git (#{reason}); " <>
+        "the sandbox would miss files the app reads at run time. Make git work there " <>
+        "(for a worktree, its gitdir must be reachable)",
+      %{phase: "compile", root: root}
+    )
   end
 
   defp skipped?(rel), do: rel |> Path.split() |> Enum.any?(&(&1 in @skip))

@@ -952,7 +952,13 @@ events (§15).
   `node_modules` and `.elixir_ls` are never mirrored. Reason: the first design listed
   only Mix's source directories, and notbot's application did not start in the sandbox
   because it reads `personas/*.md` at boot; the project's own file list is the honest
-  boundary. Without git, only the directories and root files are mirrored.
+  boundary. Without git, only the directories and root files are mirrored. F0 decision
+  (B2: a notbot worktree whose gitdir was not mounted mirrored only those, and the app
+  failed to boot on a missing `personas/*.md` with nothing naming git): when git cannot
+  list the files of a project root that has its own `.git`, the sync is an
+  infrastructure error (exit 3) naming git and its message, never a partial mirror. A
+  `.git` only above the root is left to git, which may rightly stop before it (a mount
+  boundary).
 - `mix.exs` is copied with every relative literal `path:` made absolute against the
   project root (path dependencies such as `{:juggernaut, path: "../.."}` resolve from
   another depth otherwise). A computed path is left alone.

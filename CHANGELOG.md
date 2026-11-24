@@ -435,3 +435,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run files carry the error (`error`), verdict `error`, the phases it got through and the
   results it had, so `profile`, `history` and `report` can show where its time went. The
   error names the recorded run. Before, nothing was written.
+- When git cannot list the files of a project root that has its own `.git` (a worktree
+  whose gitdir is not mounted), the run stops with an infrastructure error that names
+  git and its message. Before, the sandbox silently mirrored only `lib`, `test`,
+  `config` and `priv`, and the app failed to boot on a missing file far from the cause.

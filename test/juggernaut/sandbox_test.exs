@@ -191,10 +191,42 @@ defmodule Juggernaut.SandboxTest do
 
     assert_received {:git, ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
                      ^root}
+  end
 
-    no_git = fn _args, _dir -> {:error, "git is not installed"} end
-    assert {:ok, %{deleted: deleted}} = Sandbox.sync(root, sandbox: sandbox, git: no_git)
-    assert deleted == ["docs/notes.md", "personas/chief.md"]
+  test "a project in no repository mirrors only its fixed inputs" do
+    root = Juggernaut.TestPaths.unique_tmp("jg-sandbox-no-repo")
+    sandbox = root <> "-sandbox"
+    on_exit(fn -> Enum.each([root, sandbox], &File.rm_rf!/1) end)
+    write(root, "mix.exs", "defmodule P.MixProject, do: nil
+")
+    write(root, "lib/a.ex", "defmodule A, do: nil
+")
+    write(root, "personas/chief.md", "# chief
+")
+
+    no_repo = fn _args, _dir -> {:error, "fatal: not a git repository"} end
+    assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox, git: no_repo)
+    assert Enum.sort(report.written) == ["lib/a.ex", "mix.exs"]
+  end
+
+  test "a project in a repository git cannot read is an error naming git, not a partial " <>
+         "mirror",
+       %{root: root, sandbox: sandbox} do
+    # A worktree whose gitdir is not mounted: `.git` is there, git fails on it.
+    write(root, ".git", "gitdir: /elsewhere/.git/worktrees/project
+")
+
+    broken = fn _args, _dir ->
+      {:error, "fatal: not a git repository: /elsewhere/.git/worktrees/project"}
+    end
+
+    assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+             Sandbox.sync(root, sandbox: sandbox, git: broken)
+
+    assert message =~ "git cannot list the files of #{root}"
+    assert message =~ "not a git repository: /elsewhere"
+    assert message =~ "files the app reads at run time"
+    refute File.exists?(sandbox)
   end
 
   test "a sandbox file changed while its input stayed the same is restored",
