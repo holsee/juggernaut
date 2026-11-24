@@ -3,8 +3,10 @@ defmodule Juggernaut.Summary do
   The scored outcome of a run (`DESIGN.md` §10.7, §14.1).
 
   `counts` is keyed by status plus `:mutants` (all mutants), `:timeout` (timeout kills)
-  and `:reused`. Scores are percentages, `nil` when nothing was scored. `new_ignores` and
-  `triage_claims` are maps with string keys, as they appear in the agent JSON (§5.2).
+  and `:reused`. Scores are percentages, `nil` when nothing was scored. `new_ignores`,
+  `triage_claims` and `weakening` (the tests weakened since a cached result's commit,
+  `Juggernaut.Cache.Weakening`) are maps with string keys, as they appear in the agent
+  JSON (§5.2).
   `reused.recorded_ms` is the sum of the recorded durations of the reused results: the
   only basis on which time saved is ever reported.
   """
@@ -20,6 +22,7 @@ defmodule Juggernaut.Summary do
     failures: [],
     new_ignores: [],
     triage_claims: [],
+    weakening: [],
     reused: %{results: 0, recorded_ms: 0},
     wall_ms: 0
   ]
@@ -60,6 +63,7 @@ defmodule Juggernaut.Summary do
           failures: [failure()],
           new_ignores: [map()],
           triage_claims: [map()],
+          weakening: [map()],
           reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
           wall_ms: non_neg_integer()
         }

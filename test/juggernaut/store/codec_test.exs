@@ -25,6 +25,21 @@ defmodule Juggernaut.Store.CodecTest do
     assert round_trip(:run, run) == %{run | mutants: [], results: %{}}
   end
 
+  test "a summary's triage claims and weakening findings round trip; old runs have none" do
+    summary = %{
+      Fixtures.run().summary
+      | triage_claims: [%{"id" => "a", "state" => "applies"}],
+        weakening: [
+          %{"kind" => "skip_tag", "file" => "test/a_test.exs", "detail" => nil, "commit" => "c"}
+        ]
+    }
+
+    assert round_trip(:summary, summary) == summary
+
+    older = summary |> Codec.encode() |> Map.delete("weakening")
+    assert {:ok, %{weakening: []}} = Codec.decode(:summary, older)
+  end
+
   test "a run with no summary and no finish time round trips" do
     run = Fixtures.run(summary: nil, finished_at: nil, recycles: [])
     assert round_trip(:run, run) == %{run | mutants: [], results: %{}}

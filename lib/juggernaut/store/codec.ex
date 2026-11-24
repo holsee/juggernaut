@@ -123,6 +123,7 @@ defmodule Juggernaut.Store.Codec do
       "failures" => Enum.map(s.failures, &failure/1),
       "new_ignores" => s.new_ignores,
       "triage_claims" => s.triage_claims,
+      "weakening" => s.weakening,
       "reused" => %{"results" => s.reused.results, "recorded_ms" => s.reused.recorded_ms},
       "wall_ms" => s.wall_ms
     }
@@ -245,6 +246,7 @@ defmodule Juggernaut.Store.Codec do
       failures: Enum.map(list(m, "failures"), &failure!/1),
       new_ignores: get(m, "new_ignores", [], :maps),
       triage_claims: get(m, "triage_claims", [], :maps),
+      weakening: get(m, "weakening", [], :maps),
       reused: %{
         results: get(reused, "results", 0, :count),
         recorded_ms: get(reused, "recorded_ms", 0, :count)

@@ -75,6 +75,7 @@ defmodule Juggernaut.View.Brief do
         "  #{file}  #{score(score)}"
       end),
       survivors_lines(shown, page),
+      reuse_lines(summary),
       "Phases (ms): " <>
         Enum.map_join(run.phases, ", ", &"#{&1.name} #{&1.duration_ms}") <>
         "; wall #{summary.wall_ms}",
@@ -119,6 +120,36 @@ defmodule Juggernaut.View.Brief do
             "selection #{result.selection}]"
         end)
     ] ++ more(page)
+  end
+
+  # Reused results (time saved is only ever their recorded durations, and says so),
+  # triage claims and weakened tests.
+  defp reuse_lines(summary) do
+    reused(summary.reused) ++
+      Enum.map(summary.triage_claims, &claim_line/1) ++
+      Enum.map(summary.weakening, &weakening_line/1)
+  end
+
+  defp reused(%{results: 0}), do: []
+
+  defp reused(%{results: n, recorded_ms: ms}),
+    do: [
+      "Reused #{n} results (recorded run time #{:erlang.float_to_binary(ms / 1000, decimals: 1)} s)"
+    ]
+
+  defp claim_line(%{"state" => "unacked"} = claim),
+    do: "Triage: #{claim["id"]} claimed equivalent, not applied: core, needs a human's --ack"
+
+  defp claim_line(%{"state" => "lapsed"} = claim),
+    do: "Triage: #{claim["id"]} claim lapsed (its function changed); the mutant ran"
+
+  defp claim_line(claim), do: "Triage: #{claim["id"]} equivalent (#{claim["reason"]})"
+
+  defp weakening_line(finding) do
+    detail = if finding["detail"], do: " (#{finding["detail"]})", else: ""
+
+    "Weakened tests since #{finding["commit"]}: #{finding["kind"]} in #{finding["file"]}" <>
+      "#{detail}; cached results of that commit were not reused"
   end
 
   defp more(%{more: 0}), do: []
@@ -214,14 +245,29 @@ defmodule Juggernaut.View.Brief do
        ])},
       {"thresholds", thresholds(opts)},
       {"failures", Enum.map(summary.failures, &failure/1)},
+      {"new_ignores", summary.new_ignores},
+      {"triage_claims", Enum.map(summary.triage_claims, &claim/1)},
+      {"weakening", Enum.map(summary.weakening, &weakening/1)},
       {"durations_ms",
        ordered([
          {"wall", summary.wall_ms},
          {"phases", ordered(Enum.map(run.phases, &{Atom.to_string(&1.name), &1.duration_ms}))}
        ])},
+      {"reused",
+       ordered([
+         {"results", summary.reused.results},
+         {"recorded_ms", summary.reused.recorded_ms},
+         {"basis", "recorded durations of the reused results"}
+       ])},
       {"recycles", length(run.recycles)}
     ])
   end
+
+  defp claim(claim),
+    do: ordered(for key <- ~w(id core acked state reason by), do: {key, claim[key]})
+
+  defp weakening(finding),
+    do: ordered(for key <- ~w(kind file detail commit), do: {key, finding[key]})
 
   defp thresholds(opts) do
     thresholds = Keyword.get(opts, :thresholds, [])

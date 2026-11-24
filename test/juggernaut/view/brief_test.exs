@@ -69,4 +69,100 @@ defmodule Juggernaut.View.BriefTest do
     last = Fixtures.run() |> Brief.agent(@opts) |> Jason.encode!() |> Jason.decode!()
     assert last["page"]["next"] == nil
   end
+
+  defp reuse_run do
+    run = Fixtures.run()
+
+    summary = %{
+      run.summary
+      | reused: %{results: 2, recorded_ms: 51_200},
+        triage_claims: [
+          %{
+            "id" => "Grant.check/2:relational:4be1c09",
+            "core" => true,
+            "acked" => false,
+            "state" => "unacked",
+            "reason" => "same",
+            "by" => "agent:b"
+          },
+          %{
+            "id" => "Client.backoff/1:integer:0a91c3e",
+            "core" => false,
+            "acked" => false,
+            "state" => "applies",
+            "reason" => "cap",
+            "by" => nil
+          },
+          %{
+            "id" => "Client.retry/2:integer:77ab012",
+            "core" => false,
+            "acked" => false,
+            "state" => "lapsed",
+            "reason" => "x",
+            "by" => nil
+          }
+        ],
+        weakening: [
+          %{
+            "kind" => "skip_tag",
+            "file" => "test/a_test.exs",
+            "detail" => nil,
+            "commit" => "c0ffee"
+          },
+          %{
+            "kind" => "assertions_deleted",
+            "file" => "test/b_test.exs",
+            "detail" => "2 assertions removed",
+            "commit" => "c0ffee"
+          }
+        ]
+    }
+
+    %{run | summary: summary}
+  end
+
+  test "the human summary reports reused results by recorded time, claims and weakening" do
+    text = Brief.human(reuse_run(), @opts)
+
+    assert text =~ "Reused 2 results (recorded run time 51.2 s)"
+
+    assert text =~
+             "Triage: Grant.check/2:relational:4be1c09 claimed equivalent, not applied: core, needs a human's --ack"
+
+    assert text =~ "Triage: Client.backoff/1:integer:0a91c3e equivalent (cap)"
+
+    assert text =~
+             "Triage: Client.retry/2:integer:77ab012 claim lapsed (its function changed); the mutant ran"
+
+    assert text =~
+             "Weakened tests since c0ffee: skip_tag in test/a_test.exs; cached results of that commit were not reused"
+
+    assert text =~ "assertions_deleted in test/b_test.exs (2 assertions removed)"
+
+    run = Fixtures.run()
+    none = %{run | summary: %{run.summary | reused: %{results: 0, recorded_ms: 0}}}
+    refute Brief.human(none, @opts) =~ "Reused"
+  end
+
+  test "the agent summary carries reuse, claims and weakening, keys in order" do
+    decoded =
+      reuse_run()
+      |> Brief.agent(@opts)
+      |> Jason.encode!()
+      |> Jason.decode!(objects: :ordered_objects)
+
+    summary = decoded["summary"]
+    keys = Enum.map(summary.values, &elem(&1, 0))
+
+    assert Enum.take(keys, -6) ==
+             ~w(new_ignores triage_claims weakening durations_ms reused recycles)
+
+    assert Enum.map(summary["reused"].values, &elem(&1, 0)) == ~w(results recorded_ms basis)
+    assert summary["reused"]["recorded_ms"] == 51_200
+
+    assert Enum.map(hd(summary["triage_claims"]).values, &elem(&1, 0)) ==
+             ~w(id core acked state reason by)
+
+    assert Enum.map(hd(summary["weakening"]).values, &elem(&1, 0)) == ~w(kind file detail commit)
+  end
 end
