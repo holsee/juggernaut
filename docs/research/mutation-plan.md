@@ -432,5 +432,3 @@ These are ordered and sized by what must be written and verified. There are no t
 6. **Ordering and packing (I14).** Previous killer first, LPT by recorded duration, and probe sharding by test id, which removes the 680 s TaskWriterTest straggler from the critical path.
 7. **Arid rules and one mutant per line in the inner lane (I21).** Google measured 820 to 7 mutants per changelist; advisory only.
 8. **`--baseline-runs 1` in the gate lane (A3).** A one-argument change; it removes one of the two whole-suite baselines.
-
-I wrote no new scratch files. The earlier research scratch is in C:/Users/holsee/AppData/Local/Temp/claude/e21ec4a12ed08e6b/a779dc71-8de8-49be-93fc-27170647430c/scratchpad/mut-research/
