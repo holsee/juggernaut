@@ -274,3 +274,37 @@ mutants, 131 in all, 50 in the boot set), `20261124T220803Z-e82a`:
   a speed-up to compare: the warm settles' saving is gone, and a strike saves only the
   rest of the suite when it kills after a real boot (6 of 11 here). To be measured on
   notbot.
+
+### Final behaviour, before and after (B1 review fixes)
+
+Same fixture as committed at `79937d3` (131 mutants, 50 in the boot set) and the same
+command (`mix juggernaut --no-server --files` greeter, counter, limits `--workers 4
+--seed 7 --no-cache`, gate lane), run in the `juggernaut-dev` image. "Before" is
+`ce167af` (the boot lane one mutant at a time, its control first, no warm-first);
+"after" is `79937d3` (4 slots, lazy lane control, warm kills as strikes, each struck
+kill controlled by its own replay on a fresh boot). Six runs, alternated, one at a time,
+on a host whose load held steady this time (the mutants phase took 38-43 s in all six).
+
+| Run | boot_lane phase | boot p50 | boot-lane job time | mutants phase | wall (`time`) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| before 1 `20261124T225856Z-3c17` | 59.5 s | 1.1 s | 58.4 s | 38.2 s | 107.4 s |
+| before 2 `20261124T230234Z-ef5c` | 60 s | 1.1 s | 59.2 s | 40.4 s | 110.3 s |
+| before 3 `20261124T230615Z-b9f2` | 59.3 s | 1.1 s | 58.2 s | 38.4 s | 107.2 s |
+| after 1 `20261124T230051Z-5a09` | 46.0 s | 3.0 s | 180.6 s | 41.2 s | 96.9 s |
+| after 2 `20261124T230432Z-1751` | 44.4 s | 2.9 s | 172.3 s | 43.1 s | 97.2 s |
+| after 3 `20261124T230809Z-72ae` | 46.0 s | 3.2 s | 178.0 s | 40.9 s | 96.7 s |
+
+- Medians (measured): boot_lane phase before 59.5 s, after 46.0 s (1.29x); wall before
+  107.4 s, after 96.9 s (1.11x); mutants phase before 38.4 s, after 41.2 s (+2.8 s, the
+  19 warm-first jobs: 7.9-11.8 s of job time on the pool, none of it deciding a mutant).
+- Every after run: 11 of the 19 warm-first jobs killed (strikes), 6 of those 11 killed
+  again by their strike in the boot lane; each of the 6 got its own replay on a fresh
+  boot (one more boot plus the strike's tests) and passed it.
+- The 4 slots cost per boot: boot-lane job p50 rose from 1.1 s to about 3 s and the
+  lane's summed job time tripled (58 s to 172-181 s), so 4 slots bought 1.29x on the
+  phase. A struck kill's job now includes its own control's boot: the slowest jobs
+  (`Limits.limit/1:return_value:a4aac57` 1.1 s before, 11.0 s after) are struck kills.
+- Status parity (`tmp/bench/compare.exs`, before n against after n, and after 1 against
+  after 3): 131 mutants, same ids, 0 status changes, 0 kill kind changes.
+- Not measured on notbot: the round-5 target there (430 `Notbot.Bots.Config` boot-set
+  mutants) waits on the operator's decision recorded in `DESIGN.md` §10.8.

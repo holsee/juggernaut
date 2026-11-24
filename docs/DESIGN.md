@@ -1603,6 +1603,19 @@ Baseline and probe:
   the dashboard's Performance page. Cost: the warm jobs' time, on the pool; the saving
   is the rest of the suite for each strike that kills [M on `genserver_app` below; not
   yet measured on notbot].
+- Open, needs the operator's decision (B1 review): round 5 asked for the boot lane to
+  run in parallel and warm-first, so that notbot's 430 `Notbot.Bots.Config` boot-set
+  mutants mostly settle on warm workers. Warm settling was withdrawn (above: a warm kill
+  is not a sound verdict), which changes that brief item, and the speed target is not
+  met: every boot-set mutant still gets a fresh boot. What is left, measured on
+  `genserver_app` (`docs/benchmarks.md`, "Final behaviour", medians of 3 against
+  `ce167af`): boot_lane phase 59.5 s to 46.0 s (1.29x with 4 slots), wall 107.4 s to
+  96.9 s (1.11x); the warm-first jobs add 7.9-11.8 s of pool job time and decide
+  nothing; 6 of 11 strikes kill after a boot, each then paying its own control's boot.
+  Choices for the operator: keep warm-first as strikes (as now); drop warm-first (saves
+  the warm jobs, loses the strikes); or accept a narrower warm verdict that needs the
+  project to declare which state boot builds from which code. Re-proving on notbot
+  waits for that decision.
 - Boot lane: each boot-set mutant runs on a fresh worker with the switch set before
   app start. App fails to start: killed `boot`. Otherwise the whole suite runs with
   `max_failures: 1` (its strike first, when it has one). It runs after the pool has
