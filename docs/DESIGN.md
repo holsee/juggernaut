@@ -1576,8 +1576,10 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 - Not done: `server/server.json` is not re-checked against a running pid beyond a
   connection attempt (a stale file is treated as no server); the client does not
   reconnect if the server stops mid-job (exit 3); `--watch` queues runs of the inner
-  lane's default scope (`--since base`), not of the exact changed files; a job is not
-  cancelled when its client disconnects; `events.ndjson` is not written.
+  lane's default scope (`--since base`), not of the exact changed files; a running job
+  is not cancelled when its client disconnects (it may be mid-way through the pool; a
+  waiting one is dropped and those behind it are told their new positions);
+  `events.ndjson` is not written.
 
 ## 13. notbot mapping
 

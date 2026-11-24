@@ -344,8 +344,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `mix juggernaut.server`: one warm daemon per checkout. It holds the checkout lock and
   one pool of workers that later runs reuse (the workers load only the code a run's
-  compile changed), queues requests first in, first out and tells a waiting client its
-  position, listens on 127.0.0.1 with a token file readable only by the owner from the
+  compile changed), queues requests first in, first out, tells a waiting client its
+  position and drops a waiting request whose client hangs up (those behind it are told
+  their new position), listens on 127.0.0.1 with a token file readable only by the owner from the
   moment it is written (in an owner-only directory), checks
   `refuse_env` on every client's variable names (never sending their values), and stops
   after `--idle-timeout`, on `--stop` or Ctrl-C. `--status` shows the port, the pool and

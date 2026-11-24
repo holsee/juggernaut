@@ -12,6 +12,7 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
   alias Juggernaut.Server
   alias Juggernaut.Server.Client
   alias Juggernaut.Server.Protocol
+  alias Juggernaut.Server.Queue
   alias Juggernaut.TestPaths
   alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Server, as: ServerTask
@@ -211,6 +212,24 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     Server.stop(server)
   end
 
+  test "a client that hangs up while waiting leaves the queue, and those behind move up",
+       %{ctx: ctx} do
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    busy(server)
+    first = waiting_client(ctx.root)
+    assert frame(first) == %{"queued" => 1}
+    second = waiting_client(ctx.root)
+    assert frame(second) == %{"queued" => 2}
+    assert %{"queued" => 2} = Server.status(server)
+
+    :gen_tcp.close(first)
+    assert frame(second) == %{"queued" => 1}
+    assert %{"queued" => 1} = Server.status(server)
+
+    :gen_tcp.close(second)
+    Server.stop(server)
+  end
+
   test "a job that starts at once is told its position once", %{ctx: ctx} do
     {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
     socket = waiting_client(ctx.root, "check", ["--format", "agent"])
@@ -222,6 +241,15 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     Server.stop(server)
   end
 
+  # Makes the server believe a job runs, so the next requests wait behind it.
+  defp busy(server) do
+    :sys.replace_state(server, fn state ->
+      job = %{client: self(), request: %{argv: ["busy"]}, ref: make_ref(), pid: self()}
+      {_position, queue} = Queue.push(state.queue, job)
+      {^job, queue} = Queue.next(queue)
+      %{state | job: job, queue: queue}
+    end)
+  end
 
   defp waiting_client(root, kind \\ "run", argv \\ []) do
     {:ok, %{port: port, token: token}} = Client.address(root)
@@ -229,6 +257,11 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     fields = Map.put(Protocol.client_env(%{}), "argv", argv)
     :ok = :gen_tcp.send(socket, Protocol.request(kind, token, fields))
     socket
+  end
+
+  defp frame(socket) do
+    {:ok, binary} = :gen_tcp.recv(socket, 0, 10_000)
+    Jason.decode!(binary)
   end
 
   defp all_frames(socket) do

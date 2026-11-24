@@ -189,9 +189,21 @@ defmodule Juggernaut.Server do
     relay(socket, ref)
   end
 
-  # Frames for the client until the job's exit code, or the server going away.
+  # Frames for the client until the job's exit code, the server going away, or the client
+  # hanging up: this process then ends, and the server drops the job if it still waits.
   defp relay(socket, ref) do
+    _ = :inet.setopts(socket, active: :once)
+
     receive do
+      {:tcp, ^socket, _unexpected} ->
+        relay(socket, ref)
+
+      {:tcp_closed, ^socket} ->
+        :ok
+
+      {:tcp_error, ^socket, _reason} ->
+        :ok
+
       {:queued, position} ->
         reply(socket, %{"queued" => position})
         relay(socket, ref)
@@ -216,6 +228,8 @@ defmodule Juggernaut.Server do
   def handle_cast({:enqueue, request, client}, state) do
     case refused(state, request) do
       nil ->
+        # A client that hangs up while its job waits is dropped from the queue (`:DOWN`).
+        Process.monitor(client)
         {position, queue} = Queue.push(state.queue, %{client: client, request: request})
         tell_waiting(client, position)
         {:noreply, state |> Map.put(:queue, queue) |> cancel_idle() |> dispatch()}
@@ -253,6 +267,15 @@ defmodule Juggernaut.Server do
     crashed(job.client, reason)
     state = %{state | job: nil, queue: Queue.done(state.queue), jobs: state.jobs + 1}
     {:noreply, state |> dispatch() |> arm_idle()}
+  end
+
+  # A client gone: its waiting job is dropped and those behind it move up. A running job
+  # is not cancelled (it may be mid-way through the pool); its output goes nowhere.
+  def handle_info({:DOWN, _ref, :process, client, _reason}, state) do
+    queue = Queue.drop(state.queue, client)
+
+    if Queue.waiting(queue) < Queue.waiting(state.queue), do: tell_positions(queue)
+    {:noreply, %{state | queue: queue}}
   end
 
   def handle_info(:idle, state) do
