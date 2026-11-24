@@ -9,6 +9,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `mix juggernaut.survivors` lists a recorded run's survivors (and NoCoverage), core
+  first, grouped by file, module or operator, paged (`--page`, `--per-page`), optionally
+  core only, in `human` or `agent` format. The agent document's `page.next` from a run
+  points at it, so an agent can read every survivor without running the mutants again.
 - A per-mutant result cache (`_build/juggernaut/cache/results.json`): a gate run on a
   clean, committed tree records each kill and survivor, and later runs reuse them instead
   of running their jobs while nothing they rest on changed. A kill stands while its
