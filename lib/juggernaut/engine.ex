@@ -39,6 +39,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Coverage
   alias Juggernaut.Coverage.Index
   alias Juggernaut.Engine.Checkout
+  alias Juggernaut.Engine.Reconfirm
   alias Juggernaut.Engine.Request
   alias Juggernaut.Error
   alias Juggernaut.MutantId
@@ -65,8 +66,6 @@ defmodule Juggernaut.Engine do
 
   @refresh_ms 60_000
   @boot_reason "it runs while the app starts or the tests load"
-  @miss_reason "a selection miss: killed on a fresh worker by the tests of every file " <>
-                 "that covers it"
 
   @typedoc """
   What to run. Required: `:root`, `:config`, `:lane`, `:scope`. Optional: `:env`
@@ -447,8 +446,8 @@ defmodule Juggernaut.Engine do
     state = put_results(state, Map.values(main.results), false)
 
     state =
-      if control? and state.request.reconfirm? and main.stopped == nil,
-        do: reconfirm(plan, workers, main.results, state),
+      if Reconfirm.wanted?(state.request, main.stopped),
+        do: put_results(state, reconfirm(plan, workers, main.results, state), true),
         else: state
 
     {state, main}
@@ -477,38 +476,12 @@ defmodule Juggernaut.Engine do
   defp remaining_budget(state), do: max(state.request.budget_ms - (now() - state.t0), 0)
 
   defp reconfirm(plan, workers, results, state) do
-    jobs =
-      for job <- plan.jobs,
-          job.mutant.core?,
-          %Result{status: :survived} <- [results[job.mutant.id]],
-          tests <- [covering_tests(job.mutant.file, plan)],
-          tests != [] do
-        job.mutant
-        |> Schedule.job(%{selection: :reconfirm, tests: tests, reason: nil}, plan.schedule_opts)
-        |> Map.put(:fresh?, true)
-      end
-
     opts =
       state
       |> runner_opts(plan, true)
-      |> Keyword.merge(max_mutants: nil, fail_fast: nil, on_result: fn _ -> :ok end)
+      |> Keyword.merge(max_mutants: nil, fail_fast: nil, on_result: &Runner.ignore/1)
 
-    %{results: again} = Runner.run(jobs, workers, opts)
-
-    killed =
-      for {_id, %Result{status: :killed} = result} <- again,
-          do: %{result | reason: @miss_reason}
-
-    put_results(state, killed, true)
-  end
-
-  defp covering_tests(file, plan) do
-    by_file = Coverage.inventory(plan.inventory)
-
-    plan.coverage.index.files
-    |> Enum.filter(fn {_test_file, record} -> file in record.hit_sources end)
-    |> Enum.flat_map(fn {test_file, _record} -> Map.get(by_file, test_file, []) end)
-    |> Enum.sort()
+    Reconfirm.run(plan, workers, results, opts)
   end
 
   # The verdict is the `:report` phase; the run files are written once it is recorded.
