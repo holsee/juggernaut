@@ -350,6 +350,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after `--idle-timeout`, on `--stop` or Ctrl-C. `--status` shows the port, the pool and
   the queue. `mix juggernaut` and `mix juggernaut.check` attach to a running server
   unless `--no-server`, with the same output and exit code as a standalone run.
+- An end-to-end acceptance suite (`test/acceptance/`) on the plain, GenServer and Ecto
+  fixture projects: known kills (boot kills included), survivors, compile errors and
+  ignores by stable id, exit codes, history records, the analysis tasks, the dashboard and
+  a comparison of two runs.
 - `mix juggernaut --watch` (and `mix juggernaut.server --watch`): starts or attaches to
   the server and runs the inner lane after every saved change under `paths`,
   `test_paths` and `config/`.
