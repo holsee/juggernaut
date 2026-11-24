@@ -48,6 +48,7 @@ defmodule Juggernaut.Report.Data do
       previous: inputs.previous && inputs.previous.id,
       overview: Overview.build(run, new_keys, options),
       files: CodeMap.build(run, options),
+      selections: Map.new(Result.selections(), &{&1, View.selection_text(&1)}),
       mutants: Enum.map(run.mutants, &mutant(run, &1, new_keys, options)),
       sources: sources(run, options.sources),
       tests: Tests.build(run),

@@ -319,4 +319,15 @@ defmodule Juggernaut.ViewTest do
       assert View.family(%{first | variant: nil}) == "relational"
     end
   end
+
+  test "selection_text/1 explains each selection; a file selection is not one whole file" do
+    for selection <- Result.selections(), do: assert(View.selection_text(selection) =~ ~r/\w/)
+
+    # B8b: a file selection runs every test of the file the unattributed hits came from
+    # and the tests of other files that ran the code too, so it is not "a whole test file".
+    file = View.selection_text(:file)
+    refute file =~ "whole test file"
+    assert file =~ "every test of the test file"
+    assert file =~ "tests of other files"
+  end
 end

@@ -338,6 +338,24 @@ defmodule Juggernaut.View do
   def family(%Mutant{operator: operator, variant: nil}), do: "#{operator}"
   def family(%Mutant{operator: operator, variant: variant}), do: "#{operator}:#{variant}"
 
+  @selection_text %{
+    tests: "the tests that ran the mutated code in the coverage probe",
+    file:
+      "every test of the test file the unattributed hits came from (setup_all, on_exit " <>
+        "or a process its tests started), with the tests of other files that ran the code",
+    suite: "the whole suite: unattributed hits not confined to one test file",
+    boot: "boot lane: the code ran while the application started",
+    reconfirm: "reconfirmed on a fresh worker with every test file covering its module",
+    none: "no tests ran"
+  }
+
+  @doc """
+  What a selection (`Juggernaut.Result.selection/0`) runs, for people. The run's own
+  counted reason, when it has one, is the result's `reason`.
+  """
+  @spec selection_text(Result.selection()) :: String.t()
+  def selection_text(selection), do: Map.fetch!(@selection_text, selection)
+
   @doc "A percentage for people: `97.4%`, or `-` when nothing was scored."
   @spec percent(number() | nil) :: String.t()
   def percent(nil), do: "-"

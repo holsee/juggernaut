@@ -100,6 +100,21 @@ defmodule Juggernaut.Report.BrowserTest do
     refute inspector =~ ~s(<i></i>failed</span>)
   end
 
+  test "a file selection reads as the tests it ran, not one whole file", %{path: path} do
+    # B8b: the agent and human output counted the tests of a file selection, but the
+    # inspector still called it "a whole test file".
+    inspector = path |> dom("#inspector/91aa0e2") |> section("inspector")
+
+    assert inspector =~ "<dt>Selection</dt><dd>file: every test of the test file"
+    assert inspector =~ "tests of other files"
+    refute inspector =~ "whole test file"
+    # The killing test is still named in full.
+    assert inspector =~
+             ~s(<dt>Killed by</dt><dd><span class="mono">test/demo/grant_test.exs:12</span>)
+
+    assert inspector =~ "test case at line 12"
+  end
+
   test "a line with many mutants keeps its code next to the markers", %{tmp_dir: dir} do
     # Twenty mutants on one line once made the marker column twenty dots wide, which
     # pushed every line of the file far to the right.

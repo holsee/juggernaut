@@ -64,6 +64,9 @@ defmodule Juggernaut.View.ExplainTest do
       assert reused =~ "KILLED (timeout)"
       assert reused =~ "reused     result cached from run 20261122T090000Z-0001"
       assert reused =~ "3.0 s (recorded by the run it was reused from)"
+      # B8b: a file selection also runs the tests of other files that ran the code.
+      assert reused =~ "selection  file: every test of the test file"
+      refute reused =~ "the whole test file"
 
       ignored = human(run, "e3f40b2", [])
       assert ignored =~ "IGNORED"

@@ -24,15 +24,6 @@ defmodule Juggernaut.View.Explain do
 
   @label_width 11
 
-  @selection %{
-    tests: "the tests that ran the mutated code in the coverage probe",
-    file: "the whole test file: code reached by processes no test could be named for",
-    suite: "the whole suite: unattributed hits not confined to one test file",
-    boot: "boot lane: the code ran while the application started",
-    reconfirm: "reconfirmed on a fresh worker with every test file covering its module",
-    none: "no tests ran"
-  }
-
   @doc "`mutant` of `run` in `format` (`:human` or `:agent`)."
   @spec render(:human | :agent, Run.t(), Mutant.t(), keyword() | View.options()) :: iodata()
   def render(:agent, run, mutant, opts), do: [JSON.encode!(document(run, mutant, opts)), ?\n]
@@ -112,7 +103,7 @@ defmodule Juggernaut.View.Explain do
         excerpt(View.excerpt(mutant, opts.sources), line, mutant.file),
         outcome(result),
         if(result.reason, do: row("reason", result.reason), else: []),
-        row("selection", "#{result.selection}: #{@selection[result.selection]}"),
+        row("selection", "#{result.selection}: #{View.selection_text(result.selection)}"),
         nearest_miss(result.nearest_miss),
         ignore_row(mutant.ignore),
         Enum.map(claims(run, mutant), &row("triage", claim(&1))),

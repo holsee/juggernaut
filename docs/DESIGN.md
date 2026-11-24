@@ -1603,6 +1603,12 @@ internals.
   the mutants no other tile counts (ignored, equivalent, not compiling, harness errors,
   not run).
 
+  F1 decisions (from the notbot trial's round 3): the inspector's Selection line takes
+  its words from the document's `selections` (`View.selection_text/1`, the words
+  `explain` prints), not a copy in the script, because the script's own copy kept
+  calling a `file` selection "a whole test file" after the CLI learned that it also runs
+  the tests of other files that hit the site (B8b).
+
 ## 12. Server and watch (S1)
 
 - `mix juggernaut.server` holds the checkout lock and one pool. It listens on

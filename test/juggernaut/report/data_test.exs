@@ -41,6 +41,9 @@ defmodule Juggernaut.Report.DataTest do
     assert Map.keys(data.sources) == ["lib/demo/client.ex", "lib/demo/grant.ex"]
     assert [%{file: "lib/demo/grant.ex"}, %{file: "lib/demo/client.ex"}] = data.files
     assert data.tests.jobs == 2
+    # The inspector reads each selection in the CLI's words (B8b).
+    assert data.selections.file == Juggernaut.View.selection_text(:file)
+    assert Enum.sort(Map.keys(data.selections)) == Enum.sort(Juggernaut.Result.selections())
     assert [%{selected: true, run_id: "20261123T150102Z-7f3a"}, %{selected: false}] = data.trends
   end
 
