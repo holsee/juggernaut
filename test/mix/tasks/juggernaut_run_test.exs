@@ -55,6 +55,7 @@ defmodule Mix.Tasks.JuggernautRunTest do
     full = run(Mix.Tasks.Juggernaut, ~w(--full --workers 2 --format agent --seed 7), ctx)
     progress = drain(:progress)
     {:ok, recorded} = Runs.load(Store.root(root), {:latest, 0})
+    killers = Juggernaut.Engine.killers(Store.root(root))
 
     killed = pick(recorded, :killed)
     survived = pick(recorded, :survived)
@@ -65,6 +66,7 @@ defmodule Mix.Tasks.JuggernautRunTest do
       full: full,
       progress: progress,
       recorded: recorded,
+      killers: killers,
       killed: killed,
       survived: survived,
       check_killed: run(Mix.Tasks.Juggernaut.Check, [killed], ctx),
@@ -181,6 +183,19 @@ defmodule Mix.Tasks.JuggernautRunTest do
     assert code == 1 and document["kind"] == "check" and document["exit_code"] == 1
     assert [%{"id" => id, "status" => "survived", "tests_ran" => [_ | _]}] = document["mutants"]
     assert id == context.survived
+  end
+
+  test "the recorded killers are what the next run strikes with", context do
+    recorded = context.recorded
+    keys = Map.new(recorded.mutants, &{&1.id, &1.key})
+
+    expected =
+      for {id, %{status: :killed, killed_by: %{module: module, name: name}}} <- recorded.results,
+          into: %{},
+          do: {keys[id], {module, name}}
+
+    assert map_size(expected) == 27
+    assert context.killers == expected
   end
 
   test "check of an unknown id is exit 2", context do
