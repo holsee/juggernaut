@@ -17,6 +17,8 @@ defmodule Juggernaut.Peer.Footprint do
   This module runs inside workers and is never mutated.
   """
 
+  alias Juggernaut.Peer.Boot
+
   @key {__MODULE__, :armed}
   @name :juggernaut_footprint
 
@@ -34,10 +36,20 @@ defmodule Juggernaut.Peer.Footprint do
   def measure(false, _apps, fun), do: {fun.(), nil}
 
   def measure(true, apps, fun) do
-    %{session: session} = armed = arm(modules_of(apps))
+    %{session: session} = armed = :persistent_term.get(@key, nil) || arm(modules_of(apps))
     :trace.function(session, {:_, :_, :_}, :restart, [:call_count])
     result = fun.()
     {result, read(armed)}
+  end
+
+  @doc """
+  Arms call counting for the project's applications (`Juggernaut.Peer.Boot.state/0`)
+  and returns `:ok`; a no-op once armed. The worker calls it before a measured job.
+  """
+  @spec arm_apps() :: :ok
+  def arm_apps do
+    Boot.state().apps |> modules_of() |> arm()
+    :ok
   end
 
   @doc "The loaded modules of `apps` whose source is under the current directory."

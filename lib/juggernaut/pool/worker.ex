@@ -36,6 +36,7 @@ defmodule Juggernaut.Pool.Worker do
 
   alias Juggernaut.Error
   alias Juggernaut.Peer.Boot
+  alias Juggernaut.Peer.Footprint
   alias Juggernaut.Peer.Runner
   alias Juggernaut.Pool.Env
   alias Juggernaut.Pool.Output
@@ -256,11 +257,20 @@ defmodule Juggernaut.Pool.Worker do
   end
 
   defp job(state, job, deadline_ms) do
-    case call(state.peer, Runner, :run_job, [job], deadline_ms) do
-      {:ok, result} -> {result, cover_export(state)}
+    with {:ok, _armed} <- arm(state, job),
+         {:ok, result} <- call(state.peer, Runner, :run_job, [job], deadline_ms) do
+      {result, cover_export(state)}
+    else
       {:error, {:call, reason}} -> {lost(reason), stop_job_peer(state)}
     end
   end
+
+  # A job that measures its footprint has the worker's call counting armed first, in a
+  # call of its own, so arming (once per worker) never counts against the job's deadline.
+  defp arm(state, %{footprint: true}),
+    do: call(state.peer, Footprint, :arm_apps, [], state.opts.boot_timeout_ms)
+
+  defp arm(_state, _job), do: {:ok, :not_measured}
 
   @doc false
   @spec lost(term()) :: map()
