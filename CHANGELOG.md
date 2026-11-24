@@ -250,3 +250,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   application and OS environment, instead of reading them as drift.
 - A parenthesised capture body (`&(not ok?(&1))`) no longer gets mutants that drop its
   placeholders (`&(true)`), which never compiled and were reported as compile errors.
+- Weakened-test detection reads the test helper's `exclude:` lists as code, so the keyword
+  form (`exclude: [slow: true]`) counts as well as atoms.
