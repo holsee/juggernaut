@@ -39,8 +39,9 @@ defmodule Juggernaut.Acceptance.GenserverAppTest do
 
   test "the run scores the singleton and the boot lane", outcome do
     summary = outcome.document["summary"]
-    {code, _out, _err} = outcome.run
-    assert code == summary["exit_code"] and code in [0, 1]
+    # The known survivors fail the changed threshold, so the gate fails.
+    assert {1, _out, _err} = outcome.run
+    assert summary["exit_code"] == 1 and summary["verdict"] == "fail"
     assert summary["counts"]["harness_error"] == 0
     assert summary["kill_kinds"]["boot"] > 0
     assert summary["durations_ms"]["phases"]["boot_lane"] > 0

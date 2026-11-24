@@ -48,8 +48,10 @@ defmodule Juggernaut.Acceptance.EctoAppTest do
 
   test "the run scores the queries on the database, raw calls left alone", outcome do
     summary = outcome.document["summary"]
-    {code, _out, _err} = outcome.run
-    assert code == summary["exit_code"] and code in [0, 1]
+    # The known survivors leave the file at 81.2, over the changed threshold of 80.
+    assert {0, _out, _err} = outcome.run
+    assert summary["exit_code"] == 0 and summary["verdict"] == "pass"
+    assert summary["score"]["files"] == %{"lib/ecto_app/items.ex" => 81.2}
     assert summary["counts"]["harness_error"] == 0
     assert summary["counts"]["killed"] > 0
   end
