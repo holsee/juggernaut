@@ -110,20 +110,21 @@ defmodule Juggernaut.Peer.Snapshot do
   boot is left to `Juggernaut.Peer.Health`.
   """
   @spec residue(t()) :: [String.t()]
-  def residue(snapshot) do
-    tables =
-      for {table, boot} <- snapshot.tables,
-          now <- [objects(table)],
-          now not in [nil, boot.objects],
-          do: "ETS table #{inspect(table_name(table))} (#{boot.protection}) differs from boot"
+  def residue(snapshot),
+    do: Enum.sort(table_residue(snapshot.tables)) ++ Enum.sort(server_residue(snapshot.servers))
 
-    servers =
-      for {pid, {module, boot}} <- snapshot.servers,
-          now <- [server_state(pid)],
-          now not in [:gone, {:ok, boot}],
-          do: "the state of #{inspect(module)} #{server_change(now)}"
+  defp table_residue(tables) do
+    for {table, boot} <- tables,
+        now <- [objects(table)],
+        now not in [nil, boot.objects],
+        do: "ETS table #{inspect(table_name(table))} (#{boot.protection}) differs from boot"
+  end
 
-    Enum.sort(tables) ++ Enum.sort(servers)
+  defp server_residue(servers) do
+    for {pid, {module, boot}} <- servers,
+        now <- [server_state(pid)],
+        now not in [:gone, {:ok, boot}],
+        do: "the state of #{inspect(module)} #{server_change(now)}"
   end
 
   defp server_change(:timeout), do: "could not be read"

@@ -234,8 +234,8 @@ defmodule Mix.Tasks.JuggernautRunTest do
     assert summary["counts"]["pending"] >= 1
   end
 
-  test "a format that is not built yet is a usage error", context do
+  test "a format that is not built yet is not offered: a usage error", context do
     assert {2, [], [error]} = run(Mix.Tasks.Juggernaut, ~w(--full --format markdown), context.ctx)
-    assert error =~ "not yet available"
+    assert error =~ "--format: expected one of human, agent, json"
   end
 end

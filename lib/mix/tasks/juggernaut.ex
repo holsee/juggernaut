@@ -114,10 +114,9 @@ defmodule Mix.Tasks.Juggernaut do
          :ok <- Config.check_env(config, ctx.env) do
       scope = lane_scope(scope, opts, config)
 
-      cond do
-        opts[:dry_run] -> dry_run(opts, scope, config, ctx)
-        true -> run(opts, scope, config, ctx)
-      end
+      if opts[:dry_run],
+        do: dry_run(opts, scope, config, ctx),
+        else: run(opts, scope, config, ctx)
     end
   end
 

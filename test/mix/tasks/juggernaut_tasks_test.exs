@@ -3,8 +3,11 @@ defmodule Mix.Tasks.JuggernautTasksTest do
   use ExUnit.Case, async: false
 
   alias Juggernaut.CLI
+  alias Juggernaut.Fixtures
   alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
+  alias Mix.Tasks.Juggernaut.Check
   alias Mix.Tasks.Juggernaut.Explain
   alias Mix.Tasks.Juggernaut.Profile
 
@@ -82,7 +85,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     end
 
     test "errors are one JSON document on stdout with --format agent", %{ctx: ctx} do
-      assert CLI.run(Mix.Tasks.Juggernaut.Check, ["x", "--format", "agent", "--bogus"], ctx) == 2
+      assert CLI.run(Check, ["x", "--format", "agent", "--bogus"], ctx) == 2
       assert errors() == []
       assert [json] = infos()
 
@@ -146,7 +149,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     end
 
     test "check needs a recorded run to find its ids in", %{ctx: ctx} do
-      assert CLI.run(Mix.Tasks.Juggernaut.Check, ["4be1c09"], ctx) == 2
+      assert CLI.run(Check, ["4be1c09"], ctx) == 2
 
       assert errors() == [
                "error: there is no recorded run to check mutants of; run mix juggernaut first"
@@ -154,12 +157,12 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     end
 
     test "check offers no json format, and JUGGERNAUT_FORMAT=json does not stop it", %{ctx: ctx} do
-      assert CLI.run(Mix.Tasks.Juggernaut.Check, ~w(4be1c09 --format json), ctx) == 2
+      assert CLI.run(Check, ~w(4be1c09 --format json), ctx) == 2
       assert [message] = errors()
       assert message =~ "--format: expected one of human, agent"
 
       json = %{ctx | env: %{"JUGGERNAUT_FORMAT" => "json"}}
-      assert CLI.run(Mix.Tasks.Juggernaut.Check, ~w(4be1c09), json) == 2
+      assert CLI.run(Check, ~w(4be1c09), json) == 2
 
       assert errors() == [
                "error: there is no recorded run to check mutants of; run mix juggernaut first"
@@ -201,8 +204,8 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
     test "survivors pages a recorded run, and the agent's next command works", %{ctx: ctx} do
       store = Store.root(ctx.root)
-      {:ok, :created} = Juggernaut.Store.Layout.ensure(store)
-      run = Juggernaut.Fixtures.run()
+      {:ok, :created} = Layout.ensure(store)
+      run = Fixtures.run()
       :ok = Runs.write(store, run)
 
       assert CLI.run(Mix.Tasks.Juggernaut.Survivors, ~w(--per-page 1 --format agent), ctx) == 0
@@ -222,16 +225,16 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     end
 
     test "check scores a timeout kill as the gate does", %{ctx: _ctx} do
-      run = Juggernaut.Fixtures.run()
+      run = Fixtures.run()
       timeout = Enum.find(run.mutants, &(&1.id == "Grant.check/2:boolean:91aa0e2"))
       checked = %{mutants: [timeout], results: run.results}
 
-      assert Mix.Tasks.Juggernaut.Check.exit_code(checked) == 0
-      assert Mix.Tasks.Juggernaut.Check.exit_code(checked, :killed) == 0
-      assert Mix.Tasks.Juggernaut.Check.exit_code(checked, :survived) == 1
+      assert Check.exit_code(checked) == 0
+      assert Check.exit_code(checked, :killed) == 0
+      assert Check.exit_code(checked, :survived) == 1
 
       harness = %{run.results | timeout.id => %{run.results[timeout.id] | status: :harness_error}}
-      assert Mix.Tasks.Juggernaut.Check.exit_code(%{checked | results: harness}, :survived) == 3
+      assert Check.exit_code(%{checked | results: harness}, :survived) == 3
     end
 
     test "scope/2 reads the scope flags and positional files", %{ctx: _ctx} do
@@ -251,7 +254,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
   describe "argument rules" do
     test "check needs at least one id; explain exactly one", %{ctx: ctx} do
-      assert CLI.run(Mix.Tasks.Juggernaut.Check, [], ctx) == 2
+      assert CLI.run(Check, [], ctx) == 2
       assert errors() == ["error: expected at least 1 argument, got 0"]
       assert CLI.run(Mix.Tasks.Juggernaut.Explain, ~w(a b), ctx) == 2
       assert errors() == ["error: expected 1 argument, got 2"]
