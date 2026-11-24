@@ -158,12 +158,17 @@ defmodule Juggernaut.Peer.Snapshot do
     end
   end
 
+  # The start process (it runs `Application.start/2`, then stays to hold the top
+  # supervisor) is spawned by `:application_master` with a plain `spawn_link`, so it has
+  # no `$initial_call` for `:proc_lib.translate_initial_call/1` to read: only the VM's
+  # own initial call names it.
   defp project_code?(owner, owners) do
-    case :proc_lib.translate_initial_call(owner) do
-      {:application_master, _fun, _arity} -> true
-      {module, _fun, _arity} -> MapSet.member?(owners, module)
-    end
+    start_process?(owner) or
+      MapSet.member?(owners, owner |> :proc_lib.translate_initial_call() |> elem(0))
   end
+
+  defp start_process?(owner),
+    do: Process.info(owner, :initial_call) == {:initial_call, {:application_master, :start_it, 4}}
 
   defp owner_app(owner) do
     case :application.get_application(owner) do

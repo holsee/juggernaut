@@ -189,8 +189,8 @@ defmodule Juggernaut.Peer.SnapshotTest do
   end
 
   # An application with no processes of its own, started for its master alone.
-  defp start_app! do
-    app = Juggernaut.SnapshotApp.start!()
+  defp start_app!(opts \\ []) do
+    app = Juggernaut.SnapshotApp.start!(opts)
     on_exit(&Juggernaut.SnapshotApp.stop/0)
     app
   end
@@ -245,13 +245,31 @@ defmodule Juggernaut.Peer.SnapshotTest do
     assert {:checkout, 1} in :ets.tab2list(:jg_snapshot_public)
   end
 
-  test "a table the app's start process owns is the project's" do
+  test "a table the app's start process creates in start/2 is recorded and put back" do
+    start_app!(table: true)
+    owner = :ets.info(:jg_snapshot_start_table, :owner)
+    # The real start process has no `$initial_call`, so proc_lib cannot name it.
+    refute match?({:application_master, _, _}, :proc_lib.translate_initial_call(owner))
+
+    snapshot = Snapshot.take([Map], [:jg_snapshot_app])
+    assert Map.keys(snapshot.tables) == [:jg_snapshot_start_table]
+
+    # A wrong value a mutant wrote is residue, then put back for the next job.
+    :ets.insert(:jg_snapshot_start_table, [{:memo, :wrong}, {:seed, 2}])
+
+    assert Snapshot.residue(snapshot) == [
+             "ETS table :jg_snapshot_start_table (public) differs from boot"
+           ]
+
+    assert Snapshot.restore(snapshot).tables == [:jg_snapshot_start_table]
+    assert :ets.tab2list(:jg_snapshot_start_table) == [{:seed, 1}]
+    assert Snapshot.residue(snapshot) == []
+  end
+
+  test "a process that only claims the start process's initial call is not the project's" do
     start_app!()
     _owner = app_owner!({:application_master, :start_it, 4})
-    snapshot = Snapshot.take([Map], [:jg_snapshot_app])
-
-    assert snapshot.tables |> Map.keys() |> Enum.sort() ==
-             [:jg_snapshot_protected, :jg_snapshot_public]
+    assert Snapshot.take([Map], [:jg_snapshot_app]).tables == %{}
   end
 
   test "a project server whose state changed since boot is residue, never put back" do
