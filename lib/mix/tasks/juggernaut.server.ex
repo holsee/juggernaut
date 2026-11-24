@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.Juggernaut.Server do
-  @shortdoc "Runs the warm worker pool as a daemon that other tasks attach to"
+  @shortdoc "Not yet available: runs the warm worker pool as a daemon that other tasks attach to"
 
   use Mix.Task
 
@@ -24,6 +24,9 @@ defmodule Mix.Tasks.Juggernaut.Server do
   ]
 
   @moduledoc """
+  **Not yet available.** The task checks its arguments, then exits 2 naming the slice
+  it waits for; what follows describes it as designed.
+
   Starts the single warm daemon for this checkout: one pool of test workers and a job
   queue. `mix juggernaut` and `mix juggernaut.check` attach to it when it is reachable
   (unless given `--no-server`), which skips booting workers for each run.

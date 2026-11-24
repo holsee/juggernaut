@@ -17,7 +17,8 @@ defmodule Juggernaut.CLI.Task do
   @type ctx :: %{
           required(:env) => %{String.t() => String.t()},
           required(:root) => Path.t(),
-          optional(:plan_opts) => keyword()
+          optional(:plan_opts) => keyword(),
+          optional(:argv) => [String.t()]
         }
   @type outcome :: :ok | {:ok, ExitCode.t()} | {:error, Error.t()}
 

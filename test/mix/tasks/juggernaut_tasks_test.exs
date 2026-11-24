@@ -14,7 +14,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     {Mix.Tasks.Juggernaut, [], nil},
     {Mix.Tasks.Juggernaut.Check, ["4be1c09"], nil},
     {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], "V2"},
-    {Mix.Tasks.Juggernaut.Survivors, [], "V2"},
+    {Mix.Tasks.Juggernaut.Survivors, [], nil},
     {Mix.Tasks.Juggernaut.History, [], "V2"},
     {Mix.Tasks.Juggernaut.Profile, [], "V2"},
     {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], "V2"},
@@ -72,6 +72,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
     test "valid arguments reach the task, which says which slice it waits for", %{ctx: ctx} do
       for {task, args, slice} <- @tasks, slice do
+        assert Mix.Task.shortdoc(task) =~ ~r/^Not yet available: /
         assert CLI.run(task, args, ctx) == 2
 
         assert errors() == [
@@ -152,15 +153,85 @@ defmodule Mix.Tasks.JuggernautTasksTest do
              ]
     end
 
-    test "check offers no json document yet", %{ctx: ctx} do
+    test "check offers no json format, and JUGGERNAUT_FORMAT=json does not stop it", %{ctx: ctx} do
       assert CLI.run(Mix.Tasks.Juggernaut.Check, ~w(4be1c09 --format json), ctx) == 2
-      assert [json] = infos()
-      assert Jason.decode!(json)["error"]["message"] =~ "not yet available"
+      assert [message] = errors()
+      assert message =~ "--format: expected one of human, agent"
+
+      json = %{ctx | env: %{"JUGGERNAUT_FORMAT" => "json"}}
+      assert CLI.run(Mix.Tasks.Juggernaut.Check, ~w(4be1c09), json) == 2
+
+      assert errors() == [
+               "error: there is no recorded run to check mutants of; run mix juggernaut first"
+             ]
     end
 
-    test "--watch waits for its own slice", %{ctx: ctx} do
-      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--watch), ctx) == 2
-      assert errors() == ["error: mix juggernaut is not yet available (slice S1)"]
+    test "unbuilt run flags are not offered, nor documented as working", %{ctx: ctx} do
+      for flag <- ~w(--watch --stream) do
+        assert CLI.run(Mix.Tasks.Juggernaut, [flag], ctx) == 2
+        assert errors() == ["error: unknown option #{flag}"]
+      end
+
+      for format <- ~w(markdown github) do
+        assert CLI.run(Mix.Tasks.Juggernaut, ["--format", format], ctx) == 2
+        assert [_message] = errors()
+      end
+
+      doc = Mix.Task.moduledoc(Mix.Tasks.Juggernaut)
+      refute doc =~ "* `--stream"
+      refute doc =~ "* `--watch"
+      refute doc =~ "--format markdown --output"
+    end
+
+    test "a run's json document is refused on the command line, ignored from the env",
+         %{ctx: ctx} do
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --format json), ctx) == 2
+      assert [json] = infos()
+      assert Jason.decode!(json)["error"]["message"] =~ "--format json for a run"
+
+      env = %{ctx | env: %{"JUGGERNAUT_FORMAT" => "json"}}
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full), env) == 0
+      assert [text] = infos()
+      assert text =~ "Verdict: pass (exit 0)"
+      # A dry run has a json document.
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --dry-run), env) == 0
+      assert [plan] = infos()
+      assert Jason.decode!(plan)["kind"] == "plan"
+    end
+
+    test "survivors pages a recorded run, and the agent's next command works", %{ctx: ctx} do
+      store = Store.root(ctx.root)
+      {:ok, :created} = Juggernaut.Store.Layout.ensure(store)
+      run = Juggernaut.Fixtures.run()
+      :ok = Runs.write(store, run)
+
+      assert CLI.run(Mix.Tasks.Juggernaut.Survivors, ~w(--per-page 1 --format agent), ctx) == 0
+      assert [json] = infos()
+      next = Jason.decode!(json)["page"]["next"]
+      assert next =~ "mix juggernaut.survivors --run #{run.id} --page 2"
+
+      ["mix", "juggernaut.survivors" | argv] = String.split(next)
+      assert CLI.run(Mix.Tasks.Juggernaut.Survivors, argv, ctx) == 0
+      assert [json] = infos()
+      second = Jason.decode!(json)
+      assert second["page"]["page"] == 2 and second["page"]["next"] == nil
+      assert [%{"survivors" => [%{"status" => "no_coverage"}]}] = second["groups"]
+
+      assert CLI.run(Mix.Tasks.Juggernaut.Survivors, ~w(--run latest~3), ctx) == 2
+      assert [_message] = errors()
+    end
+
+    test "check scores a timeout kill as the gate does", %{ctx: _ctx} do
+      run = Juggernaut.Fixtures.run()
+      timeout = Enum.find(run.mutants, &(&1.id == "Grant.check/2:boolean:91aa0e2"))
+      checked = %{mutants: [timeout], results: run.results}
+
+      assert Mix.Tasks.Juggernaut.Check.exit_code(checked) == 0
+      assert Mix.Tasks.Juggernaut.Check.exit_code(checked, :killed) == 0
+      assert Mix.Tasks.Juggernaut.Check.exit_code(checked, :survived) == 1
+
+      harness = %{run.results | timeout.id => %{run.results[timeout.id] | status: :harness_error}}
+      assert Mix.Tasks.Juggernaut.Check.exit_code(%{checked | results: harness}, :survived) == 3
     end
 
     test "scope/2 reads the scope flags and positional files", %{ctx: _ctx} do

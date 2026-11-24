@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.Juggernaut.Report do
-  @shortdoc "Writes the self-contained HTML dashboard of recorded runs"
+  @shortdoc "Not yet available: writes the self-contained HTML dashboard of recorded runs"
 
   use Mix.Task
 
@@ -21,6 +21,9 @@ defmodule Mix.Tasks.Juggernaut.Report do
   ]
 
   @moduledoc """
+  **Not yet available.** The task checks its arguments, then exits 2 naming the slice
+  it waits for; what follows describes it as designed.
+
   Writes one HTML file with the dashboard of recorded runs: overview, code map, mutant
   inspector, test effectiveness, performance and trends. Styles, scripts and data are
   inline; the page makes no network requests. Prints the path written.

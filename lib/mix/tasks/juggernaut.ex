@@ -4,6 +4,7 @@ defmodule Mix.Tasks.Juggernaut do
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.CLI.Options
   alias Juggernaut.Config
   alias Juggernaut.Engine
   alias Juggernaut.Error
@@ -32,8 +33,13 @@ defmodule Mix.Tasks.Juggernaut do
         default: :gate,
         doc: "Preset of scope, operators, cache and control."
       ],
-      format: CLI.format_option([:human, :agent, :json, :markdown, :github]),
-      stream: [type: :boolean, doc: "NDJSON events on stdout as they happen."],
+      format:
+        Keyword.put(
+          CLI.format_option([:human, :agent, :json]),
+          :doc,
+          "Output format. `json` is for `--dry-run` only until the run's \"json\" document " <>
+            "lands; a JUGGERNAUT_FORMAT of json gives a run the human output."
+        ),
       fail_fast: [
         type: :boolean,
         doc: "Stop at the first mutant that fails a threshold (inner: on)."
@@ -47,16 +53,19 @@ defmodule Mix.Tasks.Juggernaut do
         type: :non_neg_integer,
         doc: "ExUnit seed for every job (random and recorded if absent)."
       ],
-      watch: [type: :boolean, doc: "Run the inner lane on every saved change until interrupted."],
       page: [type: :pos_integer, default: 1, doc: "Page of survivors to show."],
       per_page: [type: :pos_integer, default: 20, doc: "Survivors per page."],
       output: [type: :string, value: "PATH", doc: "Also write the document to PATH."],
       strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
-      server: [type: :boolean, default: true, doc: "Never attach to a running server."]
+      server: [
+        type: :boolean,
+        default: true,
+        doc: "Never attach to a running server (there is no server yet: accepted, no effect)."
+      ]
     ],
     aliases: [],
     positional: {0, :infinity},
-    exclusive: [[:changed, :since, :full, :files], [:dry_run, :watch]]
+    exclusive: [[:changed, :since, :full, :files]]
   ]
 
   @moduledoc """
@@ -72,9 +81,13 @@ defmodule Mix.Tasks.Juggernaut do
 
       mix juggernaut                                  # gate lane, files changed vs base
       mix juggernaut --lane inner --format agent      # advisory, changed functions, agent JSON
-      mix juggernaut --files lib/my_app/policy.ex --stream
-      mix juggernaut --lane release --full --format markdown --output cover/mutation.md
+      mix juggernaut --files lib/my_app/policy.ex   # these files, whole
+      mix juggernaut --lane release --full --output cover/mutation.txt
       mix juggernaut --dry-run --full                 # mutant inventory only
+
+  Not yet available: `--stream`, `--watch`, `--format markdown|github` and a run's `--format
+  json` document (mutation-testing-elements). They are not accepted (exit 2), so nothing
+  here promises them.
 
   ## Options
 
@@ -103,7 +116,6 @@ defmodule Mix.Tasks.Juggernaut do
 
       cond do
         opts[:dry_run] -> dry_run(opts, scope, config, ctx)
-        opts[:watch] -> CLI.unavailable(__MODULE__, "S1")
         true -> run(opts, scope, config, ctx)
       end
     end
@@ -131,9 +143,7 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   defp run(opts, scope, config, ctx) do
-    format = Keyword.get(opts, :format, :human)
-
-    with :ok <- supported(format, opts) do
+    with {:ok, format} <- run_format(Keyword.get(opts, :format, :human), ctx) do
       lane = Keyword.get(opts, :lane, :gate)
       print = Map.get(ctx, :progress, fn line -> IO.puts(:stderr, line) end)
 
@@ -168,13 +178,19 @@ defmodule Mix.Tasks.Juggernaut do
     end
   end
 
-  defp supported(format, opts) do
-    cond do
-      format not in [:human, :agent] -> CLI.unavailable(__MODULE__, "V1 (--format #{format})")
-      opts[:stream] -> CLI.unavailable(__MODULE__, "V1 (--stream)")
-      true -> :ok
-    end
+  @doc """
+  The format a run prints in. A run has no `json` document yet: asked for on the command
+  line it is a usage error; set by `JUGGERNAUT_FORMAT` (one setting for every task) it
+  gives the human output, so the variable never stops a gate.
+  """
+  @spec run_format(atom(), map()) :: {:ok, :human | :agent} | {:error, Error.t()}
+  def run_format(:json, ctx) do
+    if Options.requested_format(Map.get(ctx, :argv, []), %{}, @cli) == :json,
+      do: CLI.unavailable(__MODULE__, "V1 (--format json for a run; --dry-run has it)"),
+      else: {:ok, :human}
   end
+
+  def run_format(format, _ctx), do: {:ok, format}
 
   defp progress(event, print) do
     case Brief.progress(event) do

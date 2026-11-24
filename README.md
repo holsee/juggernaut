@@ -7,12 +7,20 @@ runs only the tests that cover each mutant on a warm pool of test nodes. It is b
 used by people and by agents: stable ids, compact machine-readable output, and a history of
 runs, timings and the time saved.
 
-Status: early development; nothing is released yet. The configuration file, the installer,
-the run history store and the command-line surface exist; the mutation engine and the views
-are being built (see the slice plan in [docs/DESIGN.md](docs/DESIGN.md)). Mutant generation
-works: `mix juggernaut --dry-run --full` lists every mutant a run would make, by file and
-operator. The rest of the tasks check their arguments and say which slice they are waiting
-for.
+Status: early development; nothing is released yet. What works today:
+
+- `mix juggernaut` runs mutation testing end to end (plan, sandbox compile, warm pool,
+  coverage probe, baseline, jobs with control and reconfirmation, result cache) and gates
+  on the score, in the `human` or `agent` format; `--dry-run` lists the mutants (`human`,
+  `agent` or `json`).
+- `mix juggernaut.check ID...` re-runs named mutants; `mix juggernaut.survivors` lists and
+  pages a recorded run's survivors (`human` or `agent`); `mix juggernaut.triage` manages
+  equivalence claims; `mix juggernaut.install` (Igniter) sets a project up.
+
+Not yet available (each says so in `mix help` and exits 2): `juggernaut.explain`,
+`juggernaut.history`, `juggernaut.profile`, `juggernaut.compare`, `juggernaut.report` (the
+HTML dashboard) and `juggernaut.server`; `mix juggernaut --stream`, `--watch`,
+`--format markdown|github` and a run's `--format json` document.
 
 ## Installation
 
@@ -27,9 +35,10 @@ flags, and an invalid file is reported with the key and its path (exit 2).
 
 ## Tasks and exit codes
 
-`mix juggernaut` (run and gate), `juggernaut.check`, `juggernaut.explain`,
-`juggernaut.survivors`, `juggernaut.history`, `juggernaut.profile`, `juggernaut.compare`,
-`juggernaut.report`, `juggernaut.triage`, `juggernaut.server`. Each takes `--help`.
+Built: `mix juggernaut` (run and gate), `juggernaut.check`, `juggernaut.survivors`,
+`juggernaut.triage`, `juggernaut.install`. Not yet available: `juggernaut.explain`,
+`juggernaut.history`, `juggernaut.profile`, `juggernaut.compare`, `juggernaut.report`,
+`juggernaut.server`. Each takes `--help`.
 
 | Code | Meaning |
 | --- | --- |

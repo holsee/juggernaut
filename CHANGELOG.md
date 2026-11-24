@@ -250,6 +250,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `mix help`, the task docs and the README no longer present unbuilt surface as working:
+  the tasks still to come (`explain`, `history`, `profile`, `compare`, `report`, `server`)
+  say "Not yet available" in `mix help`, and `mix juggernaut` no longer offers
+  `--stream`, `--watch` or `--format markdown|github`. A `JUGGERNAUT_FORMAT=json` no
+  longer stops every run and check with exit 2: a run prints its human output (its
+  `json` document is still to come; `--dry-run` has one). The README says which tasks
+  work.
 - `mix juggernaut.check` scores a mutant killed only by a timeout as a survivor under
   `timeouts: :survived`, as the gate does, so a survivor's `verify` command no longer
   reports it killed while the gate still fails on it.

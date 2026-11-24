@@ -123,6 +123,15 @@ document); `--format json|markdown|github` and `--stream` are exit 2 until V1 la
 `--watch` and attaching to a server until S1. E7: `--no-cache` turns the result cache off
 (§7.3). `--output PATH` writes the human or agent document too.
 
+R1 status (a final review found help and the README promising unbuilt surface): until
+the views (V1-V3) and the server (S1) are merged, `--stream` and `--watch` are not
+accepted (unknown option, exit 2) and `--format` offers `human`, `agent` and `json`, with
+`json` for `--dry-run` only: asked for on the command line a run's `json` is exit 2, and
+a `JUGGERNAUT_FORMAT=json` gives a run the human output, so the variable never stops a
+gate. `juggernaut.check` offers `human` and `agent`. `juggernaut.survivors` is built
+(`human` and `agent`, the V2 agent shape), so `page.next` works. Every other unbuilt task
+starts its `@shortdoc` with "Not yet available:" and exits 2 naming its slice.
+
 Examples:
 
 ```
@@ -385,7 +394,12 @@ removed within format 1; new keys may be added.
 - `suggested_test_file`: the test file of the nearest miss, else the conventional path
   (`lib/a/b.ex` → `test/a/b_test.exs`) when it exists, else `null`.
 - When more survivors exist than the page: `"more": N, "next": "mix juggernaut.survivors
-  --run RUN --page 2 --format agent"`.
+  --run RUN --page 2 --per-page P --format agent"`.
+- R1: after `survivors`, `not_scored` lists every `harness_error`, `compile_error` and
+  `pending` mutant (`id`, `status`, `file`, `line`, `function`, `operator`, `reason`),
+  never paged, so an agent that gets exit 3 or an incomplete run sees which mutants and
+  why. `summary.scope.files` is the number of files with mutants (as the human summary),
+  not the length of the `--files` list.
 - `check` and `explain` emit `"kind": "check"` / `"kind": "explain"` with the same mutant
   object shape (an explained killed mutant adds `killed_by` and `kill_kind`).
 - Errors (exit 2/3) emit `{"format":1,"kind":"error","exit_code":2,"error":{"type":"config",

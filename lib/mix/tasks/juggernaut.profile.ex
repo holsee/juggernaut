@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.Juggernaut.Profile do
-  @shortdoc "Shows where a run's time went"
+  @shortdoc "Not yet available: shows where a run's time went"
 
   use Mix.Task
 
@@ -15,6 +15,9 @@ defmodule Mix.Tasks.Juggernaut.Profile do
   ]
 
   @moduledoc """
+  **Not yet available.** The task checks its arguments, then exits 2 naming the slice
+  it waits for; what follows describes it as designed.
+
   Where a run's time went: phase clocks; per-mutant duration percentiles (p50, p90, p99,
   max) by selection reason; the slowest tests; worker utilisation and recycles; results
   reused and their recorded time; selection misses found by cold reconfirmation.

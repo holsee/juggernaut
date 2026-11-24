@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.Juggernaut.Compare do
-  @shortdoc "Compares two runs (or a run and a Mutare report) mutant by mutant"
+  @shortdoc "Not yet available: compares two runs (or a run and a Mutare report) mutant by mutant"
 
   use Mix.Task
 
@@ -22,6 +22,9 @@ defmodule Mix.Tasks.Juggernaut.Compare do
   ]
 
   @moduledoc """
+  **Not yet available.** The task checks its arguments, then exits 2 naming the slice
+  it waits for; what follows describes it as designed.
+
   Pairs the mutants of two runs by their stable key and reports status changes (the
   blocking class, killed in A and survived in B on core code, first), counts, scores,
   phase clock deltas and per-mutant duration deltas.

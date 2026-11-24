@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.Juggernaut.Explain do
-  @shortdoc "Shows one mutant of a run: diff, source, tests, kill kind"
+  @shortdoc "Not yet available: shows one mutant of a run: diff, source, tests, kill kind"
 
   use Mix.Task
 
@@ -16,6 +16,9 @@ defmodule Mix.Tasks.Juggernaut.Explain do
   ]
 
   @moduledoc """
+  **Not yet available.** The task checks its arguments, then exits 2 naming the slice
+  it waits for; what follows describes it as designed.
+
   Shows one mutant from a run: location, operator and variant, unified diff, function
   source excerpt, status and kill kind, the killing test (`file:line`) or the tests that
   ran and passed, the selection reason, the nearest miss, any ignore or triage entry,

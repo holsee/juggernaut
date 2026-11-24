@@ -1,5 +1,5 @@
 defmodule Mix.Tasks.Juggernaut.History do
-  @shortdoc "Lists recorded runs, newest first"
+  @shortdoc "Not yet available: lists recorded runs, newest first"
 
   use Mix.Task
 
@@ -22,6 +22,9 @@ defmodule Mix.Tasks.Juggernaut.History do
   ]
 
   @moduledoc """
+  **Not yet available.** The task checks its arguments, then exits 2 naming the slice
+  it waits for; what follows describes it as designed.
+
   One row per recorded run, newest first: id, date, actor, lane, scope, commit (and
   whether the tree was dirty), mutants, score, verdict, wall time, and the results reused
   from earlier runs with their recorded time.

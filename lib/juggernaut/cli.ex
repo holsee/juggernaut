@@ -27,6 +27,8 @@ defmodule Juggernaut.CLI do
   @spec run(module(), [String.t()], Juggernaut.CLI.Task.ctx()) :: ExitCode.t()
   def run(task, argv, ctx) do
     spec = task.cli()
+    # The task sees its own command line (a run records it).
+    ctx = Map.put_new(ctx, :argv, argv)
 
     case Options.parse(argv, spec, ctx.env) do
       :help ->
