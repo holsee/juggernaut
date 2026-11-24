@@ -209,7 +209,7 @@ defmodule Juggernaut.Report.Overview do
 
   @doc """
   The survivors of `run` (`Juggernaut.View.survivors/2`), new ones first (core first
-  within each group), each with `new` as in `Juggernaut.Report.Data.mutant/4`.
+  within each group), each with `new` as in `Juggernaut.Report.Data.mutant/5`.
   """
   @spec survivors(Run.t(), MapSet.t() | nil, View.options()) :: [map()]
   def survivors(run, new_keys, options) do

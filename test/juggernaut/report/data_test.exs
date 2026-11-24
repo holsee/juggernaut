@@ -88,7 +88,7 @@ defmodule Juggernaut.Report.DataTest do
   end
 
   test "each test is written once, however many mutants ran it" do
-    # notbot's 2067-mutant run made a 39.6 MB page: 382 suite jobs each listed every test
+    # notbot's 2067-mutant run made a 39.5 MB page: 382 suite jobs each listed every test
     # in full. A mutant now points into one table of tests.
     run = Fixtures.run()
     [first | _] = run.mutants
