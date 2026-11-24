@@ -154,6 +154,20 @@ defmodule Juggernaut.MutatorTest do
     end
   end
 
+  describe "captures" do
+    test "a parenthesised capture body keeps its placeholders, as a bare one does" do
+      for body <- ["&(not ok?(&1))", "& not ok?(&1)"] do
+        source = module("def f(list), do: Enum.find(list, #{body})
+defp ok?(x), do: x")
+        mutants = mutate(source, families: [:conditional, :logical]).mutants
+
+        assert Enum.map(mutants, &{&1.operator, &1.original, &1.replacement}) ==
+                 [{:logical, "not ok?(&1)", "ok?(&1)"}],
+               body
+      end
+    end
+  end
+
   describe "the inner lane" do
     test "keeps one mutant per line, the first by family order, outside core files" do
       source = module("def f(a) do\n  a + 1\nend")

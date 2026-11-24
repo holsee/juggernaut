@@ -254,13 +254,21 @@ defmodule Juggernaut.Mutator.Walk do
     walk(right, [1, 0 | rev], cctx, env, acc)
   end
 
+  # A block of one expression is that expression in parentheses: it is still the body of
+  # a capture (`&(not ok?(&1))`), so that replacing it keeps checking its placeholders.
   defp block({:__block__, _meta, exprs}, rev, ctx, env, acc) do
     last = length(exprs) - 1
 
     exprs
     |> Enum.with_index()
     |> Enum.reduce(acc, fn {expr, i}, acc ->
-      walk(expr, [i | rev], %{Context.child(ctx) | tail?: ctx.tail? and i == last}, env, acc)
+      cctx = %{
+        Context.child(ctx)
+        | tail?: ctx.tail? and i == last,
+          capture?: ctx.capture? and last == 0
+      }
+
+      walk(expr, [i | rev], cctx, env, acc)
     end)
   end
 

@@ -248,3 +248,5 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a fixture compiled into the VM) no longer fails the baseline with exit 3: after each
   job a worker deletes the modules the job loaded from memory, as it puts back the
   application and OS environment, instead of reading them as drift.
+- A parenthesised capture body (`&(not ok?(&1))`) no longer gets mutants that drop its
+  placeholders (`&(true)`), which never compiled and were reported as compile errors.
