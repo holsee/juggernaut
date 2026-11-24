@@ -1,11 +1,13 @@
 defmodule Mix.Tasks.Juggernaut.Profile do
-  @shortdoc "Not yet available: shows where a run's time went"
+  @shortdoc "Shows where a run's time went"
 
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.CLI.Inputs
   alias Juggernaut.CLI.Options
   alias Juggernaut.Error
+  alias Juggernaut.View
 
   @behaviour Juggernaut.CLI.Task
 
@@ -15,12 +17,12 @@ defmodule Mix.Tasks.Juggernaut.Profile do
   ]
 
   @moduledoc """
-  **Not yet available.** The task checks its arguments, then exits 2 naming the slice
-  it waits for; what follows describes it as designed.
-
   Where a run's time went: phase clocks; per-mutant duration percentiles (p50, p90, p99,
-  max) by selection reason; the slowest tests; worker utilisation and recycles; results
-  reused and their recorded time; selection misses found by cold reconfirmation.
+  max) by test selection; fallbacks to a whole file, the whole suite or the boot lane and
+  the functions that caused them; the tests that cost the most across mutant jobs; worker
+  utilisation and recycles; results reused and their recorded time; selection misses found
+  by cold reconfirmation. Durations are measured by the run; reused results are counted
+  apart, with the time recorded by the run they came from.
 
       mix juggernaut.profile [RUN] [--format human|json]
 
@@ -43,9 +45,10 @@ defmodule Mix.Tasks.Juggernaut.Profile do
   def cli, do: @cli
 
   @impl Juggernaut.CLI.Task
-  def execute(_opts, args, _ctx) do
-    with {:ok, _ref} <- run_ref(args) do
-      CLI.unavailable(__MODULE__, "V2")
+  def execute(opts, args, ctx) do
+    with {:ok, ref} <- run_ref(args),
+         {:ok, run} <- Inputs.load_run(ctx, ref) do
+      Inputs.print(View.Profile.render(opts[:format], run))
     end
   end
 

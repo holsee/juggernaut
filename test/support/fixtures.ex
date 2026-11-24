@@ -54,6 +54,73 @@ defmodule Juggernaut.Fixtures do
     )
   end
 
+  @doc """
+  A later run of the same code as `run/0`, for comparisons: the core relational kill now
+  survives (the blocking class; its test now passes), the backoff survivor is killed by an
+  exception in its client test (the recorded killer), the pending mutant is gone, a new mutant appears, every phase took half as long, a `sync` phase was added, and
+  the wall time is 20 s.
+  """
+  @spec later_run() :: Run.t()
+  def later_run do
+    a = run()
+    [relational, boolean, backoff, retry, log, _pending] = a.mutants
+
+    added = %{
+      backoff
+      | id: "Client.backoff/1:integer:9999999",
+        key: "new-key",
+        replacement: "11"
+    }
+
+    results =
+      a.results
+      |> Map.update!(
+        relational.id,
+        &%{
+          &1
+          | status: :survived,
+            kill_kind: nil,
+            killed_by: nil,
+            control: nil,
+            tests: Enum.map(&1.tests, fn t -> %{t | outcome: :passed} end),
+            duration_ms: 25
+        }
+      )
+      |> Map.update!(backoff.id, fn r ->
+        killer = %{hd(r.tests) | outcome: :failed, duration_ms: 9}
+
+        %{
+          r
+          | status: :killed,
+            kill_kind: :exception,
+            tests: [killer],
+            killed_by: killer,
+            nearest_miss: nil,
+            duration_ms: 12
+        }
+      end)
+      |> Map.put(added.id, %Result{
+        mutant_id: added.id,
+        status: :survived,
+        selection: :tests,
+        duration_ms: 5
+      })
+
+    phases =
+      Enum.map(a.phases, fn %Phase{} = p -> %{p | duration_ms: div(p.duration_ms, 2)} end) ++
+        [%Phase{name: :sync, started_ms: 0, duration_ms: 7}]
+
+    run(
+      id: "20261124T090000Z-0b0b",
+      started_at: ~U[2026-11-24 09:00:00.000Z],
+      finished_at: ~U[2026-11-24 09:00:20.000Z],
+      mutants: [relational, boolean, backoff, retry, log, added],
+      results: results,
+      phases: phases,
+      summary: %{a.summary | wall_ms: 20_000}
+    )
+  end
+
   @doc "A test reference in `test/demo/<name>_test.exs`."
   @spec test_ref(String.t(), pos_integer(), keyword()) :: TestRef.t()
   def test_ref(file_stem, line, opts \\ []) do
@@ -74,6 +141,118 @@ defmodule Juggernaut.Fixtures do
         opts
       )
     )
+  end
+
+  @doc """
+  The original source of the two files `run/1` mutates, with each mutant's original text
+  at its fixture location, for excerpts and the MTE export.
+  """
+  @spec sources() :: %{String.t() => String.t()}
+  def sources do
+    %{
+      "lib/demo/grant.ex" =>
+        source("Demo.Grant", 47, %{
+          38 => ~s(  @doc "Whether `a` may act on `b`."),
+          39 => "  def check(a, b) do",
+          40 => "    # a must strictly exceed b",
+          41 => "    a > b and",
+          42 => "      b >= 0 and",
+          43 => "      a < 1_000 and",
+          44 => "    true",
+          45 => "  end"
+        }),
+      "lib/demo/client.ex" =>
+        source("Demo.Client", 133, %{
+          103 => "  # Caps the delay at ten doublings.",
+          104 => "  defp backoff(attempt) do",
+          105 => "    cap =",
+          106 => "    10",
+          107 => "    Integer.pow(2, min(attempt, cap)) * 100",
+          108 => "  end",
+          118 => "  def retry(fun, attempts) do",
+          119 => "    case fun.() do",
+          120 => "    {:ok, value} -> {:ok, value}",
+          121 => "      {:error, _} when attempts > 0 -> retry(fun, attempts - 1)",
+          122 => "    3 = attempts",
+          123 => "    end",
+          124 => "  end",
+          128 => "  defp log(attempt) do",
+          129 => "    # mutare:ignore[string] log text",
+          130 => ~s(    "retrying"),
+          131 => "  end"
+        })
+    }
+  end
+
+  @doc """
+  The events of `run` as the runner would report them, `{t_ms, event}` in order
+  (`Juggernaut.View.Stream`): start, phases, plan, workers, every mutant, a recycle, a
+  warning and the finish. Pending mutants never ran, so they have no event.
+  """
+  @spec events(Run.t()) :: [{non_neg_integer(), Juggernaut.View.Stream.event()}]
+  def events(run \\ run()) do
+    phase_events =
+      Enum.flat_map(run.phases, fn phase ->
+        [
+          {phase.started_ms, {:phase_started, phase.name}},
+          {phase.started_ms + phase.duration_ms, {:phase_finished, phase}}
+        ]
+      end)
+
+    workers =
+      for worker <- 1..run.workers,
+          do: {5_942, {:worker, %{worker: worker, state: :up, reason: nil, duration_ms: 2_600}}}
+
+    mutants =
+      run.mutants
+      |> Enum.reject(&(run.results[&1.id].status == :pending))
+      |> Enum.with_index()
+      |> Enum.map(fn {mutant, index} ->
+        {16_000 + index * 4_000, {:mutant, mutant, run.results[mutant.id]}}
+      end)
+
+    others = [
+      {222,
+       {:plan,
+        %{
+          mutants: length(run.mutants),
+          by_file: run.mutants |> Enum.frequencies_by(& &1.file),
+          ignored: 1,
+          reused: 1
+        }}},
+      {30_100,
+       {:worker,
+        %{worker: 2, state: :recycled, reason: "registered names drifted", duration_ms: nil}}},
+      {30_200,
+       {:warning,
+        %{
+          code: :ignore_unused,
+          message: "mutare:ignore[integer] suppresses nothing",
+          file: "lib/demo/client.ex",
+          line: 140
+        }}}
+    ]
+
+    started = [{0, {:run_started, run}}]
+    finished = [{run.summary.wall_ms, {:run_finished, run}}]
+
+    started ++
+      Enum.sort_by(phase_events ++ workers ++ mutants ++ others, &elem(&1, 0)) ++ finished
+  end
+
+  @doc "The test files that exist next to `sources/0`."
+  @spec test_files() :: [String.t()]
+  def test_files, do: ["test/demo/client_test.exs", "test/demo/grant_test.exs"]
+
+  defp source(module, last, lines) do
+    body =
+      Enum.map(1..last, fn
+        1 -> "defmodule #{module} do"
+        ^last -> "end"
+        n -> Map.get(lines, n, "")
+      end)
+
+    Enum.join(body, "\n") <> "\n"
   end
 
   defp phases do

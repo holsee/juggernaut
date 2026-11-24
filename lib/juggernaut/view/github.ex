@@ -1,0 +1,103 @@
+defmodule Juggernaut.View.Github do
+  @moduledoc """
+  The GitHub Actions format (`--format github`, `DESIGN.md` §5.4): one workflow-command
+  annotation per survivor, then the run summary as one annotation.
+
+      ::error file=lib/a.ex,line=41,col=5,title=Survived mutant Grant.check/2%3Arelational%3A4be1c09::relational:>=: @@ -41 +41 @@%0A-a > b%0A+a >= b
+
+  A survivor on core, or in a file that failed its threshold (or in any file when the run
+  as a whole failed `per: :run`), is an `::error`; others are `::warning`. The summary is an
+  `::error` unless the gate passed (`::notice`). Values are escaped as the Actions toolkit
+  does: `%`, CR and LF in messages, and also `:` and `,` in properties. Every survivor is
+  printed; GitHub itself shows only a limited number of annotations per step, so the
+  summary repeats the counts.
+
+  Options: see `Juggernaut.View`.
+  """
+
+  alias Juggernaut.Mutant
+  alias Juggernaut.Run
+  alias Juggernaut.Summary
+  alias Juggernaut.View
+  alias Juggernaut.View.Human
+
+  @doc "The annotations of `run`, one per line."
+  @spec render(Run.t(), keyword() | View.options()) :: iodata()
+  def render(%Run{} = run, opts) do
+    opts = opts |> View.options!() |> Map.put(:ansi, false)
+    summary = run.summary || %Summary{verdict: nil, exit_code: nil}
+    failing = failing(summary)
+
+    [
+      Enum.map(View.survivors(run, opts), &annotation(&1, failing)),
+      verdict(run, summary, opts)
+    ]
+  end
+
+  defp failing(summary) do
+    Enum.reduce(summary.failures, MapSet.new(), fn
+      %{rule: :changed, file: nil}, acc -> MapSet.put(acc, :run)
+      %{file: file}, acc when is_binary(file) -> MapSet.put(acc, file)
+      _failure, acc -> acc
+    end)
+  end
+
+  defp annotation({%Mutant{} = mutant, result, status}, failing) do
+    {line, column} = mutant.location.start
+
+    level =
+      if mutant.core? or MapSet.member?(failing, mutant.file) or MapSet.member?(failing, :run),
+        do: "error",
+        else: "warning"
+
+    message = "#{family(mutant)}: #{String.trim_trailing(mutant.diff)}\n" <> tests(result)
+
+    command(
+      level,
+      [file: mutant.file, line: line, col: column, title: "#{title(status)} #{mutant.id}"],
+      message
+    )
+  end
+
+  defp title(:survived), do: "Survived mutant"
+  defp title(:no_coverage), do: "Mutant without coverage"
+  defp title(:timeout), do: "Timeout scored as survived"
+
+  defp family(%Mutant{operator: operator, variant: nil}), do: "#{operator}"
+  defp family(%Mutant{operator: operator, variant: variant}), do: "#{operator}:#{variant}"
+
+  defp tests(%{tests: []}), do: "no test executes this code"
+  defp tests(%{tests: tests}), do: "tests ran: " <> Enum.map_join(tests, ", ", & &1.id)
+
+  defp verdict(run, summary, opts) do
+    level = if summary.verdict == :pass, do: "notice", else: "error"
+    title = "Juggernaut gate: #{summary.verdict || "no verdict"}"
+    command(level, [title: title], IO.iodata_to_binary(Human.summary(run, opts)))
+  end
+
+  defp command(level, properties, message) do
+    props =
+      Enum.map_join(properties, ",", fn {key, value} -> "#{key}=#{escape_property(value)}" end)
+
+    ["::", level, " ", props, "::", escape_data(String.trim_trailing(message)), ?\n]
+  end
+
+  @doc "Escapes a workflow-command message (`%`, CR, LF)."
+  @spec escape_data(String.t()) :: String.t()
+  def escape_data(text) do
+    text
+    |> String.replace("%", "%25")
+    |> String.replace("\r", "%0D")
+    |> String.replace("\n", "%0A")
+  end
+
+  @doc "Escapes a workflow-command property value (as `escape_data/1`, plus `:` and `,`)."
+  @spec escape_property(term()) :: String.t()
+  def escape_property(value) do
+    value
+    |> to_string()
+    |> escape_data()
+    |> String.replace(":", "%3A")
+    |> String.replace(",", "%2C")
+  end
+end

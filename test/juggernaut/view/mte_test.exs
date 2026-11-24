@@ -1,0 +1,146 @@
+defmodule Juggernaut.View.MTETest do
+  use ExUnit.Case, async: true
+
+  import Juggernaut.Golden
+
+  alias Juggernaut.Fixtures
+  alias Juggernaut.Result
+  alias Juggernaut.SchemaCheck
+  alias Juggernaut.View.MTE
+
+  @schema "test/fixtures/mte/schema.json" |> File.read!() |> Jason.decode!()
+  @opts [sources: Fixtures.sources(), thresholds: [changed: 75]]
+
+  defp run(opts \\ []), do: Fixtures.run(Keyword.merge([version: "0.0.0-test"], opts))
+
+  defp report(run, opts \\ @opts),
+    do: run |> MTE.render(opts) |> IO.iodata_to_binary() |> Jason.decode!()
+
+  defp mutants(report) do
+    report["files"] |> Map.values() |> Enum.flat_map(& &1["mutants"]) |> Map.new(&{&1["id"], &1})
+  end
+
+  test "matches the golden report" do
+    output = run() |> MTE.render(@opts) |> IO.iodata_to_binary()
+    assert_golden("mutation.json", Jason.Formatter.pretty_print(output) <> "\n")
+  end
+
+  test "passes the schema checks" do
+    assert SchemaCheck.errors(@schema, report(run())) == []
+    assert SchemaCheck.errors(@schema, report(run(), [])) == []
+  end
+
+  test "the schema check catches what it should" do
+    bad = report(run()) |> Map.delete("thresholds") |> put_in(["schemaVersion"], "3")
+    errors = SchemaCheck.errors(@schema, bad)
+    assert "$: missing required thresholds" in errors
+    assert Enum.any?(errors, &(&1 =~ "$.schemaVersion"))
+  end
+
+  test "maps each status and kill kind as DESIGN.md says" do
+    mutants = mutants(report(run()))
+
+    assert %{
+             "status" => "Killed",
+             "killedBy" => ["test/demo/grant_test.exs:12"],
+             "testsCompleted" => 1
+           } =
+             mutants["Grant.check/2:relational:4be1c09"]
+
+    assert %{"status" => "Timeout", "juggernaut" => %{"reused_from" => "20261122T090000Z-0001"}} =
+             mutants["Grant.check/2:boolean:91aa0e2"]
+
+    assert %{"status" => "Survived", "coveredBy" => ["test/demo/client_test.exs:88"]} =
+             mutants["Client.backoff/1:integer:0a91c3e"]
+
+    assert %{"status" => "NoCoverage"} =
+             no_coverage = mutants["Client.retry/2:return_value:5c2d7e1"]
+
+    refute Map.has_key?(no_coverage, "coveredBy")
+
+    assert %{"status" => "Ignored", "statusReason" => "log text"} =
+             mutants["Client.log/1:string:e3f40b2"]
+
+    assert %{"status" => "Pending"} = pending = mutants["Client.retry/2:integer:77ab012"]
+    refute Map.has_key?(pending, "duration")
+  end
+
+  test "crash, boot, compile, harness and equivalent results" do
+    statuses = [
+      {%{status: :killed, kill_kind: :crash}, "Killed",
+       "the worker crashed with the mutant active"},
+      {%{status: :killed, kill_kind: :boot}, "Killed",
+       "the application did not start with the mutant active"},
+      {%{status: :compile_error, reason: "undefined function"}, "CompileError",
+       "undefined function"},
+      {%{status: :harness_error, reason: "worker died"}, "RuntimeError", "worker died"},
+      {%{status: :equivalent}, "Ignored", "equivalent"}
+    ]
+
+    for {fields, status, reason} <- statuses do
+      run = run()
+      [mutant | _] = run.mutants
+      result = struct!(%Result{mutant_id: mutant.id, status: :pending}, fields)
+      run = %{run | mutants: [mutant], results: %{mutant.id => result}}
+      [reported] = report(run) |> mutants() |> Map.values()
+
+      assert {reported["status"], reported["statusReason"]} == {status, reason}
+      assert reported["static"] == (fields[:kill_kind] == :boot || nil)
+      assert SchemaCheck.errors(@schema, report(run)) == []
+    end
+  end
+
+  test "an ignored mutant without a result reason takes the ignore comment's reason" do
+    run = run()
+    mutant = Enum.find(run.mutants, &(&1.id == "Client.log/1:string:e3f40b2"))
+
+    run = %{
+      run
+      | mutants: [mutant],
+        results: %{mutant.id => %Result{mutant_id: mutant.id, status: :ignored}}
+    }
+
+    assert [%{"statusReason" => "log text"}] = report(run) |> mutants() |> Map.values()
+  end
+
+  test "a mutant without a result is pending; a family without a variant" do
+    run = run()
+    [mutant | _] = run.mutants
+    run = %{run | mutants: [%{mutant | variant: nil}], results: %{}}
+    [reported] = report(run) |> mutants() |> Map.values()
+    assert reported["status"] == "Pending"
+    assert reported["description"] == "relational"
+    assert reported["juggernaut"]["key"] == mutant.key
+  end
+
+  test "top level: thresholds, sources, test files, performance, framework and config" do
+    report = report(run())
+    assert report["schemaVersion"] == "2"
+    assert report["thresholds"] == %{"high" => 75, "low" => 75}
+
+    assert report["files"]["lib/demo/grant.ex"]["source"] ==
+             Fixtures.sources()["lib/demo/grant.ex"]
+
+    assert report["files"]["lib/demo/grant.ex"]["language"] == "elixir"
+
+    assert report["testFiles"]["test/demo/grant_test.exs"]["tests"] == [
+             %{
+               "id" => "test/demo/grant_test.exs:12",
+               "name" => "test case at line 12",
+               "location" => %{"start" => %{"line" => 12, "column" => 1}}
+             }
+           ]
+
+    assert report["performance"] == %{
+             "setup" => 12 + 210 + 3120 + 2600,
+             "initialRun" => 9800,
+             "mutation" => 24_900
+           }
+
+    assert report["framework"] == %{"name" => "Juggernaut", "version" => "0.0.0-test"}
+    assert report["system"] == %{"ci" => false}
+    assert report["config"]["run_id"] == "20261123T150102Z-7f3a"
+    assert report(run(), ci: true)["system"] == %{"ci" => true}
+    assert report(run(), [])["files"]["lib/demo/grant.ex"]["source"] == ""
+  end
+end

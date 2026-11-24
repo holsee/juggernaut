@@ -5,9 +5,12 @@
 # :harness tests, which set the switch and recorder the worker itself runs on.
 excluded = if System.get_env("DB_HOST"), do: [], else: [:db]
 
+# The browser tests drive headless chromium (in the dev image); without it they are skipped.
+excluded = if System.find_executable("chromium"), do: excluded, else: [:chromium | excluded]
+
 excluded =
   if System.get_env("JUGGERNAUT_SELF_RUN"),
-    do: [:fixture, :source_corpus, :harness | excluded],
+    do: [:fixture, :source_corpus, :harness, :chromium | excluded],
     else: excluded
 
 ExUnit.start(exclude: excluded)

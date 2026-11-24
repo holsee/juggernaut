@@ -1,0 +1,898 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="color-scheme" content="light dark">
+<title>Juggernaut · 20261124T090000Z-0b0b</title>
+<style>
+:root {
+  color-scheme: light;
+  --page: #f4f3ef;
+  --card: #fcfcfb;
+  --sunk: #efeee9;
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #74726c;
+  --grid: #e1e0d9;
+  --axis: #c3c2b7;
+  --border: rgba(11, 11, 11, 0.1);
+  --accent: #2a78d6;
+  --accent-ink: #1c5cab;
+  --accent-wash: rgba(42, 120, 214, 0.1);
+  --good: #0ca30c;
+  --good-ink: #006300;
+  --warning: #fab219;
+  --serious: #ec835a;
+  --critical: #d03b3b;
+  --critical-ink: #b02a2a;
+  --d0: #e6e5df;
+  --d1: #f7d4cf;
+  --d2: #efa79d;
+  --d3: #e37869;
+  --d4: #cf4a3c;
+  --d5: #a3291f;
+  --hl: rgba(250, 178, 25, 0.22);
+  --d5-ink: #ffffff;
+  --shadow: 0 1px 2px rgba(11, 11, 11, 0.06), 0 2px 8px rgba(11, 11, 11, 0.04);
+  --mono: ui-monospace, "SFMono-Regular", "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace;
+  --sans: system-ui, -apple-system, "Segoe UI", "DejaVu Sans", sans-serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --page: #0d0d0d;
+    --card: #1a1a19;
+    --sunk: #141413;
+    --ink: #f0efec;
+    --ink-2: #c3c2b7;
+    --muted: #9a988f;
+    --grid: #2c2c2a;
+    --axis: #383835;
+    --border: rgba(255, 255, 255, 0.1);
+    --accent: #3987e5;
+    --accent-ink: #86b6ef;
+    --accent-wash: rgba(57, 135, 229, 0.16);
+    --good-ink: #2fc22f;
+    --critical-ink: #ef7d7d;
+    --d0: #2a2a28;
+    --d1: #4a2622;
+    --d2: #73302a;
+    --d3: #a63d33;
+    --d4: #d4554a;
+    --d5: #f08a80;
+    --hl: rgba(250, 178, 25, 0.16);
+    --d5-ink: #0b0b0b;
+    --shadow: none;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0d0d0d;
+  --card: #1a1a19;
+  --sunk: #141413;
+  --ink: #f0efec;
+  --ink-2: #c3c2b7;
+  --muted: #9a988f;
+  --grid: #2c2c2a;
+  --axis: #383835;
+  --border: rgba(255, 255, 255, 0.1);
+  --accent: #3987e5;
+  --accent-ink: #86b6ef;
+  --accent-wash: rgba(57, 135, 229, 0.16);
+  --good-ink: #2fc22f;
+  --critical-ink: #ef7d7d;
+  --d0: #2a2a28;
+  --d1: #4a2622;
+  --d2: #73302a;
+  --d3: #a63d33;
+  --d4: #d4554a;
+  --d5: #f08a80;
+  --hl: rgba(250, 178, 25, 0.16);
+  --d5-ink: #0b0b0b;
+  --shadow: none;
+}
+
+* { box-sizing: border-box; }
+
+html, body { margin: 0; }
+
+body {
+  background: var(--page);
+  color: var(--ink);
+  font: 14px/1.5 var(--sans);
+  -webkit-text-size-adjust: 100%;
+}
+
+a { color: var(--accent-ink); text-decoration: none; }
+a:hover { text-decoration: underline; }
+code, .mono { font-family: var(--mono); font-size: 12.5px; }
+h2 { font-size: 15px; margin: 0 0 12px; font-weight: 600; letter-spacing: -0.005em; }
+h3 { font-size: 13px; margin: 0 0 8px; font-weight: 600; color: var(--ink-2); }
+p { margin: 0 0 8px; }
+
+/* Header and navigation */
+.top {
+  position: sticky; top: 0; z-index: 10;
+  display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+  padding: 10px max(16px, calc((100vw - 1240px) / 2));
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--border);
+}
+.brand { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+.brand .mark {
+  width: 12px; height: 12px; border-radius: 3px; align-self: center;
+  background: linear-gradient(135deg, var(--critical), var(--serious));
+}
+.brand .name { font-weight: 700; letter-spacing: -0.01em; }
+.brand .run { color: var(--muted); font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tabs { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; flex: 1 1 auto; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs a {
+  padding: 6px 10px; border-radius: 6px; color: var(--ink-2); white-space: nowrap;
+  transition: background 120ms ease, color 120ms ease;
+}
+.tabs a:hover { background: var(--sunk); text-decoration: none; color: var(--ink); }
+.tabs a[aria-current="page"] { background: var(--accent-wash); color: var(--accent-ink); font-weight: 600; }
+.theme {
+  font: inherit; font-size: 12px; color: var(--ink-2); background: transparent;
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; cursor: pointer;
+}
+.theme:hover { background: var(--sunk); }
+
+main { max-width: 1240px; margin: 0 auto; padding: 20px 16px 48px; }
+.page { display: grid; gap: 16px; scroll-margin-top: 140px; }
+.page[hidden] { display: none; }
+.noscript { padding: 16px; }
+
+/* Cards and grids */
+.card {
+  background: var(--card); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px; box-shadow: var(--shadow); min-width: 0;
+}
+.grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.col { display: grid; gap: 16px; align-content: start; }
+.note { color: var(--muted); font-size: 12px; }
+.basis { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: 6px; }
+.empty { color: var(--muted); padding: 8px 0; }
+
+/* Verdict hero */
+.hero { display: flex; gap: 20px; align-items: center; flex-wrap: wrap; }
+.verdict {
+  display: inline-flex; align-items: center; gap: 10px; font-size: 28px; font-weight: 700;
+  letter-spacing: -0.02em; text-transform: uppercase;
+}
+.verdict .dot { width: 14px; height: 14px; border-radius: 50%; }
+.verdict.pass .dot { background: var(--good); }
+.verdict.fail .dot, .verdict.error .dot { background: var(--critical); }
+.verdict.incomplete .dot { background: var(--warning); }
+.meta { display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--ink-2); font-size: 13px; }
+.meta b { color: var(--ink); font-weight: 600; }
+
+/* Stat tiles */
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(132px, 1fr)); gap: 12px; }
+.tile { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; box-shadow: var(--shadow); }
+.tile .label { color: var(--ink-2); font-size: 12px; }
+.tile .value { font-size: 24px; font-weight: 650; letter-spacing: -0.02em; line-height: 1.25; }
+.tile .sub { color: var(--muted); font-size: 12px; }
+
+/* Status chips: always an icon and a label */
+.chip {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px 1px 6px;
+  border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap;
+  border: 1px solid var(--border); background: var(--sunk); color: var(--ink-2);
+}
+.chip i { font-style: normal; width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+.chip.killed i { background: var(--good); }
+.chip.survived i { background: var(--critical); }
+.chip.no_coverage i { background: var(--serious); }
+.chip.timeout i { background: var(--warning); }
+.chip.harness_error i, .chip.compile_error i { background: var(--ink-2); }
+.chip.new { background: var(--critical); color: #fff; border-color: transparent; }
+.chip.core { background: var(--accent-wash); color: var(--accent-ink); border-color: transparent; }
+.chip.pass i { background: var(--good); }
+.chip.fail i { background: var(--critical); }
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--axis); white-space: nowrap; }
+td { padding: 6px 8px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+tr.link { cursor: pointer; }
+tr.link:hover td { background: var(--sunk); }
+td .sub { color: var(--muted); font-size: 12px; }
+.wrap { overflow-wrap: anywhere; }
+
+/* Bars and meters */
+.bar { position: relative; height: 8px; background: var(--sunk); border-radius: 4px; min-width: 60px; }
+.bar > span { position: absolute; inset: 0 auto 0 0; background: var(--accent); border-radius: 4px; }
+.bar > .th { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); border-radius: 1px; }
+.hbars { display: grid; grid-template-columns: max-content minmax(60px, 1fr) max-content; gap: 6px 12px; align-items: center; }
+.hbars .k { color: var(--ink-2); font-size: 13px; white-space: nowrap; }
+.hbars .v { font-variant-numeric: tabular-nums; font-size: 13px; text-align: right; white-space: nowrap; }
+.stack { display: flex; height: 12px; border-radius: 4px; overflow: hidden; gap: 2px; background: var(--card); }
+.stack > span { display: block; min-width: 2px; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: var(--ink-2); margin-top: 8px; }
+.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+
+/* Sparklines and small multiples */
+.sparks { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
+.spark { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--card); }
+.spark .head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink-2); }
+.spark .last { font-size: 18px; font-weight: 650; color: var(--ink); }
+.spark svg { display: block; width: 100%; height: 44px; margin-top: 4px; overflow: visible; }
+.spark .range { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+svg .line { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+svg .area { fill: var(--accent-wash); }
+svg .pt { fill: var(--accent); stroke: var(--card); stroke-width: 2; }
+svg .pt.sel { fill: var(--ink); }
+svg .hit { fill: transparent; cursor: default; }
+svg .col { fill: var(--accent); }
+svg .col.sel { fill: var(--accent-ink); }
+svg .base { stroke: var(--axis); stroke-width: 1; }
+.multiples { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+
+/* Code map */
+.cm-file { padding: 12px 0; border-top: 1px solid var(--grid); }
+.cm-file:first-of-type { border-top: 0; padding-top: 0; }
+.cm-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; }
+.cm-head .path { font-family: var(--mono); font-size: 13px; font-weight: 600; overflow-wrap: anywhere; }
+.cm-head .stats { color: var(--ink-2); font-size: 12px; margin-left: auto; }
+.cm-fns { display: flex; flex-wrap: wrap; gap: 6px; }
+.fn {
+  display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
+  min-height: 54px; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
+  font-size: 12px; cursor: pointer; text-align: left; font-family: inherit; color: var(--ink);
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+.fn:hover { transform: translateY(-1px); box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); }
+.fn .n { font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; }
+.fn .c { color: inherit; opacity: 0.85; font-variant-numeric: tabular-nums; }
+.fn.d0 { background: var(--d0); }
+.fn.d1 { background: var(--d1); }
+.fn.d2 { background: var(--d2); }
+.fn.d3 { background: var(--d3); color: #fff; }
+.fn.d4 { background: var(--d4); color: #fff; }
+.fn.d5 { background: var(--d5); color: var(--d5-ink); }
+.fn.dn { background: repeating-linear-gradient(45deg, var(--sunk), var(--sunk) 4px, var(--card) 4px, var(--card) 8px); color: var(--ink-2); }
+.ramp { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--ink-2); flex-wrap: wrap; }
+.ramp .key { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.ramp span.sw { width: 22px; height: 12px; border-radius: 3px; border: 1px solid var(--border); }
+.ramp span.sw.hatch { background: repeating-linear-gradient(45deg, var(--sunk), var(--sunk) 3px, var(--card) 3px, var(--card) 6px); }
+
+/* Inspector */
+.insp { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; }
+.filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 10px; }
+.filters label { display: grid; gap: 2px; font-size: 11px; color: var(--ink-2); }
+.filters select, .filters input {
+  font: inherit; font-size: 13px; color: var(--ink); background: var(--card);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; min-width: 0; width: 100%;
+}
+.filters .wide { grid-column: 1 / -1; }
+.mlist { display: grid; gap: 2px; max-height: 70vh; overflow-y: auto; }
+.mlist .grp { font-family: var(--mono); font-size: 11px; color: var(--muted); padding: 8px 6px 2px; overflow-wrap: anywhere; }
+.mitem {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: center;
+  padding: 6px 8px; border-radius: 6px; cursor: pointer; border: 1px solid transparent;
+  font: inherit; text-align: left; background: transparent; color: inherit; width: 100%;
+}
+.mitem:hover { background: var(--sunk); }
+.mitem[aria-selected="true"] { background: var(--accent-wash); border-color: var(--accent); }
+.mitem .t { font-family: var(--mono); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mitem .l { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.sdot { width: 10px; height: 10px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+.sdot.killed { background: var(--good); }
+.sdot.survived { background: var(--critical); }
+.sdot.no_coverage { background: var(--serious); }
+.sdot.timeout { background: var(--warning); }
+.sdot.ignored, .sdot.equivalent, .sdot.pending { background: transparent; border: 2px solid var(--muted); }
+.detail { display: grid; gap: 12px; }
+.dhead { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: center; }
+.dhead .id { font-family: var(--mono); font-weight: 600; overflow-wrap: anywhere; }
+.kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; font-size: 13px; }
+.kv dt { color: var(--ink-2); }
+.kv dd { margin: 0; overflow-wrap: anywhere; }
+pre.diff { margin: 0; padding: 10px 12px; background: var(--sunk); border-radius: 8px; overflow-x: auto; font: 12.5px/1.5 var(--mono); }
+pre.diff .del { color: var(--critical-ink); }
+pre.diff .add { color: var(--good-ink); }
+pre.diff .hunk { color: var(--muted); }
+.src { border: 1px solid var(--border); border-radius: 8px; overflow: auto; max-height: 60vh; background: var(--card); }
+.src table { font: 12.5px/1.55 var(--mono); width: max-content; min-width: 100%; }
+.src td { border: 0; padding: 0 10px 0 0; white-space: pre; }
+.src td.gut { width: 1%; padding: 0 6px; text-align: right; color: var(--muted); user-select: none; position: sticky; left: 0; background: var(--card); }
+.src td.mk { width: 1%; padding: 0 4px; }
+.src tr.cur td { background: var(--hl); }
+.src tr.cur td.gut { background: var(--hl); }
+.src .marks { display: inline-flex; gap: 2px; vertical-align: middle; }
+.src .marks button { border: 0; padding: 0; cursor: pointer; }
+.src .marks .sdot { width: 9px; height: 9px; }
+.src .marks .sdot.sel { outline: 2px solid var(--ink); outline-offset: 1px; }
+.src mark { background: rgba(208, 59, 59, 0.22); color: inherit; border-radius: 2px; }
+.cmd { display: flex; gap: 8px; align-items: center; background: var(--sunk); border-radius: 6px; padding: 6px 10px; font-family: var(--mono); font-size: 12px; overflow-x: auto; white-space: nowrap; }
+
+/* Tooltip */
+.tip {
+  position: fixed; z-index: 50; pointer-events: none; max-width: 280px;
+  background: var(--ink); color: var(--card); padding: 6px 9px; border-radius: 6px;
+  font-size: 12px; line-height: 1.4; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.25);
+}
+
+@media (max-width: 900px) {
+  .grid-3 { grid-template-columns: minmax(0, 1fr); }
+  .insp { grid-template-columns: minmax(0, 1fr); }
+  .mlist { max-height: 40vh; }
+}
+
+@media (max-width: 720px) {
+  .grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .verdict { font-size: 22px; }
+  .tile .value { font-size: 20px; }
+  .top { gap: 8px; }
+  .tabs { order: 3; flex-basis: 100%; }
+  .tabs a { padding: 5px 7px; font-size: 13px; }
+  .tabs { flex-wrap: wrap; }
+  .brand { flex: 1 1 0; }
+  .theme { margin-left: auto; }
+  .hide-narrow { display: none; }
+  .table-wrap table thead { display: none; }
+  .table-wrap table, .table-wrap tbody, .table-wrap tr { display: block; width: 100%; }
+  .table-wrap tr { padding: 8px 0; border-bottom: 1px solid var(--grid); }
+  .table-wrap td { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; border: 0; padding: 2px 0; text-align: right; }
+  .table-wrap td > .cv { min-width: 0; }
+  .table-wrap td > .cv:has(> .bar) { flex: 1 1 auto; }
+  .table-wrap td::before { content: attr(data-label); color: var(--muted); font-size: 12px; text-align: left; flex: none; }
+  .table-wrap td:not([data-label]) { justify-content: flex-start; text-align: left; }
+  .table-wrap td .bar { flex: 1 1 auto; margin-top: 6px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; }
+}
+</style>
+</head>
+<body>
+<header class="top">
+<div class="brand"><span class="mark" aria-hidden="true"></span><span class="name">Juggernaut</span><span class="run">run 20261124T090000Z-0b0b</span></div>
+<nav class="tabs" aria-label="Pages"><a href="#overview" data-page="overview">Overview</a><a href="#codemap" data-page="codemap">Code map</a><a href="#inspector" data-page="inspector">Mutants</a><a href="#tests" data-page="tests">Tests</a><a href="#performance" data-page="performance">Performance</a></nav>
+<button type="button" id="theme" class="theme" aria-label="Theme">Auto</button>
+</header>
+<main id="main">
+<section id="overview" class="page" aria-label="Overview" hidden></section>
+<section id="codemap" class="page" aria-label="Code map" hidden></section>
+<section id="inspector" class="page" aria-label="Mutants" hidden></section>
+<section id="tests" class="page" aria-label="Tests" hidden></section>
+<section id="performance" class="page" aria-label="Performance" hidden></section>
+</main>
+<div id="tip" class="tip" role="tooltip" hidden></div>
+<noscript><p class="noscript">This report draws its pages with JavaScript. The data is in the <code>juggernaut-data</code> element of this file.</p></noscript>
+<script type="application/json" id="juggernaut-data">{"run":{"id":"20261124T090000Z-0b0b","scope":"changed vs main (2 files)","version":"0.1.0-dev","dirty":true,"otp":"29","elixir":"1.20.5","started_at":"2026-11-24T09:00:00.000Z","workers":4,"seed":1234,"argv":["--format","agent"],"finished_at":"2026-11-24T09:00:20.000Z","commit":"84d4297","lane":"gate","actor":"agent:builder-3"},"format":1,"sources":{"lib\/demo\/client.ex":"defmodule Demo.Client do\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  # Caps the delay at ten doublings.\n  defp backoff(attempt) do\n    cap =\n    10\n    Integer.pow(2, min(attempt, cap)) * 100\n  end\n\n\n\n\n\n\n\n\n\n  def retry(fun, attempts) do\n    case fun.() do\n    {:ok, value} -> {:ok, value}\n      {:error, _} when attempts > 0 -> retry(fun, attempts - 1)\n    3 = attempts\n    end\n  end\n\n\n\n  defp log(attempt) do\n    # mutare:ignore[string] log text\n    \"retrying\"\n  end\n\nend\n","lib\/demo\/grant.ex":"defmodule Demo.Grant do\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n  @doc \"Whether `a` may act on `b`.\"\n  def check(a, b) do\n    # a must strictly exceed b\n    a > b and\n      b >= 0 and\n      a \u003C 1_000 and\n    true\n  end\n\nend\n"},"kind":"report","juggernaut":"0.1.0-dev","files":[{"functions":[{"function":"Demo.Grant.check\/2","killed":1,"line":41,"total":2,"core":true,"mutants":["4be1c09","91aa0e2"],"survivors":1,"unscored":0,"density":0.5}],"killed":1,"total":2,"file":"lib\/demo\/grant.ex","core":true,"score":100.0,"survivors":1,"unscored":0,"density":0.5},{"functions":[{"function":"Demo.Client.backoff\/1","killed":1,"line":106,"total":2,"core":false,"mutants":["0a91c3e","9999999"],"survivors":1,"unscored":0,"density":0.5},{"function":"Demo.Client.retry\/2","killed":0,"line":120,"total":1,"core":false,"mutants":["5c2d7e1"],"survivors":1,"unscored":0,"density":1.0},{"function":"Demo.Client.log\/1","killed":0,"line":130,"total":1,"core":false,"mutants":["e3f40b2"],"survivors":0,"unscored":1,"density":null}],"killed":1,"total":4,"file":"lib\/demo\/client.ex","core":false,"score":0.0,"survivors":2,"unscored":1,"density":0.6667}],"mutants":[{"control":null,"function":"Demo.Grant.check\/2","id":"Grant.check\/2:relational:4be1c09","ignore":null,"line":41,"new":true,"position":"runtime","reason":null,"status":"survived","file":"lib\/demo\/grant.ex","family":"relational:>=","core":true,"worker":1,"verify":"mix juggernaut.check 4be1c09","category":"operator","column":5,"operator":"relational","diff":"@@ -41 +41 @@\n-a > b\n+a >= b\n","end_column":10,"end_line":41,"original":"a > b","hash":"4be1c09","replacement":"a >= b","duration_ms":25,"kill_kind":null,"killed_by":null,"nearest_miss":null,"reused_from":null,"selection":"tests","tests":[{"id":"test\/demo\/grant_test.exs:12","line":12,"name":"test case at line 12","file":"test\/demo\/grant_test.exs","duration_ms":14,"outcome":"passed"}],"shown":"survived","survivor":true},{"control":"passed","function":"Demo.Grant.check\/2","id":"Grant.check\/2:boolean:91aa0e2","ignore":null,"line":44,"new":null,"position":"runtime","reason":null,"status":"killed","file":"lib\/demo\/grant.ex","family":"boolean:negate","core":true,"worker":2,"verify":"mix juggernaut.check 91aa0e2","category":"literal","column":5,"operator":"boolean","diff":"@@ -44 +44 @@\n-true\n+false\n","end_column":9,"end_line":44,"original":"true","hash":"91aa0e2","replacement":"false","duration_ms":3020,"kill_kind":"timeout","killed_by":{"id":"test\/demo\/grant_test.exs:12","line":12,"name":"test case at line 12","file":"test\/demo\/grant_test.exs","duration_ms":1000,"outcome":"failed"},"nearest_miss":null,"reused_from":"20261122T090000Z-0001","selection":"file","tests":[{"id":"test\/demo\/grant_test.exs:12","line":12,"name":"test case at line 12","file":"test\/demo\/grant_test.exs","duration_ms":1000,"outcome":"failed"}],"shown":"killed","survivor":false},{"control":null,"function":"Demo.Client.backoff\/1","id":"Client.backoff\/1:integer:0a91c3e","ignore":null,"line":106,"new":null,"position":"runtime","reason":null,"status":"killed","file":"lib\/demo\/client.ex","family":"integer:pred","core":false,"worker":3,"verify":"mix juggernaut.check 0a91c3e","category":"literal","column":5,"operator":"integer","diff":"@@ -106 +106 @@\n-10\n+9\n","end_column":7,"end_line":106,"original":"10","hash":"0a91c3e","replacement":"9","duration_ms":12,"kill_kind":"exception","killed_by":{"id":"test\/demo\/client_test.exs:88","line":88,"name":"test case at line 88","file":"test\/demo\/client_test.exs","duration_ms":9,"outcome":"failed"},"nearest_miss":null,"reused_from":null,"selection":"tests","tests":[{"id":"test\/demo\/client_test.exs:88","line":88,"name":"test case at line 88","file":"test\/demo\/client_test.exs","duration_ms":9,"outcome":"failed"}],"shown":"killed","survivor":false},{"control":null,"function":"Demo.Client.retry\/2","id":"Client.retry\/2:return_value:5c2d7e1","ignore":null,"line":120,"new":false,"position":"runtime","reason":null,"status":"no_coverage","file":"lib\/demo\/client.ex","family":"return_value:empty","core":false,"worker":null,"verify":"mix juggernaut.check 5c2d7e1","category":"function","column":5,"operator":"return_value","diff":"@@ -120 +120 @@\n-{:ok, value}\n+nil\n","end_column":17,"end_line":120,"original":"{:ok, value}","hash":"5c2d7e1","replacement":"nil","duration_ms":0,"kill_kind":null,"killed_by":null,"nearest_miss":null,"reused_from":null,"selection":"none","tests":[],"shown":"no_coverage","survivor":true},{"control":null,"function":"Demo.Client.log\/1","id":"Client.log\/1:string:e3f40b2","ignore":{"line":130,"reason":"log text","scope":"line","filter":["string"],"prefix":"mutare:ignore"},"line":130,"new":null,"position":"runtime","reason":"log text","status":"ignored","file":"lib\/demo\/client.ex","family":"string:empty","core":false,"worker":null,"verify":"mix juggernaut.check e3f40b2","category":"literal","column":5,"operator":"string","diff":"@@ -130 +130 @@\n-\"retrying\"\n+\"\"\n","end_column":15,"end_line":130,"original":"\"retrying\"","hash":"e3f40b2","replacement":"\"\"","duration_ms":0,"kill_kind":null,"killed_by":null,"nearest_miss":null,"reused_from":null,"selection":"none","tests":[],"shown":"ignored","survivor":false},{"control":null,"function":"Demo.Client.backoff\/1","id":"Client.backoff\/1:integer:9999999","ignore":null,"line":106,"new":true,"position":"runtime","reason":null,"status":"survived","file":"lib\/demo\/client.ex","family":"integer:pred","core":false,"worker":null,"verify":"mix juggernaut.check 9999999","category":"literal","column":5,"operator":"integer","diff":"@@ -106 +106 @@\n-10\n+9\n","end_column":7,"end_line":106,"original":"10","hash":"9999999","replacement":"11","duration_ms":5,"kill_kind":null,"killed_by":null,"nearest_miss":null,"reused_from":null,"selection":"tests","tests":[],"shown":"survived","survivor":true}],"tests":{"reused":1,"tests":[{"id":"test\/demo\/grant_test.exs:12","killed":[],"line":12,"name":"test case at line 12","file":"test\/demo\/grant_test.exs","jobs":1,"kill_ms":0,"kills":0,"kill_mean_ms":0,"total_ms":14},{"id":"test\/demo\/client_test.exs:88","killed":["Client.backoff\/1:integer:0a91c3e"],"line":88,"name":"test case at line 88","file":"test\/demo\/client_test.exs","jobs":1,"kill_ms":9,"kills":1,"kill_mean_ms":9,"total_ms":9}],"basis":"measured by this run's mutant jobs; reused results excluded","jobs":3,"never_kill":[{"id":"test\/demo\/grant_test.exs:12","killed":[],"line":12,"name":"test case at line 12","file":"test\/demo\/grant_test.exs","jobs":1,"kill_ms":0,"kills":0,"kill_mean_ms":0,"total_ms":14}],"slow_killers":[{"id":"test\/demo\/client_test.exs:88","killed":["Client.backoff\/1:integer:0a91c3e"],"line":88,"name":"test case at line 88","file":"test\/demo\/client_test.exs","jobs":1,"kill_ms":9,"kills":1,"kill_mean_ms":9,"total_ms":9}]},"previous":"20261123T150102Z-7f3a","overview":{"timeouts":"killed","exit_code":1,"advisory":false,"reused":{"results":1,"recorded_ms":3020},"wall_ms":20000,"counts":{"timeout":1,"killed":2,"pending":1,"ignored":1,"compile_error":0,"mutants":6,"reused":1,"survived":1,"no_coverage":1,"equivalent":0,"harness_error":0},"failures":[{"file":"lib\/demo\/client.ex","threshold":80,"mutant_id":null,"rule":"changed","score":0.0},{"file":null,"threshold":null,"mutant_id":null,"rule":"incomplete","score":null}],"score":{"run":50.0,"core":100.0},"kill_kinds":[{"count":1,"kind":"assertion"},{"count":0,"kind":"exception"},{"count":1,"kind":"timeout"},{"count":0,"kind":"crash"},{"count":0,"kind":"boot"}],"new_ignores":[{"file":"lib\/demo\/client.ex","filter":["string"],"line":130,"prefix":"mutare:ignore","reason":"log text"}],"triage_claims":[],"verdict":"incomplete","rules":[{"threshold":100,"passed":true,"rule":"core","score":100.0,"subject":"core (1 file)","threshold_basis":"configured"},{"threshold":80,"passed":false,"rule":"changed","score":0.0,"subject":"lib\/demo\/client.ex","threshold_basis":"recorded"},{"threshold":null,"passed":false,"rule":"incomplete","score":null,"subject":"1 mutant not run","threshold_basis":"recorded"}],"thresholds":{"core":{"value":100,"basis":"configured"},"changed":{"value":80,"basis":"recorded"},"per":{"value":"file","basis":"recorded"}},"survivors":[{"function":"Demo.Grant.check\/2","id":"Grant.check\/2:relational:4be1c09","line":41,"new":true,"file":"lib\/demo\/grant.ex","family":"relational:>=","core":true,"hash":"4be1c09","tests":1,"shown":"survived"},{"function":"Demo.Client.backoff\/1","id":"Client.backoff\/1:integer:9999999","line":106,"new":true,"file":"lib\/demo\/client.ex","family":"integer:pred","core":false,"hash":"9999999","tests":0,"shown":"survived"},{"function":"Demo.Client.retry\/2","id":"Client.retry\/2:return_value:5c2d7e1","line":120,"new":false,"file":"lib\/demo\/client.ex","family":"return_value:empty","core":false,"hash":"5c2d7e1","tests":0,"shown":"no_coverage"}],"compared":true},"performance":{"workers":[{"worker":1,"share":0.2,"jobs":1,"busy_ms":25},{"worker":2,"share":0.0,"jobs":0,"busy_ms":0},{"worker":3,"share":0.1,"jobs":1,"busy_ms":12},{"worker":4,"share":0.0,"jobs":0,"busy_ms":0}],"phases":[{"name":"config","ms":6},{"name":"plan","ms":105},{"name":"compile","ms":1560},{"name":"pool_boot","ms":1300},{"name":"probe","ms":4900},{"name":"mutants","ms":12450},{"name":"report","ms":30},{"name":"sync","ms":7}],"reused":{"results":1,"recorded_ms":3020,"basis":"recorded durations of the reused results"},"wall_ms":20000,"selection":[{"max":25,"total":42,"selection":"tests","jobs":3,"p50":12,"p90":25,"p99":25}],"recycles":[{"count":1,"reason":"boot lane","workers":["boot"]},{"count":1,"reason":"registered names drifted","workers":[2]}],"statuses":{"killed":2,"ignored":1,"survived":2,"no_coverage":1},"fallbacks":[],"basis":"measured by this run; reused results only under reused, with their recorded time","misses":[],"jobs":3,"phase_history":{"names":["config","plan","sync","compile","pool_boot","probe","mutants","report"],"runs":[{"phases":{"compile":3120,"config":12,"mutants":24900,"plan":210,"pool_boot":2600,"probe":9800,"report":60},"commit":"a71b730","lane":"release","run_id":"20261120T090000Z-0a01"},{"phases":{"compile":3120,"config":12,"mutants":24900,"plan":210,"pool_boot":2600,"probe":9800,"report":60},"commit":"84d4297","lane":"gate","run_id":"20261121T100000Z-0c03"},{"phases":{"compile":3120,"config":12,"mutants":24900,"plan":210,"pool_boot":2600,"probe":9800,"report":60},"commit":"84d4297","lane":"gate","run_id":"20261122T110000Z-0d04"},{"phases":{"compile":3120,"config":12,"mutants":24900,"plan":210,"pool_boot":2600,"probe":9800,"report":60},"commit":null,"lane":"inner","run_id":"20261123T120000Z-0e05"},{"phases":{"compile":3120,"config":12,"mutants":24900,"plan":210,"pool_boot":2600,"probe":9800,"report":60},"commit":"84d4297","lane":"gate","run_id":"20261123T150102Z-7f3a"},{"phases":{"compile":1560,"config":6,"mutants":12450,"plan":105,"pool_boot":1300,"probe":4900,"report":30,"sync":7},"commit":"84d4297","lane":"gate","run_id":"20261124T090000Z-0b0b"}]}},"trends":[{"dirty":false,"selected":false,"started_at":"2026-11-20T09:00:00.000Z","mutants":205,"reused":0,"wall_ms":212000,"commit":"a71b730","lane":"release","score":91.5,"verdict":"incomplete","run_id":"20261120T090000Z-0a01","reused_ms":0},{"dirty":false,"selected":false,"started_at":"2026-11-21T10:00:00.000Z","mutants":120,"reused":40,"wall_ms":95000,"commit":"84d4297","lane":"gate","score":96.0,"verdict":"incomplete","run_id":"20261121T100000Z-0c03","reused_ms":61000},{"dirty":true,"selected":false,"started_at":"2026-11-22T11:00:00.000Z","mutants":120,"reused":100,"wall_ms":41230,"commit":"84d4297","lane":"gate","score":97.4,"verdict":"incomplete","run_id":"20261122T110000Z-0d04","reused_ms":150500},{"dirty":true,"selected":false,"started_at":"2026-11-23T12:00:00.000Z","mutants":null,"reused":null,"wall_ms":8400,"commit":null,"lane":"inner","score":null,"verdict":null,"run_id":"20261123T120000Z-0e05","reused_ms":null},{"dirty":true,"selected":false,"started_at":"2026-11-23T15:01:02.000Z","mutants":6,"reused":1,"wall_ms":41230,"commit":"84d4297","lane":"gate","score":50.0,"verdict":"incomplete","run_id":"20261123T150102Z-7f3a","reused_ms":3020},{"dirty":true,"selected":true,"started_at":"2026-11-24T09:00:00.000Z","mutants":6,"reused":1,"wall_ms":20000,"commit":"84d4297","lane":"gate","score":50.0,"verdict":"incomplete","run_id":"20261124T090000Z-0b0b","reused_ms":3020}]}</script>
+<script>
+(function () {
+  "use strict";
+
+  var D = JSON.parse(document.getElementById("juggernaut-data").textContent);
+  var O = D.overview;
+  var byHash = {};
+  D.mutants.forEach(function (m) { byHash[m.hash] = m; });
+
+  // ---------- helpers ----------
+  function esc(v) {
+    return String(v == null ? "" : v)
+      .replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+  function dur(ms) {
+    if (ms == null) return "-";
+    if (ms < 1000) return ms + " ms";
+    if (ms < 59950) return (ms / 1000).toFixed(1) + " s";
+    var s = Math.floor((ms + 500) / 1000);
+    var r = s % 60;
+    return Math.floor(s / 60) + " min " + (r < 10 ? "0" : "") + r + " s";
+  }
+  function pct(v) { return v == null ? "-" : Number(v).toFixed(1) + "%"; }
+  function num(v) { return v == null ? "-" : String(v); }
+  function plural(n, one, many) { return n + " " + (n === 1 ? one : many); }
+  function label(s) { return String(s == null ? "" : s).replace(/_/g, " "); }
+  function chip(cls, text) { return '<span class="chip ' + esc(cls) + '"><i></i>' + esc(text) + "</span>"; }
+  function statusChip(shown) { return chip(shown, label(shown)); }
+  function tag(cls, text) { return '<span class="chip ' + esc(cls) + '">' + esc(text) + "</span>"; }
+  function card(title, body, basis) {
+    return '<div class="card"><h2>' + esc(title) +
+      (basis ? '<span class="basis">' + esc(basis) + "</span>" : "") + "</h2>" + body + "</div>";
+  }
+  function tile(lbl, value, sub, id) {
+    return '<div class="tile"' + (id ? ' id="' + esc(id) + '"' : "") + '><div class="label">' + esc(lbl) +
+      '</div><div class="value">' + esc(value) + "</div>" + (sub ? '<div class="sub">' + esc(sub) + "</div>" : "") + "</div>";
+  }
+  function table(head, rows, empty) {
+    if (!rows.length) return '<p class="empty">' + esc(empty || "none") + "</p>";
+    return '<div class="table-wrap"><table><thead><tr>' + head.map(function (h) {
+      var n = h.charAt(0) === "#";
+      return "<th" + (n ? ' class="num"' : "") + ">" + esc(n ? h.slice(1) : h) + "</th>";
+    }).join("") + "</tr></thead><tbody>" + rows.join("") + "</tbody></table></div>";
+  }
+  function td(v, cls) { return "<td" + (cls ? ' class="' + cls + '"' : "") + "><div class=\"cv\">" + v + "</div></td>"; }
+  function mutantLink(id) {
+    var h = id.split(":").pop();
+    return '<a class="mono" href="#inspector/' + esc(h) + '">' + esc(id) + "</a>";
+  }
+  function shortFn(fn) { var p = fn.split("."); return p[p.length - 1]; }
+  function hbars(rows, max) {
+    if (!rows.length) return '<p class="empty">none recorded</p>';
+    return '<div class="hbars">' + rows.map(function (r) {
+      var w = max > 0 ? Math.max(0, Math.min(100, (r.value / max) * 100)) : 0;
+      return '<div class="k">' + esc(r.key) + '</div><div class="bar" data-tip="' + esc(r.tip || "") +
+        '"><span style="width:' + w.toFixed(2) + '%"></span></div><div class="v">' + esc(r.text) + "</div>";
+    }).join("") + "</div>";
+  }
+
+  // Each cell names its column, so a narrow screen can show rows as cards (CSS).
+  function labelTables(el) {
+    Array.prototype.forEach.call(el.querySelectorAll(".table-wrap table"), function (t) {
+      var heads = Array.prototype.map.call(t.querySelectorAll("thead th"), function (th) { return th.textContent; });
+      Array.prototype.forEach.call(t.querySelectorAll("tbody tr"), function (tr) {
+        Array.prototype.forEach.call(tr.children, function (cell, i) { if (heads[i]) cell.setAttribute("data-label", heads[i]); });
+      });
+    });
+  }
+
+  // ---------- theme ----------
+  var root = document.documentElement;
+  var themeBtn = document.getElementById("theme");
+  var forced = (new URLSearchParams(location.search)).get("theme");
+  function store(k, v) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { /* no storage */ } }
+  function load(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function applyTheme(t) {
+    if (t === "light" || t === "dark") root.setAttribute("data-theme", t); else root.removeAttribute("data-theme");
+    themeBtn.textContent = t === "light" ? "Light" : t === "dark" ? "Dark" : "Auto";
+  }
+  var theme = forced || load("juggernaut-theme") || "auto";
+  applyTheme(theme);
+  themeBtn.addEventListener("click", function () {
+    theme = theme === "auto" ? "light" : theme === "light" ? "dark" : "auto";
+    store("juggernaut-theme", theme === "auto" ? null : theme);
+    applyTheme(theme);
+  });
+
+  // ---------- tooltip ----------
+  var tip = document.getElementById("tip");
+  document.addEventListener("mousemove", function (e) {
+    var t = e.target.closest ? e.target.closest("[data-tip]") : null;
+    var text = t && t.getAttribute("data-tip");
+    if (!text) { tip.hidden = true; return; }
+    tip.textContent = text;
+    tip.hidden = false;
+    var x = Math.min(e.clientX + 12, window.innerWidth - tip.offsetWidth - 8);
+    var y = e.clientY + 14 + tip.offsetHeight > window.innerHeight ? e.clientY - tip.offsetHeight - 10 : e.clientY + 14;
+    tip.style.left = Math.max(8, x) + "px";
+    tip.style.top = y + "px";
+  });
+
+  // ---------- charts ----------
+  // A trend line over runs: values may hold nulls (gaps). One hover column per run.
+  function spark(points, field, fmt) {
+    var vals = points.map(function (p) { return p[field]; });
+    var present = vals.filter(function (v) { return v != null; });
+    var W = 200, H = 40;
+    if (!present.length) return '<p class="empty">not recorded</p>';
+    var lo = Math.min.apply(null, present), hi = Math.max.apply(null, present);
+    var n = points.length;
+    var x = function (i) { return n === 1 ? W / 2 : (i / (n - 1)) * W; };
+    var y = function (v) { return hi === lo ? H / 2 : H - 3 - ((v - lo) / (hi - lo)) * (H - 6); };
+    var segs = [], cur = [];
+    vals.forEach(function (v, i) {
+      if (v == null) { if (cur.length) segs.push(cur); cur = []; } else cur.push(x(i).toFixed(1) + "," + y(v).toFixed(1));
+    });
+    if (cur.length) segs.push(cur);
+    var lines = segs.map(function (s) {
+      return s.length === 1
+        ? '<line class="line" vector-effect="non-scaling-stroke" x1="' + s[0].split(",")[0] + '" y1="' + s[0].split(",")[1] +
+          '" x2="' + (Number(s[0].split(",")[0]) + 0.01) + '" y2="' + s[0].split(",")[1] + '" style="stroke-width:6"/>'
+        : '<polyline class="line" vector-effect="non-scaling-stroke" points="' + s.join(" ") + '"/>';
+    }).join("");
+    var colW = W / n;
+    var hits = points.map(function (p, i) {
+      var t = (p.run_id || "?") + " · " + (p.commit || "no commit") + (p.dirty ? "+dirty" : "") + " · " +
+        (p.lane || "?") + " · " + (vals[i] == null ? "not recorded" : fmt(vals[i]));
+      // The column around a point, clipped to the plot so the end columns stay inside it.
+      var x0 = Math.max(0, x(i) - colW / 2), x1 = Math.min(W, x(i) + colW / 2);
+      var box = '" x="' + x0.toFixed(1) + '" y="0" width="' + (x1 - x0).toFixed(1) + '" height="' + H + '"/>';
+      var sel = p.selected ? '<rect class="area' + box : "";
+      return sel + '<rect class="hit" data-tip="' + esc(t) + box;
+    }).join("");
+    return '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img">' + hits + lines + "</svg>";
+  }
+  function columns(values, tips, selected) {
+    var W = 200, H = 40, n = values.length;
+    var hi = Math.max.apply(null, values.map(function (v) { return v || 0; }).concat([1]));
+    var colW = W / Math.max(n, 1);
+    var gap = Math.min(2, colW * 0.2);
+    return '<svg viewBox="0 0 ' + W + " " + H + '" preserveAspectRatio="none" role="img">' +
+      values.map(function (v, i) {
+        var h = v == null ? 0 : Math.max(1, (v / hi) * (H - 2));
+        return '<rect class="col' + (selected[i] ? " sel" : "") + '" x="' + (i * colW + gap / 2).toFixed(2) + '" y="' + (H - h).toFixed(2) +
+          '" width="' + (colW - gap).toFixed(2) + '" height="' + h.toFixed(2) + '"/>' +
+          '<rect class="hit" data-tip="' + esc(tips[i]) + '" x="' + (i * colW).toFixed(2) + '" y="0" width="' + colW.toFixed(2) + '" height="' + H + '"/>';
+      }).join("") + '<line class="base" vector-effect="non-scaling-stroke" x1="0" y1="' + H + '" x2="' + W + '" y2="' + H + '"/></svg>';
+  }
+  function trendCard(title, field, fmt) {
+    var pts = D.trends;
+    var vals = pts.map(function (p) { return p[field]; }).filter(function (v) { return v != null; });
+    var last = vals.length ? fmt(vals[vals.length - 1]) : "-";
+    var first = vals.length ? fmt(vals[0]) : "-";
+    return '<div class="spark"><div class="head"><span>' + esc(title) + '</span><span class="last">' + esc(last) + "</span></div>" +
+      spark(pts, field, fmt) + '<div class="range"><span>first ' + esc(first) + "</span><span>" + esc(plural(pts.length, "run", "runs")) + "</span></div></div>";
+  }
+
+  // ---------- overview ----------
+  function renderOverview(el) {
+    var r = D.run, c = O.counts || {};
+    var verdict = O.verdict || "unknown";
+    var meta = [
+      ["lane", r.lane], ["scope", r.scope],
+      ["commit", (r.commit || "none") + (r.dirty ? " +dirty" : "")],
+      ["actor", r.actor || "-"], ["started", (r.started_at || "-").replace("T", " ").replace(/\.\d+Z$/, "Z")],
+      ["workers", num(r.workers)], ["seed", num(r.seed)]
+    ].map(function (kv) { return "<span>" + esc(kv[0]) + " <b>" + esc(kv[1]) + "</b></span>"; }).join("");
+    var hero = '<div class="card hero" id="verdict"><div class="verdict ' + esc(verdict) + '"><span class="dot"></span>' +
+      esc(verdict) + '</div><div><div class="meta"><span>exit <b>' + esc(num(O.exit_code)) + "</b></span>" + meta + "</div>" +
+      (O.advisory ? '<p class="note">Advisory run: the verdict does not gate.</p>' : "") +
+      '<p class="note">Juggernaut ' + esc(D.juggernaut) + " · Elixir " + esc(r.elixir) + " · OTP " + esc(r.otp) + "</p></div></div>";
+
+    var th = O.thresholds || {};
+    function thr(k) { var t = th[k] || {}; return num(t.value) + (t.basis === "configured" ? " (configured now)" : ""); }
+    var tiles = '<div class="tiles">' +
+      tile("Mutants", num(c.mutants), plural(c.pending || 0, "not run", "not run")) +
+      tile("Killed", num(c.killed), c.timeout ? plural(c.timeout, "by timeout", "by timeout") : "") +
+      tile("Survived", num(c.survived), "") +
+      tile("No coverage", num(c.no_coverage), "") +
+      tile("Run score", pct(O.score.run), "threshold " + num((th.changed || {}).value) + " per " + num((th.per || {}).value) +
+        ((th.changed || {}).basis === "configured" || (th.per || {}).basis === "configured" ? " (configured now)" : "")) +
+      tile("Core score", pct(O.score.core), "threshold " + thr("core")) +
+      tile("Wall time", dur(O.wall_ms), "measured") +
+      tile("Reused", num(O.reused.results), O.reused.results ? "recorded " + dur(O.reused.recorded_ms) : "nothing reused") +
+      "</div>";
+
+    var rules = table(["Rule", "Subject", "#Score", "#Threshold", "", "Result"], O.rules.map(function (x) {
+      var bar = x.score == null ? "" : '<div class="bar" data-tip="' + esc(pct(x.score) + " against " + num(x.threshold)) +
+        '"><span style="width:' + Math.min(100, x.score).toFixed(1) + "%;background:var(" + (x.passed ? "--good" : "--critical") + ')"></span>' +
+        (x.threshold == null ? "" : '<span class="th" style="left:calc(' + x.threshold + '% - 1px)"></span>') + "</div>";
+      return "<tr>" + td(esc(label(x.rule))) + td(esc(x.subject), "wrap mono") + td(esc(pct(x.score)), "num") +
+        td(esc(num(x.threshold)) + (x.threshold_basis === "configured" && x.threshold != null ? '<div class="sub">configured now</div>' : ""), "num") + td(bar) + td(chip(x.passed ? "pass" : "fail", x.passed ? "passed" : "failed")) + "</tr>";
+    }), "no gate rules recorded");
+
+    var newCount = O.survivors.filter(function (s) { return s.new === true; }).length;
+    var survBasis = O.compared ? newCount + " new since run " + D.previous : "no earlier run recorded to compare with";
+    var surv = table(["", "Mutant", "Where", "Status"], O.survivors.map(function (s) {
+      var tags = (s.new === true ? tag("new", "new") + " " : "") + (s.core ? tag("core", "core") : "");
+      return '<tr class="link" data-go="#inspector/' + esc(s.hash) + '">' + td(tags) + td(mutantLink(s.id) + '<div class="sub">' + esc(s.family) + "</div>", "wrap") +
+        td('<span class="mono">' + esc(s.file + ":" + s.line) + "</span>", "wrap") + td(statusChip(s.shown)) + "</tr>";
+    }), "no survivors");
+
+    var kk = O.kill_kinds || [];
+    var kkMax = Math.max.apply(null, kk.map(function (k) { return k.count; }).concat([0]));
+    var kinds = hbars(kk.map(function (k) {
+      return { key: k.kind, value: k.count, text: String(k.count), tip: plural(k.count, "mutant", "mutants") + " killed: " + k.kind };
+    }), kkMax);
+
+    var ign = O.new_ignores.map(function (i) {
+      return "<tr>" + td('<span class="mono">' + esc(i.file + ":" + i.line) + "</span>", "wrap") + td(esc(i.prefix + "[" + (i.filter || []).join(",") + "]")) + td(esc(i.reason || ""), "wrap") + "</tr>";
+    });
+    var claims = O.triage_claims.map(function (t) {
+      return "<tr>" + td(esc(t.id || t.key || "?"), "mono wrap") + td(esc(t.verdict || "")) + td(esc(t.by || "")) + td(esc(t.reason || ""), "wrap") + "</tr>";
+    });
+    var notes = card("New ignores", table(["Where", "Comment", "Reason"], ign, "none")) +
+      card("Triage claims", table(["Mutant", "Verdict", "By", "Reason"], claims, "none"));
+
+    var trends = '<div class="sparks">' +
+      trendCard("Run score", "score", pct) + trendCard("Mutants", "mutants", num) +
+      trendCard("Wall time", "wall_ms", dur) + trendCard("Reused results", "reused", num) + "</div>";
+
+    el.innerHTML = hero + tiles +
+      card("Gate rules", rules, "results as the run judged them (recorded); thresholds marked configured now are from today's config") +
+      card("Survivors", surv, survBasis) +
+      '<div class="grid-2">' + card("Kill kinds", kinds, "counted") + "<div class=\"col\">" + notes + "</div></div>" +
+      card("Trends", trends, "from the history, oldest to newest; the shaded column is this run; a gap is a run that did not record the value");
+  }
+
+  // ---------- code map ----------
+  function bin(d) { return d == null ? "dn" : d === 0 ? "d0" : "d" + Math.min(5, Math.max(1, Math.ceil(d * 5))); }
+  function renderCodeMap(el) {
+    var legend = '<div class="ramp"><span>Survivor share of scored mutants:</span>' +
+      '<span class="key"><span class="sw" style="background:var(--d0)"></span>none</span>' +
+      ["1-20%", "21-40%", "41-60%", "61-80%", "81-100%"].map(function (t, i) {
+        return '<span class="key"><span class="sw" style="background:var(--d' + (i + 1) + ')"></span>' + t + '</span>';
+      }).join("") +
+      '<span class="key"><span class="sw hatch"></span>nothing scored</span></div>';
+    var files = D.files.map(function (f) {
+      var fns = f.functions.map(function (fn) {
+        var basis = Math.min(260, 120 + fn.total * 8);
+        var t = fn.function + " · line " + fn.line + " · " + plural(fn.total, "mutant", "mutants") + ": " + fn.killed + " killed, " +
+          fn.survivors + " survivors, " + fn.unscored + " not scored";
+        return '<button type="button" class="fn ' + bin(fn.density) + '" style="flex:1 1 ' + basis + 'px;max-width:' + (basis + 120) + 'px" data-go="#inspector?fn=' +
+          encodeURIComponent(fn.function) + '" data-tip="' + esc(t) + '"><span class="n">' + esc(shortFn(fn.function)) +
+          (fn.core ? " ◆" : "") + '</span><span class="c">' + fn.killed + " killed · " + fn.survivors + " surv" +
+          (fn.unscored ? " · " + fn.unscored + " other" : "") + "</span></button>";
+      }).join("");
+      return '<div class="cm-file"><div class="cm-head"><span class="path">' + esc(f.file) + "</span>" + (f.core ? tag("core", "core") : "") +
+        '<span class="stats">recorded score ' + esc(pct(f.score)) + " · " + plural(f.total, "mutant", "mutants") + " · " + plural(f.survivors, "survivor", "survivors") + "</span></div>" +
+        '<div class="cm-fns">' + fns + "</div></div>";
+    }).join("");
+    el.innerHTML = card("Code map", legend + '<p class="note">◆ core function. Click a function to inspect its mutants.</p>', "counted from the recorded statuses") +
+      card("Files", files || '<p class="empty">no mutants</p>', plural(D.files.length, "file", "files"));
+  }
+
+  // ---------- inspector ----------
+  var ins = { status: "", operator: "", file: "", fn: "", q: "", id: null };
+  var shownStatuses = uniq(D.mutants.map(function (m) { return m.shown; }));
+  var operators = uniq(D.mutants.map(function (m) { return m.operator; }));
+  var filesList = uniq(D.mutants.map(function (m) { return m.file; }));
+  function uniq(a) { return a.filter(function (v, i) { return a.indexOf(v) === i; }).sort(); }
+  function options(values, current, all) {
+    return '<option value="">' + esc(all) + "</option>" + values.map(function (v) {
+      return '<option value="' + esc(v) + '"' + (v === current ? " selected" : "") + ">" + esc(label(v)) + "</option>";
+    }).join("");
+  }
+  function filtered() {
+    var q = ins.q.toLowerCase();
+    return D.mutants.filter(function (m) {
+      return (!ins.status || m.shown === ins.status) && (!ins.operator || m.operator === ins.operator) &&
+        (!ins.file || m.file === ins.file) && (!ins.fn || m.function === ins.fn) &&
+        (!q || (m.id + " " + m.function + " " + m.family + " " + m.file).toLowerCase().indexOf(q) >= 0);
+    }).sort(function (a, b) { return a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line || (a.id < b.id ? -1 : 1); });
+  }
+  function renderInspector(el) {
+    var list = filtered();
+    if (!ins.id || !byHash[ins.id]) {
+      var first = list.filter(function (m) { return m.survivor; })[0] || list[0];
+      ins.id = first ? first.hash : null;
+    }
+    var filters = '<div class="filters">' +
+      '<label>Status<select id="f-status">' + options(shownStatuses, ins.status, "all") + "</select></label>" +
+      '<label>Operator<select id="f-operator">' + options(operators, ins.operator, "all") + "</select></label>" +
+      '<label class="wide">File<select id="f-file">' + options(filesList, ins.file, "all files") + "</select></label>" +
+      '<label class="wide">Search<input id="f-q" type="search" placeholder="id, function, operator" value="' + esc(ins.q) + '"></label>' +
+      (ins.fn ? '<div class="wide">' + tag("core", "function " + ins.fn) + ' <a href="#" id="f-fn-clear">clear</a></div>' : "") + "</div>";
+    var group = null;
+    var items = list.map(function (m) {
+      var g = m.file !== group ? '<div class="grp">' + esc(m.file) + "</div>" : "";
+      group = m.file;
+      return g + '<button type="button" class="mitem" role="option" aria-selected="' + (m.hash === ins.id) + '" data-id="' + esc(m.hash) + '">' +
+        '<span class="sdot ' + esc(m.shown) + '" title="' + esc(label(m.shown)) + '"></span><span class="t">' + esc(shortFn(m.function) + " " + m.family) +
+        '</span><span class="l">' + esc(label(m.shown)) + " · L" + m.line + "</span></button>";
+    }).join("");
+    el.innerHTML = '<div class="insp"><div class="card"><h2>Mutants<span class="basis">' + esc(list.length + " of " + D.mutants.length) + "</span></h2>" +
+      filters + '<div class="mlist" role="listbox" aria-label="Mutants">' + (items || '<p class="empty">no mutant matches</p>') + "</div></div>" +
+      '<div class="detail" id="detail">' + detail(byHash[ins.id]) + "</div></div>";
+    bindInspector(el);
+    labelTables(el);
+    centreSource(el);
+    var list = el.querySelector(".mlist"), sel = el.querySelector(".mitem[aria-selected=\"true\"]");
+    if (list && sel) list.scrollTop = Math.max(0, sel.offsetTop - list.offsetTop - list.clientHeight / 2);
+  }
+  // Scrolls the source box (not the page) so the mutated line sits in its middle.
+  function centreSource(el) {
+    var box = el.querySelector(".src"), cur = el.querySelector(".src tr.cur");
+    if (!box || !cur) return;
+    var go = function () {
+      var top = cur.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      box.scrollTop = Math.max(0, top - box.clientHeight / 2);
+    };
+    go();
+    if (window.requestAnimationFrame) window.requestAnimationFrame(go);
+  }
+  function bindInspector(el) {
+    ["status", "operator", "file"].forEach(function (k) {
+      el.querySelector("#f-" + k).addEventListener("change", function (e) { ins[k] = e.target.value; ins.id = null; renderInspector(el); });
+    });
+    var q = el.querySelector("#f-q");
+    q.addEventListener("input", function (e) {
+      ins.q = e.target.value; ins.id = null; renderInspector(el);
+      var again = el.querySelector("#f-q"); again.focus(); again.setSelectionRange(ins.q.length, ins.q.length);
+    });
+    var clear = el.querySelector("#f-fn-clear");
+    if (clear) clear.addEventListener("click", function (e) { e.preventDefault(); ins.fn = ""; ins.id = null; renderInspector(el); });
+  }
+  function diffHtml(diff) {
+    return '<pre class="diff">' + String(diff || "").split("\n").map(function (l) {
+      var cls = l.indexOf("@@") === 0 ? "hunk" : l.charAt(0) === "-" ? "del" : l.charAt(0) === "+" ? "add" : "";
+      return cls ? '<span class="' + cls + '">' + esc(l) + "</span>" : esc(l);
+    }).join("\n") + "</pre>";
+  }
+  var selectionText = {
+    tests: "the tests that reached the mutant", file: "a whole test file (hits no test could be named for)",
+    suite: "the whole suite (hits no test could be named for)", boot: "the boot lane (code ran at application start)",
+    reconfirm: "every covering file, on a fresh worker (reconfirmation)", none: "no test ran"
+  };
+  function testName(t) { return '<span class="mono">' + esc(t.id) + '</span><div class="sub">' + esc(t.name) + "</div>"; }
+  function detail(m) {
+    if (!m) return card("Mutant", '<p class="empty">Select a mutant.</p>');
+    var kv = [
+      ["Function", '<span class="mono">' + esc(m.function) + "</span>"],
+      ["Where", '<span class="mono">' + esc(m.file + ":" + m.line + ":" + m.column) + "</span>"],
+      ["Operator", esc(m.family + " (" + m.category + ", " + m.position + ")")],
+      ["Status", statusChip(m.status) + (m.shown !== m.status ? " scored as " + statusChip(m.shown) : "")],
+      m.kill_kind ? ["Kill kind", esc(m.kill_kind)] : null,
+      m.killed_by ? ["Killed by", testName(m.killed_by) + (m.killed_by.duration_ms != null ? '<div class="sub">' + esc(dur(m.killed_by.duration_ms)) + " recorded</div>" : "")] : null,
+      ["Selection", esc(m.selection + ": " + (selectionText[m.selection] || ""))],
+      m.nearest_miss && m.status !== "killed" ? ["Nearest miss", '<span class="mono">' + esc(m.nearest_miss.test) + "</span> reached it " + esc(plural(m.nearest_miss.site_hits, "time", "times")) + " and passed"] : null,
+      ["Duration", esc(dur(m.duration_ms)) + (m.reused_from ? " (recorded by run " + esc(m.reused_from) + ", reused)" : " (measured)")],
+      m.worker != null ? ["Worker", esc(m.worker)] : null,
+      m.control ? ["Control", esc(m.control)] : null,
+      m.reason ? ["Reason", esc(m.reason)] : null,
+      m.ignore ? ["Ignore", esc(m.ignore.prefix + " (" + m.ignore.scope + ") line " + m.ignore.line + ": " + (m.ignore.reason || ""))] : null
+    ].filter(Boolean).map(function (r) { return "<dt>" + esc(r[0]) + "</dt><dd>" + r[1] + "</dd>"; }).join("");
+    var head = '<div class="dhead"><span class="id">' + esc(m.id) + "</span>" + statusChip(m.shown) +
+      (m.core ? tag("core", "core") : "") + (m.new === true ? tag("new", "new") : "") + "</div>";
+    var tests = table(["Outcome", "Test", "#Time"], m.tests.map(function (t) {
+      return "<tr>" + td(t.outcome ? chip(t.outcome === "failed" ? "survived" : t.outcome === "passed" ? "killed" : "", t.outcome) : "-") +
+        td(testName(t), "wrap") + td(esc(dur(t.duration_ms)), "num") + "</tr>";
+    }), "no test ran this mutant");
+    return '<div class="card">' + head + '<dl class="kv" style="margin-top:12px">' + kv + "</dl></div>" +
+      '<div class="grid-2"><div class="card"><h2>Diff</h2>' + diffHtml(m.diff) +
+      '<h3 style="margin-top:12px">Re-check</h3><div class="cmd">' + esc(m.verify) + "</div></div>" +
+      card("Tests run", tests, "outcomes and times recorded with the mutant on") + "</div>" + source(m);
+  }
+  function source(m) {
+    var text = D.sources[m.file];
+    if (text == null) return card("Source", '<p class="empty">' + esc(m.file) + " cannot be read now.</p>");
+    var marks = {};
+    D.mutants.forEach(function (x) { if (x.file === m.file) (marks[x.line] = marks[x.line] || []).push(x); });
+    var rows = text.replace(/\n$/, "").split("\n").map(function (line, i) {
+      var n = i + 1;
+      var dots = (marks[n] || []).map(function (x) {
+        return '<button type="button" class="sdot ' + esc(x.shown) + (x.hash === m.hash ? " sel" : "") + '" data-id="' + esc(x.hash) +
+          '" data-tip="' + esc(x.id + " · " + label(x.shown)) + '" aria-label="' + esc(x.id) + '"></button>';
+      }).join("");
+      var code = n === m.line ? highlight(line, m) : esc(line);
+      return '<tr id="L' + n + '"' + (n === m.line ? ' class="cur"' : "") + '><td class="gut">' + n + '</td><td class="mk"><span class="marks">' + dots +
+        "</span></td><td>" + code + "</td></tr>";
+    }).join("");
+    return card("Source", '<div class="src"><table>' + rows + "</table></div>", "as the file reads now, which may differ from the run's commit");
+  }
+  function highlight(line, m) {
+    var start = m.column - 1;
+    var end = m.end_line === m.line ? m.end_column - 1 : line.length;
+    if (start < 0 || start >= line.length || end <= start) return esc(line);
+    return esc(line.slice(0, start)) + "<mark>" + esc(line.slice(start, end)) + "</mark>" + esc(line.slice(end));
+  }
+
+  // ---------- tests ----------
+  function renderTests(el) {
+    var T = D.tests;
+    var tiles = '<div class="tiles">' + tile("Mutant jobs", num(T.jobs), "measured in this run") +
+      tile("Tests that ran", num(T.tests.length), "passed or failed in a job") + tile("Never killed", num(T.never_kill.length), "ran, killed nothing") +
+      tile("Killing tests", num(T.slow_killers.length), "recorded killer of a mutant") +
+      tile("Reused results", num(T.reused), "not counted here") + "</div>";
+    var never = table(["Test", "#Jobs", "#Time in jobs"], T.never_kill.map(function (t) {
+      return "<tr>" + td(testName(t), "wrap") + td(t.jobs, "num") + td(esc(dur(t.total_ms)), "num") + "</tr>";
+    }), "every test that ran killed at least one mutant");
+    var slow = table(["Test", "#Kills", "#Mean when killing", "#Total", "Mutants"], T.slow_killers.map(function (t) {
+      return "<tr>" + td(testName(t), "wrap") + td(t.kills, "num") + td(esc(dur(t.kill_mean_ms)), "num") + td(esc(dur(t.total_ms)), "num") +
+        td(t.killed.map(mutantLink).join("<br>"), "wrap") + "</tr>";
+    }), "no test killed a mutant");
+    var maxMs = Math.max.apply(null, T.tests.map(function (t) { return t.total_ms; }).concat([0]));
+    var all = table(["Test", "#Jobs", "#Kills", "Time in jobs", "#"], T.tests.map(function (t) {
+      return "<tr>" + td(testName(t), "wrap") + td(t.jobs, "num") + td(t.kills, "num") +
+        td('<div class="bar" data-tip="' + esc(dur(t.total_ms) + " over " + plural(t.jobs, "job", "jobs")) + '"><span style="width:' +
+          (maxMs ? (t.total_ms / maxMs) * 100 : 0).toFixed(1) + '%"></span></div>') + td(esc(dur(t.total_ms)), "num") + "</tr>";
+    }), "no test ran");
+    el.innerHTML = tiles + '<div class="grid-2">' + card("Tests that never kill", never, "costliest first") +
+      card("Slow killers", slow, "mean recorded time in the jobs where the test killed (rounded down)") + "</div>" +
+      card("All tests", all, T.basis);
+  }
+
+  // ---------- performance ----------
+  function renderPerformance(el) {
+    var P = D.performance;
+    var mut = P.phases.filter(function (p) { return p.name === "mutants"; })[0];
+    var recycles = P.recycles.reduce(function (a, r) { return a + r.count; }, 0);
+    var tiles = '<div class="tiles">' + tile("Wall time", dur(P.wall_ms), "measured") +
+      tile("Mutants phase", mut ? dur(mut.ms) : "-", "measured") + tile("Mutant jobs", num(P.jobs), "ran in this run") +
+      tile("Reused", num(P.reused.results), P.reused.results ? "recorded " + dur(P.reused.recorded_ms) : "nothing reused") +
+      tile("Recycles", num(recycles), "") + tile("Selection misses", num(P.misses.length), "found by reconfirmation") + "</div>";
+    var wall = P.wall_ms || 0;
+    var phases = hbars(P.phases.map(function (p) {
+      var share = wall ? " · " + ((p.ms * 100) / wall).toFixed(1) + "%" : "";
+      return { key: p.name, value: p.ms, text: dur(p.ms) + share, tip: p.name + ": " + dur(p.ms) + share + " of wall" };
+    }), Math.max.apply(null, P.phases.map(function (p) { return p.ms; }).concat([0])));
+    var selMax = Math.max.apply(null, P.selection.map(function (s) { return s.max; }).concat([0]));
+    var sel = table(["Selection", "#Jobs", "#p50", "#p90", "#p99", "#Max", "#Total", "p50 to max"], P.selection.map(function (s) {
+      var left = selMax ? (s.p50 / selMax) * 100 : 0, right = selMax ? (s.max / selMax) * 100 : 0;
+      return "<tr>" + td(esc(s.selection)) + td(s.jobs, "num") + td(esc(dur(s.p50)), "num") + td(esc(dur(s.p90)), "num") +
+        td(esc(dur(s.p99)), "num") + td(esc(dur(s.max)), "num") + td(esc(dur(s.total)), "num") +
+        td('<div class="bar" data-tip="' + esc("p50 " + dur(s.p50) + " · p90 " + dur(s.p90) + " · max " + dur(s.max)) + '"><span style="left:' + left.toFixed(1) +
+          "%;width:" + Math.max(1, right - left).toFixed(1) + '%"></span></div>') + "</tr>";
+    }), "no mutant job ran");
+    var fall = P.fallbacks.length ? P.fallbacks.map(function (f) {
+      return "<h3>" + esc(f.selection + ": " + plural(f.mutants, "mutant", "mutants") + ", " + dur(f.total_ms)) + "</h3><p class=\"note\">" + esc(f.cause) + "</p>" +
+        table(["Function", "#Mutants", "#Time"], f.functions.map(function (x) {
+          return "<tr>" + td(esc(x.function), "mono wrap") + td(x.mutants, "num") + td(esc(dur(x.total_ms)), "num") + "</tr>";
+        }));
+    }).join("") : '<p class="empty">none: every job ran only the tests that reached its mutant</p>';
+    var workers = hbars(P.workers.map(function (w) {
+      return { key: "worker " + w.worker, value: w.share || 0, text: plural(w.jobs, "job", "jobs") + " · " + dur(w.busy_ms) + (w.share != null ? " · " + w.share + "%" : ""),
+        tip: "busy " + dur(w.busy_ms) + " in mutant jobs" + (w.share != null ? ", " + w.share + "% of the mutants phase" : "") };
+    }), 100);
+    var rec = table(["Reason", "#Count", "Workers"], P.recycles.map(function (r) {
+      return "<tr>" + td(esc(r.reason), "wrap") + td(r.count, "num") + td(esc(r.workers.join(", "))) + "</tr>";
+    }), "no worker was recycled");
+    var misses = P.misses.length ? P.misses.map(mutantLink).join("<br>") : '<p class="empty">none found by reconfirmation</p>';
+
+    var H = P.phase_history;
+    var sel2 = H.runs.map(function (r) { return r.run_id === D.run.id; });
+    var multiples = H.names.length ? '<div class="multiples">' + H.names.map(function (name) {
+      var vals = H.runs.map(function (r) { return r.phases[name] == null ? null : r.phases[name]; });
+      var tips = H.runs.map(function (r, i) { return (r.run_id || "?") + " · " + (r.commit || "no commit") + " · " + name + " " + (vals[i] == null ? "not recorded" : dur(vals[i])); });
+      var last = vals.filter(function (v) { return v != null; }).pop();
+      return '<div class="spark"><div class="head"><span>' + esc(name) + '</span><span class="last">' + esc(last == null ? "-" : dur(last)) + "</span></div>" +
+        columns(vals, tips, sel2) + '<div class="range"><span>' + esc(plural(H.runs.length, "run", "runs")) + "</span><span>latest right</span></div></div>";
+    }).join("") + "</div>" : '<p class="empty">no phase clocks in the history</p>';
+    var reuse = '<div class="sparks">' + trendCard("Reused results", "reused", num) + trendCard("Recorded time of reused results", "reused_ms", dur) + "</div>";
+
+    el.innerHTML = tiles + '<div class="grid-2">' + card("Phase clocks", phases, "measured; share of wall time") +
+      card("Workers", workers + '<h3 style="margin-top:14px">Recycles</h3>' + rec, "busy time in mutant jobs, share of the mutants phase") + "</div>" +
+      card("Per-mutant job time by test selection", sel, "measured; nearest-rank percentiles; reused results excluded") +
+      '<div class="grid-2">' + card("Fallbacks", fall, "measured") + card("Selection misses", misses, "survivors killed only when reconfirmed") + "</div>" +
+      card("Phase clocks over runs", multiples, "recorded in the history; the darker column is this run; an empty column is a run that did not record the phase") +
+      card("Reuse over runs", reuse, "recorded durations of reused results, never measured");
+  }
+
+  // ---------- routing ----------
+  var renderers = { overview: renderOverview, codemap: renderCodeMap, inspector: renderInspector, tests: renderTests, performance: renderPerformance };
+  var rendered = {};
+  var current = null;
+  // A malformed escape (e.g. %E0) selects nothing rather than throwing and leaving a blank page.
+  function decodeHash(s) { try { return decodeURIComponent(s); } catch (e) { return null; } }
+  function route() {
+    var h = location.hash.replace(/^#/, "");
+    var page = h.split(/[/?]/)[0] || "overview";
+    if (!renderers[page]) page = "overview";
+    if (page === "inspector") {
+      var rest = h.slice("inspector".length);
+      if (rest.charAt(0) === "/") { ins.id = decodeHash(rest.slice(1)); }
+      if (rest.charAt(0) === "?") {
+        var params = new URLSearchParams(rest.slice(1));
+        // A link names the whole filter: anything set before would hide what it points at.
+        ins.fn = params.get("fn") || ""; ins.status = params.get("status") || "";
+        ins.file = ""; ins.operator = ""; ins.q = ""; ins.id = null;
+      }
+    }
+    Object.keys(renderers).forEach(function (id) {
+      var el = document.getElementById(id);
+      el.hidden = id !== page;
+      var a = document.querySelector('.tabs a[data-page="' + id + '"]');
+      if (id === page) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
+    });
+    if (page === "inspector" || !rendered[page]) {
+      renderers[page](document.getElementById(page));
+      labelTables(document.getElementById(page));
+      rendered[page] = true;
+    }
+    // A hash names an element, so the browser scrolls to the section; start each page at the top.
+    if (page !== current) { window.scrollTo(0, 0); current = page; }
+    document.title = "Juggernaut · " + D.run.id + " · " + document.querySelector('.tabs a[data-page="' + page + '"]').textContent;
+  }
+  document.addEventListener("click", function (e) {
+    var t = e.target.closest ? e.target.closest("[data-go], .mitem, .marks .sdot") : null;
+    if (!t) return;
+    if (t.hasAttribute("data-go")) { location.hash = t.getAttribute("data-go"); return; }
+    var id = t.getAttribute("data-id");
+    if (id) {
+      if (location.hash === "#inspector/" + id) { ins.id = id; renderInspector(document.getElementById("inspector")); }
+      else location.hash = "#inspector/" + id;
+    }
+  });
+  window.addEventListener("hashchange", route);
+  route();
+  document.body.setAttribute("data-ready", "true");
+})();
+</script>
+</body>
+</html>

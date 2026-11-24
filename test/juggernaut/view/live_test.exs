@@ -1,0 +1,120 @@
+defmodule Juggernaut.View.LiveTest do
+  use ExUnit.Case, async: true
+
+  import Juggernaut.Golden
+
+  alias Juggernaut.Fixtures
+  alias Juggernaut.View.Live
+
+  @opts [sources: Fixtures.sources(), test_files: Fixtures.test_files()]
+
+  defp run, do: Fixtures.run(version: "0.0.0-test")
+
+  # Feeds every event of the fixture run; returns the writes of each event, in order.
+  defp feed(opts) do
+    {writes, _live} =
+      run()
+      |> Fixtures.events()
+      |> Enum.map_reduce(Live.new(opts), fn {t_ms, event}, live ->
+        {out, live} = Live.handle(live, event, t_ms)
+        {{event, out}, live}
+      end)
+
+    writes
+  end
+
+  defp to(writes, device) do
+    writes
+    |> Enum.flat_map(fn {_event, out} -> for {^device, data} <- out, do: data end)
+    |> IO.iodata_to_binary()
+  end
+
+  describe "not on a terminal" do
+    test "matches the golden transcript, stderr then stdout" do
+      writes = feed(@opts)
+      assert_golden("live.stderr.txt", to(writes, :stderr))
+      assert_golden("live.stdout.txt", to(writes, :stdout))
+    end
+
+    test "writes no control sequences and one line per phase" do
+      writes = feed(@opts)
+      refute to(writes, :stderr) =~ "\e"
+      refute to(writes, :stdout) =~ "\e"
+      assert to(writes, :stderr) =~ "phase compile 3.1 s\n"
+      assert to(writes, :stderr) =~ "worker 2 recycled: registered names drifted\n"
+      refute to(writes, :stderr) =~ "worker 1 up"
+
+      assert to(writes, :stderr) =~
+               "warning: mutare:ignore[integer] suppresses nothing (lib/demo/client.ex:140)\n"
+    end
+
+    test "prints each survivor when its mutant finishes, the summary at the end" do
+      writes = feed(@opts)
+
+      {{:mutant, mutant, _}, [{:stdout, block}]} =
+        Enum.find(writes, &match?({{:mutant, _, %{status: :survived}}, _}, &1))
+
+      assert mutant.id == "Client.backoff/1:integer:0a91c3e"
+      assert IO.iodata_to_binary(block) =~ "SURVIVED  Client.backoff/1:integer:0a91c3e"
+
+      {{:run_finished, _}, [{:stdout, summary}]} = List.last(writes)
+      assert IO.iodata_to_binary(summary) =~ "Verdict   INCOMPLETE  exit 1"
+    end
+  end
+
+  describe "on a terminal" do
+    test "redraws one progress line, clearing it before other output" do
+      writes = feed(Keyword.put(@opts, :tty, true))
+      stderr = to(writes, :stderr)
+
+      assert stderr =~ "\r\e[2Kmutants · 3/6 mutants · 2 killed · 1 survived · 4 workers · 24.0 s"
+      refute stderr =~ "phase compile"
+
+      # Counted as the summary counts them: not covered apart from survived.
+      assert stderr =~ " · 1 survived · 1 no coverage · "
+      refute stderr =~ "2 survived"
+
+      {_event, survivor_writes} =
+        Enum.find(writes, &match?({{:mutant, _, %{status: :survived}}, _}, &1))
+
+      assert [{:stderr, "\r\e[2K"}, {:stdout, _block}, {:stderr, _progress}] = survivor_writes
+    end
+
+    test "a timeout listed with the survivors still counts as killed, as in the summary" do
+      stderr = @opts |> Keyword.merge(tty: true, timeouts: :survived) |> feed() |> to(:stderr)
+      assert stderr =~ " · 1 survived · 1 no coverage · "
+      refute stderr =~ "2 survived"
+    end
+
+    test "clears the line for the summary and draws no progress after it" do
+      writes = feed(Keyword.put(@opts, :tty, true))
+      assert {{:run_finished, _}, [{:stderr, "\r\e[2K"}, {:stdout, _summary}]} = List.last(writes)
+    end
+
+    test "the progress line is faint only with ansi" do
+      live = Live.new(tty: true, ansi: true)
+      {[{:stderr, out}], _} = Live.handle(live, {:phase_started, :plan}, 5)
+
+      assert IO.iodata_to_binary(out) ==
+               "\r\e[2K\e[2mplan · 0/? mutants · 0 killed · 0 survived · 5 ms\e[0m"
+    end
+  end
+
+  test "progress/1 before the plan and the workers are known" do
+    assert Live.progress(Live.new()) == "0/? mutants · 0 killed · 0 survived · 0 ms"
+  end
+
+  test "a run without workers, and a warning without a file" do
+    run = %{run() | workers: nil}
+    {[{:stderr, line}], live} = Live.handle(Live.new(), {:run_started, run}, 0)
+    refute IO.iodata_to_binary(line) =~ "worker"
+    assert live.workers == nil
+
+    {[{:stderr, warning}], _} = Live.handle(live, {:warning, %{code: :x, message: "careful"}}, 1)
+    assert IO.iodata_to_binary(warning) == "warning: careful\n"
+
+    worker = %{worker: :boot, state: :down, reason: nil, duration_ms: nil}
+    assert {[{:stderr, down}], _} = Live.handle(live, {:worker, worker}, 2)
+    assert IO.iodata_to_binary(down) == "worker boot down\n"
+  end
+end

@@ -14,11 +14,13 @@ defmodule Juggernaut.CLI.Task do
   alias Juggernaut.CLI.ExitCode
   alias Juggernaut.Error
 
+  @typedoc "`ansi` (optional): whether human output may be coloured (a terminal)."
   @type ctx :: %{
           required(:env) => %{String.t() => String.t()},
           required(:root) => Path.t(),
           optional(:plan_opts) => keyword(),
-          optional(:argv) => [String.t()]
+          optional(:argv) => [String.t()],
+          optional(:ansi) => boolean()
         }
   @type outcome :: :ok | {:ok, ExitCode.t()} | {:error, Error.t()}
 

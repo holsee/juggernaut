@@ -16,12 +16,12 @@ defmodule Mix.Tasks.JuggernautTasksTest do
   @tasks [
     {Mix.Tasks.Juggernaut, [], nil},
     {Mix.Tasks.Juggernaut.Check, ["4be1c09"], nil},
-    {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], "V2"},
+    {Mix.Tasks.Juggernaut.Explain, ["4be1c09"], nil},
     {Mix.Tasks.Juggernaut.Survivors, [], nil},
-    {Mix.Tasks.Juggernaut.History, [], "V2"},
-    {Mix.Tasks.Juggernaut.Profile, [], "V2"},
-    {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], "V2"},
-    {Mix.Tasks.Juggernaut.Report, [], "V3"},
+    {Mix.Tasks.Juggernaut.History, [], nil},
+    {Mix.Tasks.Juggernaut.Profile, [], nil},
+    {Mix.Tasks.Juggernaut.Compare, ["latest", "latest~1"], nil},
+    {Mix.Tasks.Juggernaut.Report, [], nil},
     {Mix.Tasks.Juggernaut.Triage, ["--list"], nil},
     {Mix.Tasks.Juggernaut.Server, [], "S1"}
   ]
@@ -97,10 +97,11 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       ctx = %{ctx | env: %{"JUGGERNAUT_FORMAT" => "agent"}}
       assert CLI.run(Mix.Tasks.Juggernaut.Explain, ["x"], ctx) == 2
       assert [json] = infos()
-      assert Jason.decode!(json)["error"]["slice"] == "V2"
+      assert Jason.decode!(json)["error"]["message"] == "no runs recorded yet"
 
-      assert CLI.run(Mix.Tasks.Juggernaut.History, [], ctx) == 2
-      assert errors() == ["error: mix juggernaut.history is not yet available (slice V2)"]
+      assert CLI.run(Mix.Tasks.Juggernaut.History, [], ctx) == 0
+      assert errors() == []
+      assert infos() == ["No runs recorded that match."]
     end
 
     test "a parse error ignores a JUGGERNAUT_FORMAT the task does not offer", %{ctx: ctx} do
@@ -239,7 +240,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
     test "survivors scores timeouts as the run was scored, else as configured now",
          %{ctx: ctx} do
-      alias Mix.Tasks.Juggernaut.Survivors
+      alias Juggernaut.CLI.Inputs, as: Survivors
       {:ok, config} = Juggernaut.Config.load(ctx.root, ctx.env)
       run = Fixtures.run()
       assert config.timeouts == :killed
@@ -306,7 +307,8 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert CLI.run(Mix.Tasks.Juggernaut.Compare, ~w(a b --mutare r.json), ctx) == 2
       assert errors() == ["error: expected one RUN with --mutare, got 2"]
       assert CLI.run(Mix.Tasks.Juggernaut.Compare, ~w(latest --mutare r.json), ctx) == 2
-      assert errors() == ["error: mix juggernaut.compare is not yet available (slice V2)"]
+      assert [message] = errors()
+      assert message =~ ~r{\Aerror: cannot read .*/r.json: no such file}
     end
 
     test "profile checks its RUN argument", %{ctx: ctx} do

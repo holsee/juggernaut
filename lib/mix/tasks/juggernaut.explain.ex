@@ -1,9 +1,12 @@
 defmodule Mix.Tasks.Juggernaut.Explain do
-  @shortdoc "Not yet available: shows one mutant of a run: diff, source, tests, kill kind"
+  @shortdoc "Shows one mutant of a run: diff, source, tests, kill kind"
 
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.CLI.Inputs
+  alias Juggernaut.View
+  alias Juggernaut.View.Explain
 
   @behaviour Juggernaut.CLI.Task
 
@@ -16,9 +19,6 @@ defmodule Mix.Tasks.Juggernaut.Explain do
   ]
 
   @moduledoc """
-  **Not yet available.** The task checks its arguments, then exits 2 naming the slice
-  it waits for; what follows describes it as designed.
-
   Shows one mutant from a run: location, operator and variant, unified diff, function
   source excerpt, status and kill kind, the killing test (`file:line`) or the tests that
   ran and passed, the selection reason, the nearest miss, any ignore or triage entry,
@@ -43,5 +43,11 @@ defmodule Mix.Tasks.Juggernaut.Explain do
   def cli, do: @cli
 
   @impl Juggernaut.CLI.Task
-  def execute(_opts, _args, _ctx), do: CLI.unavailable(__MODULE__, "V2")
+  def execute(opts, [id], ctx) do
+    with {:ok, run} <- Inputs.load_run(ctx, opts[:run]),
+         {:ok, mutant} <- View.find_mutant(run, id),
+         {:ok, view_opts} <- Inputs.view_options(ctx, run) do
+      Inputs.print(Explain.render(opts[:format], run, mutant, view_opts))
+    end
+  end
 end
