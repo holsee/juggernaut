@@ -1627,8 +1627,12 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
   across notbot and Juggernaut (shared `nbdev-db`).
   Self-run setup (`.juggernaut.exs`): workers get `JUGGERNAUT_SELF_RUN`, and the test
   helper then leaves out `:fixture` tests (they build fixture projects and pools of their
-  own under shared build paths) and `:source_corpus` tests (they read `lib/`, which in
-  the sandbox holds metamutants, §10.3). Workers share the sandbox directory, so, as
+  own under shared build paths), `:source_corpus` tests (they read `lib/`, which in the
+  sandbox holds metamutants, §10.3) and `:harness` tests (the `Peer.*` and schemata tests
+  that set the switch, recorder and environment the worker runs on: a self-run probe
+  failed on `recorder_test`'s "nothing is recorded" because the probe job itself was
+  recording, and `schemata_test` sets and erases the switch, which turns the job's own
+  mutant off, or another on, under the tests that follow it). Workers share the sandbox directory, so, as
   notbot does for Mutare, tests keep their files apart per partition:
   `tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()` and `TestPaths.unique_tmp/1` (a bare
   `@tag :tmp_dir` is one path for every worker, emptied when the test starts; the

@@ -2,6 +2,10 @@ defmodule Juggernaut.Schemata.UnitTest do
   # Compiles metamutants into this VM and switches them through one :persistent_term key.
   use ExUnit.Case, async: false
 
+  # Drives the worker-side harness (switch, recorder, snapshot) that a mutation worker
+  # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).
+  @moduletag :harness
+
   import Juggernaut.MutatorHelpers, only: [mutate: 1]
 
   alias Juggernaut.Mutator.ModuleScan

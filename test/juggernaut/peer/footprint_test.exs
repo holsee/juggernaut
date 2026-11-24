@@ -2,6 +2,10 @@ defmodule Juggernaut.Peer.FootprintTest do
   # The armed state and the trace session are VM-wide.
   use ExUnit.Case, async: false
 
+  # Drives the worker-side harness (switch, recorder, snapshot) that a mutation worker
+  # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).
+  @moduletag :harness
+
   alias Juggernaut.FootprintTarget
   alias Juggernaut.Peer.Footprint
 

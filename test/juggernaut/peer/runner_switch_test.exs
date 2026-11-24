@@ -2,6 +2,10 @@ defmodule Juggernaut.Peer.RunnerSwitchTest do
   # The switch and the recorder are global to the VM.
   use ExUnit.Case, async: false
 
+  # Drives the worker-side harness (switch, recorder, snapshot) that a mutation worker
+  # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).
+  @moduletag :harness
+
   alias Juggernaut.Peer.Recorder
   alias Juggernaut.Peer.Runner
   alias Juggernaut.Peer.Switch

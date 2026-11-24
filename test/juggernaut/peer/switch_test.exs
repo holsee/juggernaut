@@ -2,6 +2,10 @@ defmodule Juggernaut.Peer.SwitchTest do
   # The switch is one :persistent_term key for the whole VM.
   use ExUnit.Case, async: false
 
+  # Drives the worker-side harness (switch, recorder, snapshot) that a mutation worker
+  # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).
+  @moduletag :harness
+
   alias Juggernaut.Peer.Switch
 
   setup do

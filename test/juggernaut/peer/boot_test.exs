@@ -1,6 +1,10 @@
 defmodule Juggernaut.Peer.BootTest do
   use ExUnit.Case, async: true
 
+  # Drives the worker-side harness (switch, recorder, snapshot) that a mutation worker
+  # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).
+  @moduletag :harness
+
   alias Juggernaut.Peer.Boot
 
   @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
