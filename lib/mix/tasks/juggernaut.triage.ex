@@ -67,7 +67,12 @@ defmodule Mix.Tasks.Juggernaut.Triage do
     end
   end
 
-  defp perform({:equivalent, id, reason}, triage, ctx) do
+  defp perform({:equivalent, id, reason}, triage, ctx), do: claim(id, reason, triage, ctx)
+  defp perform({:revoke, id}, triage, ctx), do: revoke(id, triage, ctx)
+  defp perform({:ack, id, name}, triage, ctx), do: ack(id, name, triage, ctx)
+  defp perform(:list, triage, ctx), do: list(triage, ctx)
+
+  defp claim(id, reason, triage, ctx) do
     with {:ok, run} <- latest_run(ctx.root),
          {:ok, mutant} <- find(run.mutants, id),
          {:ok, hash} <- current_hash(ctx.root, mutant),
@@ -79,14 +84,14 @@ defmodule Mix.Tasks.Juggernaut.Triage do
     end
   end
 
-  defp perform({:revoke, id}, triage, ctx) do
+  defp revoke(id, triage, ctx) do
     with {:ok, entry} <- Triage.find(triage, id),
          :ok <- Triage.write(ctx.root, Triage.revoke(triage, entry["key"])) do
       info("revoked the claim on #{entry["id"]}")
     end
   end
 
-  defp perform({:ack, id, name}, triage, ctx) do
+  defp ack(id, name, triage, ctx) do
     with :ok <- human(name, ctx.env),
          {:ok, entry} <- Triage.find(triage, id),
          :ok <- Triage.write(ctx.root, Triage.ack(triage, entry["key"], name, now())) do
@@ -94,7 +99,7 @@ defmodule Mix.Tasks.Juggernaut.Triage do
     end
   end
 
-  defp perform(:list, triage, ctx) do
+  defp list(triage, ctx) do
     case listing(triage, ctx.root) do
       [] -> info("no triage claims")
       lines -> Enum.each(lines, &info/1)

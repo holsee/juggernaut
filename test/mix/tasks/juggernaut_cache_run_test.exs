@@ -1,0 +1,260 @@
+defmodule Mix.Tasks.JuggernautCacheRunTest do
+  @moduledoc """
+  The result cache and triage end to end (`DESIGN.md` §7.3, §7.4, E7) on a copy of
+  `test/fixtures/plain_lib` committed to a git repository of its own: real workers
+  measure the footprints, the cache is written on a clean tree and reused by the next
+  run, and edits, weakened tests and triage claims change what is reused. The runs
+  happen once, in order, in `setup_all`; the tests read their outcomes.
+  """
+  # Mix.shell/1 is global, so these tests run serially.
+  use ExUnit.Case, async: false
+
+  alias Juggernaut.CLI
+  alias Juggernaut.PoolHelpers
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Runs
+  alias Juggernaut.Telemetry
+
+  @moduletag :fixture
+  @moduletag timeout: 900_000
+  @moduletag capture_log: true
+
+  @core "lib/plain_lib/core.ex"
+  @text "lib/plain_lib/text.ex"
+  @text_test "test/plain_lib/text_test.exs"
+
+  setup_all do
+    repo = Path.expand("../../..", __DIR__)
+    fixture = Path.join(repo, "test/fixtures/plain_lib")
+    root = Path.join(Mix.Project.build_path(), "fixture_cache_plain_lib")
+    File.rm_rf!(root)
+    File.mkdir_p!(root)
+
+    for name <- ~w(lib test mix.exs .juggernaut.exs),
+        do: File.cp_r!(Path.join(fixture, name), Path.join(root, name))
+
+    mix = root |> Path.join("mix.exs") |> File.read!()
+    File.write!(Path.join(root, "mix.exs"), String.replace(mix, ~s("../../.."), inspect(repo)))
+    File.cp!(Path.join(repo, "mix.lock"), Path.join(root, "mix.lock"))
+    File.write!(Path.join(root, ".gitignore"), "/_build/\n/deps/\n")
+    git!(root, ["init", "-q"])
+    git!(root, ["add", "."])
+    git!(root, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fixture"])
+
+    cover = PoolHelpers.cover_root!("cache_plain_lib")
+    Mix.shell(Mix.Shell.Process)
+    Telemetry.attach_forwarder("cache-run-test", self())
+
+    on_exit(fn ->
+      :telemetry.detach("cache-run-test")
+      Mix.shell(Mix.Shell.IO)
+      PoolHelpers.import_cover(cover)
+    end)
+
+    ctx = %{
+      env: %{},
+      root: root,
+      deps_path: Mix.Project.deps_path(),
+      worker_opts: PoolHelpers.cover_opts(cover),
+      progress: fn _line -> :ok end
+    }
+
+    store = Store.root(root)
+    cache_file = Layout.cache_file(store)
+
+    first = run(ctx, ~w(--full))
+    first_cache = cache(cache_file)
+    first_run = latest(store)
+    second = run(ctx, ~w(--full))
+    lookups = drain_lookups()
+
+    inner = run(ctx, ["--lane", "inner", "--files", @text])
+    after_inner = File.read!(cache_file)
+    no_cache = run(ctx, ["--no-cache", "--files", @core])
+    release = run(ctx, ["--lane", "release", "--files", @core])
+
+    edit!(root, @core, "def sign(0), do: :zero", "def sign(0), do: Function.identity(:zero)")
+    edited = run(ctx, ["--files", @core])
+    after_edit = File.read!(cache_file)
+    git!(root, ["checkout", "--", @core])
+
+    edit!(root, @text_test, "  test ", "  @tag :skip\n  test ")
+    weakened = run(ctx, ["--files", @text])
+    git!(root, ["checkout", "--", @text_test])
+
+    survivor = pick(first_run, :survived, &(&1.file == @text))
+
+    claim =
+      CLI.run(Mix.Tasks.Juggernaut.Triage, [survivor, "--equivalent", "--reason", "same"], ctx)
+
+    _claimed = drain(:info)
+    triaged = run(ctx, ["--files", @text])
+
+    %{
+      root: root,
+      first: first,
+      first_cache: first_cache,
+      first_run: first_run,
+      second: second,
+      lookups: lookups,
+      inner: inner,
+      after_inner: after_inner,
+      no_cache: no_cache,
+      release: release,
+      edited: edited,
+      after_edit: after_edit,
+      weakened: weakened,
+      survivor: survivor,
+      claim: claim,
+      triaged: triaged
+    }
+  end
+
+  defp git!(root, args) do
+    {out, 0} = System.cmd("git", args, cd: root, stderr_to_stdout: true)
+    out
+  end
+
+  defp edit!(root, file, from, to) do
+    path = Path.join(root, file)
+    content = File.read!(path)
+    true = String.contains?(content, from)
+    File.write!(path, String.replace(content, from, to, global: false))
+  end
+
+  defp run(ctx, argv) do
+    code = CLI.run(Mix.Tasks.Juggernaut, argv ++ ~w(--workers 2 --format agent --seed 7), ctx)
+    [json] = drain(:info)
+    _errors = drain(:error)
+    %{code: code, summary: Jason.decode!(json)["summary"]}
+  end
+
+  defp drain(kind) do
+    receive do
+      {:mix_shell, ^kind, [message]} -> [message | drain(kind)]
+    after
+      0 -> []
+    end
+  end
+
+  defp drain_lookups do
+    receive do
+      {:juggernaut_telemetry, [:juggernaut, :cache, :lookup], measurements, _meta} ->
+        [measurements | drain_lookups()]
+
+      {:juggernaut_telemetry, _event, _measurements, _meta} ->
+        drain_lookups()
+    after
+      0 -> []
+    end
+  end
+
+  defp cache(file), do: file |> File.read!() |> Jason.decode!()
+
+  defp latest(store) do
+    {:ok, run} = Runs.load(store, {:latest, 0})
+    run
+  end
+
+  defp pick(run, status, filter) do
+    run.mutants
+    |> Enum.filter(&(filter.(&1) and run.results[&1.id].status == status))
+    |> Enum.map(& &1.id)
+    |> Enum.sort()
+    |> hd()
+  end
+
+  defp entries(context), do: context.first_cache["entries"]
+
+  test "a clean gate run records its kills and survivors", context do
+    counts = context.first.summary["counts"]
+    entries = entries(context)
+
+    assert counts["reused"] == 0
+    assert context.first_cache["format"] == 1
+
+    statuses = entries |> Map.values() |> Enum.frequencies_by(& &1["status"])
+    assert statuses == %{"killed" => counts["killed"], "survived" => counts["survived"]}
+
+    # Every kill rests on the function it mutated and on its killing test's file.
+    keys = Map.new(context.first_run.mutants, &{&1.key, &1})
+
+    for {key, %{"status" => "killed"} = entry} <- entries do
+      mutant = keys[key]
+      {fun, arity} = mutant.function
+      own = "#{mutant.module}|#{fun}/#{arity}"
+      assert Map.has_key?(entry["footprint"][mutant.file]["functions"], own)
+      assert Map.keys(entry["tests"]) == [entry["result"]["killed_by"]["file"]]
+    end
+  end
+
+  test "the next run reuses every recorded result, with its recorded time", context do
+    first = context.first.summary
+    second = context.second.summary
+
+    recorded =
+      entries(context) |> Map.values() |> Enum.map(& &1["result"]["duration_ms"]) |> Enum.sum()
+
+    assert second["counts"]["reused"] == map_size(entries(context))
+    assert second["reused"]["results"] == map_size(entries(context))
+    assert second["reused"]["recorded_ms"] == recorded
+    assert second["reused"]["basis"] == "recorded durations of the reused results"
+
+    assert Map.take(second["counts"], ~w(killed survived no_coverage)) ==
+             Map.take(first["counts"], ~w(killed survived no_coverage))
+
+    assert second["verdict"] == first["verdict"] and second["exit_code"] == first["exit_code"]
+    # The first run looked up and found nothing; the second found everything.
+    assert [%{hits: 0, recorded_ms: 0}, %{hits: hits, misses: 0, recorded_ms: ^recorded}] =
+             context.lookups
+
+    assert hits == map_size(entries(context))
+  end
+
+  test "the inner lane reads the cache but never writes it", context do
+    assert context.inner.summary["counts"]["reused"] > 0
+
+    assert context.after_inner == Jason.encode!(context.first_cache) or
+             Jason.decode!(context.after_inner) == context.first_cache
+  end
+
+  test "--no-cache and the release lane neither read nor reuse", context do
+    assert context.no_cache.summary["counts"]["reused"] == 0
+    assert context.release.summary["counts"]["reused"] == 0
+  end
+
+  test "an edit in a function brings down exactly the results resting on it", context do
+    sign = "Elixir.PlainLib.Core|sign/1"
+    core_keys = for m <- context.first_run.mutants, m.file == @core, into: MapSet.new(), do: m.key
+
+    expected =
+      Enum.count(entries(context), fn {key, entry} ->
+        MapSet.member?(core_keys, key) and
+          not Map.has_key?(entry["footprint"][@core]["functions"], sign)
+      end)
+
+    assert expected > 0
+    assert context.edited.summary["counts"]["reused"] == expected
+    # The tree was dirty: nothing was written.
+    assert Jason.decode!(context.after_edit) == context.first_cache
+  end
+
+  test "weakened tests stop reuse and are surfaced in the summary", context do
+    summary = context.weakened.summary
+
+    assert summary["counts"]["reused"] == 0
+    assert [%{"kind" => "skip_tag", "file" => @text_test} | _] = summary["weakening"]
+  end
+
+  test "an applying triage claim makes the mutant equivalent and is surfaced", context do
+    assert context.claim == 0
+    summary = context.triaged.summary
+    survivor = context.survivor
+
+    assert summary["counts"]["equivalent"] == 1
+
+    assert [%{"id" => ^survivor, "state" => "applies", "core" => false}] =
+             summary["triage_claims"]
+  end
+end

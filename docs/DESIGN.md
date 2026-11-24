@@ -120,8 +120,8 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 
 E6 status: a run prints the interim `View.Brief` output (human summary or agent
 document); `--format json|markdown|github` and `--stream` are exit 2 until V1 lands;
-`--watch` and attaching to a server until S1; `--no-cache` is accepted and there is no
-cache to skip until E7. `--output PATH` writes the human or agent document too.
+`--watch` and attaching to a server until S1. E7: `--no-cache` turns the result cache off
+(§7.3). `--output PATH` writes the human or agent document too.
 
 Examples:
 
@@ -390,6 +390,12 @@ removed within format 1; new keys may be added.
   object shape (an explained killed mutant adds `killed_by` and `kill_kind`).
 - Errors (exit 2/3) emit `{"format":1,"kind":"error","exit_code":2,"error":{"type":"config",
   "message":"...","file":".juggernaut.exs"}}`.
+- E7: `summary` also holds `new_ignores`, `triage_claims` (each `id`, `core`, `acked`,
+  `state`: `applies`, `unacked` or `lapsed`, `reason`, `by`), `weakening` (each `kind`,
+  `file`, `detail`, `commit`: tests weakened since a cached result's commit) after
+  `failures`, and `reused` (`results`, `recorded_ms`, `basis`) after `durations_ms`. The
+  human summary prints `Reused N results (recorded run time X s)`, one `Triage:` line per
+  claim and one `Weakened tests since <commit>:` line per finding.
 
 ### 5.3 NDJSON stream (`--stream`), format 1
 
@@ -582,6 +588,61 @@ Keyed by canonical mutant key. Entry:
 - Written only when the working tree is clean under `paths`, `test_paths`, `config/`,
   `priv/` and `mix.lock` (clean-HEAD rule). The inner lane only reads. `--no-cache` and the
   release lane neither read nor write.
+
+E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`,
+`Juggernaut.Engine.Reuse`, `Juggernaut.Peer.Footprint`):
+
+- Function hash: SHA-256 of the function's module *context* (every module-body expression
+  that is not a function clause, a nested module or a doc attribute: `use`, `import`,
+  `alias`, attributes, `defstruct`) and all its clauses, Sourceror AST, metadata stripped.
+  Rationale: a function reads `@attr` and calls through aliases, so an edit there must
+  change its hash; comments and layout do not. A function the source does not write
+  (`__struct__/0`, a default-argument arity, a schemata copy) resolves to its module's
+  context hash, a module the file does not define to `"file:" <> content sha`.
+- The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
+  result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,
+  `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint
+  is grouped by file, `{"lib/a.ex": {"sha": content sha, "functions": {"Elixir.A|f/2":
+  hash}}}`: the files are needed to re-hash, and a file whose content sha is unchanged is
+  not parsed at all. The file holds `{"format": 1, "globals", "entries"}`.
+- `globals` = SHA-256 of the config fingerprint (which already covers `mix.lock` and the
+  versions), the coverage index's globals (`mix.lock`, `config/`, every non-test file
+  under the test paths: helper and support) and every file under `priv/`.
+- The footprint is measured in the worker with call counting in a trace session of its
+  own (deps:trace-call-count), armed once per worker, for jobs of runs that may write.
+  It is every function of the project's own modules (sources under the sandbox, kept
+  only under `paths`) that ran in any run of the job with the mutant on, strike and rest,
+  plus the mutated function. Controls are not measured. A module reloaded mid-job makes
+  it incomplete and no entry is written. Footprints do not cover macros expanded at
+  compile time (a changed macro does not change its callers' hashes) nor code outside
+  `paths`.
+- Lookup happens after the probe (in `:probe`), not at mutate: "no new covering test" needs
+  this run's coverage. So a run whose results are all reused still compiles, boots the
+  pool and probes (incrementally); only jobs, controls and reconfirmations are saved. A
+  survived entry stands while its function and every recorded test file hash the same
+  and the job's tests now are all in recorded files. A killed entry stands while every
+  footprint function and the killing test's file (every job test file when the kill has
+  no single test, a deadline or a crash) hash the same.
+- Not recorded: `no_coverage` (decided by the probe every run at no job cost), boot-lane
+  results, reused results (their entry stays), kills whose control did not pass (gate
+  and release), harness, pending, compile-error, ignored and equivalent results.
+- Weakening is checked per commit of the cache's entries: `git diff -U0 <commit> -- <test
+  paths> config` plus untracked files there as added lines. Findings (`skip_tag`,
+  `exunit_configured`, `test_deleted`, `support_changed`, `binary`, and
+  `assertions_deleted`: a test module with more assertion lines removed than added)
+  invalidate every entry of that commit and are surfaced as `summary.weakening`
+  (`kind`, `file`, `detail`, `commit`); a commit git cannot diff against invalidates its
+  entries silently. Rationale for counting assertion deletions as global: the spec asks
+  weakening to stop reuse, and a lost assertion is the commonest weakening; the file's
+  own entries fall by hash anyway.
+- Clean-HEAD rule: `git status --porcelain` empty over `paths`, test paths, `config`,
+  `priv`, `mix.lock`, *and* `mix.exs` tracked (a project inside a directory its repository
+  ignores is never clean), checked when the run starts and again before writing, at the
+  same commit; otherwise nothing is written (the hashes written are read after the run,
+  so they must be of the tested code). No git or no commit: nothing is written.
+- `mode`: gate reads and writes, inner reads only, release, `--no-cache` and `cache:
+  false` neither; `check` never uses the cache. `[:juggernaut, :cache, :lookup]` is emitted
+  once per run that reads.
 
 ### 7.4 Triage file (`.juggernaut.triage.json`, committed)
 
@@ -1347,7 +1408,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Classify`, `.Runner.BootLane` (its single-mutant run lands in E5), `.Verdict` | Jobs and verdict. | E6 |
 | `Juggernaut.Engine`, `.Engine.Checkout` | One run end to end (phases, lock, pool, probe, baseline, jobs, boot lane, record) and `check`; the commit and dirty-tree facts. | E6 |
 | `Juggernaut.View.Brief` | Interim human summary and agent document of a run (and of `check`) until the V1 views are merged; then `mix juggernaut` renders through `View.Human`/`View.Agent`. | E6 |
-| `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage` | Reuse and triage. | E7 |
+| `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage`, `.Engine.Reuse`, `.Peer.Footprint` | Reuse and triage: the cache file and its rules, function hashes and footprints, weakening, the triage file, their use in a run, the worker-side call counting. | E7 |
 | `Juggernaut.View.Human`, `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
 | `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.Compare`, `.Import.MTE` | Analysis views. | V2 |
 | `Juggernaut.Report.Html` (+ inline asset modules) | Dashboard. | V3 |
@@ -1781,14 +1842,56 @@ host, one run each; captures in `docs/captures/e6-*.txt`):
 - Not done in E6: the result cache and triage (E7: `--no-cache` is accepted and does
   nothing); the V1 views (`View.Brief` is interim; `--format json|markdown|github` and
   `--stream` are exit 2); the server and `--watch` (S1; `check` boots its own pool);
-  `mutation.json` and `events.ndjson` are not written; telemetry `worker` and
-  `cache` events are not emitted by runs; canary jobs are not scheduled from the
+  `mutation.json` and `events.ndjson` are not written; telemetry `worker` events
+  are not emitted by runs (`cache` lookups are, since E7); canary jobs are not scheduled from the
   baseline (`Worker.set_canary/2` is never called by a run); a control failure on a
   real peer is covered only by scripted-worker tests; `ecto_app` is not run end to end
   through `mix juggernaut` (its pool and probe are tested in E4/E5); no run on notbot
   (N1; one mutation job at a time on nbdev-db); the `--since` and `--changed` scopes are
   exercised by the plan tests, not by an end-to-end run; an infrastructure error mid-run
   records nothing in the history.
+
+E7 notes (slice status and measurements; [M] measured in `juggernaut-dev` on a 20-scheduler
+host, one run each; capture in `docs/captures/e7-cache-plain_lib.txt`):
+
+- Done, each with a test: function hashes (comments and layout keep them, an edit in the
+  function or its module context changes them); the cache's record and lookup rules and
+  seeded property tests of plan S7 (`test/juggernaut/cache_property_test.exs`, 40 seeds of
+  one to three edits each: an edit outside any function keeps every entry, an edit in a
+  footprint function brings down that kill only, in the survivor's function the survivor
+  only, in a module attribute both; a killing test file changed or deleted brings down
+  the kill; a covering test file changed, the survivor; `priv/`, `config/`, `mix.lock`,
+  the test helper, the config fingerprint or a weakening finding bring down all);
+  weakening findings over real git diffs; the worker-side call counting (private
+  functions, other processes, reset per job, incomplete on reload); the runner joining a
+  job's footprints and never measuring controls; the clean-HEAD rule (dirty, untracked
+  project, no commit, tree changed during the run: nothing written); the inner lane
+  reading only, release and `--no-cache` not reading; triage file, claims, lapse, unacked
+  core claims (no status change, surfaced), acked claims, agent acks refused; and end to
+  end on `plain_lib` in a git repository (`test/mix/tasks/juggernaut_cache_run_test.exs`):
+  the second `--full` gate run reused all 36 recorded results (27 kills, 9 survivors), an
+  uncommitted edit of `sign/1` reused exactly the core results whose footprint misses
+  `sign/1` (10 of 25), an added `@tag :skip` reused nothing and was surfaced, a triage
+  claim made its survivor `equivalent`.
+- `plain_lib --full --workers 2` [M]: cold run (writing the cache, footprints measured)
+  wall 9,532 ms (compile 3,775, pool_boot 1,509, mutants 4,168); the next run reused 36
+  results, wall 2,563 ms (compile 1,063, pool_boot 1,482, mutants 0). The reused results'
+  recorded job time is 218 ms: that, not the wall difference, is the time reuse is
+  reported to save. The rest of the drop is the warm sandbox compile and the controls and
+  core reconfirmations that reused results do not repeat, which no recorded duration
+  covers (a hypothesis [E] from the phase clocks, not separated).
+- Call counting [M, deps:trace-call-count]: about 0.9 ms per module to arm, once per
+  worker; 1.8 ms to reset per job; 1.4 ms to read 9,919 functions; counted code about 20%
+  slower on a string workload. Not measured: the arm and read cost on notbot's ~300
+  modules, the slowdown of notbot's suite while counting.
+- Not done in E7: the cache is looked up after the probe, so a fully reused run still
+  boots the pool (pool_boot ~1.5 s here) and compiles; skipping the pool when every
+  result is reusable needs the coverage index to decide survivors before boot (a later
+  optimisation); entries of mutants that no longer exist are never pruned; boot-lane
+  results are not cached; footprints miss macros expanded at compile time and code
+  outside `paths`; `juggernaut.triage` does not check that the named mutant's key still
+  exists in the source (a claim on a mutant whose code moved lapses at the next run);
+  `new_ignores` stays empty (not this slice); no run on notbot (N1).
 
 Order: E1 first; V1-V3 in parallel on a separate worktree once E1's structs land; E2-E7
 in order; S1 after E6; N1 last.

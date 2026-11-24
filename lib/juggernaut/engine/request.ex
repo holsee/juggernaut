@@ -23,6 +23,10 @@ defmodule Juggernaut.Engine.Request do
     ],
     record?: [type: :boolean, doc: "Write the run files and the history line (true)."],
     reconfirm?: [type: :boolean, doc: "Reconfirm core survivors in gate and release (true)."],
+    cache: [
+      type: :boolean,
+      doc: "Use the result cache as the lane allows (true; false is `--no-cache`)."
+    ],
     inventory_filter: [
       type: {:fun, 1},
       doc: "Called with the inventory; returns `{:ok, inventory}` or `{:error, error}`."
@@ -58,7 +62,8 @@ defmodule Juggernaut.Engine.Request do
                         required: true,
                         doc: "The mutant ids to check."
                       ]
-                    ] ++ Keyword.drop(@optional, [:record?, :reconfirm?, :inventory_filter])
+                    ] ++
+                    Keyword.drop(@optional, [:record?, :reconfirm?, :inventory_filter, :cache])
                 )
 
   @moduledoc """
@@ -68,7 +73,7 @@ defmodule Juggernaut.Engine.Request do
   caller can pass an absent flag straight through. A missing required key, an unknown
   key or a value of the wrong type is a usage error (exit 2), never a crash.
 
-  `check/1` takes `:ids` in place of `:lane` and `:scope`, and none of `:record?`,
+  `check/1` takes `:ids` in place of `:lane` and `:scope`, and none of `:record?`, `:cache`,
   `:reconfirm?` and `:inventory_filter`, which it sets itself. The keys of `run/1`:
 
   #{NimbleOptions.docs(@run_schema)}

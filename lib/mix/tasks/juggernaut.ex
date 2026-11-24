@@ -150,6 +150,7 @@ defmodule Mix.Tasks.Juggernaut do
         budget_ms: opts[:budget],
         fail_fast: Keyword.get(opts, :fail_fast, lane == :inner),
         strict_ignores: opts[:strict_ignores],
+        cache: Keyword.get(opts, :cache, true),
         plan_opts: Map.get(ctx, :plan_opts, []),
         deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
         worker_opts: Map.get(ctx, :worker_opts, []),

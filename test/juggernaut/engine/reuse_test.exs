@@ -1,0 +1,220 @@
+defmodule Juggernaut.Engine.ReuseTest do
+  use ExUnit.Case, async: true
+
+  import Juggernaut.CacheHelpers
+
+  alias Juggernaut.Cache
+  alias Juggernaut.Config
+  alias Juggernaut.Engine.Reuse
+  alias Juggernaut.Run
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
+  alias Juggernaut.Triage
+
+  setup do
+    root = project!()
+    on_exit(fn -> File.rm_rf!(root) end)
+    {:ok, config} = Config.load(root, %{})
+    %{root: root, config: config}
+  end
+
+  # A git runner answering `status`, `ls-files` and `rev-parse` as given.
+  defp git(status, tracked \\ "mix.exs\n", head \\ {:ok, "c0ffee\n"}) do
+    fn
+      ["status" | _], _root -> status
+      ["ls-files" | _], _root -> {:ok, tracked}
+      ["rev-parse" | _], _root -> head
+      _args, _root -> {:error, "unexpected"}
+    end
+  end
+
+  defp request(ctx, lane, git, opts \\ []) do
+    Map.merge(
+      %{root: ctx.root, config: ctx.config, lane: lane, git: git, cache: true},
+      Map.new(opts)
+    )
+  end
+
+  describe "start/2" do
+    test "a clean gate run may write the cache, at the full commit", ctx do
+      assert {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      assert reuse.mode == :read_write and reuse.writable? and reuse.commit == "c0ffee"
+    end
+
+    test "a dirty tree, an untracked project or no commit never writes", ctx do
+      for git <- [
+            git({:ok, " M lib/shop.ex\n"}),
+            git({:ok, ""}, ""),
+            git({:ok, ""}, "mix.exs\n", {:error, "no HEAD"}),
+            git({:error, "not a repository"})
+          ] do
+        assert {:ok, %{mode: :read_write, writable?: false}} =
+                 Reuse.start(request(ctx, :gate, git), ["test"])
+      end
+    end
+
+    test "the inner lane only reads; release and --no-cache use no cache", ctx do
+      clean = git({:ok, ""})
+
+      assert {:ok, %{mode: :read, writable?: false}} =
+               Reuse.start(request(ctx, :inner, clean), ["test"])
+
+      assert {:ok, %{mode: :off, writable?: false}} =
+               Reuse.start(request(ctx, :release, clean), ["test"])
+
+      assert {:ok, %{mode: :off}} =
+               Reuse.start(request(ctx, :gate, clean, cache: false), ["test"])
+    end
+
+    test "a malformed triage file stops the run with a config error", ctx do
+      write!(ctx.root, ".juggernaut.triage.json", "{")
+
+      assert {:error, %{type: :config}} =
+               Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+    end
+  end
+
+  describe "triage/3" do
+    test "an applying claim makes its mutant equivalent and takes it out of the run", ctx do
+      %{killed: killed, survived: survived} = mutants()
+      {hash, _cache} = Triage.function_hash(ctx.root, survived)
+      triage = Triage.claim(%Triage{}, survived, hash, "returns its input", "holsee", "now")
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+
+      {results, live, reuse} =
+        Reuse.triage(%{reuse | triage: triage}, [killed, survived], ctx.root)
+
+      assert [%{status: :equivalent, mutant_id: id}] = results
+      assert id == survived.id
+      assert live == [killed]
+      assert [%{"state" => "applies", "id" => ^id}] = reuse.claims
+    end
+
+    test "without claims nothing changes", ctx do
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      %{killed: killed} = mutants()
+      assert {[], [^killed], ^reuse} = Reuse.triage(reuse, [killed], ctx.root)
+    end
+  end
+
+  describe "lookup/3 and record/4" do
+    defp reuse_ctx(ctx, store) do
+      %{
+        root: ctx.root,
+        run_id: "20261124T110000Z-bbbb",
+        store: store,
+        fingerprint: ctx.config.fingerprint,
+        test_paths: ["test"],
+        git: fn _args, _root -> {:ok, ""} end,
+        current: %{globals: "index-globals", tests: test_hashes(ctx.root)},
+        inventory: inventory()
+      }
+    end
+
+    defp run(results),
+      do: %{Run.new(lane: :gate, scope: %{kind: :full, ref: nil, files: []}) | results: results}
+
+    test "a run records its jobs' results, and the next run reuses them", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      lookup = reuse_ctx(ctx, store)
+
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      assert length(jobs) == 2
+
+      results = results()
+
+      ran =
+        run(%{
+          results.killed.mutant_id => results.killed,
+          results.survived.mutant_id => results.survived
+        })
+
+      footprints = %{results.killed.mutant_id => killed_footprint()}
+
+      record_ctx =
+        Map.merge(lookup, %{config: ctx.config, git: git({:ok, ""}), footprints: footprints})
+
+      assert Reuse.record(reuse, ran, jobs, record_ctx) == :ok
+      assert File.exists?(Layout.cache_file(store))
+
+      {:ok, again} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      {reused, [], _reuse} = Reuse.lookup(again, jobs(), lookup)
+      assert reused |> Enum.map(& &1.status) |> Enum.sort() == [:killed, :survived]
+      assert Enum.all?(reused, &(&1.reused_from == ran.id))
+    end
+
+    test "nothing is written when the tree changed during the run, or when read only", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+      ran = run(%{results.survived.mutant_id => results.survived})
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+
+      dirty =
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, " M lib/shop.ex\n"}),
+          footprints: %{}
+        })
+
+      assert Reuse.record(reuse, ran, jobs, dirty) == :ok
+
+      moved =
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}, "mix.exs\n", {:ok, "beef\n"}),
+          footprints: %{}
+        })
+
+      assert Reuse.record(reuse, ran, jobs, moved) == :ok
+
+      {:ok, inner} = Reuse.start(request(ctx, :inner, git({:ok, ""})), ["test"])
+      {[], jobs, inner} = Reuse.lookup(inner, jobs(), lookup)
+      clean = Map.merge(lookup, %{config: ctx.config, git: git({:ok, ""}), footprints: %{}})
+      assert Reuse.record(inner, ran, jobs, clean) == :ok
+
+      refute File.exists?(Layout.cache_file(store))
+    end
+
+    test "with the cache off every job runs and nothing is read", ctx do
+      {:ok, reuse} = Reuse.start(request(ctx, :release, git({:ok, ""})), ["test"])
+      assert {[], jobs, ^reuse} = Reuse.lookup(reuse, jobs(), %{})
+      assert length(jobs) == 2
+    end
+
+    test "weakened tests since an entry's commit are surfaced and its entries not reused", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = reuse_ctx(ctx, store)
+      globals = Cache.globals(ctx.root, ctx.config.fingerprint, "index-globals")
+      :ok = Cache.write(Layout.cache_file(store), recorded(ctx.root, globals))
+
+      skip =
+        "diff --git a/test/shop_test.exs b/test/shop_test.exs\n+++ b/test/shop_test.exs\n+  @tag :skip"
+
+      weak_git = fn
+        ["diff" | _], _root -> {:ok, skip}
+        _args, _root -> {:ok, ""}
+      end
+
+      {:ok, reuse} = Reuse.start(request(ctx, :inner, git({:ok, ""})), ["test"])
+      {reused, jobs, reuse} = Reuse.lookup(reuse, jobs(), %{lookup | git: weak_git})
+
+      assert reused == [] and length(jobs) == 2
+
+      assert reuse.weakening == [
+               %{
+                 "kind" => "skip_tag",
+                 "file" => "test/shop_test.exs",
+                 "detail" => nil,
+                 "commit" => "c0ffee"
+               }
+             ]
+    end
+  end
+end

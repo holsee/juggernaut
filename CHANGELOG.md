@@ -9,6 +9,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- A per-mutant result cache (`_build/juggernaut/cache/results.json`): a gate run on a
+  clean, committed tree records each kill and survivor, and later runs reuse them instead
+  of running their jobs while nothing they rest on changed. A kill stands while its
+  killing test's file and every function the job ran with the mutant on (measured in the
+  workers with call counting) hash the same; a survivor while its function and the test
+  files that covered it do and no other test covers it now. Function hashes ignore
+  comments and layout but include what the module gives the function (attributes,
+  aliases, `use`). A change to the config, `mix.lock`, `config/`, `priv/`, the test
+  helper or test support drops the whole cache. The inner lane only reads it; the
+  release lane and `--no-cache` (or `cache: false`) neither read nor write it. The
+  summary says `Reused N results (recorded run time X s)`, counting only the recorded
+  durations of the reused results, and the agent document carries `reused`.
+- Weakened tests stop reuse and are reported: since a cached result's commit, an added
+  `skip` or excluded tag, `ExUnit` configured in a test module, a deleted test module, a
+  changed support file or config, or a test module that lost assertions invalidates
+  every result of that commit, and each finding is listed in the summary (`weakening`).
+- Runs honour triage claims: a mutant whose claim applies is `equivalent` (not compiled,
+  run or scored); a claim on core code without a human's acknowledgement changes
+  nothing; a claim whose function changed has lapsed. Every claim on a mutant of the run
+  is listed in the summary with its state (`triage_claims`).
 - `mix juggernaut.triage` manages the committed triage file, `.juggernaut.triage.json`:
   `ID --equivalent --reason TEXT` claims that a mutant of the latest run is equivalent,
   recording the reason, who claimed it (`JUGGERNAUT_ACTOR`) and the hash of the mutated
