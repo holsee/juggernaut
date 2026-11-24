@@ -514,13 +514,11 @@ defmodule Juggernaut.Engine do
   end
 
   defp run_boot_lane(plan, main, state) do
-    opts =
-      state
-      |> runner_opts(plan, false)
-      |> Keyword.put(:max_mutants, boot_allowance(state.request.max_mutants, main))
-
-    boot = Runner.run(boot_jobs(plan, state.request), [{:boot, :boot}], opts)
-    {put_results(state, Map.values(boot.results), false), boot}
+    max = state.request.max_mutants
+    {jobs, cut} = boot_share(boot_jobs(plan, state.request), max, main.results)
+    opts = state |> runner_opts(plan, false) |> Keyword.put(:max_mutants, nil)
+    boot = Runner.run(jobs, [{:boot, :boot}], opts)
+    {put_results(state, Map.values(boot.results) ++ cut, false), boot}
   end
 
   defp boot_jobs(plan, request) do
@@ -550,10 +548,31 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  defp boot_allowance(nil, _main), do: nil
+  @doc """
+  The boot-lane jobs that `--max-mutants` (`max`, or `nil`) still allows after the main
+  jobs' `results` (`DESIGN.md` §10.6: the boot lane gets what is left of N), and a
+  pending result for each one it does not, naming the user's N.
+  """
+  @spec boot_share([map()], pos_integer() | nil, %{String.t() => Result.t()}) ::
+          {[map()], [Result.t()]}
+  def boot_share(jobs, nil, _results), do: {jobs, []}
 
-  defp boot_allowance(max, main),
-    do: max - Enum.count(main.results, fn {_id, result} -> result.status != :pending end)
+  def boot_share(jobs, max, results) do
+    ran = Enum.count(results, fn {_id, result} -> result.status != :pending end)
+    {allowed, cut} = Enum.split(jobs, max(max - ran, 0))
+    reason = "not run: --max-mutants #{max}"
+
+    pending =
+      for job <- cut,
+          do: %Result{
+            mutant_id: job.mutant.id,
+            status: :pending,
+            selection: job.selection,
+            reason: reason
+          }
+
+    {allowed, pending}
+  end
 
   defp boot_worker_opts(request) do
     [

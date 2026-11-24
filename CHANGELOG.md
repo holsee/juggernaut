@@ -41,7 +41,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   worker with every test of the files that cover it. A harness error is retried twice on
   a fresh worker.
 - `--fail-fast` (stop once the gate cannot pass), `--max-mutants N` and `--budget
-  DURATION` stop dispatching early and leave the rest `pending`, with the reason.
+  DURATION` stop dispatching early and leave the rest `pending`, with the reason; the
+  boot lane gets what is left of N, and its mutants left unrun name the N given.
 - `mix juggernaut.check ID...` runs named mutants of the latest run again (usually after
   adding a test) and exits 0 when each is killed, 1 when one survives: the verdict
   after a fix, without a full run. `--format agent` gives the same mutant objects as a

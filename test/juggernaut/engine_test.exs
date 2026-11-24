@@ -1,13 +1,15 @@
 defmodule Juggernaut.EngineTest do
   @moduledoc """
-  The engine's pure steps: the previous killers read back from the recorded run. The
-  whole pipeline runs end to end in `Mix.Tasks.JuggernautRunTest`.
+  The engine's pure steps: the previous killers read back from the recorded run, and the
+  boot lane's share of `--max-mutants`. The whole pipeline runs end to end in
+  `Mix.Tasks.JuggernautRunTest`.
   """
   use ExUnit.Case, async: true
 
   alias Juggernaut.Engine
   alias Juggernaut.Fixtures
   alias Juggernaut.Mutant
+  alias Juggernaut.Result
   alias Juggernaut.Runner.Schedule
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
@@ -60,6 +62,43 @@ defmodule Juggernaut.EngineTest do
       unknown = %Mutant{mutant | key: "never-killed"}
       job = Schedule.job(unknown, %{selection: :file, tests: [other, killer]}, opts)
       assert job.tests == [other, killer] and job.strike == nil
+    end
+  end
+
+  describe "boot_share/3" do
+    defp boot_job(id), do: %{mutant: %Mutant{id: id, key: id}, selection: :boot}
+
+    defp main_results(statuses) do
+      statuses
+      |> Enum.with_index()
+      |> Map.new(fn {status, i} -> {"m#{i}", %Result{mutant_id: "m#{i}", status: status}} end)
+    end
+
+    test "with no limit every boot-lane job runs" do
+      jobs = [boot_job("b1"), boot_job("b2")]
+      assert Engine.boot_share(jobs, nil, main_results([:killed])) == {jobs, []}
+    end
+
+    test "the boot lane gets what is left of N after the mutants the main jobs ran" do
+      jobs = [boot_job("b1"), boot_job("b2"), boot_job("b3")]
+
+      assert {[%{mutant: %{id: "b1"}}], cut} =
+               Engine.boot_share(jobs, 3, main_results([:killed, :survived, :pending]))
+
+      assert Enum.map(cut, &{&1.mutant_id, &1.status, &1.selection}) ==
+               [{"b2", :pending, :boot}, {"b3", :pending, :boot}]
+    end
+
+    test "when the main jobs used all of N, every boot-lane job is pending under N" do
+      jobs = [boot_job("b1"), boot_job("b2")]
+
+      assert {[], cut} = Engine.boot_share(jobs, 2, main_results([:killed, :survived]))
+      assert Enum.map(cut, & &1.reason) == List.duplicate("not run: --max-mutants 2", 2)
+    end
+
+    test "a limit larger than every job leaves nothing pending" do
+      jobs = [boot_job("b1")]
+      assert Engine.boot_share(jobs, 10, main_results([:killed])) == {jobs, []}
     end
   end
 end
