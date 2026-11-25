@@ -91,6 +91,21 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     _claimed = drain(:info)
     triaged = run(ctx, ["--files", @text])
 
+    # Gate runs with no cache to read, each changed once its pool is up (after the lookup,
+    # before the cache is written): nothing changed, the tree made dirty, then the cache
+    # file's path made a directory, so the write fails.
+    File.rm!(cache_file)
+    clean = once_booted("clean", fn -> :ok end, ctx)
+    clean_cache? = File.exists?(cache_file)
+    File.rm!(cache_file)
+    core = Path.join(root, @core)
+    dirtied = once_booted("dirty", fn -> File.write!(core, "# dirty\n", [:append]) end, ctx)
+    git!(root, ["checkout", "--", @core])
+    dirtied_cache? = File.exists?(cache_file)
+    unwritable = once_booted("unwritable", fn -> File.mkdir_p!(cache_file) end, ctx)
+    unwritable_run = latest(store)
+    File.rm_rf!(cache_file)
+
     %{
       root: root,
       first: first,
@@ -107,8 +122,35 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
       weakened: weakened,
       survivor: survivor,
       claim: claim,
-      triaged: triaged
+      triaged: triaged,
+      clean: clean,
+      clean_cache?: clean_cache?,
+      dirtied: dirtied,
+      dirtied_cache?: dirtied_cache?,
+      unwritable: unwritable,
+      unwritable_run: unwritable_run
     }
+  end
+
+  # A gate run of the core file with `change` made when its `pool_boot` phase ends: the
+  # exit code and the summary, when the run printed one.
+  defp once_booted(name, change, ctx) do
+    handler = fn
+      _event, _measurements, %{phase: :pool_boot}, _config -> change.()
+      _event, _measurements, _meta, _config -> :ok
+    end
+
+    :ok = :telemetry.attach("cache-run-#{name}", [:juggernaut, :phase, :stop], handler, nil)
+
+    try do
+      argv = ["--files", @core, "--workers", "2", "--format", "agent", "--seed", "7"]
+      code = CLI.run(Mix.Tasks.Juggernaut, argv, ctx)
+      summaries = for json <- drain(:info), do: Jason.decode!(json)["summary"]
+      _errors = drain(:error)
+      %{code: code, summary: List.first(summaries)}
+    after
+      :telemetry.detach("cache-run-#{name}")
+    end
   end
 
   defp git!(root, args) do
@@ -228,6 +270,32 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     # A run that writes no cache has no such phase.
     for run <- [context.inner, context.no_cache, context.release],
         do: refute(Map.has_key?(run.summary["durations_ms"]["phases"], "cache"))
+  end
+
+  test "a gate run whose tree is dirty by the end writes no cache and has no cache phase",
+       context do
+    # The same run left clean writes the cache, in its phase.
+    assert context.clean_cache?
+    assert Map.has_key?(context.clean.summary["durations_ms"]["phases"], "cache")
+
+    dirtied = context.dirtied
+    assert dirtied.code in [0, 1]
+    assert dirtied.summary["counts"]["reused"] == 0
+    assert Map.has_key?(dirtied.summary["durations_ms"]["phases"], "mutants")
+    refute Map.has_key?(dirtied.summary["durations_ms"]["phases"], "cache")
+    refute context.dirtied_cache?
+  end
+
+  test "a cache that cannot be written ends the run as an infrastructure error, recorded",
+       context do
+    assert context.unwritable.code == 3
+    run = context.unwritable_run
+
+    assert run.summary.exit_code == 3
+    assert run.summary.error =~ "cannot write"
+    # Recorded with the phases it got through: the cache phase last, no report.
+    assert run.phases |> Enum.map(& &1.name) |> List.last() == :cache
+    refute Enum.any?(run.phases, &(&1.name == :report))
   end
 
   test "the inner lane reads the cache but never writes it", context do

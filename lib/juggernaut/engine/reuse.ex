@@ -198,20 +198,32 @@ defmodule Juggernaut.Engine.Reuse do
   end
 
   @doc """
+  Whether this run writes the cache when it ends: it may write (`writable?`) and the tree
+  is still clean at the commit it started on. `ctx` is as for `record/4`.
+  """
+  @spec recordable?(t(), map()) :: boolean()
+  def recordable?(%{writable?: true, cache: %Cache{}} = reuse, ctx),
+    do: clean_commit(ctx, ctx.test_paths) == reuse.commit
+
+  def recordable?(_reuse, _ctx), do: false
+
+  @doc """
   Writes the cache entries of the `jobs` that ran in `run` (their results, with the
-  footprints by mutant id), when this run may write and the tree is still clean at the
-  commit it started on. `ctx` is as for `lookup/3` plus `:config`.
+  footprints by mutant id), when `recordable?/2` holds. `ctx` is as for `lookup/3` plus
+  `:config`.
   """
   @spec record(t(), Juggernaut.Run.t(), [map()], map()) :: :ok | {:error, Error.t()}
-  def record(%{writable?: true, cache: %Cache{} = cache} = reuse, run, jobs, ctx) do
-    if clean_commit(ctx, ctx.test_paths) == reuse.commit,
-      do: write(cache, reuse, run, jobs, ctx),
-      else: :ok
+  def record(reuse, run, jobs, ctx) do
+    if recordable?(reuse, ctx), do: write(reuse, run, jobs, ctx), else: :ok
   end
 
-  def record(_reuse, _run, _jobs, _ctx), do: :ok
-
-  defp write(cache, reuse, run, jobs, ctx) do
+  @doc """
+  Writes the cache entries as `record/4` does, once the caller has checked
+  `recordable?/2` (the engine checks it first, so a run that writes nothing has no
+  `cache` phase).
+  """
+  @spec write(t(), Juggernaut.Run.t(), [map()], map()) :: :ok | {:error, Error.t()}
+  def write(%{cache: %Cache{} = cache} = reuse, run, jobs, ctx) do
     record_ctx = %{
       root: ctx.root,
       tests: reuse.tests,

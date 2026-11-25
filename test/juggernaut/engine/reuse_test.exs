@@ -139,6 +139,7 @@ defmodule Juggernaut.Engine.ReuseTest do
       record_ctx =
         Map.merge(lookup, %{config: ctx.config, git: git({:ok, ""}), footprints: footprints})
 
+      assert Reuse.recordable?(reuse, record_ctx)
       assert Reuse.record(reuse, ran, jobs, record_ctx) == :ok
       assert File.exists?(Layout.cache_file(store))
 
@@ -165,6 +166,7 @@ defmodule Juggernaut.Engine.ReuseTest do
           footprints: %{}
         })
 
+      refute Reuse.recordable?(reuse, dirty)
       assert Reuse.record(reuse, ran, jobs, dirty) == :ok
 
       moved =
@@ -174,11 +176,13 @@ defmodule Juggernaut.Engine.ReuseTest do
           footprints: %{}
         })
 
+      refute Reuse.recordable?(reuse, moved)
       assert Reuse.record(reuse, ran, jobs, moved) == :ok
 
       {:ok, inner} = Reuse.start(request(ctx, :inner, git({:ok, ""})), ["test"])
       {[], jobs, inner} = Reuse.lookup(inner, jobs(), lookup)
       clean = Map.merge(lookup, %{config: ctx.config, git: git({:ok, ""}), footprints: %{}})
+      refute Reuse.recordable?(inner, clean)
       assert Reuse.record(inner, ran, jobs, clean) == :ok
 
       refute File.exists?(Layout.cache_file(store))

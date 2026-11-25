@@ -672,19 +672,41 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  # Only a run that may write the cache has the phase.
+  # Only a run that writes the cache has the phase.
   defp cache_phase(state, outcome) do
-    if writes_cache?(state, outcome),
-      do: cached(phase(state, :cache, fn -> record_cache(state, state.run, outcome) end)),
-      else: {:ok, state}
+    case cache_ctx(state, outcome) do
+      nil ->
+        {:ok, state}
+
+      ctx ->
+        write = fn -> Reuse.write(state.reuse, state.run, outcome.plan.jobs, ctx) end
+        cached(phase(state, :cache, write))
+    end
   end
 
   defp cached({:ok, state}), do: {:ok, state}
   defp cached({{:error, _error} = error, _state}), do: error
 
-  defp writes_cache?(%{request: %{record?: false}}, _outcome), do: false
-  defp writes_cache?(_state, %{plan: nil}), do: false
-  defp writes_cache?(state, _outcome), do: state.reuse.writable?
+  # What the cache is written with, or nil when this run writes nothing: it records
+  # nothing, ran no plan, or `Reuse.recordable?/2` fails (not a lane that writes, or the
+  # tree is no longer clean at the commit the run started on).
+  defp cache_ctx(%{request: %{record?: false}}, _outcome), do: nil
+  defp cache_ctx(_state, %{plan: nil}), do: nil
+
+  defp cache_ctx(state, %{main: main}) do
+    request = state.request
+
+    ctx = %{
+      root: request.root,
+      config: request.config,
+      git: request.git,
+      store: state.store,
+      test_paths: test_paths(request.config),
+      footprints: main.footprints
+    }
+
+    if Reuse.recordable?(state.reuse, ctx), do: ctx
+  end
 
   # Every boot-set mutant is decided in the boot lane, run on as many fresh workers at once
   # as `BootLane.concurrency/2` allows; a warm-first kill only gives its job a strike.
@@ -885,21 +907,6 @@ defmodule Juggernaut.Engine do
 
   defp record(state, run) do
     with :ok <- Runs.write(state.store, run), do: History.append(state.store, run)
-  end
-
-  # The cache entries of the jobs that ran (never for a run that records nothing:
-  # `writes_cache?/2`).
-  defp record_cache(state, run, %{plan: plan, main: main}) do
-    request = state.request
-
-    Reuse.record(state.reuse, run, plan.jobs, %{
-      root: request.root,
-      config: request.config,
-      git: request.git,
-      store: state.store,
-      test_paths: test_paths(request.config),
-      footprints: main.footprints
-    })
   end
 
   # A phase: `fun`'s result and the state with the phase recorded.

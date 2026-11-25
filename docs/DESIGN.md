@@ -984,7 +984,10 @@ Only in the inner lane, never on core files:
    before the verdict, so its time is in the phases and the recorded wall. F5 fix (E5-3):
    it was written after the run files, in no phase; on notbot a 150 MB cache took 318 s
    that the run never showed (68 min 20 s recorded, 74 min 06 s measured). A failure to
-   write it is an infrastructure error, recorded with the phases so far.
+   write it is an infrastructure error, recorded with the phases so far. The phase runs
+   only when the write will happen (`Engine.Reuse.recordable?/2`: a writing lane and the
+   tree still clean at the start commit), so a run whose tree changed meanwhile shows no
+   empty `cache` phase.
 10. **Verdict** (`Juggernaut.Verdict`): merge reused and fresh results, apply thresholds
    (the `report` phase); then **record**: run files, history line, MTE export, views.
 
