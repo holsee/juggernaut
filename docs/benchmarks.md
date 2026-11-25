@@ -123,15 +123,74 @@ The earlier gate run at `ec27357` measured 890 tests, 159 files and 1,458 functi
 
 ## notbot verification
 
-Recorded in the notbot trial worktree (`notbot-jugg-trial`, branch `trial/juggernaut` at
-`0471cf4`), `jugg-verify/RESULTS.md`, round 4. Juggernaut was at `7c04fe4`, with
-`lasting_supervisors` set. Every run had 8 workers in the `notbot-dev` image (Elixir
-1.20.5, OTP 29, 20 CPUs as Docker sees them, 16 GB) and was the only mutation job on
-`nbdev-db`. Mutare 0.5.1's reports are from round 1 (`d896009`; `lib`, `test`, `config`
-and `priv` are the same in every later trial commit). Speedups are ratios of measured
-numbers.
+Recorded in the notbot trial worktree (`notbot-jugg-trial`, branch `trial/juggernaut`),
+`jugg-verify/RESULTS.md`, which holds every round. Every run had 8 workers in the
+`notbot-dev` image (Elixir 1.20.5, OTP 29, 20 CPUs as Docker sees them, 16 GB) and was
+the only mutation job on `nbdev-db`. Mutare 0.5.1's reports are from round 1
+(`d896009`; `lib`, `test`, `config` and `priv` are the same in every later trial
+commit), and Mutare was not run again. Speedups are ratios of measured numbers.
 
-### Decision core, 10 files, gate lane, cold
+### Latest: round 6 (Juggernaut `99d1621`, trial at `19190a1`)
+
+Same command as rounds 3 to 5: `_build/juggernaut` removed, then `mix juggernaut
+--no-server --files <the 10 core files>` (gate lane, no server, no cache, no coverage
+index, no connection budget). Run `20261125T021541Z-481e`, `r6-core-cold/`.
+
+| | Mutare 0.5.1 | round 4 `7c04fe4` | round 5 `ae24dc5` | **round 6 `99d1621`** |
+| --- | ---: | ---: | ---: | ---: |
+| result | exit 0 | exit 0, PASS | exit 0, PASS | **exit 0, PASS** |
+| mutants (ignored) | 2114 (15) | 2067 (15) | 2067 (15) | 2067 (15) |
+| killed / survived / no coverage | 2099 / 0 / 0 | 2052 / 0 / 0 | 2052 / 0 / 0 | **2052 / 0 / 0** |
+| wall, container start to exit | 3898.61 s | 2631 s | 4446 s | **2074 s** |
+| wall against Mutare | - | 1.48x | 0.88x | **1.88x** |
+| mutants phase | 3605.07 s (all mutants) | 43.1 s | 46 min 24 s | **5 min 17 s** |
+| boot_lane phase | - | 38 min 37 s, one at a time | 19 min 55 s, 8 at once | **19 min 34 s, 8 at once** |
+| cache phase (inside the wall) | - | 141 s, outside the wall | 318 s, outside the wall | **7 min 13 s (21.1%)** |
+| `suite` job p50 | - | 151 ms | 55.6 s | **6.1 s** |
+| boot job p50 | - | 7.8 s | 26.4 s | **26.2 s** |
+
+- Round 5 (`ae24dc5`) was slower than Mutare (0.88x) because each kill's control replayed
+  the job's whole selection (E5-1). `278c8e6` narrows the replay to the tests the kill's
+  run reached; round 6 measured the fix: mutants phase 46 min 24 s to 5 min 17 s, wall
+  0.88x to 1.88x of Mutare.
+- The mutants phase is still 7.4x round 4's (317.2 s against 43.1 s): with test modules
+  named to ExUnit sorted (`3a8c573`), a `suite` kill reaches its killing module late
+  (848 tests reported in 67 modules for `Args.check_names/1:return_value:5026e58`,
+  against 171 in 8 in round 4; E6-1, not fixed).
+- The result cache write is now a phase inside the wall (`40be976`): 7 min 13 s for a
+  157 MB cache, with the database idle (E6-2, not fixed).
+- Boot lane (B1, round 5): 430 `Notbot.Bots.Config` boot-set mutants, all tried warm
+  first and all killed warm, **0 settled warm** (a warm kill is a strike, never a
+  verdict, `DESIGN.md` §10.8), all 430 run in the boot lane 8 at once; 247 killed by
+  their strike, 183 `boot` kills. The phase is 1.97x faster than round 4's one-at-a-time
+  lane (2317 s / 1173.8 s), but each boot is 3.4x slower at p50 (7.8 s to 26.2 s), so 8
+  slots bought about 2x, not 8x (E5-2).
+- Parity (`compare-mutare.txt`): 2002 paired, 0 status changes, 0 blocking; the same 112
+  Mutare-only and 65 Juggernaut-only mutants as rounds 4 and 5, all killed by both
+  tools. Against rounds 4 and 5 mutant by mutant: the same 2067 ids, 0 status changes;
+  58 kill kinds differ from round 4 (39 of them `Env` mutants whose first failing test
+  moved with the sorted order). Every killed mutant has `control: passed`.
+- Small-diff inner loop (the same one-line edit in `Notbot.Status.blocked?/1`, warm
+  server, `--lane inner --since HEAD~1`, `20261125T025426Z-b670`): 15 mutants, 14 / 1,
+  first verdict 40.79 s, full verdict 49.53 s against `mutare --since`'s 177.32 s and
+  201.92 s: **4.35x and 4.08x** (round 5: 4.45x and 4.13x; round 4: 5.05x and 4.58x).
+  The inner lane runs no controls, so E5-1 never touched it. Both tools find the same
+  survivor, `:revoked` -> `:juggernaut` at `status.ex:56:59`.
+
+Changes since round 6 that could move these numbers (not yet run on notbot): the boot
+lane's control is now per slot (R5 final review: a kill is controlled on its own slot's
+database). Where round 6 ran at most one lane control, a run like it can now run one per
+slot that kills, up to 8 more whole-suite runs on fresh boots, overlapped with the other
+slots [E: on notbot every slot kills, since 183 of the 430 are `boot` kills, so expect
+up to 8 lane controls where there was 1]. Statuses should not change on clean slot
+databases [E]; a slot whose database holds leftover state now reports its kills as
+`harness_error` (exit 3) instead of `control: :passed`.
+
+### Round 4 (Juggernaut `7c04fe4`, trial at `0471cf4`), kept for comparison
+
+With `lasting_supervisors` set.
+
+#### Decision core, 10 files, gate lane, cold
 
 No server, no cache, no coverage index (`--no-server`, `_build/juggernaut` removed first).
 
@@ -161,7 +220,7 @@ Per-mutant job time by test selection (round 4, `profile.txt`): tests 1192 jobs,
 55 ms; file 48 jobs, p50 361 ms; suite 382 jobs, p50 151 ms; boot 430 jobs, p50 7.8 s.
 Mutare's per-mutant p50 / p90 / p99 was 9031 / 19328 / 22501 ms.
 
-### Parity (`mix juggernaut.compare 20261124T135646Z-bdaa --mutare mutare-core/report.json`)
+#### Parity (`mix juggernaut.compare 20261124T135646Z-bdaa --mutare mutare-core/report.json`)
 
 - 2002 mutants paired, 0 status changes, 0 blocking (killed by Mutare, not by
   Juggernaut, on core). Both score formulas give 100.0% on both sides.
@@ -170,7 +229,7 @@ Mutare's per-mutant p50 / p90 / p99 was 9031 / 19328 / 22501 ms.
 - For the 1987 mutants both tools ran, the recorded per-mutant time is 370 min 47 s for
   Mutare and 42 min 57 s for Juggernaut.
 
-### Small-diff inner loop (one line in `Notbot.Status.blocked?/1`)
+#### Small-diff inner loop (one line in `Notbot.Status.blocked?/1`)
 
 A warm server (`mix juggernaut.server`), then `mix juggernaut --lane inner --since HEAD~1`
 after the edit. Times include the client's `mix` start.
@@ -187,15 +246,7 @@ after the edit. Times include the client's `mix` start.
   0.25 s, probe 10.02 s, mutants 10.12 s.
 - Both tools find the same survivor, `:revoked` -> `:juggernaut` at `status.ex:56:59`.
 
-### Not yet measured
-
-The notbot figures are for `7c04fe4`. The commits after it (`3eacf09` scope defaults,
-`ffdc3a7` task exit codes, `871f322` installer, `3b2d0f3` cache rests on tracked data
-files, `f13131c` kill controls over the ordered tests and the boot lane) change engine
-and runner code and have not been run against notbot. `f13131c` adds control runs to the
-boot lane (one suite run on a fresh boot worker before the first boot-lane mutant) and
-makes a controlled kill replay the whole killing run instead of one test, so its effect
-on the 2631 s cold wall and the 44.11 s inner loop is unmeasured.
+The commits after `7c04fe4` were measured in rounds 5 and 6 (above).
 
 ## Boot lane: parallel slots and warm-first (B1, round 5)
 
@@ -234,11 +285,14 @@ on a host whose load varied: the mutants phase, whose code did not change, took 
   from 2.7-3.0 s (one at a time) to 8.7-9.0 s, so 4 slots bought about 1.4x on the
   phase, not 4x. The cause is not isolated [E: each fresh boot is CPU-heavy (starting a
   VM, `app.config`, loading the test files), and Mix's build lock serialises the no-op
-  compile of boots that share the sandbox]. To be measured on notbot, where warm-first
-  is expected to settle most of the 430 `Notbot.Bots.Config` boot-set mutants [E: they
-  are called directly by `config_test.exs`; not yet run].
+  compile of boots that share the sandbox]. The expectation written here then, that
+  warm-first would settle most of notbot's 430 `Notbot.Bots.Config` boot-set mutants,
+  did not hold: warm settling was withdrawn (below), and on notbot (rounds 5 and 6) 0 of
+  430 settled warm and 8 slots bought 1.97x on the lane, with each boot 3.4x slower at
+  p50 ("notbot verification" above).
 - The lane's control ran once per after run, on a free slot alongside the mutants; its
-  time is in the boot_lane phase, not in any job.
+  time is in the boot_lane phase, not in any job. (Since the R5 final review it runs
+  once per slot that kills, on that slot.)
 - Concurrency chosen (recorded in the run, shown by `profile`): "4 at once (37 mutants,
   a pool of 4): no connection budget is set, so as many as the pool's workers, whose
   connections the pool's boot held at once". On `nbdev-db`, `SHOW max_connections` is
@@ -272,8 +326,8 @@ mutants, 131 in all, 50 in the boot set), `20261124T220803Z-e82a`:
 - One run on a host whose load varied (the mutants phase, unchanged code, took 40 s here
   against 69-110 s in the runs above), so it shows the lane still runs in parallel, not
   a speed-up to compare: the warm settles' saving is gone, and a strike saves only the
-  rest of the suite when it kills after a real boot (6 of 11 here). To be measured on
-  notbot.
+  rest of the suite when it kills after a real boot (6 of 11 here). On notbot (rounds 5
+  and 6): 430 killed warm, 247 of them killed again by their strike in the boot lane.
 
 ### Final behaviour, before and after (B1 review fixes)
 
@@ -306,5 +360,9 @@ on a host whose load held steady this time (the mutants phase took 38-43 s in al
   (`Limits.limit/1:return_value:a4aac57` 1.1 s before, 11.0 s after) are struck kills.
 - Status parity (`tmp/bench/compare.exs`, before n against after n, and after 1 against
   after 3): 131 mutants, same ids, 0 status changes, 0 kill kind changes.
-- Not measured on notbot: the round-5 target there (430 `Notbot.Bots.Config` boot-set
-  mutants) waits on the operator's decision recorded in `DESIGN.md` §10.8.
+- Measured on notbot with this code (round 5 at `ae24dc5`, round 6 at `99d1621`, both
+  after `79937d3`): boot_lane phase 38 min 37 s (round 4, one at a time) to 19 min 55 s
+  and 19 min 34 s, 8 at once (1.94x and 1.97x); 0 of the 430 boot-set mutants settled
+  warm. The round-5 target (most of the 430 settled on warm workers) is not met; the
+  choice of what to do about warm settling is still the operator's, in `DESIGN.md`
+  §10.8.

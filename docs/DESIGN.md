@@ -1629,8 +1629,9 @@ Baseline and probe:
   run in `Run.boot_lane` (boot set, tried warm, killed warm and the job time that took,
   run in the boot lane, killed there by a test of their strike), shown by `profile` and
   the dashboard's Performance page. Cost: the warm jobs' time, on the pool; the saving
-  is the rest of the suite for each strike that kills [M on `genserver_app` below; not
-  yet measured on notbot].
+  is the rest of the suite for each strike that kills [M on `genserver_app` below; on
+  notbot, rounds 5 and 6: 430 tried warm, 430 killed warm in 41.6-51.0 s of job time,
+  247 killed again by their strike in the boot lane].
 - Open, needs the operator's decision (B1 review): round 5 asked for the boot lane to
   run in parallel and warm-first, so that notbot's 430 `Notbot.Bots.Config` boot-set
   mutants mostly settle on warm workers. Warm settling was withdrawn (above: a warm kill
@@ -1642,8 +1643,10 @@ Baseline and probe:
   nothing; 6 of 11 strikes kill after a boot, each then paying its own control's boot.
   Choices for the operator: keep warm-first as strikes (as now); drop warm-first (saves
   the warm jobs, loses the strikes); or accept a narrower warm verdict that needs the
-  project to declare which state boot builds from which code. Re-proving on notbot
-  waits for that decision.
+  project to declare which state boot builds from which code. Measured on notbot as
+  committed (warm kills as strikes; rounds 5 and 6, `docs/benchmarks.md`): 0 of 430
+  settled warm, boot_lane 38 min 37 s to 19 min 34 s with 8 slots (1.97x), each boot
+  3.4x slower at p50; the decision is still open.
 - Boot lane: each boot-set mutant runs on a fresh worker with the switch set before
   app start. App fails to start: killed `boot`. Otherwise the whole suite runs with
   `max_failures: 1` (its strike first, when it has one). It runs after the pool has
