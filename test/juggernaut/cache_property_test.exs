@@ -98,7 +98,7 @@ defmodule Juggernaut.CachePropertyTest do
       root = project!()
 
       try do
-        path = Path.join(root, "_build/juggernaut/cache/results.json")
+        path = Path.join(root, "_build/juggernaut/cache/results")
         :ok = Cache.write(path, recorded(root, globals(root, "fp0")))
 
         edits = Enum.take_random(catalogue(), :rand.uniform(3))

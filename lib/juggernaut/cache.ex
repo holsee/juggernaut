@@ -1,6 +1,6 @@
 defmodule Juggernaut.Cache do
   @moduledoc """
-  The per-mutant result cache (`DESIGN.md` §7.3, `_build/juggernaut/cache/results.json`):
+  The per-mutant result cache (`DESIGN.md` §7.3, `_build/juggernaut/cache/results/`):
   a mutant's result from an earlier run, reused while nothing that decided it changed.
 
   One entry per canonical mutant key, holding the result as it was recorded, the commit
@@ -32,13 +32,12 @@ defmodule Juggernaut.Cache do
   """
 
   alias Juggernaut.Cache.Footprint
+  alias Juggernaut.Cache.Shard
   alias Juggernaut.Error
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Store
   alias Juggernaut.Store.Codec
-
-  @format 1
 
   defstruct globals: nil, entries: %{}
 
@@ -111,33 +110,76 @@ defmodule Juggernaut.Cache do
   end
 
   @doc """
-  The cache at `path` for `globals`: empty (with those globals) when the file is missing,
-  unreadable, of another format or written under other globals.
+  The cache in the directory `path` for `globals`: the shards of `files` (the source
+  files of the mutants a run looks up; `:all` for every shard), each read only when it was
+  written under `globals` in this format. Empty (with those globals) when nothing
+  stands: a missing or unreadable directory, shards of another format or globals.
+
+  On disk (`Juggernaut.Cache.Shard`) the cache is sharded by the mutated source file,
+  one compact file per source file, under a directory named for the globals, so a run
+  reads only the shards of its mutants' files and writes only the shards it changed.
   """
-  @spec load(Path.t(), String.t()) :: t()
-  def load(path, globals) do
-    case Store.read_json(path) do
-      {:ok, %{"format" => @format, "globals" => ^globals, "entries" => %{} = entries}} ->
-        %__MODULE__{globals: globals, entries: entries}
+  @spec load(Path.t(), String.t(), [String.t()] | :all) :: t()
+  def load(path, globals, files \\ :all) do
+    dir = Shard.dir(path, globals)
 
-      _missing_or_other ->
-        %__MODULE__{globals: globals}
+    entries =
+      dir
+      |> Shard.paths(files)
+      |> Task.async_stream(&Shard.read(&1, globals), ordered: false, timeout: :infinity)
+      |> Enum.reduce(%{}, fn {:ok, entries}, acc -> Map.merge(acc, entries) end)
+
+    %__MODULE__{globals: globals, entries: entries}
+  end
+
+  @doc """
+  Writes the shards of `files` (`:all`: every source file `cache` holds an entry of)
+  under `path`, each atomically with exactly `cache`'s entries of that file. Shards of
+  other files are left as they are, and shards written under other globals (and the
+  single-file cache of format 1, `results.json` beside `path`) are removed.
+  """
+  @spec write(Path.t(), t(), [String.t()] | :all) :: :ok | {:error, Error.t()}
+  def write(path, %__MODULE__{} = cache, files \\ :all) do
+    by_file = Enum.group_by(cache.entries, fn {_key, entry} -> Map.get(entry, "file", "") end)
+    files = if files == :all, do: Map.keys(by_file), else: Enum.uniq(files)
+    dir = Shard.dir(path, cache.globals)
+
+    with :ok <- mkdir(dir, path),
+         :ok <- write_shards(dir, cache.globals, files, by_file) do
+      Shard.prune(path, dir)
     end
   end
 
-  @doc "Writes `cache` to `path` atomically."
-  @spec write(Path.t(), t()) :: :ok | {:error, Error.t()}
-  def write(path, %__MODULE__{} = cache) do
-    document = %{"format" => @format, "globals" => cache.globals, "entries" => cache.entries}
-
-    with :ok <- File.mkdir_p(Path.dirname(path)),
-         :ok <- Store.write_atomic(path, Jason.encode_to_iodata!(document)) do
-      :ok
-    else
-      {:error, reason} ->
-        {:error, Error.infrastructure("cannot write #{path}: #{inspect(reason)}")}
+  defp mkdir(dir, path) do
+    case File.mkdir_p(dir) do
+      :ok -> :ok
+      {:error, reason} -> write_error(path, reason)
     end
   end
+
+  defp write_shards(dir, globals, files, by_file) do
+    files
+    |> Task.async_stream(
+      fn file ->
+        path = Shard.path(dir, file)
+        entries = Map.new(Map.get(by_file, file, []))
+
+        case Store.write_atomic(path, Shard.encode(globals, file, entries)) do
+          :ok -> :ok
+          {:error, reason} -> write_error(path, reason)
+        end
+      end,
+      ordered: false,
+      timeout: :infinity
+    )
+    |> Enum.find_value(:ok, fn
+      {:ok, :ok} -> nil
+      {:ok, error} -> error
+    end)
+  end
+
+  defp write_error(path, reason),
+    do: {:error, Error.infrastructure("cannot write #{path}: #{inspect(reason)}")}
 
   @doc "The commits the entries of `cache` were recorded at."
   @spec commits(t()) :: [String.t()]
@@ -242,6 +284,34 @@ defmodule Juggernaut.Cache do
 
   def entry(_mutant, _reused, _functions, _ctx), do: :skip
 
+  @doc """
+  The cache entries (by mutant key) of `items`, each `{mutant, result, functions}` as
+  for `entry/4`, leaving out those it skips. Every source file the footprints rest on is
+  read and parsed once for all of them (`Juggernaut.Cache.Footprint.scan/2`), not once
+  per entry: a run that records thousands of entries over the same files no longer
+  parses each file thousands of times.
+  """
+  @spec entries([{Mutant.t(), Result.t(), [Footprint.function_ref()] | nil}], record_ctx()) ::
+          %{String.t() => entry()}
+  def entries(items, ctx) do
+    files =
+      for {mutant, result, functions} <- items,
+          is_list(functions),
+          result.reused_from == nil,
+          {file, _module, _fun, _arity} <- [
+            own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))
+          ],
+          uniq: true,
+          do: file
+
+    ctx = Map.put(ctx, :scans, Footprint.scan(ctx.root, files))
+
+    for {mutant, result, functions} <- items,
+        {:ok, entry} <- [entry(mutant, result, functions, ctx)],
+        into: %{},
+        do: {mutant.key, entry}
+  end
+
   defp recordable?(%Result{selection: selection}, _controlled?)
        when selection in [:boot, :none],
        do: false
@@ -264,12 +334,17 @@ defmodule Juggernaut.Cache do
 
   defp finish(_mutant, _result, _refs, [], _ctx), do: :skip
 
-  defp finish(_mutant, result, refs, files, ctx) do
-    footprint = Footprint.record(ctx.root, refs)
+  defp finish(mutant, result, refs, files, ctx) do
+    footprint =
+      case Map.fetch(ctx, :scans) do
+        {:ok, scans} -> Footprint.recorded(scans, refs)
+        :error -> Footprint.record(ctx.root, refs)
+      end
 
     if Footprint.complete?(footprint, refs) and Enum.all?(files, &Map.has_key?(ctx.tests, &1)) do
       {:ok,
        %{
+         "file" => mutant.file,
          "status" => Atom.to_string(result.status),
          "result" => Codec.encode(result),
          "footprint" => footprint,

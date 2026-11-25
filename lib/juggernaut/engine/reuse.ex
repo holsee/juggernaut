@@ -164,7 +164,8 @@ defmodule Juggernaut.Engine.Reuse do
 
   def lookup(reuse, jobs, ctx) do
     globals = Cache.globals(ctx.root, ctx.fingerprint, ctx.current.globals, reuse.data)
-    cache = Cache.load(Layout.cache_file(ctx.store), globals)
+    files = jobs |> Enum.map(& &1.mutant.file) |> Enum.uniq()
+    cache = Cache.load(Layout.cache_file(ctx.store), globals, files)
     weakened = Weakening.check(ctx.root, Cache.commits(cache), ctx.test_paths, ctx.git)
     invalid = MapSet.new(weakened.failed ++ Enum.map(weakened.findings, & &1.commit))
 
@@ -233,18 +234,18 @@ defmodule Juggernaut.Engine.Reuse do
       controlled?: run.lane != :inner
     }
 
-    entries =
+    items =
       for %{mutant: mutant} <- jobs,
           result = run.results[mutant.id],
           result != nil,
-          {:ok, entry} <- [
-            Cache.entry(mutant, result, Map.get(ctx.footprints, mutant.id), record_ctx)
-          ],
-          into: %{},
-          do: {mutant.key, entry}
+          do: {mutant, result, Map.get(ctx.footprints, mutant.id)}
+
+    entries = Cache.entries(items, record_ctx)
+    # Only the shards of the files that gained an entry are written again.
+    files = entries |> Map.values() |> Enum.map(& &1["file"]) |> Enum.uniq()
 
     if entries == %{},
       do: :ok,
-      else: Cache.write(Layout.cache_file(ctx.store), Cache.put(cache, entries))
+      else: Cache.write(Layout.cache_file(ctx.store), Cache.put(cache, entries), files)
   end
 end

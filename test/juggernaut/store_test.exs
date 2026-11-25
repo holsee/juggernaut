@@ -123,7 +123,7 @@ defmodule Juggernaut.StoreTest do
       assert Layout.mte_file(root, "id") == "/r/runs/id/mutation.json"
       assert Layout.harness_log(root, "id") == "/r/runs/id/harness.log"
       assert Layout.report_file(root) == "/r/report/index.html"
-      assert Layout.cache_file(root) == "/r/cache/results.json"
+      assert Layout.cache_file(root) == "/r/cache/results"
       assert Layout.sandbox_dir(root) == "/r/sandbox"
       assert Layout.server_dir(root) == "/r/server"
       assert Layout.lock_file(root) == "/r/lock"

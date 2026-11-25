@@ -152,9 +152,9 @@ defmodule Juggernaut.Store.Layout do
   @spec coverage_index_file(Path.t()) :: Path.t()
   def coverage_index_file(root), do: Path.join([root, "coverage", "index.etf"])
 
-  @doc "`cache/results.json`: the per-mutant result cache."
+  @doc "`cache/results/`: the per-mutant result cache, sharded by file (`Juggernaut.Cache.Shard`)."
   @spec cache_file(Path.t()) :: Path.t()
-  def cache_file(root), do: Path.join([root, "cache", "results.json"])
+  def cache_file(root), do: Path.join([root, "cache", "results"])
 
   @doc "`sandbox/`: the persistent project mirror."
   @spec sandbox_dir(Path.t()) :: Path.t()

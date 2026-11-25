@@ -9,6 +9,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
   # Mix.shell/1 is global, so these tests run serially.
   use ExUnit.Case, async: false
 
+  alias Juggernaut.Cache
   alias Juggernaut.CLI
   alias Juggernaut.PoolHelpers
   alias Juggernaut.Store
@@ -70,13 +71,13 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     lookups = drain_lookups()
 
     inner = run(ctx, ["--lane", "inner", "--files", @text])
-    after_inner = File.read!(cache_file)
+    after_inner = cache(cache_file)
     no_cache = run(ctx, ["--no-cache", "--files", @core])
     release = run(ctx, ["--lane", "release", "--files", @core])
 
     edit!(root, @core, "def sign(0), do: :zero", "def sign(0), do: Function.identity(:zero)")
     edited = run(ctx, ["--files", @core])
-    after_edit = File.read!(cache_file)
+    after_edit = cache(cache_file)
     git!(root, ["checkout", "--", @core])
 
     edit!(root, @text_test, "  test ", "  @tag :skip\n  test ")
@@ -93,16 +94,16 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
 
     # Gate runs with no cache to read, each changed once its pool is up (after the lookup,
     # before the cache is written): nothing changed, the tree made dirty, then the cache
-    # file's path made a directory, so the write fails.
-    File.rm!(cache_file)
+    # directory's path made a file, so the write fails.
+    File.rm_rf!(cache_file)
     clean = once_booted("clean", fn -> :ok end, ctx)
     clean_cache? = File.exists?(cache_file)
-    File.rm!(cache_file)
+    File.rm_rf!(cache_file)
     core = Path.join(root, @core)
     dirtied = once_booted("dirty", fn -> File.write!(core, "# dirty\n", [:append]) end, ctx)
     git!(root, ["checkout", "--", @core])
     dirtied_cache? = File.exists?(cache_file)
-    unwritable = once_booted("unwritable", fn -> File.mkdir_p!(cache_file) end, ctx)
+    unwritable = once_booted("unwritable", fn -> File.write!(cache_file, "") end, ctx)
     unwritable_run = latest(store)
     File.rm_rf!(cache_file)
 
@@ -192,7 +193,13 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     end
   end
 
-  defp cache(file), do: file |> File.read!() |> Jason.decode!()
+  # Every shard of the cache directory, decoded, by shard path; and every entry in them.
+  defp cache(dir) do
+    shards = dir |> Path.join("*/*.json") |> Path.wildcard()
+    decoded = Map.new(shards, &{Path.relative_to(&1, dir), &1 |> File.read!() |> Jason.decode!()})
+    entries = for {_path, shard} <- decoded, do: Cache.load(dir, shard["globals"]).entries
+    %{"shards" => decoded, "entries" => Enum.reduce(entries, %{}, &Map.merge/2)}
+  end
 
   defp latest(store) do
     {:ok, run} = Runs.load(store, {:latest, 0})
@@ -214,7 +221,11 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     entries = entries(context)
 
     assert counts["reused"] == 0
-    assert context.first_cache["format"] == 1
+
+    assert context.first_cache["shards"]
+           |> Map.values()
+           |> Enum.map(& &1["format"])
+           |> Enum.uniq() == [2]
 
     statuses = entries |> Map.values() |> Enum.frequencies_by(& &1["status"])
     assert statuses == %{"killed" => counts["killed"], "survived" => counts["survived"]}
@@ -301,8 +312,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
   test "the inner lane reads the cache but never writes it", context do
     assert context.inner.summary["counts"]["reused"] > 0
 
-    assert context.after_inner == Jason.encode!(context.first_cache) or
-             Jason.decode!(context.after_inner) == context.first_cache
+    assert context.after_inner == context.first_cache
   end
 
   test "--no-cache and the release lane neither read nor reuse", context do
@@ -323,7 +333,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert expected > 0
     assert context.edited.summary["counts"]["reused"] == expected
     # The tree was dirty: nothing was written.
-    assert Jason.decode!(context.after_edit) == context.first_cache
+    assert context.after_edit == context.first_cache
   end
 
   test "weakened tests stop reuse and are surfaced in the summary", context do

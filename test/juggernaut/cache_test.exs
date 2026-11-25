@@ -110,6 +110,22 @@ defmodule Juggernaut.CacheTest do
              ]
     end
 
+    test "entries/2 gives every entry entry/4 gives, and skips the same",
+         %{root: root, mutants: m, results: r} do
+      ctx = record_ctx(root)
+      {:ok, killed} = Cache.entry(m.killed, r.killed, killed_footprint(), ctx)
+      {:ok, survived} = Cache.entry(m.survived, r.survived, survived_footprint(), ctx)
+
+      items = [
+        {m.killed, r.killed, killed_footprint()},
+        {m.survived, r.survived, survived_footprint()}
+      ]
+
+      assert Cache.entries(items, ctx) == %{m.killed.key => killed, m.survived.key => survived}
+      assert Cache.entries([{m.survived, r.survived, nil}], ctx) == %{}
+      assert killed["file"] == m.killed.file
+    end
+
     test "a footprint file that cannot be read records nothing", %{
       root: root,
       mutants: m,
@@ -281,7 +297,7 @@ defmodule Juggernaut.CacheTest do
 
   describe "load/2, write/2 and commits/1" do
     test "a written cache loads under the same globals only", %{root: root} do
-      path = Path.join(root, "_build/juggernaut/cache/results.json")
+      path = Path.join(root, "_build/juggernaut/cache/results")
       cache = recorded(root, "g1")
       assert Cache.write(path, cache) == :ok
 
@@ -316,6 +332,79 @@ defmodule Juggernaut.CacheTest do
         })
 
       assert Cache.commits(cache) == ["c0ffee", "c1", "c2", "c3"]
+    end
+
+    test "the cache is sharded by source file and a load of some files reads only theirs",
+         %{root: root, mutants: m} do
+      path = Path.join(root, "_build/juggernaut/cache/results")
+      cache = recorded(root, "g1")
+      [entry | _] = Map.values(cache.entries)
+      cache = Cache.put(cache, %{"other" => %{entry | "file" => "lib/other.ex"}})
+      assert Cache.write(path, cache) == :ok
+
+      assert path |> Path.join("g-*/*.json") |> Path.wildcard() |> length() == 2
+      assert Cache.load(path, "g1") == cache
+      assert Map.keys(Cache.load(path, "g1", ["lib/other.ex"]).entries) == ["other"]
+
+      assert Cache.load(path, "g1", ["lib/shop.ex"]).entries |> Map.keys() |> Enum.sort() ==
+               Enum.sort([m.killed.key, m.survived.key])
+
+      assert Cache.load(path, "g1", ["lib/none.ex"]).entries == %{}
+    end
+
+    test "a write of some files leaves the other shards as they were", %{root: root} do
+      path = Path.join(root, "cache/results")
+      cache = recorded(root, "g1")
+      :ok = Cache.write(path, cache)
+      [{key, entry} | _] = Enum.sort(cache.entries)
+      moved = Cache.put(%Cache{globals: "g1"}, %{"new" => %{entry | "file" => "lib/new.ex"}})
+
+      assert Cache.write(path, moved, ["lib/new.ex"]) == :ok
+      loaded = Cache.load(path, "g1")
+      assert loaded.entries[key] == entry
+      assert loaded.entries["new"]["file"] == "lib/new.ex"
+      assert map_size(loaded.entries) == 3
+    end
+
+    test "a write under new globals removes the old shards and the format 1 file",
+         %{root: root} do
+      path = Path.join(root, "cache/results")
+      :ok = Cache.write(path, recorded(root, "g1"))
+      File.write!(path <> ".json", ~s({"format": 1}))
+
+      :ok = Cache.write(path, recorded(root, "g2"))
+      assert path |> Path.join("g-*") |> Path.wildcard() |> length() == 1
+      refute File.exists?(path <> ".json")
+      assert Cache.load(path, "g1").entries == %{}
+      assert map_size(Cache.load(path, "g2").entries) == 2
+    end
+
+    test "a shard holds each footprint hash and test reference once", %{root: root} do
+      path = Path.join(root, "cache/results")
+      cache = recorded(root, "g1")
+      [entry | _] = Map.values(cache.entries)
+      many = Map.new(1..50, &{"k#{&1}", entry})
+      :ok = Cache.write(path, Cache.put(cache, many))
+
+      [shard] = path |> Path.join("g-*/*.json") |> Path.wildcard()
+      json = File.read!(shard)
+      [{_file, %{"functions" => functions}} | _] = Enum.to_list(entry["footprint"])
+      [{_key, hash} | _] = Enum.to_list(functions)
+      assert length(String.split(json, hash)) == 2
+      [%{"id" => test_id} | _] = entry["result"]["tests"]
+      assert length(String.split(json, ~s("#{test_id}"))) == 2
+
+      loaded = Cache.load(path, "g1")
+      assert map_size(loaded.entries) == 52
+      assert loaded.entries["k7"] == entry
+    end
+
+    test "a shard that does not decode is ignored", %{root: root} do
+      path = Path.join(root, "cache/results")
+      :ok = Cache.write(path, recorded(root, "g1"))
+      [shard] = path |> Path.join("g-*/*.json") |> Path.wildcard()
+      File.write!(shard, ~s({"format": 2, "globals": "g1", "sources": 1, "entries": {}}))
+      assert Cache.load(path, "g1").entries == %{}
     end
 
     test "an unwritable path is named in the error", %{root: root} do
