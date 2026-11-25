@@ -230,7 +230,8 @@ All work runs in the `juggernaut-dev` image; nothing is installed on the host.
 ```sh
 docker build -t juggernaut-dev -f .devcontainer/Dockerfile .   # once, and after Dockerfile changes
 bin/dev mix deps.get
-bin/dev mix precommit                  # format, compile --warnings-as-errors, credo --strict, tests with coverage, CRAP gate
+bin/dev mix precommit                  # format, compile --warnings-as-errors, credo --strict, the unit test lane
+bin/dev mix gates                      # before a merge: the same with the whole suite under coverage, then the CRAP gate
 bin/dev mix test test/acceptance       # end to end on the plain, GenServer and Ecto fixtures
 bin/dev sh docs/screenshots/capture.sh # record real fixture runs and regenerate the screenshots
 bin/dev bin/check-without-igniter      # release check: builds without igniter; the installer exits 2

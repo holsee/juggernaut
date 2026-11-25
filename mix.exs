@@ -18,7 +18,7 @@ defmodule Juggernaut.MixProject do
       test_load_filters: [&test_file?/1],
       test_ignore_filters: [&String.starts_with?(&1, "test/fixtures/")],
       test_coverage: [
-        # The gate task is orchestration exercised by every run of `mix precommit`.
+        # The gate task is orchestration exercised by every run of `mix gates`.
         ignore_modules: [Mix.Tasks.Gates.Crap]
       ],
       name: "Juggernaut",
@@ -37,6 +37,7 @@ defmodule Juggernaut.MixProject do
     [
       preferred_envs: [
         precommit: :test,
+        gates: :test,
         "gates.crap": :test,
         credo: :test,
         "test.unit": :test,
@@ -69,7 +70,9 @@ defmodule Juggernaut.MixProject do
 
   # The test lanes (DESIGN.md §16): the unit lane leaves out the :fixture tests (the
   # integration modules, Juggernaut.IntegrationCase), which build and run fixture projects.
-  # The precommit runs the unit lane; `mix test.all` runs the whole suite before a merge.
+  # The precommit runs the unit lane, without coverage. `mix gates` runs before a merge: the
+  # whole suite with coverage, and the CRAP gate on it, since code that only the :fixture
+  # tests run would read as uncovered from the unit lane alone.
   defp aliases do
     [
       "test.unit": ["test --exclude fixture"],
@@ -79,7 +82,13 @@ defmodule Juggernaut.MixProject do
         "format --check-formatted",
         "compile --warnings-as-errors --force",
         "credo --strict",
-        "test --exclude fixture --cover --export-coverage default",
+        "test --exclude fixture"
+      ],
+      gates: [
+        "format --check-formatted",
+        "compile --warnings-as-errors --force",
+        "credo --strict",
+        "test --cover --export-coverage default",
         "gates.crap"
       ]
     ]

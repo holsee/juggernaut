@@ -2187,8 +2187,10 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
     agent JSON, history and exit codes (`test/acceptance/`, `server_test`, the
     `mix/tasks/*_run_test`s).
   - Lanes: `mix test.unit` (`--exclude fixture`), `mix test.integration`
-    (`--only fixture`) and `mix test.all` (everything, before a merge). `mix precommit`
-    runs the unit lane.
+    (`--only fixture`) and `mix test.all` (everything). `mix precommit` runs the unit lane
+    without coverage; `mix gates`, before a merge, runs the whole suite with coverage and
+    the CRAP gate on it (from the unit lane alone, code only the `:fixture` tests run
+    reads as uncovered and scores as untested: 26 functions above 12 when it was tried).
   - The tag registry (`Juggernaut.TestTags`) lists every tag a test may carry. Each
     template checks its module as it compiles: a tag outside the registry, ExUnit's
     `:tmp_dir` or an integration tag (`:fixture`, `:e2e`, `:db`) on a unit module stops
@@ -2209,7 +2211,8 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
 - Every test asserts behaviour; no assertion-free tests. `start_supervised!/1` for
   processes; no `Process.sleep/1` (monitor or `:sys.get_state/1`).
 - Quality bar per commit: `mix precommit` (format, compile `--warnings-as-errors`, credo
-  `--strict`, tests with coverage, CRAP ≤ 12, ideal 4). The compile also passes with
+  `--strict`, the unit lane); before a merge, `mix gates` (the same with the whole suite
+  under coverage, then CRAP ≤ 12, ideal 4). The compile also passes with
   Igniter removed, and the installer then exits 2: `bin/dev bin/check-without-igniter`
   (release check).
 - Mutation of Juggernaut itself: core modules (`Config.Schema`, `MutantId`, `Ignore`,
