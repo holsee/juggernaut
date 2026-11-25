@@ -109,8 +109,8 @@ sync_modules}`:
     order is not fixed.
   - A `MapSet` iterates in sorted order only up to 32 elements (a flatmap); above that it
     follows the hash (a HAMT). A module list built from the selection set is therefore
-    sorted only for small selections [M: 48 tests in 8 modules]. Workers sort it
-    (`Juggernaut.Peer.Runner.modules/1`).
+    sorted only for small selections [M: 48 tests in 8 modules]. Workers name the modules
+    in the job's order instead, the rest sorted (`Juggernaut.Peer.Runner.modules/2`).
   - A kill's control relies on this (`DESIGN.md` §10.8, E5-1): it replays only the tests
     the kill's run reached, in the same order [M: `Pool.FixtureTest`, 48 tests in 8 sync
     modules, prefixes of 12, 25 and 40].

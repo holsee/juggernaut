@@ -396,6 +396,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Jobs run the likeliest killers first. A mutant whose code runs outside any single
+  test (a cast, a timer, a `setup_all`) keeps the tests the coverage probe saw hit it,
+  and its job runs those tests first, alone, then the rest only if they did not kill.
+  In every job the previous killer comes first, then the tests that hit the site, then
+  the rest, and workers start the test modules in that order instead of sorted, so a
+  kill no longer waits for every module whose name sorts before the killer's. A kill's
+  control still replays the modules in the kill's order. The boot lane keeps sorted
+  modules.
 - The boot lane runs its mutants at once on as many fresh workers as the pool had, each
   in its own test partition and database (`boot1`, `boot2`, ...), within the connection
   budget: every peer counts the same, the server's live workers are subtracted, and with

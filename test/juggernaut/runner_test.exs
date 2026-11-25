@@ -151,6 +151,28 @@ defmodule Juggernaut.RunnerTest do
     assert result.killed_by.id == "test/k_test.exs:11" and result.control == :skipped
   end
 
+  test "every run of a job, its control's included, names the modules in the job's order" do
+    job = job("m", 5, tests: [{X, :"test x"}, @a, @b, {A, :"test y"}], strike: [{X, :"test x"}])
+    test = self()
+
+    opts =
+      [control?: true] ++
+        Keyword.update!(scripted(&answer(&1, @a)), :run_job, fn run_job ->
+          fn pid, request, deadline ->
+            send(test, {:order, request.order})
+            run_job.(pid, request, deadline)
+          end
+        end)
+
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+    assert result.status == :killed and result.control == :passed
+
+    # The strike, the rest, then the control's two runs: one order, the job's.
+    {:messages, messages} = Process.info(self(), :messages)
+    assert for({:order, order} <- messages, do: order) == List.duplicate([X, T, A], 4)
+    assert Runner.module_order(job.tests) == [X, T, A]
+  end
+
   test "a strike that does not kill is followed by the rest of the tests" do
     job = job("m", 5, tests: [@k, @a, @b], strike: [@k])
     %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], scripted(&answer(&1, @b)))

@@ -57,7 +57,7 @@ defmodule Juggernaut.Peer.RunnerTest do
     end
   end
 
-  describe "modules/1" do
+  describe "modules/2" do
     test "the selection's modules are sorted whatever its size" do
       modules = Enum.map(~w(Alpha Beta Delta Epsilon Eta Gamma Theta Zeta), &Module.concat([&1]))
       ids = MapSet.new(for module <- modules, n <- 1..6, do: {module, :"test #{n}"})
@@ -69,6 +69,18 @@ defmodule Juggernaut.Peer.RunnerTest do
       # Fewer of the tests (a kill's narrowed control) keep the modules' relative order.
       fewer = ids |> Enum.sort() |> Enum.drop(9) |> Enum.take(20) |> MapSet.new()
       assert Runner.modules(fewer) == modules |> Enum.drop(1) |> Enum.take(4)
+    end
+
+    test "the modules named in the order come first, in it, then the others sorted" do
+      [a, b, c, d] = Enum.map(~w(Alpha Beta Gamma Delta), &Module.concat([&1]))
+      ids = MapSet.new(for module <- [a, b, c, d], n <- 1..9, do: {module, :"test #{n}"})
+
+      assert Runner.modules(ids, [c, a, Gone, c]) == [c, a, b, d]
+
+      # A subset with the same order keeps the relative order (a control's replay).
+      fewer = MapSet.new(for {module, _name} = id <- ids, module in [a, d, c], do: id)
+      assert Runner.modules(fewer, [c, a, Gone, c]) == [c, a, d]
+      assert Runner.modules(ids, []) == Runner.modules(ids)
     end
   end
 end

@@ -4,15 +4,22 @@ defmodule Juggernaut.Runner.Schedule do
   §10.7). Pure: the durations come from the baseline, the previous killers from the
   last run.
 
-  A job's tests are ordered with the previous killer first, then by ascending recorded
-  duration (the cheapest covering test first). ExUnit decides the order of tests inside
-  one run (by module, shuffled by the seed), so the order is made real by a *strike*: a
-  first run of the strike tests alone, and the rest only when the strike does not kill.
+  A job's tests are ordered with the previous killer first, then the tests the probe saw
+  hit the site (`hits` of a `:suite` or `:file` selection; every test of a `:tests` one),
+  then the rest, each group by ascending recorded duration (the cheapest first). ExUnit
+  decides the order of tests inside a module (shuffled by the seed); a worker names the
+  modules to it in the order of the job's tests (`Juggernaut.Peer.Runner.modules/2`), so
+  the modules of the killer and of the hits start first. The order is made firmer by a
+  *strike*: a first run of the strike tests alone, and the rest only when the strike
+  does not kill.
 
     * a previous killer among the job's tests is the strike;
     * otherwise, a selection of the tests that hit the site (`:tests`) with at least
       three tests strikes with the cheapest of them, since most mutants of code that many
       tests reach die to any of them;
+    * otherwise, a `:suite` or `:file` selection whose hits are some but not all of its
+      tests strikes with the hits: a site that runs outside any test (a cast, a
+      `setup_all`) is still most often killed by the tests that call it (D2);
     * otherwise there is no strike: the job runs every test at once.
 
   Timeouts are calibrated from the baseline: each test's ExUnit timeout is
@@ -99,7 +106,8 @@ defmodule Juggernaut.Runner.Schedule do
     durations = Keyword.fetch!(opts, :durations)
     tests = if tests == :all, do: Keyword.fetch!(opts, :tests), else: tests
     killer = Map.get(Keyword.fetch!(opts, :killers), mutant.key)
-    ordered = order(tests, durations, killer)
+    hits = Map.get(chosen, :hits, [])
+    ordered = order(tests, durations, killer, hits)
     {timeout_ms, deadline_ms} = timeouts(ordered, durations, Keyword.fetch!(opts, :timeout))
 
     %{
@@ -107,7 +115,7 @@ defmodule Juggernaut.Runner.Schedule do
       selection: selection,
       reason: Map.get(chosen, :reason),
       tests: ordered,
-      strike: strike(ordered, killer, selection),
+      strike: strike(ordered, killer, selection, hits),
       cost_ms: cost_ms(ordered, durations),
       timeout_ms: timeout_ms,
       deadline_ms: deadline_ms
@@ -115,24 +123,39 @@ defmodule Juggernaut.Runner.Schedule do
   end
 
   @doc """
-  `tests` with `killer` first (when it is one of them), then by ascending recorded
-  duration (an unknown duration counts as 0), ties by id.
+  `tests` with `killer` first (when it is one of them), then those of `hits`, then the
+  rest, each group by ascending recorded duration (an unknown duration counts as 0), ties
+  by id.
   """
-  @spec order([test_id()], %{test_id() => non_neg_integer()}, test_id() | nil) :: [test_id()]
-  def order(tests, durations, killer) do
+  @spec order([test_id()], %{test_id() => non_neg_integer()}, test_id() | nil, [test_id()]) ::
+          [test_id()]
+  def order(tests, durations, killer, hits \\ []) do
+    hit = MapSet.new(hits)
+
     tests
     |> Enum.uniq()
-    |> Enum.sort_by(&{&1 != killer, Map.get(durations, &1, 0), &1})
+    |> Enum.sort_by(&{&1 != killer, not MapSet.member?(hit, &1), Map.get(durations, &1, 0), &1})
   end
 
   @doc "The strike of an ordered job (see the module doc), or `nil`."
-  @spec strike([test_id()], test_id() | nil, atom()) :: [test_id()] | nil
-  def strike([killer, _ | _], killer, _selection), do: [killer]
+  @spec strike([test_id()], test_id() | nil, atom(), [test_id()]) :: [test_id()] | nil
+  def strike(tests, killer, selection, hits \\ [])
 
-  def strike([cheapest | _] = tests, _killer, :tests) when length(tests) >= @strike_min,
+  def strike([killer, _ | _], killer, _selection, _hits), do: [killer]
+
+  def strike([cheapest | _] = tests, _killer, :tests, _hits) when length(tests) >= @strike_min,
     do: [cheapest]
 
-  def strike(_tests, _killer, _selection), do: nil
+  def strike(tests, _killer, selection, [_ | _] = hits) when selection in [:suite, :file] do
+    hit = MapSet.new(hits)
+
+    case Enum.split_with(tests, &MapSet.member?(hit, &1)) do
+      {[_ | _] = struck, [_ | _]} -> struck
+      _all_or_none -> nil
+    end
+  end
+
+  def strike(_tests, _killer, _selection, _hits), do: nil
 
   @doc "The estimated cost of running `tests`: their recorded durations summed, in ms."
   @spec cost_ms([test_id()], %{test_id() => non_neg_integer()}) :: non_neg_integer()

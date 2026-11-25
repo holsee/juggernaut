@@ -17,6 +17,10 @@ defmodule Juggernaut.Coverage.Selection do
     4. `:tests` - the tests that hit it;
     5. `:none` - nothing hit it: `no_coverage`, no job.
 
+  A `:suite` or `:file` selection also keeps `hits`: the tests that hit the site
+  themselves, sorted. They are the likeliest killers, so `Juggernaut.Runner.Schedule`
+  runs them first (D2).
+
   Test ids are `{module, name}`. Labels kept in the coverage index name them by strings
   (`Juggernaut.Coverage.Index`); `select/3` takes either.
   """
@@ -28,6 +32,7 @@ defmodule Juggernaut.Coverage.Selection do
           | {:none, {atom(), String.t()}}
   @type t :: %{
           optional(:warm) => t(),
+          optional(:hits) => [id()],
           selection: :boot | :suite | :file | :tests | :none,
           tests: [id()] | :all,
           reason: String.t() | nil
@@ -62,8 +67,8 @@ defmodule Juggernaut.Coverage.Selection do
     )
   end
 
-  defp pick([_ | _] = reasons, _files, _tests, _inventory),
-    do: %{selection: :suite, tests: :all, reason: suite_reason(reasons)}
+  defp pick([_ | _] = reasons, _files, tests, _inventory),
+    do: %{selection: :suite, tests: :all, hits: Enum.sort(tests), reason: suite_reason(reasons)}
 
   defp pick([], [_ | _] = files, tests, inventory) do
     in_files = files |> Enum.flat_map(&Map.get(inventory, &1, [])) |> Enum.uniq()
@@ -73,6 +78,7 @@ defmodule Juggernaut.Coverage.Selection do
     %{
       selection: :file,
       tests: Enum.sort(in_files ++ others),
+      hits: Enum.sort(tests),
       reason:
         "it runs outside any single test in #{Enum.join(Enum.sort(files), ", ")} " <>
           "(setup_all, on_exit or a process they started): all #{length(in_files)} " <>

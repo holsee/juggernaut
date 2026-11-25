@@ -1518,6 +1518,19 @@ Baseline and probe:
   for a `tests` selection of at least three tests, the cheapest of them; else no strike.
   A strike costs one extra job when it misses, and saves the rest of the selection when
   it kills.
+- Probe-guided order (D2): a `suite` or `file` selection keeps its `hits`, the tests the
+  probe saw hit the site themselves (`Coverage.Selection`). A job's tests order as the
+  previous killer, then the hits, then the rest, each by ascending duration
+  (`Schedule.order/4`); a `suite` or `file` job whose hits are some but not all of its
+  tests strikes with the hits. Every run of a job, its control's included, sends the
+  job's module order (`Runner.module_order/1`: each module where its first test is),
+  and the worker names the selected modules to ExUnit in that order, the others after,
+  sorted (`Peer.Runner.modules/2`). A subset of the job's tests keeps the same relative
+  order, so a control still replays the kill's sync modules in its order. Rationale:
+  since `3a8c573` sorted the modules for that replay, a suite job ran every module
+  sorted before the killer's (notbot: suite-job p50 151 ms to 6.1 s). The boot lane
+  keeps sorted modules: its slot control is one suite run shared by every kill of the
+  slot, so a per-mutant order could not be replayed by it.
 - Jobs: estimated cost = sum of selected tests' recorded durations; dispatched longest
   first (LPT, ties by mutant id) to the first idle worker. Each job runs in its own
   process, so a crash on the controller's side is that mutant's `harness_error`. A worker
@@ -1587,7 +1600,7 @@ Baseline and probe:
   a module and across sync modules. Within: ExUnit shuffles a module's whole test list
   with the seed before it drops the tests not selected [M: 20 seeds in
   `Pool.FixtureTest`]. Across: ExUnit runs sync modules in the order it is given them,
-  and a worker gives them sorted (`Peer.Runner.modules/1`). F5 review: the first
+  and a worker gives them in the job's order (`Peer.Runner.modules/2`, D2). F5 review: the first
   narrowing named them in the selection `MapSet`'s order, which is sorted only up to 32
   tests and hash order above, so a control of more than 32 tests could run sync modules
   in another order than the kill [M: 48 tests in 8 sync modules, `Pool.FixtureTest`].
