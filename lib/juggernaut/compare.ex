@@ -21,9 +21,10 @@ defmodule Juggernaut.Compare do
   recorded status and kill kind and gains a `scored` status.
 
   A status change is a pair whose scored statuses differ. The blocking class is a pair
-  scored killed in A and not killed in B (survived, a timeout scored as survived, or not
-  covered) on core code (core on either side): the baseline caught it, the new side does
-  not. It is listed first.
+  scored killed in A and not killed in B, whatever B's status (survived, a timeout scored
+  as survived, not covered, pending, ignored, equivalent, a compile or harness error), on
+  core code (core on either side): the baseline caught it, the new side did not, and a
+  side that never ran the mutant has not caught it. It is listed first.
 
   Scores, from the scored statuses, are given under both formulas: Stryker's (killed /
   (killed + survived + no coverage), which Juggernaut uses) and Mutare's (no coverage left
@@ -241,7 +242,7 @@ defmodule Juggernaut.Compare do
 
   defp change({x, y}) do
     blocking =
-      x.scored == :killed and y.scored in [:survived, :no_coverage] and (x.core? or y.core?)
+      x.scored == :killed and y.scored != :killed and (x.core? or y.core?)
 
     %{a: x, b: y, blocking: blocking, core: x.core? or y.core?}
   end

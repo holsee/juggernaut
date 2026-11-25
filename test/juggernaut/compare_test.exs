@@ -113,6 +113,33 @@ defmodule Juggernaut.CompareTest do
     end
   end
 
+  describe "a mutant B never ran" do
+    # B is A with every result pending: a run that tested nothing.
+    defp untested do
+      run = Fixtures.run()
+
+      %{
+        run
+        | results:
+            Map.new(run.results, fn {id, r} -> {id, %{r | status: :pending, kill_kind: nil}} end)
+      }
+    end
+
+    test "killed in A and pending in B on core is blocking, so an empty run never looks clean" do
+      c = Compare.compare(Compare.side(Fixtures.run()), Compare.side(untested()))
+
+      blocking = Enum.filter(c.changes, & &1.blocking)
+      assert c.blocking == length(blocking) and c.blocking >= 1
+
+      for change <- blocking do
+        assert change.core and change.a.scored == :killed and change.b.status == :pending
+      end
+
+      # A kill off core that B left pending is a change, not blocking.
+      refute Enum.any?(c.changes, &(&1.blocking and not &1.core))
+    end
+  end
+
   describe "pairing a report where the tools place a mutant differently" do
     defp e(id, line, column, operator, replacement, status \\ :killed) do
       %{

@@ -332,7 +332,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recycles by reason; reused results with their recorded time (kept out of every measured
   figure); and survivors only caught by reconfirmation. `--format json` for scripts.
 - `mix juggernaut.compare RUN_A RUN_B`: pairs the two runs' mutants by stable key and
-  lists, first, every mutant killed in A that B no longer kills on core code, then every
+  lists, first, every mutant killed in A that B does not kill on core code (survived, not
+  covered, pending or any other status), then every
   other status change and the mutants only one side has; counts; the score under
   Stryker's formula (Juggernaut's) and Mutare's (no coverage left out); and the time each
   run took per phase and per mutant. `mix juggernaut.compare RUN --mutare REPORT.json`
@@ -433,6 +434,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project that does not depend on Juggernaut itself (notcomputer's mutation canary
   fixture), the coverage probe stopped on its first job with
   `Juggernaut.Peer.Footprint is not available`, and the run exited 3.
+- `mix juggernaut.compare` counts every core mutant A killed and B did not kill as
+  blocking, whatever B's status. A mutant B left pending, ignored, called equivalent or
+  failed to compile was not blocking before, so a run that tested nothing showed
+  `Blocking: 0`.
 - Workers drop the `ExUnit.after_suite/1` callbacks the project's test helper and test
   files register. Every job ran them as if the suite had ended, so one written for the
   end of a whole run failed the job: in notcomputer a callback reading an ETS table its

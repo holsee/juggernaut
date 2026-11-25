@@ -29,7 +29,7 @@ defmodule Mix.Tasks.Juggernaut.Compare do
 
   @moduledoc """
   Pairs the mutants of two runs by their stable key and reports status changes (the
-  blocking class, killed in A and survived in B on core code, first), counts, scores,
+  blocking class, killed in A and not killed in B on core code, whatever B's status, first), counts, scores,
   phase clock deltas and per-mutant duration deltas.
 
       mix juggernaut.compare RUN_A RUN_B [--format human|json|markdown]

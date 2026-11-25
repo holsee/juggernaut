@@ -237,10 +237,11 @@ Tests are ranked by their summed duration across jobs, with their job and kill c
 ### `mix juggernaut.compare RUN_A RUN_B` and `--mutare REPORT.json`
 
 Pairs mutants by stable key and reports status changes (with the blocking class
-"killed in A, survived in B" on core listed first), counts, scores, phase clock deltas and
+"killed in A, not killed in B" on core listed first: survived, not covered, pending or
+any other status that is not a kill), counts, scores, phase clock deltas and
 per-mutant duration deltas. With `--mutare REPORT.json` the imported report is the
 baseline A and the run is B, so the blocking class reads "Mutare killed, Juggernaut
-survived" (N1). Pairing is by file, location, `mutatorName` and replacement
+did not" (N1). Pairing is by file, location, `mutatorName` and replacement
 (deps:mutation-testing-elements); unpaired mutants are listed; scores are shown under both
 formulas (Stryker, which Juggernaut uses, and Mutare's, which leaves NoCoverage out); an
 input with `Pending` is refused (exit 2) unless `--allow-pending`. Mutare `statusReason`
