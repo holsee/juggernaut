@@ -17,7 +17,8 @@ defmodule Juggernaut.Peer.Boot do
        the boot set (`Juggernaut.Peer.Recorder.arm_boot/0`, the switch in probe mode);
        then `app.start`;
     4. `:tests` - `ExUnit.start(autorun: false)`, each test path's `test_helper.exs`, and
-       the test files (Mix's `test_load_filters`, default `*_test.exs`) required once;
+       the test files (Mix's `test_load_filters`, default `*_test.exs`) required once, and the
+       `ExUnit.after_suite/1` callbacks they registered dropped (`drop_after_suite/0`);
        then the boot set is taken and the switch set back to 0 (not on a boot-lane
        worker, whose mutant stays on);
     5. `:ready` - one run with no test selected, which empties ExUnit's module queue (test
@@ -255,6 +256,8 @@ defmodule Juggernaut.Peer.Boot do
 
     case Kernel.ParallelCompiler.require(files, return_diagnostics: true) do
       {:ok, modules, _warnings} ->
+        :ok = drop_after_suite()
+
         {:ok,
          acc
          |> Map.put(:modules, Enum.filter(modules, &test_module?/1))
@@ -264,6 +267,16 @@ defmodule Juggernaut.Peer.Boot do
         {:error, "test files failed to load: #{inspect(errors)}"}
     end
   end
+
+  @doc """
+  Removes the `ExUnit.after_suite/1` callbacks the test helpers and test files
+  registered. A worker calls `ExUnit.run/1` once per job, and each call would run them,
+  though no job is the end of the suite. A callback written for the end of a whole run,
+  such as one reading a table its helper's process owned, can fail in a job and fail
+  it; and its report would come once per job. Returns `:ok`.
+  """
+  @spec drop_after_suite() :: :ok
+  def drop_after_suite, do: ExUnit.configure(after_suite: [])
 
   @doc "The worker's own modules, loaded before Mix prunes the code paths (`boot/1`)."
   @spec peer_modules() :: [module()]

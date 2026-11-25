@@ -433,6 +433,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project that does not depend on Juggernaut itself (notcomputer's mutation canary
   fixture), the coverage probe stopped on its first job with
   `Juggernaut.Peer.Footprint is not available`, and the run exited 3.
+- Workers drop the `ExUnit.after_suite/1` callbacks the project's test helper and test
+  files register. Every job ran them as if the suite had ended, so one written for the
+  end of a whole run failed the job: in notcomputer a callback reading an ETS table its
+  helper's process owned raised in the probe, and none of the 1,665 mutants ran.
 - A boot-lane kill is now controlled on the slot it came from. Each boot slot has a
   database of its own that outlives the run, and the lane's one control ran on whichever
   slot was free, so a row left in another slot's database (by an aborted run, or a test
