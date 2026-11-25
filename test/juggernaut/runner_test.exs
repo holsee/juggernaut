@@ -334,6 +334,70 @@ defmodule Juggernaut.RunnerTest do
     assert result.status == :killed and result.control == :passed
   end
 
+  # As a worker runs a job with `max_failures: 1`: the tests in sorted order, none
+  # reported after the first failure (`killer`, failing while a mutant is on).
+  defp stopping(request, killer) do
+    ids = Enum.sort(request.only_test_ids)
+    {before, rest} = Enum.split_while(ids, &(request.switch == 0 or &1 != killer))
+
+    ran(
+      Enum.map(before, &outcome(&1, :passed)) ++
+        Enum.map(Enum.take(rest, 1), &outcome(&1, :failed))
+    )
+  end
+
+  test "a kill's control runs only the tests the kill ran, not the whole selection (E5-1)" do
+    # The mutant's run stopped at its first failure, @b: @k never ran with the mutant on,
+    # and replaying it made a `suite` kill's control a whole suite run.
+    job = job("m", 4, tests: [@a, @b, @k])
+    opts = [control?: true] ++ scripted(&stopping(&1, @b))
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+
+    assert requests() == [{:w1, 4, [@a, @b, @k]}, {:w1, 0, [@a, @b]}]
+    assert result.status == :killed and result.control == :passed
+    assert result.killed_by.id == "test/t_test.exs:7"
+  end
+
+  test "a struck job's control runs its strike in full and its rest up to the killer" do
+    job = job("m", 5, tests: [@k, @a, @b], strike: [@k])
+    opts = [control?: true] ++ scripted(&stopping(&1, @a))
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+
+    assert requests() ==
+             [{:w1, 5, [@k]}, {:w1, 5, [@a, @b]}, {:w1, 0, [@k]}, {:w1, 0, [@a]}]
+
+    assert result.status == :killed and result.control == :passed
+  end
+
+  test "a failing narrowed control still runs again on a fresh worker, narrowed the same way" do
+    fun =
+      counted(fn request, n ->
+        if n == 2, do: ran([outcome(@a, :failed)]), else: stopping(request, @a)
+      end)
+
+    job = job("m", 4, tests: [@a, @b, @k])
+
+    %{results: %{"m" => result}} =
+      Runner.run([job], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, _}, {:w1, 0, [@a]}, {:w1, 0, [@a]}, {:w1, 4, [@a, @b, @k]}] = requests()
+    assert result.status == :killed and result.control == :recovered
+  end
+
+  test "control_runs/1 keeps every run but the last, narrowed to the tests it reported" do
+    reported = fn ids -> ran(Enum.map(ids, &outcome(&1, :passed))) end
+
+    assert Runner.control_runs([{[@a, @b, @k], reported.([@a])}]) == [[@a]]
+
+    assert Runner.control_runs([{[@k], reported.([@k])}, {[@a, @b], reported.([@k, @b])}]) ==
+             [[@k], [@b]]
+
+    # No outcomes (a deadline, a dead worker), or none of the run's: replayed in full.
+    assert Runner.control_runs([{[@a, @b], %{status: :timeout}}]) == [[@a, @b]]
+    assert Runner.control_runs([{[@a, @b], nil}]) == [[@a, @b]]
+    assert Runner.control_runs([{[@a, @b], reported.([@k])}]) == [[@a, @b]]
+  end
+
   test "a harness error is retried twice on a recycled worker, then reported" do
     fun = fn _request ->
       %{status: :harness_error, message: "selected 2 tests, ExUnit reported 1"}
@@ -713,6 +777,27 @@ defmodule Juggernaut.RunnerTest do
       # Each replays exactly its runs (the strike alone; the strike, then the rest), in
       # its own slot, and the lane's control (a replay of nil) never runs.
       assert struck_calls() == [{2, nil}, {0, [[@b]]}, {4, nil}, {0, [[@b], [@a]]}]
+    end
+
+    test "a struck kill's replay runs its rest only up to the test that killed (E5-1)" do
+      test = self()
+
+      lane = fn
+        0, opts ->
+          send(test, {:replay, opts[:replay]})
+          passing(opts[:replay])
+
+        8, _opts ->
+          rest = [outcome(@k, :passed), outcome(@a, :failed)]
+          {:ran, Map.put(ran(rest), :runs, [[@k], [@a, @b]])}
+      end
+
+      job = job("rest", 8, selection: :boot, boot: [tests: [@a, @b, @k], strike: [@k]])
+      opts = [control?: true, boot_run: lane] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run([job], [{:boot, 1}], opts)
+
+      assert %{status: :killed, control: :passed} = results["rest"]
+      assert_received {:replay, [[@k], [@a]]}
     end
 
     test "a struck kill whose test fails first on a fresh boot without the mutant is not scored" do

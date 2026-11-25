@@ -19,7 +19,9 @@ defmodule Juggernaut.Runner do
        worker's verdict stands (a reconfirmation, already fresh, is never run again);
     4. with `control?` (gate and release lanes), a kill is controlled: the job's runs
        (strike, then rest) run again with the same tests and seed, so in the same order,
-       with every mutant off on the same worker. It passes: `control: :passed`. It fails: the worker is recycled and
+       with every mutant off on the same worker, the last narrowed to the tests the kill's
+       run reported (`control_runs/1`). It passes: `control: :passed`. It fails: the
+       worker is recycled and
        the control runs first on the fresh worker, before anything the mutant could
        write. Failing there: `harness_error` "test fails without the mutant",
        `control: :failed`. Passing: the worker is recycled again, the mutant runs on it
@@ -180,10 +182,14 @@ defmodule Juggernaut.Runner do
   # so a test that passes only after state an earlier test left could fail first thing on
   # a fresh boot and kill there. Its own control makes those runs again with switch 0 on
   # a fresh boot, in the same slot: `:passed` or `{:failed, reason}`; nil when the lane's
-  # control covers the kill (or nothing is controlled).
-  defp struck_control(%{status: :killed}, {:ran, %{runs: runs}}, boot_opts, opts) do
-    if opts[:control?] and runs != [Keyword.fetch!(boot_opts, :tests)],
-      do: baseline(opts[:boot_run].(0, Keyword.put(boot_opts, :replay, runs)), opts)
+  # control covers the kill (or nothing is controlled). As a warm job's control, its last
+  # run is narrowed to the tests the kill's run reported (`control_runs/1`).
+  defp struck_control(%{status: :killed}, {:ran, %{runs: runs} = result}, boot_opts, opts) do
+    if opts[:control?] and runs != [Keyword.fetch!(boot_opts, :tests)] do
+      {earlier, [last]} = Enum.split(runs, -1)
+      replay = control_runs(Enum.map(earlier, &{&1, nil}) ++ [{last, result}])
+      baseline(opts[:boot_run].(0, Keyword.put(boot_opts, :replay, replay)), opts)
+    end
   end
 
   defp struck_control(_verdict, _outcome, _boot_opts, _opts), do: nil
@@ -571,10 +577,13 @@ defmodule Juggernaut.Runner do
 
   # The control replays the job's runs (the strike, then the rest when it ran) with the
   # same tests and seed, so the same order, and every mutant off: a kill that an earlier
-  # test of the run caused (state it leaked) fails here too and is never scored. `:passed`,
-  # or `{:failed, the first failing test or nil}`.
+  # test of the run caused (state it leaked) fails here too and is never scored. The last
+  # run is narrowed to the tests the kill reported (`control_runs/1`). `:passed`, or
+  # `{:failed, the first failing test or nil}`.
   defp control_run(runs, job, pid, opts) do
-    Enum.reduce_while(runs, :passed, fn {tests, _result}, :passed ->
+    runs
+    |> control_runs()
+    |> Enum.reduce_while(:passed, fn tests, :passed ->
       {_tests, result} = run_tests(job, pid, tests, 0, opts)
 
       case result do
@@ -583,6 +592,37 @@ defmodule Juggernaut.Runner do
       end
     end)
   end
+
+  @doc """
+  The test lists a kill's control runs, in order, from the kill's runs (`{tests, result}`,
+  `result` `nil` when not known): every run in full but the last, which is narrowed to
+  the tests its result reported (`outcomes`), the killing test and every test that
+  finished before it, when it reported any.
+
+  The kill's run stopped at its first failure (`max_failures: 1`), so the tests after
+  the killer never ran with the mutant on, and replaying them made a `suite` kill's
+  control cost a whole suite run (E5-1). The order is unchanged: ExUnit shuffles a
+  module's whole test list with the seed and only then drops the tests not selected, and
+  runs modules in the order they are named, which is the sorted order of the selection
+  (`docs/dependencies/exunit.md`, "Selecting tests"). A kill with no outcomes (a passed
+  deadline, a dead worker) replays its runs in full.
+  """
+  @spec control_runs([{[test], map() | nil}]) :: [[test]] when test: {module(), atom()}
+  def control_runs(runs) do
+    {earlier, [{last, result}]} = Enum.split(runs, -1)
+    Enum.map(earlier, &elem(&1, 0)) ++ [reported(last, result)]
+  end
+
+  defp reported(tests, %{outcomes: [_ | _] = outcomes}) do
+    ids = MapSet.new(outcomes, & &1.id)
+
+    case Enum.filter(tests, &MapSet.member?(ids, &1)) do
+      [] -> tests
+      ran -> ran
+    end
+  end
+
+  defp reported(tests, _result), do: tests
 
   defp failed_test(%{status: :ok} = result), do: Classify.job(result).killed_by
   defp failed_test(_result), do: nil

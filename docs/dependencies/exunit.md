@@ -97,6 +97,17 @@ sync_modules}`:
   - An `exclude` set by `test_helper.exs` (for example `:integration`) still applies to a
     selected test, and that test is reported as excluded or skipped.
   - Do not select an excluded test, or treat the case as "not run".
+- Order under a selection (decompiled `ExUnit.Runner.prepare_tests/4`): a module's
+  **whole** test list is shuffled with the seed (`shuffle/2`, `:rand.seed(alg, {seed,
+  seed, seed})` then `Enum.shuffle/1`), and only then are the tests outside
+  `only_test_ids` dropped. So, with the same seed, selecting fewer of a module's tests
+  never reorders the rest.
+  - [M] `Pool.FixtureTest`, 20 seeds: each module's tests without the one it ran first
+    run in the full run's order, and the seeds do give different orders.
+  - Modules: sync modules run one at a time, in the order the server holds them; async
+    modules run at once (up to `max_cases`), so their relative order is not fixed.
+  - A kill's control relies on this (`DESIGN.md` §10.8, E5-1): it replays only the tests
+    the kill's run reported, in the same order.
 - When none of a module's tests are selected, `run_module_tests/4` returns without running
   `setup_all`, so the module is cheap. `module_started` and `module_finished` events still
   fire.

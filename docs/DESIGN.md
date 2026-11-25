@@ -1553,8 +1553,18 @@ Baseline and probe:
   twice and became a `harness_error`, a false exit 3. R1 final review: the control first
   reran the killing test alone, so a kill caused by state an earlier test of the same run
   leaked (each test passes alone, the second to run fails) passed its control and stood,
-  and was cached; the verdict then depended on the worker count. Replaying the same
-  ordered tests costs a control as long as the killing run, not one test.
+  and was cached; the verdict then depended on the worker count. F5 fix (E5-1, round 5 on
+  notbot): the replay of the last run is narrowed to the tests that run reported (the
+  killing test and every test that finished before it; `Runner.control_runs/1`). The
+  kill's run stopped at its first failure (`max_failures: 1`), so the tests after the
+  killer never ran with the mutant on; replaying the whole selection, as f13131c did,
+  made each `suite` kill's control a whole suite run (notbot: suite job p50 151 ms to
+  55.6 s, cold gate 0.88x of Mutare). The order is kept: ExUnit shuffles a module's
+  whole test list with the seed before it drops the tests not selected [M: 20 seeds in
+  `Pool.FixtureTest`]. A kill with no outcomes (a passed deadline, a dead worker)
+  replays in full. A struck boot-lane kill's own replay is narrowed the same way. Limit:
+  a test of another async module that was still running when the kill stopped the run is
+  not reported, so it is not replayed. A control now costs no more than the killing run.
 - Cold survivor (all lanes): a survivor whose runs reported `residue` (§10.5) recycles
   its worker and runs again (with its strike); the fresh worker's verdict stands. A
   reconfirmation (already fresh) is not run again.

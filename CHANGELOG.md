@@ -424,7 +424,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one fail, the kill stood (and was cached) and the verdict depended on the worker count.
   The control now replays the job's runs (strike, then rest) with the same tests and
   seed, so in the same order, with every mutant off; such a kill is a harness error
-  (exit 3). A controlled kill now costs as long as the killing run instead of one test.
+  (exit 3). It replays only the tests the kill's run reached (the killing test and those
+  that finished before it), never the tests after the first failure, so a controlled
+  kill costs no more than the killing run. On notbot, replaying the whole selection had
+  made each controlled kill of a test-suite-wide job cost a full suite run (median 55.6 s
+  against 151 ms before).
 - Boot-lane kills are controlled in the gate and release lanes. Before the first
   boot-lane mutant the lane runs its suite once on a fresh boot worker with every mutant
   off; when that fails, no boot-lane mutant runs and each is a harness error naming the

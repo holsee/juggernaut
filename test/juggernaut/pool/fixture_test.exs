@@ -206,6 +206,33 @@ defmodule Juggernaut.Pool.FixtureTest do
     end
   end
 
+  test "fewer of a run's tests, with its seed, run in the run's order in each module", context do
+    # What a kill's narrowed control relies on (`Juggernaut.Runner.control_runs/1`, E5-1):
+    # ExUnit shuffles a module's whole test list with the seed before dropping the tests
+    # not selected, so dropping tests never reorders the rest.
+    {pool, {:ok, _infos}} = pool(context, size: 1)
+    [{_, worker}] = Pool.workers(pool)
+    by_module = fn ids -> Enum.group_by(ids, &elem(&1, 0)) end
+    ids = fn result -> Enum.map(result.outcomes, & &1.id) end
+
+    orders =
+      for seed <- 1..20 do
+        full = run!(worker, job(@core ++ @text, seed: seed, max_failures: :infinity))
+        order = ids.(full)
+        # Each module without the test it ran first: what a kill's run that stopped there
+        # would not have reported, the other way round.
+        kept = order |> by_module.() |> Enum.flat_map(fn {_module, [_first | rest]} -> rest end)
+        narrowed = run!(worker, job(kept, seed: seed, max_failures: :infinity))
+
+        assert narrowed.status == :ok and narrowed.counts.failed == 0
+        assert by_module.(ids.(narrowed)) == by_module.(Enum.filter(order, &(&1 in kept)))
+        order
+      end
+
+    # The seeds do shuffle: a subset shuffled again would have shown up above.
+    assert orders |> Enum.map(by_module) |> Enum.uniq() |> length() > 1
+  end
+
   test "only_test_ids as a list, or unknown tests, are harness errors", context do
     {pool, {:ok, _infos}} = pool(context, size: 1)
     [{_, worker}] = Pool.workers(pool)
