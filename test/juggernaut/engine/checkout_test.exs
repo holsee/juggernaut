@@ -2,6 +2,7 @@ defmodule Juggernaut.Engine.CheckoutTest do
   use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Engine.Checkout
+  alias Juggernaut.Engine.Reuse
 
   @moduletag :tmp
 
@@ -74,6 +75,21 @@ defmodule Juggernaut.Engine.CheckoutTest do
     File.write!(Path.join(dir, "lib/new.ex"), "defmodule New, do: nil")
     assert %{dirty?: true, dirty_hash: hash} = Checkout.read(dir, &Checkout.quiet/2, specs)
     assert hash =~ ~r/\A[0-9a-f]{64}\z/
+  end
+
+  test "a run's checkout inputs include .juggernaut.exs and the triage file", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, ".juggernaut.exs"), "[paths: [\"lib\"]]\n")
+    File.write!(Path.join(dir, ".juggernaut.triage.json"), "{}\n")
+    Juggernaut.FixtureProject.commit!(dir)
+    specs = Reuse.checkout_inputs(["lib"], ["test"])
+    assert %{dirty?: false} = Checkout.read(dir, &Checkout.quiet/2, specs)
+
+    File.write!(Path.join(dir, ".juggernaut.exs"), "[paths: [\"lib\"], timeouts: :survived]\n")
+    assert %{dirty?: true} = Checkout.read(dir, &Checkout.quiet/2, specs)
+
+    File.write!(Path.join(dir, ".juggernaut.exs"), "[paths: [\"lib\"]]\n")
+    File.write!(Path.join(dir, ".juggernaut.triage.json"), "{\"claims\": []}\n")
+    assert %{dirty?: true} = Checkout.read(dir, &Checkout.quiet/2, specs)
   end
 
   test "without git or outside a repository nothing is recorded", %{tmp_dir: dir} do

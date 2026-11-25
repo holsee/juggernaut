@@ -132,6 +132,15 @@ defmodule Juggernaut.Engine.Reuse do
     do: Enum.uniq(paths ++ test_paths ++ ["config", "priv", "mix.lock"])
 
   @doc """
+  The pathspecs whose uncommitted changes make a run dirty (`Juggernaut.Engine.Checkout`):
+  `inputs/2`, `mix.exs`, the configuration `.juggernaut.exs` and the triage file, since
+  the options and the claims decide what runs and how it is scored.
+  """
+  @spec checkout_inputs([String.t()], [String.t()]) :: [String.t()]
+  def checkout_inputs(paths, test_paths),
+    do: inputs(paths, test_paths) ++ ["mix.exs", ".juggernaut.exs", Triage.file_name()]
+
+  @doc """
   Splits `mutants` by their triage claims: `{equivalent results, the mutants still to
   run}`, with the claims of the run kept in the state.
   """

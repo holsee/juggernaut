@@ -419,7 +419,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   of before every boot lane; kills wait for it. When it fails, the kills are harness
   errors and the survivors stand. A run whose boot lane kills nothing runs no control.
 - `dirty` and `dirty_hash` look only at a run's inputs: `paths`, the test paths,
-  `config`, `priv`, `mix.exs` and `mix.lock`. A notes file or a log directory beside the
+  `config`, `priv`, `mix.exs`, `mix.lock`, `.juggernaut.exs` and the triage file. A notes file or a log directory beside the
   project no longer marks every run `+dirty`.
 - The coverage index tracks the functions each test file ran (index format 4; the first
   run after the upgrade probes everything once). An edit re-probes only the test files

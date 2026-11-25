@@ -104,7 +104,7 @@ defmodule Juggernaut.Engine do
   defp validated_run(request) do
     request = defaults(request)
     store = Store.root(request.root)
-    specs = Reuse.inputs(request.config.paths, test_paths(request.config)) ++ ["mix.exs"]
+    specs = Reuse.checkout_inputs(request.config.paths, test_paths(request.config))
     checkout = Checkout.read(request.root, request.git, specs)
 
     run =

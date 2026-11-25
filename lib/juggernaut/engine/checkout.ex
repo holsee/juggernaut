@@ -4,7 +4,8 @@ defmodule Juggernaut.Engine.Checkout do
   the tree was dirty, and a hash of the dirt.
 
   Only the run's inputs count (the pathspecs given: a run passes its `paths`, test paths,
-  `config`, `priv`, `mix.exs` and `mix.lock`, as the cache's clean check does), so a
+  `config`, `priv`, `mix.exs`, `mix.lock`, `.juggernaut.exs` and the triage file:
+  `Juggernaut.Engine.Reuse.checkout_inputs/2`), so a
   notes file or a log directory beside the project never makes a run dirty.
   `dirty_hash` is the SHA-256 of `git diff HEAD` plus the path and contents of each
   untracked file there, so two runs on the same uncommitted work share it. Without git
