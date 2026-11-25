@@ -3,7 +3,7 @@ defmodule Juggernaut.Mutator.WalkTest do
   The walk's positions, flags and paths, seen through the mutants it leads to.
   """
 
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   import Juggernaut.MutatorHelpers
 

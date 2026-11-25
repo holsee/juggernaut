@@ -2147,8 +2147,34 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
   - `pool_extras` (E4): files laid over a copy of `plain_lib` for the pool tests: tests
     that change shared state, leak a named process, or fail, halt, hang or flake as the
     worker's `JG_POOL_MODE` says, and a setup task that always fails.
-- Fixture tests are tagged `:fixture`; `mix precommit` runs them. They run
-  `mix juggernaut` in the fixture via `System.cmd` and assert on agent JSON and exit codes.
+- Test categories (B1). Every test module is a unit module (`use Juggernaut.UnitCase`)
+  or an integration module (`use Juggernaut.IntegrationCase`, which tags it `:fixture`):
+  - a unit test runs in the test VM only: no fixture project, no pool of peers, no `mix`
+    in another OS process, no database;
+  - an integration test builds or runs a fixture project, a pool of peers or a sandbox
+    compile, and an `:e2e` one (also tagged) runs `mix juggernaut` or its server end to
+    end, through `Juggernaut.CLI.run/3` in the test VM as `mix` would, and asserts on
+    agent JSON, history and exit codes (`test/acceptance/`, `server_test`, the
+    `mix/tasks/*_run_test`s).
+  - Lanes: `mix test.unit` (`--exclude fixture`), `mix test.integration`
+    (`--only fixture`) and `mix test.all` (everything, before a merge).
+  - The tag registry (`Juggernaut.TestTags`) lists every tag a test may carry. Each
+    template checks its module as it compiles: a tag outside the registry, ExUnit's
+    `:tmp_dir` or an integration tag (`:fixture`, `:e2e`, `:db`) on a unit module stops
+    the compile, so the run fails. `test_helper.exs` checks the CLI filters the same way.
+  - The fixture helpers (`FixtureProject.copy!/3`, `SchemataHelpers.copy_fixture/2`,
+    `PoolHelpers.cover_root!/1`) refuse a unit test at run time with
+    `Juggernaut.MisclassifiedError` (`Juggernaut.TestCategory`, which a process a test
+    starts finds through `$callers`). `test/juggernaut/test_tags_test.exs` puts tests in
+    the wrong category on purpose and asserts that they fail.
+- Test files stay off the checkout (A2). From a Windows host `bin/dev`'s bind mount of
+  the checkout is 9p, so every file operation there crosses to the host, and a directory
+  under it is inside this repository, so `git` there reads this repository. A test tagged
+  `:tmp` gets a fresh directory under the container's `System.tmp_dir!/0` as `tmp_dir`
+  (`TestPaths.tmp_context/1`, per partition, module and test); fixture copies live under
+  the build path, a volume; and `test_helper.exs` sets `GIT_CEILING_DIRECTORIES` to the
+  checkout, so `git` in a directory below it that is not a repository of its own fails
+  rather than reading this one.
 - Every test asserts behaviour; no assertion-free tests. `start_supervised!/1` for
   processes; no `Process.sleep/1` (monitor or `:sys.get_state/1`).
 - Quality bar per commit: `mix precommit` (format, compile `--warnings-as-errors`, credo
@@ -2167,10 +2193,10 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
   failed on `recorder_test`'s "nothing is recorded" because the probe job itself was
   recording, and `schemata_test` sets and erases the switch, which turns the job's own
   mutant off, or another on, under the tests that follow it). Workers share the sandbox directory, so, as
-  notbot does for Mutare, tests keep their files apart per partition:
-  `tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()` and `TestPaths.unique_tmp/1` (a bare
-  `@tag :tmp_dir` is one path for every worker, emptied when the test starts; the
-  first self-run had 20 harness errors from two workers sharing `plan_test`'s git repo).
+  notbot does for Mutare, tests keep their files apart per partition: `@tag :tmp` and
+  `TestPaths.unique_tmp/1` both put the partition in the path (ExUnit's `@tag :tmp_dir`
+  is one path for every worker, emptied when the test starts; the first self-run had 20
+  harness errors from two workers sharing `plan_test`'s git repo).
 
 ## 17. Slice plan
 

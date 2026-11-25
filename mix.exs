@@ -34,7 +34,16 @@ defmodule Juggernaut.MixProject do
   end
 
   def cli do
-    [preferred_envs: [precommit: :test, "gates.crap": :test, credo: :test]]
+    [
+      preferred_envs: [
+        precommit: :test,
+        "gates.crap": :test,
+        credo: :test,
+        "test.unit": :test,
+        "test.integration": :test,
+        "test.all": :test
+      ]
+    ]
   end
 
   defp test_file?(path),
@@ -58,8 +67,14 @@ defmodule Juggernaut.MixProject do
     ]
   end
 
+  # The test lanes (DESIGN.md §16): the unit lane leaves out the :fixture tests (the
+  # integration modules, Juggernaut.IntegrationCase), which build and run fixture projects.
+  # `mix test.all` runs the whole suite before a merge.
   defp aliases do
     [
+      "test.unit": ["test --exclude fixture"],
+      "test.integration": ["test --only fixture"],
+      "test.all": ["test"],
       precommit: [
         "format --check-formatted",
         "compile --warnings-as-errors --force",

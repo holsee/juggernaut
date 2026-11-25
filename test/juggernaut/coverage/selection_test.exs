@@ -1,5 +1,5 @@
 defmodule Juggernaut.Coverage.SelectionTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Coverage.Selection
 

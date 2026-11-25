@@ -1,5 +1,5 @@
 defmodule Juggernaut.Gates.CrapVerdictTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Gates.CrapVerdict
 

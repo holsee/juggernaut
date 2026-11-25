@@ -1,6 +1,6 @@
 defmodule Juggernaut.Schemata.PoisonTest do
   # Builds compile into this VM (Kernel.ParallelCompiler), which is global state.
-  use ExUnit.Case, async: false
+  use Juggernaut.UnitCase, async: false
 
   import Juggernaut.MutatorHelpers, only: [mutate: 1]
 
@@ -223,7 +223,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
   end
 
   describe "build/3 with a compile in this VM" do
-    @describetag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+    @describetag :tmp
 
     setup %{tmp_dir: root} do
       File.mkdir_p!(Path.join(root, "lib"))

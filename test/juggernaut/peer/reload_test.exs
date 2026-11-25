@@ -1,11 +1,11 @@
 defmodule Juggernaut.Peer.ReloadTest do
   # Loads and purges modules of its own in this VM.
-  use ExUnit.Case, async: false
+  use Juggernaut.UnitCase, async: false
 
   alias Juggernaut.Peer.Reload
 
   @moduletag :harness
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   # Compiles (without loading) a module whose `v/0` returns `value` into `dir/<module>.beam`.
   defp compile!(dir, module, value) do

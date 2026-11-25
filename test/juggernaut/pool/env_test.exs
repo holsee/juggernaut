@@ -1,5 +1,5 @@
 defmodule Juggernaut.Pool.EnvTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config
   alias Juggernaut.Pool.Env

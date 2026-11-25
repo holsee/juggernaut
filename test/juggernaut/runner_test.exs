@@ -4,7 +4,7 @@ defmodule Juggernaut.RunnerTest do
   process and answered by a function of the request, so ordering, strikes, control,
   retries and the dispatch limits are checked without peers.
   """
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config
   alias Juggernaut.Error
@@ -479,7 +479,7 @@ defmodule Juggernaut.RunnerTest do
     assert results["c"].reason == "not run: the budget of 10 ms was spent"
   end
 
-  @tag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @tag :tmp
   test "--fail-fast stops dispatch once the gate has failed", %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
     {:ok, config} = Config.load(dir, %{})

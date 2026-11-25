@@ -1,5 +1,5 @@
 defmodule Juggernaut.CLI.ExitCodeTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.CLI.ExitCode
   alias Juggernaut.Error

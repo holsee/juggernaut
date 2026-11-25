@@ -11,6 +11,7 @@ defmodule Juggernaut.FixtureProject do
   @doc "Copies `fixture` to a fresh `<build>/fixture_<name>` and returns its root."
   @spec copy!(String.t(), String.t(), keyword()) :: Path.t()
   def copy!(fixture, name, opts \\ []) do
+    Juggernaut.TestCategory.integration!("Juggernaut.FixtureProject.copy!/3")
     source = Path.join([@repo, "test", "fixtures", fixture])
     root = Path.join(Mix.Project.build_path(), "fixture_" <> name)
     File.rm_rf!(root)

@@ -1,6 +1,6 @@
 defmodule Juggernaut.RunnerFootprintTest do
   @moduledoc "Footprints measured by `Juggernaut.Runner.run/3` (`footprint?: true`)."
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Mutant
   alias Juggernaut.Runner

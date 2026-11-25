@@ -1,5 +1,5 @@
 defmodule Juggernaut.Runner.BootLaneTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config
   alias Juggernaut.Error

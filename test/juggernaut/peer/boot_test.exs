@@ -1,5 +1,5 @@
 defmodule Juggernaut.Peer.BootTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   # Drives the worker-side harness (switch, recorder, snapshot) that a mutation worker
   # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).
@@ -7,7 +7,7 @@ defmodule Juggernaut.Peer.BootTest do
 
   alias Juggernaut.Peer.Boot
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   test "mark_switched/1 marks the progress file, and tolerates none or an unwritable one",
        %{tmp_dir: dir} do

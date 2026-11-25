@@ -5,14 +5,15 @@ defmodule Juggernaut.Acceptance.FailedRunTest do
   the run. Its history line and run file carry the error and the phases it got through,
   so `profile` and `report` can show where its time went.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
+
+  @moduletag :e2e
 
   alias Juggernaut.Acceptance
   alias Juggernaut.FixtureProject
   alias Juggernaut.Store
   alias Juggernaut.Store.History
 
-  @moduletag :fixture
   @moduletag timeout: 600_000
   @moduletag capture_log: true
 

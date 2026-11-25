@@ -4,7 +4,7 @@ defmodule Juggernaut.Ignore.ParseTest do
   gives for a file's lines and comments, the messages word for word, and how
   `resolve/4`, `unused/2` and `to_mutant_ignore/1` read the directives.
   """
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Ignore
   alias Juggernaut.Ignore.Directive

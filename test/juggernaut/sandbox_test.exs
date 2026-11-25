@@ -1,5 +1,5 @@
 defmodule Juggernaut.SandboxTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Sandbox
   alias Juggernaut.Sandbox.MixExs
@@ -7,7 +7,7 @@ defmodule Juggernaut.SandboxTest do
   alias Juggernaut.Schemata
   alias Juggernaut.Schemata.Compile
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   setup %{tmp_dir: dir} do
     root = Path.join(dir, "project")

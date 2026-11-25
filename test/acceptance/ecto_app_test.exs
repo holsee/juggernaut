@@ -6,12 +6,13 @@ defmodule Juggernaut.Acceptance.EctoAppTest do
   analysis tasks, the dashboard and a second run. Its dependencies are fetched once, from
   the Hex cache and offline, into a directory under this project's `_build`.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
+
+  @moduletag :e2e
 
   alias Juggernaut.Acceptance
   alias Juggernaut.FixtureProject
 
-  @moduletag :fixture
   @moduletag :db
   @moduletag timeout: 900_000
   @moduletag capture_log: true

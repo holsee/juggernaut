@@ -1,5 +1,5 @@
 defmodule Juggernaut.View.HistoryTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Store.History, as: Store
   alias Juggernaut.View.History

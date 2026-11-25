@@ -9,14 +9,15 @@ defmodule Mix.Tasks.JuggernautBootLaneRunTest do
   confirmed there, so its mutants survive.
   """
   # Mix.shell/1 is global, so these tests run serially.
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
+
+  @moduletag :e2e
 
   alias Juggernaut.CLI
   alias Juggernaut.PoolHelpers
   alias Juggernaut.Store
   alias Juggernaut.Store.Runs
 
-  @moduletag :fixture
   @moduletag timeout: 900_000
   @moduletag capture_log: true
 

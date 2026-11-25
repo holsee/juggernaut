@@ -1,6 +1,6 @@
 defmodule Mix.Tasks.JuggernautDryRunTest do
   # Mix.shell/1 is global, so these tests run serially.
-  use ExUnit.Case, async: false
+  use Juggernaut.UnitCase, async: false
 
   alias Juggernaut.CLI
 
@@ -87,7 +87,7 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
   end
 
   describe "ignore problems" do
-    @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+    @moduletag :tmp
 
     defp project(dir, source, config \\ "[]") do
       File.mkdir_p!(Path.join(dir, "lib"))
@@ -131,7 +131,7 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
   end
 
   describe "scopes needing git" do
-    @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+    @moduletag :tmp
 
     test "without git, the default scope is exit 2 and says to name files", %{tmp_dir: dir} do
       File.mkdir_p!(Path.join(dir, "lib"))

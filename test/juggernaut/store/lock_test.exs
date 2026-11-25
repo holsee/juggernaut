@@ -1,11 +1,11 @@
 defmodule Juggernaut.Store.LockTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Error
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Lock
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   setup %{tmp_dir: dir} do
     {:ok, :created} = Layout.ensure(dir)

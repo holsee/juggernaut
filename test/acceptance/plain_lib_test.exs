@@ -4,12 +4,13 @@ defmodule Juggernaut.Acceptance.PlainLibTest do
   module): a full gate run with its known kills, survivors and exit code, then the
   analysis tasks, the dashboard and a second run compared with the first.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
+
+  @moduletag :e2e
 
   alias Juggernaut.Acceptance
   alias Juggernaut.FixtureProject
 
-  @moduletag :fixture
   @moduletag timeout: 900_000
   @moduletag capture_log: true
 

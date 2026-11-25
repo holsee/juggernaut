@@ -6,7 +6,7 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
   The runs on a warm pool are in `test/juggernaut/server_test.exs`.
   """
   # Mix.shell/1 is global, so these tests run serially.
-  use ExUnit.Case, async: false
+  use Juggernaut.UnitCase, async: false
 
   alias Juggernaut.CLI
   alias Juggernaut.Server
@@ -17,7 +17,7 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
   alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Server, as: ServerTask
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   setup %{tmp_dir: dir} do
     Mix.shell(Mix.Shell.Process)

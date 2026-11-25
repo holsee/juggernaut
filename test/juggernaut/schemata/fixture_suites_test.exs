@@ -8,13 +8,12 @@ defmodule Juggernaut.Schemata.FixtureSuitesTest do
   `Juggernaut.Schemata.EctoBuildTest`. Each fixture's sandbox (and its file set) is the
   one its pool tests use, so the builds are shared.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
 
   alias Juggernaut.Sandbox
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
 
-  @moduletag :fixture
   @moduletag timeout: 600_000
 
   @fixtures [

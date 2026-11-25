@@ -5,7 +5,7 @@ defmodule Juggernaut.Runner.KillKindsFixtureTest do
   `System.halt/1`) once `KillKinds.value/0` is mutated. Each test is one job of the
   runner, with control on, so every kill is also re-run with the mutant off.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
 
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Worker
@@ -14,7 +14,6 @@ defmodule Juggernaut.Runner.KillKindsFixtureTest do
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
 
-  @moduletag :fixture
   @moduletag timeout: 600_000
   @moduletag capture_log: true
 

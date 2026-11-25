@@ -1,5 +1,5 @@
 defmodule Juggernaut.Report.CodeMapTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Fixtures
   alias Juggernaut.Report.CodeMap

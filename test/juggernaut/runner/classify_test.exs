@@ -1,5 +1,5 @@
 defmodule Juggernaut.Runner.ClassifyTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Error
   alias Juggernaut.Runner.Classify

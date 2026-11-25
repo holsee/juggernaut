@@ -1,5 +1,5 @@
 defmodule Juggernaut.RunTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Mutant
   alias Juggernaut.Result

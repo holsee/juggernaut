@@ -1,5 +1,5 @@
 defmodule Juggernaut.Config.MutareTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config.Mutare
 

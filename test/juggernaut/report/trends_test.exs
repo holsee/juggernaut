@@ -1,5 +1,5 @@
 defmodule Juggernaut.Report.TrendsTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Report.Trends
   alias Juggernaut.Store.History

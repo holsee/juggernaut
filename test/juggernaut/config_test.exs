@@ -1,10 +1,10 @@
 defmodule Juggernaut.ConfigTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config
   alias Juggernaut.Error
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   defp project(dir, config \\ nil, lock \\ "%{}\n") do
     File.mkdir_p!(Path.join(dir, "lib"))

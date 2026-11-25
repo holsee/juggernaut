@@ -1,6 +1,6 @@
 defmodule Mix.Tasks.JuggernautInsightTasksTest do
   # Mix.shell/1 is global, so these tests run serially.
-  use ExUnit.Case, async: false
+  use Juggernaut.UnitCase, async: false
 
   alias Juggernaut.CLI
   alias Juggernaut.Fixtures
@@ -10,7 +10,7 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
   alias Juggernaut.Store.Runs
   alias Mix.Tasks.Juggernaut, as: Tasks
 
-  @moduletag :tmp_dir
+  @moduletag :tmp
 
   # A project with two recorded runs (the fixture run, then a later one), their history,
   # the mutated sources and the test files.

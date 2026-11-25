@@ -1,5 +1,5 @@
 defmodule JuggernautTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config
 
@@ -8,7 +8,7 @@ defmodule JuggernautTest do
     assert {:ok, %Version{}} = Version.parse(Juggernaut.version())
   end
 
-  @tag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @tag :tmp
   test "run/1 and check/2 run a project; check needs a recorded run", %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
     {:ok, config} = Config.load(dir, %{})
@@ -26,7 +26,7 @@ defmodule JuggernautTest do
     assert message == ~s(unknown mutant id "abcd")
   end
 
-  @tag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @tag :tmp
   test "run/1 and check/2 answer a usage error for a missing or unknown key", %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
     {:ok, config} = Config.load(dir, %{})

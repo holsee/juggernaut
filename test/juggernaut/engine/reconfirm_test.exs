@@ -3,7 +3,7 @@ defmodule Juggernaut.Engine.ReconfirmTest do
   The reconfirmation of core survivors (`DESIGN.md` §10.8) against scripted workers: which
   mutants are picked, which tests they get, and which results replace the first ones.
   """
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Engine.Reconfirm
   alias Juggernaut.Mutant

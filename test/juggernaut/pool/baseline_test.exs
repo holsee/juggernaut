@@ -1,5 +1,5 @@
 defmodule Juggernaut.Pool.BaselineTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Pool.Baseline
 

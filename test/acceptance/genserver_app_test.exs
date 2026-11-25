@@ -5,12 +5,13 @@ defmodule Juggernaut.Acceptance.GenserverAppTest do
   the singleton and the boot-time greeter with their known kills (boot kills included),
   survivors and exit code, then the analysis tasks, the dashboard and a second run.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
+
+  @moduletag :e2e
 
   alias Juggernaut.Acceptance
   alias Juggernaut.FixtureProject
 
-  @moduletag :fixture
   @moduletag timeout: 900_000
   @moduletag capture_log: true
 

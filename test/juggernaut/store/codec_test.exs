@@ -1,5 +1,5 @@
 defmodule Juggernaut.Store.CodecTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Error
   alias Juggernaut.Fixtures
@@ -199,7 +199,7 @@ defmodule Juggernaut.Store.CodecTest do
       assert {decoded.path, decoded.variant, decoded.diff} == {[], nil, ""}
     end
 
-    @tag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+    @tag :tmp
     test "and a run.json holding one is a usage error from Runs.load/2", %{run: run, tmp_dir: dir} do
       {:ok, :created} = Layout.ensure(dir)
       :ok = Runs.write(dir, Fixtures.run())

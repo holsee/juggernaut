@@ -1,9 +1,9 @@
 defmodule Juggernaut.WatchTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Watch
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   defp write(root, path, text) do
     full = Path.join(root, path)

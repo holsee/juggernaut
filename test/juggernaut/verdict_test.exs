@@ -1,12 +1,12 @@
 defmodule Juggernaut.VerdictTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Verdict
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   defp config(dir, opts \\ []) do
     File.mkdir_p!(Path.join(dir, "lib"))

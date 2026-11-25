@@ -4,7 +4,7 @@ defmodule Juggernaut.EngineTest do
   boot lane's share of `--max-mutants`. The whole pipeline runs end to end in
   `Mix.Tasks.JuggernautRunTest`.
   """
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Engine
   alias Juggernaut.Fixtures
@@ -14,7 +14,7 @@ defmodule Juggernaut.EngineTest do
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   describe "killers/1" do
     test "no recorded run has no killers", %{tmp_dir: dir} do

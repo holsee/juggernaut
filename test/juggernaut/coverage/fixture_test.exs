@@ -6,7 +6,7 @@ defmodule Juggernaut.Coverage.FixtureTest do
   other functions from a test, from `setup_all` only and from `on_exit` only. One pool
   and one probe serve the module; the boot lane starts its own workers.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
 
   alias Juggernaut.Coverage
   alias Juggernaut.Coverage.Index
@@ -17,7 +17,6 @@ defmodule Juggernaut.Coverage.FixtureTest do
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
 
-  @moduletag :fixture
   @moduletag timeout: 600_000
 
   @files ~w(lib/genserver_app/counter.ex lib/genserver_app/greeter.ex

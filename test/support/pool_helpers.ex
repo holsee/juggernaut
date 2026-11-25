@@ -14,6 +14,7 @@ defmodule Juggernaut.PoolHelpers do
   @doc "An empty directory for the exports of the test module `name`."
   @spec cover_root!(String.t()) :: Path.t()
   def cover_root!(name) do
+    Juggernaut.TestCategory.integration!("Juggernaut.PoolHelpers.cover_root!/1")
     root = Path.join([Mix.Project.build_path(), "fixture_pool_cover", name])
     File.rm_rf!(root)
     File.mkdir_p!(root)

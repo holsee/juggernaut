@@ -1,5 +1,5 @@
 defmodule Juggernaut.ReportTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Fixtures
   alias Juggernaut.Report
@@ -8,7 +8,7 @@ defmodule Juggernaut.ReportTest do
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
 
-  @moduletag :tmp_dir
+  @moduletag :tmp
 
   setup %{tmp_dir: dir} do
     for {file, text} <- Fixtures.sources() do

@@ -1,7 +1,7 @@
 defmodule Juggernaut.Peer.SnapshotTest do
   # Snapshot.restore/1 puts back the whole VM's application and OS environment, so this
   # module never runs alongside others.
-  use ExUnit.Case, async: false
+  use Juggernaut.UnitCase, async: false
 
   @moduletag capture_log: true
 

@@ -1,7 +1,7 @@
 defmodule Juggernaut.Report.BrowserTest do
   # Renders the page in headless chromium (in the dev image) and reads the DOM its script
   # built: the pages draw from the embedded data, so this is where the script is checked.
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Fixtures
   alias Juggernaut.Report.Data
@@ -9,7 +9,7 @@ defmodule Juggernaut.Report.BrowserTest do
   alias Juggernaut.Store.History
 
   @moduletag :chromium
-  @moduletag :tmp_dir
+  @moduletag :tmp
 
   setup %{tmp_dir: dir} do
     history =

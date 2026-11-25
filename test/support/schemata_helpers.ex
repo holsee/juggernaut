@@ -80,6 +80,7 @@ defmodule Juggernaut.SchemataHelpers do
   @doc "Copies the fixture project `name` (its lib and mix.exs) into `dir`."
   @spec copy_fixture(String.t(), Path.t()) :: Path.t()
   def copy_fixture(name, dir) do
+    Juggernaut.TestCategory.integration!("Juggernaut.SchemataHelpers.copy_fixture/2")
     source = Path.expand("../fixtures/#{name}", __DIR__)
     File.cp_r!(Path.join(source, "lib"), Path.join(dir, "lib"))
     File.cp_r!(Path.join(source, "test"), Path.join(dir, "test"))

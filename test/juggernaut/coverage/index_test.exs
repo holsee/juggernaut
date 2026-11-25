@@ -1,10 +1,10 @@
 defmodule Juggernaut.Coverage.IndexTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.Coverage.Index
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   @current %{
     globals: "g1",

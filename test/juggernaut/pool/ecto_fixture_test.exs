@@ -6,7 +6,7 @@ defmodule Juggernaut.Pool.EctoFixtureTest do
   owner or an unreachable database is caught. Its dependencies are fetched once (from the
   Hex cache, offline) into a directory under this project's `_build`.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
 
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Baseline
@@ -15,7 +15,6 @@ defmodule Juggernaut.Pool.EctoFixtureTest do
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
 
-  @moduletag :fixture
   @moduletag :db
   @moduletag timeout: 900_000
 

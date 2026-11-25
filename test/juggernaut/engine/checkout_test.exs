@@ -1,9 +1,9 @@
 defmodule Juggernaut.Engine.CheckoutTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Engine.Checkout
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   # A git runner answering from `answers` (args => output) and failing on anything else.
   defp git(answers) do

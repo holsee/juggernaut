@@ -1,5 +1,5 @@
 defmodule Juggernaut.Schemata.BisectTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   import Juggernaut.MutatorHelpers, only: [mutate: 1]
 

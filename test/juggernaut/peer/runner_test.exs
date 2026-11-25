@@ -1,5 +1,5 @@
 defmodule Juggernaut.Peer.RunnerTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   # Drives the worker-side harness (switch, recorder, snapshot) that a mutation worker
   # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).

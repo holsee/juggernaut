@@ -6,14 +6,13 @@ defmodule Juggernaut.Schemata.BuildTest do
   project's `_build`, so its dependencies compile once.
   """
   # One sandbox directory is shared by the tests of this module.
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
 
   alias Juggernaut.Sandbox
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
 
-  @moduletag :fixture
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
   @moduletag timeout: 300_000
 
   @files ~w(lib/plain_lib/query.ex lib/plain_lib/core.ex lib/plain_lib/text.ex lib/plain_lib/lookup.ex)

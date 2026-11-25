@@ -3,7 +3,7 @@ defmodule Juggernaut.Config.SchemaTest do
   The validators of `Juggernaut.Config.Schema`, called directly with the values a
   `.juggernaut.exs` may hold, and the messages they give (`DESIGN.md` §4).
   """
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config.Schema
   alias Juggernaut.Operators.Catalog

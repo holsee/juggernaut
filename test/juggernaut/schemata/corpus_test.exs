@@ -4,7 +4,7 @@ defmodule Juggernaut.Schemata.CorpusTest do
   parses, defines the same modules, and switches every mutant it does not leave out for a
   stated reason.
   """
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   # Reads the project's own sources: in a mutation worker those are metamutants.
   @moduletag :source_corpus

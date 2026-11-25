@@ -7,7 +7,7 @@ defmodule Juggernaut.Schemata.EctoBuildTest do
   and the fixture's suite passes in the sandbox with every mutant off. Shares the
   sandbox (and its compiled dependencies) with `Juggernaut.Pool.EctoFixtureTest`.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
 
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Worker
@@ -16,7 +16,6 @@ defmodule Juggernaut.Schemata.EctoBuildTest do
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
 
-  @moduletag :fixture
   @moduletag :db
   @moduletag timeout: 900_000
 

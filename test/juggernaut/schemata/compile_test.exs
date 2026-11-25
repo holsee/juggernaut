@@ -1,9 +1,9 @@
 defmodule Juggernaut.Schemata.CompileTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Schemata.Compile
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   # A System.cmd/3 stand-in: records its call and writes `results` in turn.
   defp fake(results) do

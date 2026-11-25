@@ -1,5 +1,5 @@
 defmodule Juggernaut.CompareTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Compare
   alias Juggernaut.Fixtures

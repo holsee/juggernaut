@@ -1,6 +1,6 @@
 defmodule Juggernaut.SchemataTest do
   # Metamutants are compiled into this VM and switched through one :persistent_term key.
-  use ExUnit.Case, async: false
+  use Juggernaut.UnitCase, async: false
 
   # Drives the worker-side harness (switch, recorder, snapshot) that a mutation worker
   # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).

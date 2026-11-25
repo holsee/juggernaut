@@ -1,5 +1,5 @@
 defmodule Juggernaut.Plan.HunksTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Plan.Hunks
 

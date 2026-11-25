@@ -5,7 +5,7 @@ defmodule Juggernaut.OperatorsTest do
   positions and the cases each family leaves alone.
   """
 
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   import Juggernaut.MutatorHelpers
 

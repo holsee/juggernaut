@@ -1,6 +1,6 @@
 defmodule Mix.Tasks.JuggernautTriageTest do
   # Mix.shell/1 is global, so these tests run serially.
-  use ExUnit.Case, async: false
+  use Juggernaut.UnitCase, async: false
 
   alias Juggernaut.CLI
   alias Juggernaut.Fixtures
@@ -10,7 +10,7 @@ defmodule Mix.Tasks.JuggernautTriageTest do
   alias Juggernaut.Triage
   alias Mix.Tasks.Juggernaut.Triage, as: Task
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   @grant """
   defmodule Demo.Grant do

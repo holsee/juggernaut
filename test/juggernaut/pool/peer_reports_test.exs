@@ -1,6 +1,6 @@
 defmodule Juggernaut.Pool.PeerReportsTest do
   # Installs a primary logger filter in this VM.
-  use ExUnit.Case, async: false
+  use Juggernaut.UnitCase, async: false
 
   import ExUnit.CaptureLog
 

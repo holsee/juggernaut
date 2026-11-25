@@ -1,5 +1,5 @@
 defmodule Juggernaut.View.ProfileTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Fixtures
   alias Juggernaut.Result

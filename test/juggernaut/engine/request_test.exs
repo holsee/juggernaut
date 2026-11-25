@@ -1,11 +1,11 @@
 defmodule Juggernaut.Engine.RequestTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config
   alias Juggernaut.Engine.Request
   alias Juggernaut.Error
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
   @scope %{kind: :full, ref: nil, files: []}
 
   setup %{tmp_dir: dir} do

@@ -1,5 +1,5 @@
 defmodule Juggernaut.Schemata.TextTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Schemata.Text
 

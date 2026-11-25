@@ -1,5 +1,5 @@
 defmodule Juggernaut.Coverage.ProbeTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Coverage.Probe
 

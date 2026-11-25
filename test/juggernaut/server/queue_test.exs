@@ -1,5 +1,5 @@
 defmodule Juggernaut.Server.QueueTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Server.Queue
 

@@ -1,5 +1,5 @@
 defmodule Juggernaut.Operators.CatalogTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Operators.Catalog
 

@@ -17,7 +17,7 @@ defmodule Juggernaut.CachePropertyTest do
   brings down every entry.
   """
 
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   import Juggernaut.CacheHelpers
 

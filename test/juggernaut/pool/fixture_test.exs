@@ -4,7 +4,7 @@ defmodule Juggernaut.Pool.FixtureTest do
   built once by `Juggernaut.Schemata.build/3` (metamutants compiled by Mix), then booted
   in `:peer` workers. Each test starts its own pool.
   """
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
 
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Baseline
@@ -13,8 +13,7 @@ defmodule Juggernaut.Pool.FixtureTest do
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
 
-  @moduletag :fixture
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
   @moduletag timeout: 600_000
 
   @files ~w(lib/plain_lib/query.ex lib/plain_lib/core.ex lib/plain_lib/text.ex lib/plain_lib/lookup.ex)

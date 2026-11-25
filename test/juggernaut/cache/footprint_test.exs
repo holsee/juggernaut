@@ -1,5 +1,5 @@
 defmodule Juggernaut.Cache.FootprintTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Cache.Footprint
 

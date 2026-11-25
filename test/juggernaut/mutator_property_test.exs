@@ -5,7 +5,7 @@ defmodule Juggernaut.MutatorPropertyTest do
   original; and every key survives an unrelated edit.
   """
 
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Diff
   alias Juggernaut.Mutator

@@ -1,5 +1,5 @@
 defmodule Juggernaut.StoreTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Error
   alias Juggernaut.Fixtures
@@ -8,7 +8,7 @@ defmodule Juggernaut.StoreTest do
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   defp prepare(%{tmp_dir: dir}) do
     {:ok, :created} = Layout.ensure(dir)

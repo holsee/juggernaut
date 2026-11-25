@@ -6,7 +6,9 @@ defmodule Juggernaut.ServerTest do
   The steps run once, in order, in `setup_all`; the tests read their outcomes.
   """
   # Mix.shell/1 is global, so these tests run serially.
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
+
+  @moduletag :e2e
 
   alias Juggernaut.CLI
   alias Juggernaut.FixtureProject
@@ -17,7 +19,6 @@ defmodule Juggernaut.ServerTest do
   alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Server, as: ServerTask
 
-  @moduletag :fixture
   @moduletag timeout: 900_000
   @moduletag capture_log: true
 

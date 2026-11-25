@@ -1,11 +1,11 @@
 defmodule Juggernaut.PlanTest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config
   alias Juggernaut.Error
   alias Juggernaut.Plan
 
-  @moduletag tmp_dir: Juggernaut.TestPaths.tmp_dir_tag()
+  @moduletag :tmp
 
   @a """
   defmodule A do

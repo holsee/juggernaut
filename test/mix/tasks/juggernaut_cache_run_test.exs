@@ -7,7 +7,9 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
   happen once, in order, in `setup_all`; the tests read their outcomes.
   """
   # Mix.shell/1 is global, so these tests run serially.
-  use ExUnit.Case, async: false
+  use Juggernaut.IntegrationCase, async: false
+
+  @moduletag :e2e
 
   alias Juggernaut.CLI
   alias Juggernaut.PoolHelpers
@@ -16,7 +18,6 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
   alias Juggernaut.Store.Runs
   alias Juggernaut.Telemetry
 
-  @moduletag :fixture
   @moduletag timeout: 900_000
   @moduletag capture_log: true
 

@@ -1,5 +1,5 @@
 defmodule Juggernaut.Import.MTETest do
-  use ExUnit.Case, async: true
+  use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Error
   alias Juggernaut.Fixtures
