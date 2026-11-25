@@ -654,25 +654,71 @@ defmodule Juggernaut.RunnerTest do
     assert Enum.all?(~w(b1 b2 b3), &(results[&1].worker == :boot))
   end
 
-  test "the control takes the next free slot while the other slots go on" do
+  test "each slot's first kill runs the control on that slot, while the other slots go on" do
     control = {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
     jobs = boot_jobs() ++ [job("live2", 3, boot: [tests: [@a, @b]])]
     opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
     %{results: results} = Runner.run(jobs, [{:boot, 1}, {:boot, 2}], opts)
 
+    # "stop" and "kill" start at once, one per slot, and each kill controls its own slot.
     calls = boot_calls()
-    assert Enum.sort(calls) == [0, 1, 2, 3, 3]
-    assert hd(calls) in [1, 2] and List.last(calls) != 1
+    assert Enum.sort(calls) == [0, 0, 1, 2, 3, 3]
+    assert hd(calls) in [1, 2]
     assert results["stop"].control == :passed and results["kill"].control == :passed
-    slots = slot_calls()
-    assert slots |> Map.values() |> Enum.uniq() |> Enum.sort() == [1, 2]
+    slots = slot_list()
+    assert Enum.sort(for {0, slot} <- slots, do: slot) == [1, 2]
+    assert {1, 1} in slots and {2, 2} in slots
   end
 
-  defp slot_calls do
+  test "a kill is controlled on its own slot, never by another slot's control" do
+    # Slot 2's database holds a row an earlier run left: there @a fails with or without
+    # the mutant. Slot 1's control passing proves nothing about slot 2's kills (R5 review).
+    test = self()
+
+    boot_run = fn switch, opts ->
+      slot = opts[:slot]
+      send(test, {:slot, switch, slot})
+      if {switch, slot} == {5, 2}, do: wait_for_finish(test)
+
+      case {switch, slot} do
+        {_switch, 2} -> {:ran, ran([outcome(@a, :failed), outcome(@b, :passed)])}
+        {switch, 1} -> {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: switch}, @a)}
+      end
+    end
+
+    jobs = [
+      job("kill", 2, selection: :boot, boot: [tests: [@a, @b]]),
+      job("polluted", 5, selection: :boot, boot: [tests: [@a, @b]])
+    ]
+
+    opts = [control?: true, boot_run: boot_run] ++ scripted(&answer(&1, nil))
+    runner = Task.async(fn -> Runner.run(jobs, [{:boot, 1}, {:boot, 2}], opts) end)
+
+    # Slot 2's kill arrives only once slot 1's kill and its control are done.
+    assert_receive {:waiting, polluted}
+    assert_receive {:slot, 0, 1}
+    send(polluted, :finish)
+    %{results: results} = Task.await(runner)
+
+    assert %{status: :killed, control: :passed} = results["kill"]
+    assert %{status: :harness_error, control: :failed, killed_by: nil} = results["polluted"]
+    assert results["polluted"].reason =~ "the boot lane's control failed: "
+    assert {0, 2} in slot_list()
+  end
+
+  defp wait_for_finish(test) do
+    send(test, {:waiting, self()})
+
     receive do
-      {:slot, switch, slot} -> Map.put(slot_calls(), switch, slot)
+      :finish -> :ok
+    end
+  end
+
+  defp slot_list do
+    receive do
+      {:slot, switch, slot} -> [{switch, slot} | slot_list()]
     after
-      0 -> %{}
+      0 -> []
     end
   end
 

@@ -1587,7 +1587,7 @@ Baseline and probe:
   its worker and runs again (with its strike); the fresh worker's verdict stands. A
   reconfirmation (already fresh) is not run again.
   `control` is `:passed`, `:recovered`, `:failed`, `:skipped` (a kill in the inner lane)
-  or `nil` (no kill). A boot-lane kill is `:passed` once the lane's control passed (a
+  or `nil` (no kill). A boot-lane kill is `:passed` once its slot's control passed (a
   struck kill: once its own replay on a fresh boot passed), `:skipped` in the inner
   lane; a warm-first kill is controlled as any job's.
 - Reconfirm (gate, release): a survivor on a core file is rerun on a fresh worker (its
@@ -1670,8 +1670,8 @@ Baseline and probe:
   reason go out as a `boot_lane` event (shown live) and into `Run.boot_lane`. notbot
   (`SHOW max_connections` on `nbdev-db`: 100; 4 connections a peer) runs 8 at once.
   Limit: a mutant that writes outside the test sandbox at boot can leave data in its
-  slot's database for that slot's later boots; a kill it causes there would fail the
-  lane's control only if the control runs on that slot.
+  slot's database for that slot's later boots; a kill it causes there, after the slot's
+  control has passed, stands (each slot's control runs once, at its first kill).
   `Juggernaut.Runner.BootLane.run/2` (E5): a boot that fails in the `start` or `tests`
   stage (switch on) is `{:killed, :boot, message}`; a peer lost once the switch is on
   (the boot marks a progress file just before setting it, `Boot.mark_switched/1`) is
@@ -1690,15 +1690,29 @@ Baseline and probe:
   ran it before the first mutant, serially, in every run with boot-lane mutants): it is
   the cheapest sound control, one whole-suite run that serves every kill, since a
   boot-lane job's order is fixed by the seed over the whole suite and any shorter replay
-  would change it. So it is kept, but made lazy and parallel: the first boot-lane kill
-  asks for it, it takes the next free slot while the others go on, and the kills wait
-  for it (held, not reported). It passes: those and every later kill are
+  would change it. So it is kept, but made lazy and parallel, and it is per slot: a
+  slot's first boot-lane kill asks for that slot's control, which runs on that slot
+  (its worker came back idle with the kill, so the control goes before the slot's next
+  job) while the other slots go on, and the slot's kills wait for it (held, not
+  reported). It passes: those and every later kill from that slot are
   `control: :passed`. It fails (a test fails, the app does not start, the worker does
-  not boot): each kill is a `harness_error` "the boot lane's control failed: ...",
-  `control: :failed` (exit 3); survivors stand, since they ran the whole suite with the
-  mutant on and nothing failed. Kills at boot (`boot`, a dead or hung peer) wait for it
-  too: the pool's boots used other partitions, and a slot's environment (its database)
-  is what the control proves. It runs the whole suite, never a job's strike.
+  not boot): each kill from that slot is a `harness_error` "the boot lane's control
+  failed: ...", `control: :failed` (exit 3); survivors stand, since they ran the whole
+  suite with the mutant on and nothing failed. Kills at boot (`boot`, a dead or hung
+  peer) wait for it too: the pool's boots used other partitions, and a slot's
+  environment (its database) is what the control proves. It runs the whole suite, never
+  a job's strike. R5 final review fix (replacing one control on the next free slot for
+  the whole lane): each slot has its own database, and it outlives the run, so a row
+  left there (by an aborted run, by a test writing outside the sandbox, by an earlier
+  boot-time write) can make every job on that slot fail. With one control, a kill from
+  slot 1 ran it on slot 1, it passed, and every later slot-2 kill stood as
+  `control: :passed`, about 16 false kills hiding survivors on a 30-mutant fixture
+  (`ecto_app` copy with a boot-time setup and one row in slot 2's database); which slot
+  the first kill came from decided whether the run reported false kills or exit 3.
+  Cost: up to one control per slot that kills (notbot: 8 slots, so up to 8 whole-suite
+  runs where there was 1, overlapped with the other slots), against no false kill from
+  a slot's leftover state. A polluted slot still makes its own kills `harness_error`
+  (exit 3) rather than verdicts; the lane does not reset slot databases.
   Struck kills (B1 review fix): a kill whose runs were not the whole suite in one run
   (its strike alone killed, or its strike passed and the rest killed) is not covered by
   the lane's control, which never makes those runs: a test that passes only after state
@@ -1718,9 +1732,10 @@ Baseline and probe:
   whole-suite run (no strike, or one covering the suite) still wait for the lane's
   control. Not run in the inner lane (kills `:skipped`), nor when no boot-lane mutant
   is killed. Cost of the lane's control: at most one boot and one whole-suite run per
-  run, overlapped with the lane's other slots. No kill is left held at the end: a boot
-  slot always comes back idle and a wanted control starts before the runner stops (the
-  earlier fallback for a control with no slot was unreachable and is removed).
+  slot with a kill, overlapped with the lane's other slots. No kill is left held at the
+  end: a boot slot always comes back idle with the kill that wants its control, and a
+  wanted control starts on it before the runner dispatches again (the earlier fallback
+  for a control with no slot was unreachable and is removed).
 
 ### 10.9 Hot loading (server and watch)
 

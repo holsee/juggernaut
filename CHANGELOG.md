@@ -414,6 +414,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A boot-lane kill is now controlled on the slot it came from. Each boot slot has a
+  database of its own that outlives the run, and the lane's one control ran on whichever
+  slot was free, so a row left in another slot's database (by an aborted run, or a test
+  writing outside the sandbox) made every job there "kill" with `control: :passed`,
+  hiding survivors. Each slot that kills now runs its own control before its kills are
+  accepted; a slot whose control fails reports its kills as infrastructure errors (exit
+  3). With 8 slots this costs up to 8 whole-suite control runs where there was one.
 - Writing the result cache is now timed: it is a `cache` phase of its own, before the
   verdict, so `profile`, the dashboard and the recorded wall time include it. Before, it
   ran after the run had been recorded, so its time showed nowhere (on notbot, a 150 MB

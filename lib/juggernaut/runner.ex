@@ -100,11 +100,13 @@ defmodule Juggernaut.Runner do
   job: it runs on a fresh worker of its own through `:boot_run`, given its worker's slot
   (the workers are then `{:boot, slot}`: one boot at a time per slot, so as many run at
   once as there are slots). With `control?`, a boot-lane kill is
-  held until the lane's control has passed: the first boot-lane job's suite run once
-  through `:boot_run` with switch 0, started on the next free slot when the first kill
-  arrives (never when none does), while the other slots go on. Passing, the held kills
-  and every later one are `control: :passed`; failing, each of them is a `harness_error`
-  with `control: :failed`, while survivors stand. A struck kill (its runs were its strike
+  held until its slot's control has passed: the first boot-lane job's suite run once
+  through `:boot_run` with switch 0 in that slot, started there when the slot's first
+  kill arrives (never in a slot with none), while the other slots go on. Each slot has
+  its own database, which outlives the run, so a slot's control settles only that slot's
+  kills. Passing, the slot's held kills and every later one are `control: :passed`;
+  failing, each of them is a `harness_error` with `control: :failed`, while survivors
+  stand. A struck kill (its runs were its strike
   alone, or its strike then the rest, not the suite in one run) is not held: its runs are
   made again with switch 0 on a fresh boot in the same slot (`:boot_run` given
   `:replay`), since the lane's control never makes them and a test that needs an earlier
@@ -136,9 +138,9 @@ defmodule Juggernaut.Runner do
       stopped: nil,
       limited: if(cut != [], do: "--max-mutants #{opts[:max_mutants]}"),
       started: opts[:clock].(),
-      control: if(opts[:control?], do: :idle, else: :skipped),
+      control: if(opts[:control?], do: %{}, else: :skipped),
       control_job: Enum.find(queue, &Map.has_key?(&1, :boot)),
-      held: []
+      held: %{}
     }
 
     state = loop(state, opts)
@@ -151,26 +153,44 @@ defmodule Juggernaut.Runner do
     }
   end
 
-  # The boot lane's control (`DESIGN.md` §10.8): the lane's suite once on a fresh boot
-  # worker with every mutant off, with the same tests and seed as each boot-lane job, so
-  # in the same order. The warm pool's baseline is sharded and never shows the whole
-  # suite passing in one VM, nor a boot partition at all. The first kill by a test of the
-  # suite asks for it (`:wanted`); it starts on the next free slot, and its verdict
-  # settles the kills held meanwhile.
-  defp launch_control(%{control: :wanted, idle: [worker | idle]} = state, opts) do
-    parent = self()
-    job = state.control_job
+  # The boot lane's control (`DESIGN.md` §10.8), one per slot: the lane's suite once on a
+  # fresh boot worker in that slot with every mutant off, with the same tests and seed as
+  # each boot-lane job, so in the same order. The warm pool's baseline is sharded and
+  # never shows the whole suite passing in one VM, nor a boot partition at all; and each
+  # slot has a database of its own that outlives the run, so a control on one slot proves
+  # nothing of another's (R5 review: a row left in slot 2's database made every slot-2
+  # job kill, accepted on slot 1's control). A slot's first kill by a test of the suite
+  # asks for its control (`:wanted`); the slot's worker came back idle with that kill, so
+  # the control starts on it before any other job, and its verdict settles the slot's
+  # kills held meanwhile.
+  defp launch_controls(%{control: :skipped} = state, _opts), do: state
 
-    {pid, ref} =
-      spawn_monitor(fn ->
-        send(parent, {:control_done, self(), boot_baseline(job, worker, opts)})
-      end)
-
-    running = Map.put(state.running, pid, {ref, :control, worker})
-    %{state | idle: idle, running: running, control: :pending}
+  defp launch_controls(state, opts) do
+    Enum.reduce(state.control, state, fn
+      {slot, :wanted}, acc -> launch_control(acc, slot, opts)
+      _settled_or_pending, acc -> acc
+    end)
   end
 
-  defp launch_control(state, _opts), do: state
+  defp launch_control(state, slot, opts) do
+    case Enum.split_with(state.idle, &match?({_index, ^slot}, &1)) do
+      {[worker], idle} ->
+        parent = self()
+        job = state.control_job
+
+        {pid, ref} =
+          spawn_monitor(fn ->
+            send(parent, {:control_done, self(), boot_baseline(job, worker, opts)})
+          end)
+
+        running = Map.put(state.running, pid, {ref, {:control, slot}, worker})
+        control = Map.put(state.control, slot, :pending)
+        %{state | idle: idle, running: running, control: control}
+
+      {[], _idle} ->
+        state
+    end
+  end
 
   defp boot_baseline(job, {_index, slot}, opts) do
     boot = job.boot |> Keyword.delete(:strike) |> Keyword.put(:slot, slot)
@@ -230,11 +250,15 @@ defmodule Juggernaut.Runner do
         reason: reason
     }
 
-  # The control's verdict: `:passed` or `{:failed, reason}`; the held kills follow it.
-  defp control_done(state, verdict, opts) do
-    held = Enum.reverse(state.held)
-    state = %{state | control: verdict, held: []}
-    Enum.reduce(held, state, fn {job, result}, acc -> record_boot(acc, job, result, opts) end)
+  # A slot's control verdict: `:passed` or `{:failed, reason}`; the slot's held kills
+  # follow it.
+  defp control_done(state, slot, verdict, opts) do
+    {held, rest} = Map.pop(state.held, slot, [])
+    state = %{state | control: Map.put(state.control, slot, verdict), held: rest}
+
+    held
+    |> Enum.reverse()
+    |> Enum.reduce(state, fn {job, result}, acc -> record_boot(acc, job, slot, result, opts) end)
   end
 
   defp limit(jobs, nil), do: {jobs, []}
@@ -253,7 +277,7 @@ defmodule Juggernaut.Runner do
   end
 
   defp loop(state, opts) do
-    state = state |> launch_control(opts) |> dispatch(opts)
+    state = state |> launch_controls(opts) |> dispatch(opts)
 
     if state.running == %{} do
       finish(state)
@@ -263,9 +287,9 @@ defmodule Juggernaut.Runner do
   end
 
   # No kill is still held here: a boot slot always comes back idle (a boot-lane job
-  # answers `worker_ok?` true, and a crashed job's worker is put back), and
-  # `launch_control/2` runs before this is reached, so a wanted control has always had a
-  # slot to start on and has answered before `running` is empty.
+  # answers `worker_ok?` true, and a crashed job's worker is put back) with the kill that
+  # wants its control, and `launch_controls/2` runs before `dispatch/2`, so a wanted
+  # control has always started on its slot and has answered before `running` is empty.
   defp finish(%{queue: []} = state), do: state
 
   defp finish(%{idle: []} = state) do
@@ -327,9 +351,10 @@ defmodule Juggernaut.Runner do
   defp await(state, opts) do
     receive do
       {:control_done, pid, verdict} ->
-        {{ref, :control, worker}, running} = Map.pop!(state.running, pid)
+        {{ref, {:control, slot}, worker}, running} = Map.pop!(state.running, pid)
         Process.demonitor(ref, [:flush])
-        control_done(%{state | running: running, idle: state.idle ++ [worker]}, verdict, opts)
+        state = %{state | running: running, idle: state.idle ++ [worker]}
+        control_done(state, slot, verdict, opts)
 
       {:job_done, pid, {result, worker_ok?, footprint}} ->
         {{ref, job, worker}, running} = Map.pop!(state.running, pid)
@@ -343,9 +368,9 @@ defmodule Juggernaut.Runner do
     end
   end
 
-  defp crashed(state, :control, worker, reason, opts) do
+  defp crashed(state, {:control, slot}, worker, reason, opts) do
     state = %{state | idle: state.idle ++ [worker]}
-    control_done(state, {:failed, "its process crashed: " <> reason}, opts)
+    control_done(state, slot, {:failed, "its process crashed: " <> reason}, opts)
   end
 
   defp crashed(state, job, worker, reason, opts) do
@@ -363,7 +388,7 @@ defmodule Juggernaut.Runner do
     state = %{state | idle: idle}
 
     cond do
-      Map.has_key?(job, :boot) -> record_boot(state, job, result, opts)
+      Map.has_key?(job, :boot) -> record_boot(state, job, elem(worker, 1), result, opts)
       Map.get(job, :warm_first, false) -> defer(state, result)
       true -> put_result(state, job, result, opts)
     end
@@ -386,21 +411,32 @@ defmodule Juggernaut.Runner do
     %{state | results: Map.put(state.results, result.mutant_id, result)}
   end
 
-  # A boot-lane result. A kill with no control of its own (`struck_control/4`) stands only
-  # once the lane's control has passed: it is held until then, and the first one asks for
-  # the control. Anything else is recorded as it is: a survivor ran the whole suite with
-  # the mutant on and nothing failed, and a struck kill's own control has settled it.
-  defp record_boot(state, job, %Result{status: :killed, control: nil} = result, opts) do
-    case state.control do
+  # A boot-lane result from `slot`. A kill with no control of its own (`struck_control/4`)
+  # stands only once its slot's control has passed: it is held until then, and the slot's
+  # first one asks for the control. Anything else is recorded as it is: a survivor ran the
+  # whole suite with the mutant on and nothing failed, and a struck kill's own control
+  # (on its own slot) has settled it.
+  defp record_boot(state, job, slot, %Result{status: :killed, control: nil} = result, opts) do
+    case slot_control(state, slot) do
       :passed -> put_result(state, job, %{result | control: :passed}, opts)
       :skipped -> put_result(state, job, %{result | control: :skipped}, opts)
       {:failed, reason} -> put_result(state, job, lane_control_failed(result, reason), opts)
-      :idle -> %{state | held: [{job, result} | state.held], control: :wanted}
-      _wanted_or_pending -> %{state | held: [{job, result} | state.held]}
+      :idle -> hold(state, slot, job, result, :wanted)
+      wanted_or_pending -> hold(state, slot, job, result, wanted_or_pending)
     end
   end
 
-  defp record_boot(state, job, result, opts), do: put_result(state, job, result, opts)
+  defp record_boot(state, job, _slot, result, opts), do: put_result(state, job, result, opts)
+
+  defp slot_control(%{control: :skipped}, _slot), do: :skipped
+  defp slot_control(%{control: controls}, slot), do: Map.get(controls, slot, :idle)
+
+  defp hold(state, slot, job, result, control),
+    do: %{
+      state
+      | held: Map.update(state.held, slot, [{job, result}], &[{job, result} | &1]),
+        control: Map.put(state.control, slot, control)
+    }
 
   @doc false
   # One job on one worker: `{result, whether the worker can take another job, the
