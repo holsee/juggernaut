@@ -17,6 +17,7 @@ defmodule Juggernaut.Phase do
     :probe,
     :mutants,
     :boot_lane,
+    :cache,
     :report
   ]
 
@@ -30,6 +31,7 @@ defmodule Juggernaut.Phase do
           | :probe
           | :mutants
           | :boot_lane
+          | :cache
           | :report
 
   @type t :: %__MODULE__{

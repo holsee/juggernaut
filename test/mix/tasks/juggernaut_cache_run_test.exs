@@ -212,6 +212,24 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert hits == map_size(entries(context))
   end
 
+  test "writing the cache is a phase of its own, inside the recorded wall (E5-3)", context do
+    # On notbot a 150 MB cache took 318 s after the run's files, in no phase and outside
+    # the recorded wall.
+    durations = context.first.summary["durations_ms"]
+
+    assert Map.has_key?(durations["phases"], "cache")
+    assert durations["wall"] >= durations["phases"] |> Map.values() |> Enum.sum()
+
+    phases = Enum.map(context.first_run.phases, & &1.name)
+    assert Enum.take(phases, -2) == [:cache, :report]
+    cache = Enum.find(context.first_run.phases, &(&1.name == :cache))
+    assert cache.started_ms + cache.duration_ms <= context.first_run.summary.wall_ms
+
+    # A run that writes no cache has no such phase.
+    for run <- [context.inner, context.no_cache, context.release],
+        do: refute(Map.has_key?(run.summary["durations_ms"]["phases"], "cache"))
+  end
+
   test "the inner lane reads the cache but never writes it", context do
     assert context.inner.summary["counts"]["reused"] > 0
 

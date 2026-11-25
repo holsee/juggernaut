@@ -980,8 +980,13 @@ Only in the inner lane, never on core files:
    the `probe` phase.
 8. **Schedule and run** (§10.6-§10.8): order, pack, dispatch jobs; control; reconfirm;
    then, with the pool stopped, the boot lane. `Juggernaut.Engine` drives steps 2-10.
-9. **Verdict** (`Juggernaut.Verdict`): merge reused and fresh results, apply thresholds.
-10. **Record**: run files, history line, cache (gate lane, clean tree), MTE export, views.
+9. **Cache** (gate lane, clean tree): the result cache is written as the `cache` phase,
+   before the verdict, so its time is in the phases and the recorded wall. F5 fix (E5-3):
+   it was written after the run files, in no phase; on notbot a 150 MB cache took 318 s
+   that the run never showed (68 min 20 s recorded, 74 min 06 s measured). A failure to
+   write it is an infrastructure error, recorded with the phases so far.
+10. **Verdict** (`Juggernaut.Verdict`): merge reused and fresh results, apply thresholds
+   (the `report` phase); then **record**: run files, history line, MTE export, views.
 
 Telemetry spans wrap the run and each phase; the NDJSON stream is fed from the same
 events (§15).
@@ -2062,7 +2067,7 @@ history maps for trends). E1 ships a fixture builder `Juggernaut.Fixtures.run/1`
 | Event | Measurements | Metadata |
 | --- | --- | --- |
 | `[:juggernaut, :run, :start \| :stop \| :exception]` (span) | `duration` on stop (native) | `run_id`, `lane`, `scope`; stop adds `verdict`, `exit_code`, `counts` |
-| `[:juggernaut, :phase, :start \| :stop \| :exception]` (span) | `duration` | `run_id`, `phase` (`:config`, `:plan`, `:mutate`, `:sync`, `:compile`, `:pool_boot`, `:probe`, `:mutants`, `:boot_lane`, `:report`) |
+| `[:juggernaut, :phase, :start \| :stop \| :exception]` (span) | `duration` | `run_id`, `phase` (`:config`, `:plan`, `:mutate`, `:sync`, `:compile`, `:pool_boot`, `:probe`, `:mutants`, `:boot_lane`, `:cache`, `:report`) |
 | `[:juggernaut, :mutant, :stop]` (execute, from the controller) | `duration` (native), `tests` | `run_id`, `mutant_id`, `operator`, `status`, `kill_kind`, `selection`, `worker`, `reused?` |
 | `[:juggernaut, :worker, :up \| :recycle \| :down]` | `duration` (boot) | `run_id`, `worker`, `reason` |
 | `[:juggernaut, :cache, :lookup]` | `hits`, `misses`, `recorded_ms` | `run_id` |

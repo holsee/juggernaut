@@ -414,6 +414,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Writing the result cache is now timed: it is a `cache` phase of its own, before the
+  verdict, so `profile`, the dashboard and the recorded wall time include it. Before, it
+  ran after the run had been recorded, so its time showed nowhere (on notbot, a 150 MB
+  cache took 318 s, and the run reported 68 min 20 s for a command that took 74 min 06
+  s). A failure to write it now records the run as an infrastructure error.
 - A checkout lock left by a removed container is taken over sooner, and only when its
   holder is provably gone. The lock now records its holder's heartbeat interval (60 s),
   and a holder on another host counts as gone once two heartbeats are missed, instead of

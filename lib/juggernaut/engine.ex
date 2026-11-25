@@ -654,18 +654,37 @@ defmodule Juggernaut.Engine do
     Reconfirm.run(plan, workers, results, opts)
   end
 
-  # The verdict is the `:report` phase; the run files are written once it is recorded.
+  # The result cache is written in its own `:cache` phase before the verdict (the
+  # `:report` phase), so its time is in the phases and in the recorded wall (E5-3: on
+  # notbot a 150 MB cache took 318 s after the run's files, in no phase); the run files
+  # are written once the verdict is recorded.
   defp finish(outcome, state) do
     state = boot_lane(outcome, state)
-    {summary, state} = phase(state, :report, fn -> summarize(state) end)
-    run = finished_run(state, outcome, summary)
 
-    with :ok <- record(state, run),
-         :ok <- record_cache(state, run, outcome) do
-      state.request.on_event.({:run_finished, run})
-      {:ok, run}
+    with {:ok, state} <- cache_phase(state, outcome) do
+      {summary, state} = phase(state, :report, fn -> summarize(state) end)
+      run = finished_run(state, outcome, summary)
+
+      with :ok <- record(state, run) do
+        state.request.on_event.({:run_finished, run})
+        {:ok, run}
+      end
     end
   end
+
+  # Only a run that may write the cache has the phase.
+  defp cache_phase(state, outcome) do
+    if writes_cache?(state, outcome),
+      do: cached(phase(state, :cache, fn -> record_cache(state, state.run, outcome) end)),
+      else: {:ok, state}
+  end
+
+  defp cached({:ok, state}), do: {:ok, state}
+  defp cached({{:error, _error} = error, _state}), do: error
+
+  defp writes_cache?(%{request: %{record?: false}}, _outcome), do: false
+  defp writes_cache?(_state, %{plan: nil}), do: false
+  defp writes_cache?(state, _outcome), do: state.reuse.writable?
 
   # Every boot-set mutant is decided in the boot lane, run on as many fresh workers at once
   # as `BootLane.concurrency/2` allows; a warm-first kill only gives its job a strike.
@@ -868,10 +887,8 @@ defmodule Juggernaut.Engine do
     with :ok <- Runs.write(state.store, run), do: History.append(state.store, run)
   end
 
-  # The cache entries of the jobs that ran (never for a run that records nothing).
-  defp record_cache(%{request: %{record?: false}}, _run, _outcome), do: :ok
-  defp record_cache(_state, _run, %{plan: nil}), do: :ok
-
+  # The cache entries of the jobs that ran (never for a run that records nothing:
+  # `writes_cache?/2`).
   defp record_cache(state, run, %{plan: plan, main: main}) do
     request = state.request
 
