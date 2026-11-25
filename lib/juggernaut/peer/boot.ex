@@ -34,6 +34,7 @@ defmodule Juggernaut.Peer.Boot do
   This module runs inside workers and is never mutated.
   """
 
+  alias Juggernaut.Peer.Footprint
   alias Juggernaut.Peer.Formatter
   alias Juggernaut.Peer.Health
   alias Juggernaut.Peer.Recorder
@@ -43,7 +44,7 @@ defmodule Juggernaut.Peer.Boot do
   alias Juggernaut.Peer.Switch
 
   @state_key {__MODULE__, :state}
-  @peer_modules [Formatter, Health, Recorder, Reload, Runner, Snapshot, Switch]
+  @peer_modules [Footprint, Formatter, Health, Recorder, Reload, Runner, Snapshot, Switch]
 
   @type opts :: %{
           required(:sandbox) => Path.t(),
@@ -263,6 +264,10 @@ defmodule Juggernaut.Peer.Boot do
         {:error, "test files failed to load: #{inspect(errors)}"}
     end
   end
+
+  @doc "The worker's own modules, loaded before Mix prunes the code paths (`boot/1`)."
+  @spec peer_modules() :: [module()]
+  def peer_modules, do: @peer_modules
 
   defp boot_sites(0) do
     Switch.set(0)

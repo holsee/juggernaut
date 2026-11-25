@@ -429,6 +429,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Workers load the call-count footprint module before Mix prunes the code paths. In a
+  project that does not depend on Juggernaut itself (notcomputer's mutation canary
+  fixture), the coverage probe stopped on its first job with
+  `Juggernaut.Peer.Footprint is not available`, and the run exited 3.
 - A boot-lane kill is now controlled on the slot it came from. Each boot slot has a
   database of its own that outlives the run, and the lane's one control ran on whichever
   slot was free, so a row left in another slot's database (by an aborted run, or a test

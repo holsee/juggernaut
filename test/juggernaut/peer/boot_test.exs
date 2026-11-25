@@ -140,6 +140,19 @@ defmodule Juggernaut.Peer.BootTest do
     assert Boot.repo_databases([]) == []
   end
 
+  test "peer_modules/0 names every worker module but Boot itself, so Mix's pruning spares them" do
+    {:ok, modules} = :application.get_key(:juggernaut, :modules)
+
+    worker =
+      for module <- modules,
+          String.starts_with?(Atom.to_string(module), "Elixir.Juggernaut.Peer."),
+          module != Boot,
+          do: module
+
+    assert Juggernaut.Peer.Footprint in worker
+    assert Enum.sort(Boot.peer_modules()) == Enum.sort(worker)
+  end
+
   @tag :jg_boot_inventory
   test "inventory/2 lists each test with its file, line and exclusion" do
     inventory = Boot.inventory([__MODULE__], Path.expand("../../..", __DIR__))
