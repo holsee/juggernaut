@@ -2157,7 +2157,8 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
     agent JSON, history and exit codes (`test/acceptance/`, `server_test`, the
     `mix/tasks/*_run_test`s).
   - Lanes: `mix test.unit` (`--exclude fixture`), `mix test.integration`
-    (`--only fixture`) and `mix test.all` (everything, before a merge).
+    (`--only fixture`) and `mix test.all` (everything, before a merge). `mix precommit`
+    runs the unit lane.
   - The tag registry (`Juggernaut.TestTags`) lists every tag a test may carry. Each
     template checks its module as it compiles: a tag outside the registry, ExUnit's
     `:tmp_dir` or an integration tag (`:fixture`, `:e2e`, `:db`) on a unit module stops

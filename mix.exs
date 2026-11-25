@@ -69,7 +69,7 @@ defmodule Juggernaut.MixProject do
 
   # The test lanes (DESIGN.md §16): the unit lane leaves out the :fixture tests (the
   # integration modules, Juggernaut.IntegrationCase), which build and run fixture projects.
-  # `mix test.all` runs the whole suite before a merge.
+  # The precommit runs the unit lane; `mix test.all` runs the whole suite before a merge.
   defp aliases do
     [
       "test.unit": ["test --exclude fixture"],
@@ -79,7 +79,7 @@ defmodule Juggernaut.MixProject do
         "format --check-formatted",
         "compile --warnings-as-errors --force",
         "credo --strict",
-        "test --cover --export-coverage default",
+        "test --exclude fixture --cover --export-coverage default",
         "gates.crap"
       ]
     ]
