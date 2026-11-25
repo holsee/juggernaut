@@ -596,16 +596,19 @@ defmodule Juggernaut.Runner do
   @doc """
   The test lists a kill's control runs, in order, from the kill's runs (`{tests, result}`,
   `result` `nil` when not known): every run in full but the last, which is narrowed to
-  the tests its result reported (`outcomes`), the killing test and every test that
-  finished before it, when it reported any.
+  the tests its result shows ran: those it reported finished (`outcomes`) and those
+  ExUnit started but never reported (`unfinished`: an async module's test still running
+  when `max_failures` stopped the run), when it reported any.
 
-  The kill's run stopped at its first failure (`max_failures: 1`), so the tests after
-  the killer never ran with the mutant on, and replaying them made a `suite` kill's
-  control cost a whole suite run (E5-1). The order is unchanged: ExUnit shuffles a
-  module's whole test list with the seed and only then drops the tests not selected, and
-  runs modules in the order they are named, which is the sorted order of the selection
-  (`docs/dependencies/exunit.md`, "Selecting tests"). A kill with no outcomes (a passed
-  deadline, a dead worker) replays its runs in full.
+  The kill's run stopped at its first failure (`max_failures: 1`), so the tests ExUnit
+  never started never ran with the mutant on, and replaying them made a `suite` kill's
+  control cost a whole suite run (E5-1). A started test that was not reported did run
+  with the mutant on and could have leaked the state that killed, so it is replayed.
+  The order is unchanged: ExUnit shuffles a module's whole test list with the seed and
+  only then drops the tests not selected, and a worker names the modules to ExUnit
+  sorted (`Juggernaut.Peer.Runner.modules/1`), so sync modules run in the same relative
+  order (`docs/dependencies/exunit.md`, "Selecting tests"). A kill with no outcomes (a
+  passed deadline, a dead worker) replays its runs in full.
   """
   @spec control_runs([{[test], map() | nil}]) :: [[test]] when test: {module(), atom()}
   def control_runs(runs) do
@@ -613,8 +616,8 @@ defmodule Juggernaut.Runner do
     Enum.map(earlier, &elem(&1, 0)) ++ [reported(last, result)]
   end
 
-  defp reported(tests, %{outcomes: [_ | _] = outcomes}) do
-    ids = MapSet.new(outcomes, & &1.id)
+  defp reported(tests, %{outcomes: [_ | _] = outcomes} = result) do
+    ids = MapSet.new(Enum.map(outcomes, & &1.id) ++ Map.get(result, :unfinished, []))
 
     case Enum.filter(tests, &MapSet.member?(ids, &1)) do
       [] -> tests

@@ -18,16 +18,19 @@ defmodule Juggernaut.Peer.Runner do
     1. checks the selection against the boot inventory (every id known);
     2. configures every ExUnit key the job relies on (settings persist between runs),
        with `Juggernaut.Peer.Formatter` as the only formatter, sets the switch, runs
-       only the selected tests' modules, and sets the switch back to 0. A probe job
-       (switch `-1`) runs between `Juggernaut.Peer.Recorder.start_job/2` (this process as
-       the job's root, the app's GenServers watched) and `finish_job/0`;
+       only the selected tests' modules, sorted (`modules/1`), and sets the switch back
+       to 0. A probe job (switch `-1`) runs between
+       `Juggernaut.Peer.Recorder.start_job/2` (this process as the job's root, the app's
+       GenServers watched) and `finish_job/0`;
     3. checks that ExUnit ran exactly the tests selected (fewer only once
        `max_failures` stopped it);
     4. puts back the state the job changed (`Juggernaut.Peer.Snapshot.restore/1`);
     5. checks health against the boot fingerprint (`Juggernaut.Peer.Health.check/3`).
 
   The result has `status: :ok` or `:harness_error` (with a `message`; never a verdict),
-  the outcome of each test that ran, the counts, what was restored, `residue` (what
+  the outcome of each test that ran, `unfinished` (the tests ExUnit started but never
+  reported finished, in start order: an async module's test still running when
+  `max_failures` stopped the run), the counts, what was restored, `residue` (what
   earlier jobs left that a restore cannot put back, found before this job ran:
   `Juggernaut.Peer.Snapshot.residue/1`), `lasting` (what changed under the lasting
   supervisors since boot, before this job ran: `Juggernaut.Peer.Health.lasting_residue/2`),
@@ -95,10 +98,10 @@ defmodule Juggernaut.Peer.Runner do
 
   defp run_selected(job, state) do
     with {:ok, ids} <- selection(job.only_test_ids, state.tests) do
-      {outcomes, stopped?, hits, footprint} = execute(ids, job, state.apps)
+      {{outcomes, unfinished, stopped?}, hits, footprint} = execute(ids, job, state.apps)
 
       with %{} = result <- counted(MapSet.size(ids), outcomes, stopped?),
-           do: Map.merge(result, %{hits: hits, footprint: footprint})
+           do: Map.merge(result, %{unfinished: unfinished, hits: hits, footprint: footprint})
     end
     |> case do
       {:error, message} -> harness(message)
@@ -111,6 +114,7 @@ defmodule Juggernaut.Peer.Runner do
       status: :harness_error,
       message: message,
       outcomes: [],
+      unfinished: [],
       counts: nil,
       max_failures?: false,
       hits: [],
@@ -158,16 +162,26 @@ defmodule Juggernaut.Peer.Runner do
       juggernaut_job: ref
     )
 
-    modules = ids |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    modules = modules(ids)
 
     {{_summary, hits}, footprint} =
       Footprint.measure(job.footprint, apps, fn ->
         switched(job.switch, apps, fn -> ExUnit.run(modules) end)
       end)
 
-    {outcomes, stopped?} = collect(ref, [], false)
-    {outcomes, stopped?, hits, footprint}
+    {collect(ref, %{outcomes: [], started: [], stopped?: false}), hits, footprint}
   end
+
+  @doc """
+  The modules of the selected tests `ids`, sorted: the list `ExUnit.run/1` is given.
+  ExUnit runs sync modules one at a time in exactly that order, so the order must not
+  depend on how many tests are selected: a `MapSet` of up to 32 elements iterates in
+  sorted order, a larger one in hash order. Sorted, the modules of fewer of a run's
+  tests (a kill's narrowed control, `Juggernaut.Runner.control_runs/1`) run in the order
+  they ran in the whole run.
+  """
+  @spec modules(Enumerable.t({module(), atom()})) :: [module()]
+  def modules(ids), do: ids |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort()
 
   @doc """
   Runs `fun` with `switch` on and returns `{fun's result, hits}`. A probe switch runs it
@@ -194,14 +208,28 @@ defmodule Juggernaut.Peer.Runner do
     end
   end
 
-  defp collect(ref, outcomes, stopped?) do
+  defp collect(ref, acc) do
     receive do
-      {:juggernaut_test, ^ref, outcome} -> collect(ref, [outcome | outcomes], stopped?)
-      {:juggernaut_max_failures, ^ref} -> collect(ref, outcomes, true)
-      {:juggernaut_suite_finished, ^ref} -> {Enum.reverse(outcomes), stopped?}
+      {:juggernaut_started, ^ref, id} ->
+        collect(ref, %{acc | started: [id | acc.started]})
+
+      {:juggernaut_test, ^ref, outcome} ->
+        collect(ref, %{acc | outcomes: [outcome | acc.outcomes]})
+
+      {:juggernaut_max_failures, ^ref} ->
+        collect(ref, %{acc | stopped?: true})
+
+      {:juggernaut_suite_finished, ^ref} ->
+        collected(acc)
     after
       @collect_ms -> throw({:formatter, "the formatter did not report the end of the run"})
     end
+  end
+
+  defp collected(%{outcomes: outcomes, started: started, stopped?: stopped?}) do
+    finished = MapSet.new(outcomes, & &1.id)
+    unfinished = started |> Enum.reverse() |> Enum.reject(&MapSet.member?(finished, &1))
+    {Enum.reverse(outcomes), unfinished, stopped?}
   end
 
   @doc """

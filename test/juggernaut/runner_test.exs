@@ -392,6 +392,11 @@ defmodule Juggernaut.RunnerTest do
     assert Runner.control_runs([{[@k], reported.([@k])}, {[@a, @b], reported.([@k, @b])}]) ==
              [[@k], [@b]]
 
+    # A test started but never reported (still running in an async module when the kill
+    # stopped the run) ran with the mutant on: it is replayed too, in the run's order.
+    unfinished = Map.put(reported.([@k]), :unfinished, [@a])
+    assert Runner.control_runs([{[@a, @b, @k], unfinished}]) == [[@a, @k]]
+
     # No outcomes (a deadline, a dead worker), or none of the run's: replayed in full.
     assert Runner.control_runs([{[@a, @b], %{status: :timeout}}]) == [[@a, @b]]
     assert Runner.control_runs([{[@a, @b], nil}]) == [[@a, @b]]

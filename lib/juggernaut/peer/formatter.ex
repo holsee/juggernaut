@@ -8,7 +8,11 @@ defmodule Juggernaut.Peer.Formatter do
   that tags every message, so a message of an earlier job is never taken for this one's).
   Messages:
 
-    * `{:juggernaut_test, job, outcome}` for each finished test (see `outcome/1`);
+    * `{:juggernaut_started, job, {module, name}}` for each test ExUnit starts;
+    * `{:juggernaut_test, job, outcome}` for each finished test (see `outcome/1`). Once
+      `max_failures` is reached, a test that finishes afterwards (in another async
+      module, already running) is not reported finished, only started
+      (`docs/dependencies/exunit.md`, "max_failures");
     * `{:juggernaut_max_failures, job}` when ExUnit stops at `max_failures`;
     * `{:juggernaut_suite_finished, job}` last.
 
@@ -36,6 +40,10 @@ defmodule Juggernaut.Peer.Formatter do
   end
 
   @impl GenServer
+  def handle_cast({:test_started, %ExUnit.Test{module: module, name: name}}, state) do
+    notify(state, {:juggernaut_started, state.job, {module, name}})
+  end
+
   def handle_cast({:test_finished, %ExUnit.Test{} = test}, state) do
     notify(state, {:juggernaut_test, state.job, outcome(test)})
   end

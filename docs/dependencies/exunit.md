@@ -104,10 +104,16 @@ sync_modules}`:
   never reorders the rest.
   - [M] `Pool.FixtureTest`, 20 seeds: each module's tests without the one it ran first
     run in the full run's order, and the seeds do give different orders.
-  - Modules: sync modules run one at a time, in the order the server holds them; async
-    modules run at once (up to `max_cases`), so their relative order is not fixed.
+  - Modules: sync modules run one at a time, in exactly the order `ExUnit.run/1` is given
+    them [M: 3 orders]; async modules run at once (up to `max_cases`), so their relative
+    order is not fixed.
+  - A `MapSet` iterates in sorted order only up to 32 elements (a flatmap); above that it
+    follows the hash (a HAMT). A module list built from the selection set is therefore
+    sorted only for small selections [M: 48 tests in 8 modules]. Workers sort it
+    (`Juggernaut.Peer.Runner.modules/1`).
   - A kill's control relies on this (`DESIGN.md` §10.8, E5-1): it replays only the tests
-    the kill's run reported, in the same order.
+    the kill's run reached, in the same order [M: `Pool.FixtureTest`, 48 tests in 8 sync
+    modules, prefixes of 12, 25 and 40].
 - When none of a module's tests are selected, `run_module_tests/4` returns without running
   `setup_all`, so the module is cheap. `module_started` and `module_finished` events still
   fire.
@@ -127,6 +133,10 @@ sync_modules}`:
 - With `max_failures: 1`, async modules that were already spawned keep running until they
   finish. "Stop at the first kill" is therefore approximate under async; set `max_cases: 1`
   if strict ordering matters.
+- A test that finishes once the limit is reached (`process_max_failures/2` answers
+  `:surpassed`) gets no `test_finished` event: it ran, but only its `test_started` event
+  shows it [M: `Pool.FixtureTest`, an async test in flight at the stop]. Workers report
+  such tests as `unfinished`, and a kill's control replays them.
 - The counter is per run (a new `RunnerStats` each time) [M].
 
 ## Per-test results: formatter callbacks

@@ -1559,17 +1559,27 @@ Baseline and probe:
   reran the killing test alone, so a kill caused by state an earlier test of the same run
   leaked (each test passes alone, the second to run fails) passed its control and stood,
   and was cached; the verdict then depended on the worker count. F5 fix (E5-1, round 5 on
-  notbot): the replay of the last run is narrowed to the tests that run reported (the
-  killing test and every test that finished before it; `Runner.control_runs/1`). The
-  kill's run stopped at its first failure (`max_failures: 1`), so the tests after the
-  killer never ran with the mutant on; replaying the whole selection, as f13131c did,
-  made each `suite` kill's control a whole suite run (notbot: suite job p50 151 ms to
-  55.6 s, cold gate 0.88x of Mutare). The order is kept: ExUnit shuffles a module's
-  whole test list with the seed before it drops the tests not selected [M: 20 seeds in
-  `Pool.FixtureTest`]. A kill with no outcomes (a passed deadline, a dead worker)
-  replays in full. A struck boot-lane kill's own replay is narrowed the same way. Limit:
-  a test of another async module that was still running when the kill stopped the run is
-  not reported, so it is not replayed. A control now costs no more than the killing run.
+  notbot): the replay of the last run is narrowed to the tests that run reached
+  (`Runner.control_runs/1`): those it reported finished and those ExUnit started but
+  never reported. The kill's run stopped at its first failure (`max_failures: 1`), so
+  the tests ExUnit never started never ran with the mutant on; replaying the whole
+  selection, as f13131c did, made each `suite` kill's control a whole suite run (notbot:
+  suite job p50 151 ms to 55.6 s, cold gate 0.88x of Mutare). The order is kept, within
+  a module and across sync modules. Within: ExUnit shuffles a module's whole test list
+  with the seed before it drops the tests not selected [M: 20 seeds in
+  `Pool.FixtureTest`]. Across: ExUnit runs sync modules in the order it is given them,
+  and a worker gives them sorted (`Peer.Runner.modules/1`). F5 review: the first
+  narrowing named them in the selection `MapSet`'s order, which is sorted only up to 32
+  tests and hash order above, so a control of more than 32 tests could run sync modules
+  in another order than the kill [M: 48 tests in 8 sync modules, `Pool.FixtureTest`].
+  The tests still running in another async module when the kill stopped the run are
+  replayed too: ExUnit does not report a test that finishes once `max_failures` is
+  reached, so the worker reports it `unfinished`, from ExUnit's `test_started` event
+  [M: `Pool.FixtureTest`, an async test in flight at the stop]. Without that, a kill
+  caused by state such a test leaked could pass its control and be cached. A kill with
+  no outcomes (a passed deadline, a dead worker) replays in full. A struck boot-lane
+  kill's own replay is narrowed the same way. A control costs no more than the killing
+  run.
 - Cold survivor (all lanes): a survivor whose runs reported `residue` (§10.5) recycles
   its worker and runs again (with its strike); the fresh worker's verdict stands. A
   reconfirmation (already fresh) is not run again.

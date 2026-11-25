@@ -56,4 +56,19 @@ defmodule Juggernaut.Peer.RunnerTest do
       assert Runner.counted(1, outcomes, true) == {:error, "selected 1 tests, ExUnit reported 2"}
     end
   end
+
+  describe "modules/1" do
+    test "the selection's modules are sorted whatever its size" do
+      modules = Enum.map(~w(Alpha Beta Delta Epsilon Eta Gamma Theta Zeta), &Module.concat([&1]))
+      ids = MapSet.new(for module <- modules, n <- 1..6, do: {module, :"test #{n}"})
+
+      # Above 32 elements a MapSet iterates in hash order, not sorted.
+      assert MapSet.size(ids) > 32
+      assert Runner.modules(ids) == modules
+
+      # Fewer of the tests (a kill's narrowed control) keep the modules' relative order.
+      fewer = ids |> Enum.sort() |> Enum.drop(9) |> Enum.take(20) |> MapSet.new()
+      assert Runner.modules(fewer) == modules |> Enum.drop(1) |> Enum.take(4)
+    end
+  end
 end

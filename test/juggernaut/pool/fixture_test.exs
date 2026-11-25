@@ -107,7 +107,9 @@ defmodule Juggernaut.Pool.FixtureTest do
              infos[1].tests[hd(@core)]
 
     assert is_integer(line)
-    assert map_size(infos[1].tests) == 11
+    # plain_lib's and pool_extras' 11 tests, the 48 of pool_order_test.exs and the 2 of
+    # pool_inflight_test.exs.
+    assert map_size(infos[1].tests) == 61
     assert beams(context.sandbox) == before
     assert [{1, _}, {2, _}] = Pool.workers(pool)
   end
@@ -231,6 +233,51 @@ defmodule Juggernaut.Pool.FixtureTest do
 
     # The seeds do shuffle: a subset shuffled again would have shown up above.
     assert orders |> Enum.map(by_module) |> Enum.uniq() |> length() > 1
+  end
+
+  test "the tests a run reached, of more than 32 in sync modules, run again in its order",
+       context do
+    # A kill's narrowed control (E5-1) replays the tests its run reported: a prefix of that
+    # run. Sync modules run in the order ExUnit is given them, which must not follow a
+    # large MapSet's hash order.
+    {pool, {:ok, _infos}} = pool(context, size: 1)
+    [{_, worker}] = Pool.workers(pool)
+    ids = fn result -> Enum.map(result.outcomes, & &1.id) end
+
+    order_tests =
+      for name <- ~w(Alpha Beta Delta Epsilon Eta Gamma Theta Zeta),
+          n <- 1..6,
+          do: {Module.concat(PlainLib, "PoolOrder#{name}Test"), :"test order #{n}"}
+
+    for seed <- 1..3 do
+      full = run!(worker, job(order_tests, seed: seed, max_failures: :infinity))
+      order = ids.(full)
+      assert length(order) == 48
+
+      for reached <- [12, 25, 40] do
+        prefix = Enum.take(order, reached)
+        narrowed = run!(worker, job(prefix, seed: seed, max_failures: :infinity))
+        assert narrowed.status == :ok and narrowed.counts.failed == 0
+        assert ids.(narrowed) == prefix
+      end
+    end
+  end
+
+  test "a test still running when max_failures stops the run is unfinished, and controlled",
+       context do
+    # ExUnit does not report a test that finishes after max_failures was reached; it ran
+    # with the mutant on, so a kill's narrowed control must replay it (DESIGN.md §10.8).
+    {pool, {:ok, _infos}} = pool(context, size: 1, templates: [{"JG_POOL_MODE", "fail"}])
+    [{_, worker}] = Pool.workers(pool)
+    slow = {PlainLib.PoolInflightSlowTest, :"test is still running when the run stops"}
+    fails = {PlainLib.PoolInflightFailTest, :"test fails while the slow test runs"}
+
+    result = run!(worker, job([slow, fails], max_failures: 1))
+
+    assert result.status == :ok and result.max_failures?
+    assert Enum.map(result.outcomes, &{&1.id, &1.state}) == [{fails, :failed}]
+    assert result.unfinished == [slow]
+    assert Juggernaut.Runner.control_runs([{[slow, fails], result}]) == [[slow, fails]]
   end
 
   test "only_test_ids as a list, or unknown tests, are harness errors", context do

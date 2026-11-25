@@ -53,9 +53,12 @@ defmodule Juggernaut.Peer.FormatterTest do
   end
 
   describe "the formatter process" do
-    test "sends each finished test, the max-failures stop and the end, tagged with the job" do
+    test "sends each started and finished test, the max-failures stop and the end, tagged" do
       job = make_ref()
       {:ok, state} = Formatter.init(juggernaut_collector: self(), juggernaut_job: job)
+
+      assert {:noreply, ^state} = Formatter.handle_cast({:test_started, test_with(nil)}, state)
+      assert_received {:juggernaut_started, ^job, {Demo.Test, :"test a"}}
 
       assert {:noreply, ^state} = Formatter.handle_cast({:test_finished, test_with(nil)}, state)
       assert_received {:juggernaut_test, ^job, %{state: :passed}}
