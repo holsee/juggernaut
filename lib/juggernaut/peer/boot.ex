@@ -26,8 +26,9 @@ defmodule Juggernaut.Peer.Boot do
        facts; the state snapshot (`Juggernaut.Peer.Snapshot`) and the health fingerprint
        (`Juggernaut.Peer.Health`) that every job is compared against.
 
-  It returns `{:ok, info}` or `{:error, %{stage: stage, message: message}}`; nothing it
-  does raises past it. The info carries the inventory (each test's file, line and
+  The stages run in a keeper process that lives as long as the worker (`kept/1`), so what
+  the test helpers own outlives the boot, as under `mix test`. It returns `{:ok, info}` or
+  `{:error, %{stage: stage, message: message}}`; nothing it does raises past it. The info carries the inventory (each test's file, line and
   whether the project's tag filters exclude it), the databases of the project's Ecto
   repos (the partition check), the boot set (`boot_sites`: the sites hit from app start to
   the test files loaded), the stage clocks in milliseconds, and memory.
@@ -80,16 +81,54 @@ defmodule Juggernaut.Peer.Boot do
     Enum.each(@peer_modules, &Code.ensure_loaded!/1)
     opts = Map.merge(@defaults, opts)
 
-    stages(
-      [
-        project: &project/1,
-        setup: &setup/1,
-        start: &start/1,
-        tests: &tests/1,
-        ready: &ready/1
-      ],
-      %{opts: opts, clocks: %{}}
-    )
+    kept(fn ->
+      stages(
+        [
+          project: &project/1,
+          setup: &setup/1,
+          start: &start/1,
+          tests: &tests/1,
+          ready: &ready/1
+        ],
+        %{opts: opts, clocks: %{}}
+      )
+    end)
+  end
+
+  @doc """
+  Runs `fun` in a process that outlives the call (the keeper) and returns its result.
+  `:peer.call/4` runs `boot/1` in a process that exits once it returns, and under `mix
+  test` the test helper runs in the process that lives for the whole run: what a helper
+  owns (a named ETS table, a process linked to it) must outlive the boot, or the first
+  job finds it gone. A keeper that exits before answering is an error of the `:boot`
+  stage.
+  """
+  @spec kept((-> result)) :: result | {:error, %{stage: :boot, message: String.t()}}
+        when result: term()
+  def kept(fun) do
+    caller = self()
+    ref = make_ref()
+
+    {pid, monitor} =
+      spawn_monitor(fn ->
+        send(caller, {ref, fun.()})
+        keep()
+      end)
+
+    receive do
+      {^ref, result} ->
+        Process.demonitor(monitor, [:flush])
+        result
+
+      {:DOWN, ^monitor, :process, ^pid, reason} ->
+        {:error, %{stage: :boot, message: "the boot process exited: #{inspect(reason)}"}}
+    end
+  end
+
+  defp keep do
+    receive do
+      _message -> keep()
+    end
   end
 
   @doc """

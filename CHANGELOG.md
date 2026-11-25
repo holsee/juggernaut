@@ -438,6 +438,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   blocking, whatever B's status. A mutant B left pending, ignored, called equivalent or
   failed to compile was not blocking before, so a run that tested nothing showed
   `Blocking: 0`.
+- Workers run their boot, and so the project's test helper, in a process that lives as long
+  as the worker. It ran in the short-lived process of the call that boots the worker, so
+  what a helper owned (a named ETS table, a linked process) was gone by the first job,
+  while under `mix test` the helper's process lasts the whole run. In notcomputer the
+  baseline then read the loss of a helper's two tables as drift and stopped with exit 3.
 - Workers drop the `ExUnit.after_suite/1` callbacks the project's test helper and test
   files register. Every job ran them as if the suite had ended, so one written for the
   end of a whole run failed the job: in notcomputer a callback reading an ETS table its

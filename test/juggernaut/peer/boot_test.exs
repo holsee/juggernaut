@@ -153,6 +153,27 @@ defmodule Juggernaut.Peer.BootTest do
     assert Enum.sort(Boot.peer_modules()) == Enum.sort(worker)
   end
 
+  describe "kept/1" do
+    test "runs the function in a process that outlives the call, so what it owns lasts" do
+      table = :"jg_kept_#{System.unique_integer([:positive])}"
+      assert Boot.kept(fn -> :ets.new(table, [:named_table, :public]) end) == table
+
+      owner = :ets.info(table, :owner)
+      assert is_pid(owner) and owner != self()
+      assert Process.alive?(owner)
+      on_exit(fn -> Process.exit(owner, :kill) end)
+    end
+
+    @tag :capture_log
+    test "a function that raises is an error of the boot stage" do
+      assert {:error, %{stage: :boot, message: message}} =
+               Boot.kept(fn -> raise "no boot" end)
+
+      assert message =~ "the boot process exited"
+      assert message =~ "no boot"
+    end
+  end
+
   @tag :jg_boot_inventory
   test "inventory/2 lists each test with its file, line and exclusion" do
     inventory = Boot.inventory([__MODULE__], Path.expand("../../..", __DIR__))
