@@ -539,9 +539,12 @@ defmodule Juggernaut.Runner do
     end
   end
 
+  # Every run of a job, its control's included, names the modules in the order of the
+  # job's tests (`module_order/1`), so a control replays the kill's modules in its order.
   defp run_tests(job, pid, tests, switch, opts) do
     request = %{
       only_test_ids: MapSet.new(tests),
+      order: module_order(job.tests),
       switch: switch,
       seed: opts[:seed],
       timeout_ms: job.timeout_ms,
@@ -554,6 +557,15 @@ defmodule Juggernaut.Runner do
       {:error, error} -> throw({:worker, "the worker failed: " <> error.message})
     end
   end
+
+  @doc """
+  The modules of a job's `tests` in the order the tests are scheduled (each module where
+  its first test is): the order a worker names them to ExUnit in
+  (`Juggernaut.Peer.Runner.modules/2`). With the killer and the tests that hit the site
+  first (`Juggernaut.Runner.Schedule.order/4`), their modules start first.
+  """
+  @spec module_order([{module(), atom()}]) :: [module()]
+  def module_order(tests), do: tests |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
 
   defp recycle!(pid, reason, opts) do
     case opts[:recycle].(pid, reason) do
@@ -641,10 +653,11 @@ defmodule Juggernaut.Runner do
   control cost a whole suite run (E5-1). A started test that was not reported did run
   with the mutant on and could have leaked the state that killed, so it is replayed.
   The order is unchanged: ExUnit shuffles a module's whole test list with the seed and
-  only then drops the tests not selected, and a worker names the modules to ExUnit
-  sorted (`Juggernaut.Peer.Runner.modules/1`), so sync modules run in the same relative
-  order (`docs/dependencies/exunit.md`, "Selecting tests"). A kill with no outcomes (a
-  passed deadline, a dead worker) replays its runs in full.
+  only then drops the tests not selected, and a worker names the modules to ExUnit in
+  the job's order (`module_order/1`, `Juggernaut.Peer.Runner.modules/2`) whatever the
+  subset, so sync modules run in the same relative order (`docs/dependencies/exunit.md`,
+  "Selecting tests"). A kill with no outcomes (a passed deadline, a dead worker) replays
+  its runs in full.
   """
   @spec control_runs([{[test], map() | nil}]) :: [[test]] when test: {module(), atom()}
   def control_runs(runs) do

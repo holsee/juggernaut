@@ -11,15 +11,17 @@ defmodule Juggernaut.Peer.Runner do
     * `seed`, `timeout_ms` (per test), `max_failures` (a positive integer or
       `:infinity`);
     * `footprint` - `true` to measure which of the project's functions the tests ran
-      (`Juggernaut.Peer.Footprint`), for the result cache.
+      (`Juggernaut.Peer.Footprint`), for the result cache;
+    * `order` - the modules in the order to name them to ExUnit (`modules/2`); the
+      selected modules it leaves out follow, sorted.
 
   `run_job/1`:
 
     1. checks the selection against the boot inventory (every id known);
     2. configures every ExUnit key the job relies on (settings persist between runs),
        with `Juggernaut.Peer.Formatter` as the only formatter, sets the switch, runs
-       only the selected tests' modules, sorted (`modules/1`), and sets the switch back
-       to 0. A probe job (switch `-1`) runs between
+       only the selected tests' modules, in the job's order (`modules/2`), and sets the
+       switch back to 0. A probe job (switch `-1`) runs between
        `Juggernaut.Peer.Recorder.start_job/2` (this process as the job's root, the app's
        GenServers watched) and `finish_job/0`;
     3. checks that ExUnit ran exactly the tests selected (fewer only once
@@ -59,10 +61,18 @@ defmodule Juggernaut.Peer.Runner do
           optional(:seed) => non_neg_integer(),
           optional(:timeout_ms) => pos_integer(),
           optional(:max_failures) => pos_integer() | :infinity,
-          optional(:footprint) => boolean()
+          optional(:footprint) => boolean(),
+          optional(:order) => [module()]
         }
 
-  @defaults %{switch: 0, seed: 0, timeout_ms: 60_000, max_failures: 1, footprint: false}
+  @defaults %{
+    switch: 0,
+    seed: 0,
+    timeout_ms: 60_000,
+    max_failures: 1,
+    footprint: false,
+    order: []
+  }
 
   @doc "Runs `job` (see the module doc)."
   @spec run_job(map()) :: map()
@@ -162,7 +172,7 @@ defmodule Juggernaut.Peer.Runner do
       juggernaut_job: ref
     )
 
-    modules = modules(ids)
+    modules = modules(ids, job.order)
 
     {{_summary, hits}, footprint} =
       Footprint.measure(job.footprint, apps, fn ->
@@ -173,15 +183,24 @@ defmodule Juggernaut.Peer.Runner do
   end
 
   @doc """
-  The modules of the selected tests `ids`, sorted: the list `ExUnit.run/1` is given.
-  ExUnit runs sync modules one at a time in exactly that order, so the order must not
-  depend on how many tests are selected: a `MapSet` of up to 32 elements iterates in
-  sorted order, a larger one in hash order. Sorted, the modules of fewer of a run's
-  tests (a kill's narrowed control, `Juggernaut.Runner.control_runs/1`) run in the order
-  they ran in the whole run.
+  The modules of the selected tests `ids`, the list `ExUnit.run/1` is given: those
+  named in `order` first, in its order, then the others, sorted.
+
+  ExUnit runs sync modules one at a time in exactly that order, and starts async ones in
+  it, so the order must not depend on how many tests are selected: a `MapSet` of up to 32
+  elements iterates in sorted order, a larger one in hash order. Given the same `order`,
+  the modules of fewer of a run's tests (a kill's narrowed control,
+  `Juggernaut.Runner.control_runs/1`) run in the order they ran in the whole run. The
+  host gives the job's order (`Juggernaut.Runner.module_order/1`: the killer's and the
+  hitting tests' modules first), so a kill comes after fewer modules (D2).
   """
-  @spec modules(Enumerable.t({module(), atom()})) :: [module()]
-  def modules(ids), do: ids |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort()
+  @spec modules(Enumerable.t({module(), atom()}), [module()]) :: [module()]
+  def modules(ids, order \\ []) do
+    selected = ids |> Enum.map(&elem(&1, 0)) |> MapSet.new()
+    named = order |> Enum.uniq() |> Enum.filter(&MapSet.member?(selected, &1))
+    rest = selected |> MapSet.difference(MapSet.new(named)) |> Enum.sort()
+    named ++ rest
+  end
 
   @doc """
   Runs `fun` with `switch` on and returns `{fun's result, hits}`. A probe switch runs it

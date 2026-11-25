@@ -39,6 +39,7 @@ defmodule Juggernaut.Coverage.SelectionTest do
     assert Selection.select(labels, false, @inventory) == %{
              selection: :suite,
              tests: :all,
+             hits: [@a1],
              reason:
                "it runs outside any test: a call to S from a process no test owns; " <>
                  "a cast to S; a message to S (a timer, a broadcast or another) and 1 more"
@@ -50,6 +51,7 @@ defmodule Juggernaut.Coverage.SelectionTest do
              %{
                selection: :file,
                tests: [@a1, @a2, @b1],
+               hits: [@b1],
                reason:
                  "it runs outside any single test in test/a_test.exs " <>
                    "(setup_all, on_exit or a process they started): all 2 tests of that " <>
@@ -60,6 +62,17 @@ defmodule Juggernaut.Coverage.SelectionTest do
     assert %{reason: reason} = Selection.select([{:file, "test/a_test.exs"}], false, @inventory)
     assert reason =~ "): all 2 tests of that file run"
     refute reason =~ "other file"
+  end
+
+  test "a suite or file selection keeps the tests that hit the site, once each, sorted" do
+    labels = [{:test, @b1}, {:none, {:cast, "S"}}, {:test, @a2}, {:test, @b1}]
+    assert %{selection: :suite, hits: [@a2, @b1]} = Selection.select(labels, false, @inventory)
+
+    assert %{selection: :suite, hits: []} =
+             Selection.select([{:none, {:cast, "S"}}], false, @inventory)
+
+    assert %{selection: :file, hits: [@a1]} =
+             Selection.select([{:file, "test/b_test.exs"}, {:test, @a1}], false, @inventory)
   end
 
   test "test hits select those tests, by atom or by string id, once each" do

@@ -87,12 +87,43 @@ defmodule Juggernaut.Cache.Footprint do
   """
   @spec record(Path.t(), [function_ref()]) :: recorded()
   def record(root, functions) do
+    files = functions |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    recorded(scan(root, files), functions)
+  end
+
+  @doc """
+  The hashes of each of `files` (relative to `root`) as it is now, `nil` for a file that
+  cannot be read. Each file is parsed once, in parallel, so a run that records many
+  footprints over the same files (`recorded/2`) parses a file once, not once per
+  footprint.
+  """
+  @spec scan(Path.t(), [String.t()]) :: %{String.t() => hashes() | nil}
+  def scan(root, files) do
+    files
+    |> Enum.uniq()
+    |> Task.async_stream(&{&1, scan_file(root, &1)}, ordered: false, timeout: :infinity)
+    |> Map.new(fn {:ok, pair} -> pair end)
+  end
+
+  defp scan_file(root, file) do
+    case File.read(Path.join(root, file)) do
+      {:ok, source} -> file(source)
+      {:error, _reason} -> nil
+    end
+  end
+
+  @doc """
+  The footprint of `functions` from `scans` (`scan/2` of their files). As in `record/2`,
+  a file `scans` holds no hashes for (unreadable, or not scanned) is left out.
+  """
+  @spec recorded(%{String.t() => hashes() | nil}, [function_ref()]) :: recorded()
+  def recorded(scans, functions) do
     functions
     |> Enum.group_by(&elem(&1, 0))
     |> Enum.flat_map(fn {file, refs} ->
-      case File.read(Path.join(root, file)) do
-        {:ok, source} -> [{file, recorded_file(file(source), refs)}]
-        {:error, _reason} -> []
+      case Map.get(scans, file) do
+        %{} = hashes -> [{file, recorded_file(hashes, refs)}]
+        nil -> []
       end
     end)
     |> Map.new()

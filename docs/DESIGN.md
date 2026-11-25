@@ -644,7 +644,7 @@ _build/juggernaut/
   sandbox_deps.json           its manifest (§10.2)
   schemata/<Module>.etf       switch ↔ key map and span map (poison map); written from S1 (§10.4)
   coverage/index.etf          coverage index (§10.5)
-  cache/results.json          per-mutant result cache (§7.3)
+  cache/results/g-<globals>/<file>.json  per-mutant result cache, one shard per source file (§7.3)
   history/runs.ndjson         one summary line per finished run, append-only
   runs/<run_id>/run.json      the Run (§14.1) without mutants/results
   runs/<run_id>/mutants.ndjson  one {mutant, result} per line
@@ -737,7 +737,7 @@ The server holds the lock for its lifetime; clients attach instead of locking.
   `kill_kinds`, `score`, `verdict`, `exit_code`, `reused`) are `null` for a run without a
   summary. The record is built by `Store.History.record/1` from the `Run`.
 
-### 7.3 Result cache (`cache/results.json`, format 1)
+### 7.3 Result cache (`cache/results/`, format 2)
 
 Keyed by canonical mutant key. Entry:
 
@@ -785,7 +785,7 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint
   is grouped by file, `{"lib/a.ex": {"sha": content sha, "functions": {"Elixir.A|f/2":
   hash}}}`: the files are needed to re-hash, and a file whose content sha is unchanged is
-  not parsed at all. The file holds `{"format": 1, "globals", "entries"}`.
+  not parsed at all. On disk the entries are sharded (D1, below).
 - `globals` = SHA-256 of the config fingerprint (which already covers `mix.lock` and the
   versions), the coverage index's globals (`mix.lock`, `config/`, every non-test file
   under the test paths: helper and support), every file under `priv/` and the digest of
@@ -813,6 +813,22 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   not measured, or measured incomplete, is not recorded). A killed entry stands while every
   footprint function and the killing test's file (every job test file when the kill has
   no single test, a deadline or a crash) hash the same.
+- Storage (D1, format 2, `Juggernaut.Cache.Shard`): `cache/results/g-<16 hex of the
+  globals' SHA>/<16 hex of the file's SHA>.json`, one shard per mutated source file (each
+  entry carries its `"file"`). A shard writes once what its entries share and refers to
+  it by index: `sources` (`[file, content sha, [[function key, hash], ...]]`),
+  `test_files` (`[file, hash]`) and `tests` (`[id, module, name, file, line]`; a
+  result's tests are `[index, duration_ms, outcome]`). Reading gives back exactly the
+  entries written. A lookup reads only the shards of its jobs' files; a write rewrites
+  only the shards of the files that gained entries, each from the loaded entries plus the
+  new ones, and removes shard directories of other globals and the format 1 file
+  (`cache/results.json`). Every source file the new entries' footprints rest on is
+  parsed once per write (`Footprint.scan/2`), in parallel. Rationale: round 6 on notbot
+  wrote a 157 MB format 1 file in 7 min 13 s, 21% of the cold wall; replaying that
+  cache, the footprints re-parsed each file once per entry (about 262 s for 1,622
+  entries, extrapolated from 200 [E]) where one scan of the 186 files and all the
+  footprints took 1.8 s, and the shards came to 10 MB (written in 6.6 s, encoding
+  included).
 - Not recorded: `no_coverage` (decided by the probe every run at no job cost), boot-lane
   results, reused results (their entry stays), kills whose control did not pass (gate
   and release), harness, pending, compile-error, ignored and equivalent results.
@@ -1502,6 +1518,19 @@ Baseline and probe:
   for a `tests` selection of at least three tests, the cheapest of them; else no strike.
   A strike costs one extra job when it misses, and saves the rest of the selection when
   it kills.
+- Probe-guided order (D2): a `suite` or `file` selection keeps its `hits`, the tests the
+  probe saw hit the site themselves (`Coverage.Selection`). A job's tests order as the
+  previous killer, then the hits, then the rest, each by ascending duration
+  (`Schedule.order/4`); a `suite` or `file` job whose hits are some but not all of its
+  tests strikes with the hits. Every run of a job, its control's included, sends the
+  job's module order (`Runner.module_order/1`: each module where its first test is),
+  and the worker names the selected modules to ExUnit in that order, the others after,
+  sorted (`Peer.Runner.modules/2`). A subset of the job's tests keeps the same relative
+  order, so a control still replays the kill's sync modules in its order. Rationale:
+  since `3a8c573` sorted the modules for that replay, a suite job ran every module
+  sorted before the killer's (notbot: suite-job p50 151 ms to 6.1 s). The boot lane
+  keeps sorted modules: its slot control is one suite run shared by every kill of the
+  slot, so a per-mutant order could not be replayed by it.
 - Jobs: estimated cost = sum of selected tests' recorded durations; dispatched longest
   first (LPT, ties by mutant id) to the first idle worker. Each job runs in its own
   process, so a crash on the controller's side is that mutant's `harness_error`. A worker
@@ -1571,7 +1600,7 @@ Baseline and probe:
   a module and across sync modules. Within: ExUnit shuffles a module's whole test list
   with the seed before it drops the tests not selected [M: 20 seeds in
   `Pool.FixtureTest`]. Across: ExUnit runs sync modules in the order it is given them,
-  and a worker gives them sorted (`Peer.Runner.modules/1`). F5 review: the first
+  and a worker gives them in the job's order (`Peer.Runner.modules/2`, D2). F5 review: the first
   narrowing named them in the selection `MapSet`'s order, which is sorted only up to 32
   tests and hash order above, so a control of more than 32 tests could run sync modules
   in another order than the kill [M: 48 tests in 8 sync modules, `Pool.FixtureTest`].

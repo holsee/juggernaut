@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   first, grouped by file, module or operator, paged (`--page`, `--per-page`), optionally
   core only, in `human` or `agent` format. The agent document's `page.next` from a run
   points at it, so an agent can read every survivor without running the mutants again.
-- A per-mutant result cache (`_build/juggernaut/cache/results.json`): a gate run on a
+- A per-mutant result cache (`_build/juggernaut/cache/results/`): a gate run on a
   clean, committed tree records each kill and survivor, and later runs reuse them instead
   of running their jobs while nothing they rest on changed. A kill stands while its
   killing test's file and every function the job ran with the mutant on (measured in the
@@ -42,6 +42,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release lane and `--no-cache` (or `cache: false`) neither read nor write it. The
   summary says `Reused N results (recorded run time X s)`, counting only the recorded
   durations of the reused results, and the agent document carries `reused`.
+  The cache is kept as one compact file per mutated source file: what entries share
+  (function hashes, file hashes, test references) is written once per file. A run reads
+  only its mutants' files and rewrites only the files that gained entries, and each
+  source file is parsed once per write, not once per entry. Replayed on round 6's notbot
+  cache (1,622 entries): 157 MB became 10 MB in 10 files, and the footprints that took
+  about 262 s to hash (extrapolated from 200 entries) took 1.8 s. A cache written in the
+  old single-file layout is not read; it is removed on the next write.
 - Weakened tests stop reuse and are reported: since a cached result's commit, an added
   `skip` or excluded tag, `ExUnit` configured in a test module, a deleted test module, a
   changed support file or config, or a test module that lost assertions invalidates
@@ -389,6 +396,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Jobs run the likeliest killers first. A mutant whose code runs outside any single
+  test (a cast, a timer, a `setup_all`) keeps the tests the coverage probe saw hit it,
+  and its job runs those tests first, alone, then the rest only if they did not kill.
+  In every job the previous killer comes first, then the tests that hit the site, then
+  the rest, and workers start the test modules in that order instead of sorted, so a
+  kill no longer waits for every module whose name sorts before the killer's. A kill's
+  control still replays the modules in the kill's order. The boot lane keeps sorted
+  modules.
 - The boot lane runs its mutants at once on as many fresh workers as the pool had, each
   in its own test partition and database (`boot1`, `boot2`, ...), within the connection
   budget: every peer counts the same, the server's live workers are subtracted, and with

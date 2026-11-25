@@ -25,7 +25,7 @@ defmodule Juggernaut.Runner.ScheduleTest do
     )
   end
 
-  describe "order/3" do
+  describe "order/4" do
     test "the previous killer runs first, then the cheapest" do
       durations = %{@a => 30, @b => 10, @c => 20}
       assert Schedule.order([@a, @b, @c], durations, @c) == [@c, @b, @a]
@@ -35,9 +35,16 @@ defmodule Juggernaut.Runner.ScheduleTest do
     test "a killer that is not selected changes nothing; unknown durations count as 0" do
       assert Schedule.order([@a, @b, @a], %{@a => 5}, @d) == [@b, @a]
     end
+
+    test "the tests that hit the site run after the killer and before the rest" do
+      durations = %{@a => 30, @b => 10, @c => 20, @d => 5}
+      assert Schedule.order([@a, @b, @c, @d], durations, nil, [@a, @c]) == [@c, @a, @d, @b]
+      assert Schedule.order([@a, @b, @c, @d], durations, @b, [@a, @c]) == [@b, @c, @a, @d]
+      assert Schedule.order([@a, @b], durations, nil, [@d]) == [@b, @a]
+    end
   end
 
-  describe "strike/3" do
+  describe "strike/4" do
     test "a previous killer is the strike when other tests follow it" do
       assert Schedule.strike([@c, @a], @c, :suite) == [@c]
       assert Schedule.strike([@c], @c, :tests) == nil
@@ -51,6 +58,17 @@ defmodule Juggernaut.Runner.ScheduleTest do
     test "a file or suite selection without a killer has no strike" do
       assert Schedule.strike([@b, @c, @a], nil, :file) == nil
       assert Schedule.strike([@b, @c, @a], nil, :suite) == nil
+    end
+
+    test "a file or suite selection strikes with the tests that hit the site" do
+      assert Schedule.strike([@c, @a, @b], nil, :suite, [@a, @c]) == [@c, @a]
+      assert Schedule.strike([@c, @a, @b], nil, :file, [@c]) == [@c]
+      # A killer still strikes alone; hits that are every test, or none, give no strike.
+      assert Schedule.strike([@b, @c, @a], @b, :suite, [@c]) == [@b]
+      assert Schedule.strike([@c, @a], nil, :suite, [@a, @c]) == nil
+      assert Schedule.strike([@c, @a], nil, :suite, [@d]) == nil
+      # A tests selection keeps its own rule.
+      assert Schedule.strike([@b, @c], nil, :tests, [@b]) == nil
     end
   end
 
@@ -129,6 +147,14 @@ defmodule Juggernaut.Runner.ScheduleTest do
     assert warm.tests == [@b, @c, @a] and warm.strike == [@b]
     assert warm.reason =~ "tried first on a warm worker"
     assert all.selection == :warm_first and all.tests == [@b, @c, @a, @d] and all.strike == nil
+  end
+
+  test "a suite job orders and strikes with the tests that hit the site" do
+    chosen = %{selection: :suite, tests: :all, hits: [@c, @a], reason: "a cast"}
+    job = Schedule.job(mutant("x"), chosen, opts())
+    assert job.tests == [@c, @a, @b, @d]
+    assert job.strike == [@c, @a]
+    assert job.cost_ms == 906
   end
 
   test "a job keeps its selection" do
