@@ -216,53 +216,30 @@ defmodule Juggernaut.Pool.Worker do
   @impl GenServer
   # A failed worker answers its error, but for its stats; a held one also takes its next
   # boot and its retirement.
-  def handle_call(request, _from, %{status: {:failed, error}} = state)
-      when request != :stats and not (state.opts.hold and request == :retire) and
-             not (state.opts.hold and is_tuple(request) and elem(request, 0) == :reboot),
-      do: {:reply, {:error, error}, state}
+  def handle_call(request, from, %{status: {:failed, error}} = state) do
+    if answers_failed?(request, state.opts.hold),
+      do: request(request, from, state),
+      else: {:reply, {:error, error}, state}
+  end
 
-  def handle_call(:ready, _from, state), do: {:reply, {:ok, state.info}, state}
+  def handle_call(request, from, state), do: request(request, from, state)
 
-  def handle_call({:run, job, deadline_ms}, from, state) do
+  defp answers_failed?(:stats, _hold), do: true
+  defp answers_failed?(:retire, hold), do: hold
+  defp answers_failed?({:reboot, _overrides}, hold), do: hold
+  defp answers_failed?(_request, _hold), do: false
+
+  defp request(:ready, _from, state), do: {:reply, {:ok, state.info}, state}
+
+  defp request({:run, job, deadline_ms}, from, state) do
     {result, state} = job(state, job, deadline_ms + state.opts.slack_ms)
     GenServer.reply(from, {:ok, result})
     {:noreply, after_job(state, result)}
   end
 
-  def handle_call(:reload, _from, state) do
-    state =
-      state
-      |> discard_spare()
-      |> reloaded(call(state.peer, Reload, :run, [state.opts.sandbox], 60_000))
-      |> spared()
+  defp request({:canary, job}, _from, state), do: {:reply, :ok, put_in(state.opts.canary, job)}
 
-    {:reply, reply(state), state}
-  end
-
-  def handle_call({:recycle, reason}, _from, state) do
-    state = state |> recycled(reason) |> spared()
-    {:reply, reply(state), state}
-  end
-
-  def handle_call({:reboot, overrides}, _from, state) do
-    Output.clear(state.output)
-    state = %{stop_peer(state) | overrides: overrides}
-
-    case boot(state, overrides) do
-      %{status: {:failed, error}} = failed ->
-        {:reply, {:error, error}, spared(%{failed | status: :held})}
-
-      booted ->
-        {:reply, {:ok, booted.info}, spared(booted)}
-    end
-  end
-
-  def handle_call(:retire, _from, state),
-    do: {:reply, :ok, %{stop_peer(state) | status: :held, info: nil}}
-
-  def handle_call({:canary, job}, _from, state), do: {:reply, :ok, put_in(state.opts.canary, job)}
-
-  def handle_call(:stats, _from, state) do
+  defp request(:stats, _from, state) do
     stats = %{
       index: state.opts.index,
       env: state.opts.env,
@@ -278,32 +255,69 @@ defmodule Juggernaut.Pool.Worker do
     {:reply, stats, state}
   end
 
+  defp request(request, _from, state), do: lifecycle(request, state)
+
+  # The requests that stop, load or boot the worker's VM.
+  defp lifecycle(:reload, state) do
+    state =
+      state
+      |> discard_spare()
+      |> reloaded(call(state.peer, Reload, :run, [state.opts.sandbox], 60_000))
+      |> spared()
+
+    {:reply, reply(state), state}
+  end
+
+  defp lifecycle({:recycle, reason}, state) do
+    state = state |> recycled(reason) |> spared()
+    {:reply, reply(state), state}
+  end
+
+  defp lifecycle({:reboot, overrides}, state) do
+    Output.clear(state.output)
+    state = %{stop_peer(state) | overrides: overrides}
+
+    case boot(state, overrides) do
+      %{status: {:failed, error}} = failed ->
+        {:reply, {:error, error}, spared(%{failed | status: :held})}
+
+      booted ->
+        {:reply, {:ok, booted.info}, spared(booted)}
+    end
+  end
+
+  defp lifecycle(:retire, state),
+    do: {:reply, :ok, %{stop_peer(state) | status: :held, info: nil}}
+
   @impl GenServer
-  def handle_info({:EXIT, holder, reason}, %{holder: holder} = state) do
+  def handle_info({:EXIT, pid, reason}, state), do: exited(pid, reason, state)
+  def handle_info({:parked, holder, result}, state), do: parked(holder, result, state)
+
+  defp exited(holder, reason, %{holder: holder} = state) do
     state = %{state | peer: nil, holder: nil}
     {:noreply, state |> recycled("the peer died between jobs: #{inspect(reason)}") |> spared()}
   end
 
-  def handle_info({:EXIT, holder, _reason}, %{spare: %{holder: holder}} = state),
+  defp exited(holder, _reason, %{spare: %{holder: holder}} = state),
     do: {:noreply, %{state | spare: nil}}
 
-  def handle_info({:EXIT, _other, _reason}, state), do: {:noreply, state}
+  defp exited(_other, _reason, state), do: {:noreply, state}
 
   # The spare parked while the worker was idle (or failed to: the next boot parks one
   # itself and reports what fails).
-  def handle_info({:parked, holder, {:ok, _peer} = parked}, %{spare: %{holder: holder}} = state),
+  defp parked(holder, {:ok, _peer} = parked, %{spare: %{holder: holder}} = state),
     do: {:noreply, put_in(state.spare.parked, parked)}
 
-  def handle_info({:parked, holder, {:error, _reason}}, %{spare: %{holder: holder}} = state),
+  defp parked(holder, {:error, _reason}, %{spare: %{holder: holder}} = state),
     do: {:noreply, %{state | spare: nil}}
 
   # A spare discarded while it was parking.
-  def handle_info({:parked, _holder, {:ok, peer}}, state) do
+  defp parked(_holder, {:ok, peer}, state) do
     stop(peer)
     {:noreply, state}
   end
 
-  def handle_info({:parked, _holder, _failed}, state), do: {:noreply, state}
+  defp parked(_holder, _failed, state), do: {:noreply, state}
 
   defp reloaded(state, {:ok, {:recycle, reason}}), do: recycled(state, "hot load: " <> reason)
   defp reloaded(state, {:ok, _modules}), do: cover_export(state)
