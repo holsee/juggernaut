@@ -251,7 +251,8 @@ defmodule Juggernaut.Install do
     - Its advice per boot-set function: `verify` (you may run `mix juggernaut.advise
       --verify --function MOD.FUN/ARITY`), `unsafe` (warm and fresh disagree: it stays on a
       fresh boot; suggest the seam), `boot_only` (no test runs it after boot), `declare`
-      (every warm/fresh pair agreed: a person may declare it warm-safe).
+      (every warm/fresh pair agreed: a person may declare it warm-safe), `declared` (a
+      person's warm-safe declaration applies: its boot-set mutants settle warm).
 
     ## Never
 
