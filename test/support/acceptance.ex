@@ -26,9 +26,13 @@ defmodule Juggernaut.Acceptance do
     }
   end
 
-  @doc "Runs the scenario with `argv` (the scope and run flags); returns every outcome."
-  @spec scenario(map(), [String.t()]) :: map()
-  def scenario(ctx, argv) do
+  @doc """
+  Runs the scenario with `argv` (the scope and run flags); returns every outcome. With
+  `second: false` the second run and the comparison are left out (`assert_common/1` then
+  skips them): each is a whole run again, and one fixture's scenario covers them.
+  """
+  @spec scenario(map(), [String.t()], keyword()) :: map()
+  def scenario(ctx, argv, opts \\ []) do
     Mix.shell(Mix.Shell.Process)
     first = run(Mix.Tasks.Juggernaut, argv ++ ~w(--format agent --no-server), ctx)
     document = json(first)
@@ -48,9 +52,13 @@ defmodule Juggernaut.Acceptance do
       report: {run(Mix.Tasks.Juggernaut.Report, [], ctx), report}
     }
 
-    second = run(Mix.Tasks.Juggernaut, argv ++ ~w(--format agent --no-server), ctx)
-    compare = run(Mix.Tasks.Juggernaut.Compare, ~w(latest~1 latest --format json), ctx)
-    Map.merge(outcome, %{second: second, compare: compare})
+    if Keyword.get(opts, :second, true) do
+      second = run(Mix.Tasks.Juggernaut, argv ++ ~w(--format agent --no-server), ctx)
+      compare = run(Mix.Tasks.Juggernaut.Compare, ~w(latest~1 latest --format json), ctx)
+      Map.merge(outcome, %{second: second, compare: compare})
+    else
+      outcome
+    end
   end
 
   @doc "Runs one task: `{exit code, stdout lines, stderr lines}`."
@@ -123,10 +131,15 @@ defmodule Juggernaut.Acceptance do
     assert html =~ summary["run_id"]
     refute html =~ ~r{https?://}
 
-    {second_code, _, _} = outcome.second
+    assert_second(outcome, code)
+  end
+
+  # The second run of the same code ends the same way, and the comparison blocks nothing.
+  defp assert_second(%{second: {second_code, _, _}, compare: compare}, code) do
     assert second_code == code
-    compare = json(outcome.compare)
-    assert compare["blocking"] == 0
+    assert json(compare)["blocking"] == 0
     :ok
   end
+
+  defp assert_second(_outcome, _code), do: :ok
 end

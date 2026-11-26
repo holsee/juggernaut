@@ -32,7 +32,7 @@ defmodule Juggernaut.Acceptance.EctoAppTest do
 
   setup_all do
     root = FixtureProject.copy!("ecto_app", "acceptance_ecto_app")
-    deps = Path.join(Mix.Project.build_path(), "fixture_deps/ecto_app")
+    deps = FixtureProject.path("fixture_deps/ecto_app")
 
     {output, status} =
       System.cmd("mix", ["deps.get"],

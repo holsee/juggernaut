@@ -39,6 +39,7 @@ defmodule Juggernaut.MixProject do
         precommit: :test,
         gates: :test,
         "gates.crap": :test,
+        "gates.test": :test,
         credo: :test,
         "test.unit": :test,
         "test.integration": :test,
@@ -72,11 +73,12 @@ defmodule Juggernaut.MixProject do
   # integration modules, Juggernaut.IntegrationCase), which build and run fixture projects.
   # The precommit runs the unit lane, without coverage. `mix gates` runs before a merge: the
   # whole suite with coverage, and the CRAP gate on it, since code that only the :fixture
-  # tests run would read as uncovered from the unit lane alone.
+  # tests run would read as uncovered from the unit lane alone. The integration lane and
+  # the gates' suite run in parallel partitions (`mix gates.test`).
   defp aliases do
     [
       "test.unit": ["test --exclude fixture"],
-      "test.integration": ["test --only fixture"],
+      "test.integration": ["gates.test --only fixture"],
       "test.all": ["test"],
       precommit: [
         "format --check-formatted",
@@ -88,7 +90,7 @@ defmodule Juggernaut.MixProject do
         "format --check-formatted",
         "compile --warnings-as-errors --force",
         "credo --strict",
-        "test --cover --export-coverage default",
+        "gates.test --cover",
         "gates.crap"
       ]
     ]

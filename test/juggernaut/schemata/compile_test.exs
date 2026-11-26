@@ -150,6 +150,87 @@ defmodule Juggernaut.Schemata.CompileTest do
     assert seen == %{infer_signatures: false, docs: false}
   end
 
+  defp tiny_project(project, name) do
+    File.write!(Path.join(project, "mix.exs"), """
+    defmodule #{Macro.camelize(name)}.MixProject do
+      use Mix.Project
+      def project, do: [app: :#{name}, version: "0.1.0"]
+    end
+    """)
+
+    File.mkdir_p!(Path.join(project, "lib"))
+    Path.join(project, "lib/a.ex")
+  end
+
+  # A rewrite as `Juggernaut.Sandbox.Sync` makes it: an mtime Mix has not recorded.
+  defp rewrite!(path, content) do
+    %{mtime: before} = File.stat!(path, time: :posix)
+    File.write!(path, content)
+    File.touch!(path, before - 1)
+  end
+
+  @tag timeout: 120_000
+  test "a compile server compiles again on each run, seeing every change, until closed",
+       %{tmp_dir: project} do
+    source = tiny_project(project, "served")
+    File.write!(source, "defmodule Served.A do\n  def f, do: 1\nend\n")
+    server = Compile.open(project)
+    assert is_port(server.port)
+
+    assert {:ok, %{status: :ok}} = Compile.run(project, server: server)
+
+    # Same size as the first: only the content and the mtime tell them apart.
+    rewrite!(source, "defmodule Served.A do\n  def f, do: q\nend\n")
+    assert {:ok, %{status: :error} = broken} = Compile.run(project, server: server)
+    assert [%{file: "lib/a.ex", position: {2, 14}} | _summary] = Compile.errors(broken)
+
+    rewrite!(source, "defmodule Served.A do\n  def f, do: 2\nend\n")
+    assert {:ok, %{status: :ok}} = Compile.run(project, server: server)
+    assert {:ok, %{status: :noop}} = Compile.run(project, server: server)
+    # Every compile so far ran on the server, which is still up.
+    assert Port.info(server.port) != nil
+
+    {:os_pid, os_pid} = Port.info(server.port, :os_pid)
+    assert Compile.close(server) == :ok
+    assert Port.info(server.port) == nil
+    # The VM exits at the end of its input; an OS process has no monitor, so poll for 10 s.
+    gone =
+      "for i in $(seq 100); do kill -0 #{os_pid} 2>/dev/null || exit 0; sleep 0.1; done; exit 1"
+
+    assert {_out, 0} = System.cmd("sh", ["-c", gone])
+
+    # A closed server compiles nothing: the compile runs in a subprocess of its own.
+    rewrite!(source, "defmodule Served.A do\n  def f, do: 3\nend\n")
+    assert {:ok, %{status: :ok}} = Compile.run(project, server: server)
+  end
+
+  @tag timeout: 120_000
+  test "a server that exits on a compile hands it to a subprocess, and says so",
+       %{tmp_dir: project} do
+    source = tiny_project(project, "halting")
+    File.write!(source, "defmodule Halting.A do\n  System.halt(7)\nend\n")
+    server = Compile.open(project)
+
+    assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+             Compile.run(project, server: server)
+
+    assert message =~ "the sandbox compile left no result"
+    assert message =~ "(the compile server exited with status 7)"
+    assert Port.info(server.port) == nil
+    assert Compile.close(server) == :ok
+  end
+
+  test "a server that cannot start is a stopped one: compiles run in a subprocess",
+       %{tmp_dir: sandbox} do
+    stopped = %{port: nil, marker: ""}
+    assert Compile.close(stopped) == :ok
+
+    assert {:ok, %{status: :ok}} =
+             Compile.run(sandbox, server: stopped, cmd: fake([{:ok, []}]), deps_path: "/deps")
+
+    assert_received {:cmd, _elixir, ["-e", _script], _opts}
+  end
+
   test "position/1 keeps a line and column, a line, or nothing" do
     assert Compile.position({4, 2}) == {4, 2}
     assert Compile.position({4, 2, 5, 1}) == {4, 2}

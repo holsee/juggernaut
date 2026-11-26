@@ -9,17 +9,25 @@ defmodule Juggernaut.SchemataHelpers do
   alias Juggernaut.Routing
   alias Juggernaut.Schemata.Compile
 
-  @doc "Schemata inputs for `files` (relative to `root`), mutated with `config` routing."
+  @doc """
+  Schemata inputs for `files` (relative to `root`), mutated with `config` routing, a file
+  per scheduler at once.
+  """
   @spec inputs(Path.t(), [String.t()], keyword()) :: [Juggernaut.Schemata.input()]
   def inputs(root, files, config \\ []) do
     opts = %{Mutator.default_opts() | routing: Routing.new(config, false)}
 
     mutants_by_file =
-      for file <- files do
-        source = File.read!(Path.join(root, file))
-        {:ok, result} = Mutator.mutate(file, source, opts)
-        {file, source, result.mutants}
-      end
+      files
+      |> Task.async_stream(
+        fn file ->
+          source = File.read!(Path.join(root, file))
+          {:ok, result} = Mutator.mutate(file, source, opts)
+          {file, source, result.mutants}
+        end,
+        timeout: :infinity
+      )
+      |> Enum.map(fn {:ok, input} -> input end)
 
     ids =
       mutants_by_file

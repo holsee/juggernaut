@@ -1280,7 +1280,24 @@ written after the clock stops, so they are in neither.
   once more without it. The switch is loaded because code run at compile time
   (a module attribute, a template, a macro calling a function) reaches metamutants:
   notbot has no Juggernaut dependency, and appending the path did not survive Mix's code
-  path pruning [M]. In-VM compile in the server is a later optimisation, measured first.
+  path pruning [M].
+- Compile server (D3): a build compiles the sandbox once per poison round, and each
+  subprocess paid for starting the VM, loading `mix.exs` and `loadpaths` (about 1.5 to 3 s
+  on a loaded host [M]) while an incremental compile of one changed file took 20 to
+  300 ms. `Schemata.build/3` therefore opens one `Compile.open/2` server per build: an
+  `elixir -e` subprocess reading one request per line (`out<TAB>args`), which sets the
+  project up on the first request (the sandbox may still be empty when it starts) and,
+  before each later one, re-enables the compile tasks as IEx's `recompile` does
+  (`Mix.Task.Compiler.reenable/1`, `compile.protocols`), then answers by writing the
+  result file and printing a per-server random marker line. End of input stops it. A
+  server whose VM exits (a module body that halts) is never used again: that compile and
+  the later ones run one-shot, and the output says the server exited. Mix sees a change
+  by size or by an mtime other than the one it recorded, so a same-size rewrite within
+  the second must move the mtime; `Sandbox.Sync` already does (the old mtime minus one),
+  and with compiles this fast it matters on every round. Measured on `ecto_app`
+  (`items.ex`, 35 mutants, 21 compiles, a loaded host): build 79.7 s one-shot, 5.5 s
+  with the server (first compile 3.4 s, the others 20 to 270 ms), the same switched and
+  excluded mutants, and the same beams (stripped, compared in one sandbox path) [M].
 - Only files with switchable mutants get a metamutant; others are copied verbatim.
 - Known limit (self-run): the sandbox's source files are the metamutant text, so a test
   that reads the project's own sources (`File.read!("lib/...")`) sees the metamutants.
@@ -2399,6 +2416,28 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
     without coverage; `mix gates`, before a merge, runs the whole suite with coverage and
     the CRAP gate on it (from the unit lane alone, code only the `:fixture` tests run
     reads as uncovered and scores as untested: 26 functions above 12 when it was tried).
+  - Partitions (F). The integration modules run one at a time in a VM, so
+    `mix test.integration` and the gates' suite run through `mix gates.test`: the unit
+    lane in one `mix test` process and the integration modules spread over four more,
+    longest first onto the least loaded by a weight table in the task (seconds per module,
+    refreshed from the module times each partition records with
+    `Juggernaut.Gates.ModuleTimes`, which unlike `--slowest-modules` count `setup_all`).
+    The `:db` modules share one partition, so they never compete for nbdev-db's
+    connections (a loaded host once ran it out: `too_many_connections`). The split
+    depends only on the files and weights, so a module finds the copies it kept. Each
+    process has its own `MIX_TEST_PARTITION` (`<base>_u`, `<base>_p<k>`), and every
+    fixture path a module writes under the build path is per partition
+    (`FixtureProject.path/1`). With `--cover` the exports are merged into
+    `cover/default.coverdata` for the CRAP gate.
+  - Fixture copies keep their sandbox (F): `FixtureProject.copy!/3` empties the copy but
+    for its sandbox mirror, dependency mirror, manifest and store `LAYOUT`, so a run on a
+    fresh copy compiles only what changed rather than every dependency again, as a
+    user's second run does. Runs, history, caches and the lock start empty.
+  - Whole runs counted once (F): `Acceptance.scenario/3` takes `second: false`. The
+    `genserver_app` acceptance runs the counter only and no second run; the comparison
+    and the second run are covered by the `plain_lib` acceptance, and the greeter (its
+    mutants all run in the boot lane) by the boot-lane run test, which pins the outcomes
+    the acceptance pinned.
   - The tag registry (`Juggernaut.TestTags`) lists every tag a test may carry. Each
     template checks its module as it compiles: a tag outside the registry, ExUnit's
     `:tmp_dir` or an integration tag (`:fixture`, `:e2e`, `:db`) on a unit module stops

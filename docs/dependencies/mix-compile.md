@@ -149,3 +149,26 @@ calls `B.helper/0` (a runtime dependency); `E` builds `%S{}` (an export dependen
 - [M] (E4) A peer that loads the sandbox's `mix.exs` with the same `elixirc_options` as the
   sandbox compile (inference off) and runs `app.config` compiles nothing: the project's
   beam mtimes are unchanged. It still replays the warnings of earlier compiles.
+
+## Compiling again in one VM (the compile server)
+
+- Mix runs a task once per VM: a second `Mix.Tasks.Compile.run/1` in the same VM needs
+  the compile tasks re-enabled first. IEx's `recompile` (decompiled from Elixir 1.20.5's
+  `IEx.Helpers`) calls `Mix.Task.Compiler.reenable(config[:compilers] || Mix.compilers())`,
+  which re-enables `compile`, `compile.all` and each `compile.<compiler>`; Juggernaut's
+  server also re-enables `compile.protocols`. `loadpaths` stays done, which is the point.
+- [M] On the `ecto_app` sandbox (a loaded host): a fresh `elixir` subprocess spent 74 to
+  511 ms loading `mix.exs` and 1.45 to 2.65 s in `loadpaths`, then 0.2 s compiling; in
+  one VM, each later compile of one changed file took 60 to 130 ms.
+- Staleness (Elixir 1.20.5's `Mix.Compilers.Elixir`, decompiled): a source is stale when
+  its size differs from the one recorded, or its mtime differs from the recorded one and
+  its digest differs. mtimes are in seconds, so a same-size rewrite within the second of
+  the last compile is missed [M] (a server run saw `:noop` after such a rewrite). Moving
+  the mtime to any other value, an earlier one too, makes Mix read the digest;
+  `Juggernaut.Sandbox.Sync` sets `old - 1`. A *future* mtime is not an option:
+  `Mix.Utils.last_modified_and_size/1` warns that it "was set to the future, resetting
+  to now" and touches the file.
+- The recorded project and config mtimes live in the manifest, not in its file mtime.
+- Beams built by the server and by one subprocess per compile were byte-identical once
+  stripped (`:beam_lib.strip/1`), compared in the same sandbox path: beams carry their
+  absolute source path, so two sandbox paths always differ [M].

@@ -10,6 +10,7 @@ defmodule Juggernaut.Schemata.FixtureSuitesTest do
   """
   use Juggernaut.IntegrationCase, async: false
 
+  alias Juggernaut.FixtureProject
   alias Juggernaut.Sandbox
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
@@ -24,7 +25,7 @@ defmodule Juggernaut.Schemata.FixtureSuitesTest do
 
   defp root!(name) do
     repo = Path.expand("../../..", __DIR__)
-    root = Path.join(Mix.Project.build_path(), "fixture_suites_root/#{name}")
+    root = FixtureProject.path("fixture_suites_root/#{name}")
     File.rm_rf!(root)
     File.mkdir_p!(root)
     SchemataHelpers.copy_fixture(name, root)
@@ -49,7 +50,7 @@ defmodule Juggernaut.Schemata.FixtureSuitesTest do
 
     test "with every mutant off the #{name} suite passes over its metamutants" do
       root = root!(@name)
-      sandbox = Path.join(Mix.Project.build_path(), "fixture_sandbox/#{@name}")
+      sandbox = FixtureProject.path("fixture_sandbox/#{@name}")
       inputs = SchemataHelpers.inputs(root, @files)
 
       assert {:ok, build} =

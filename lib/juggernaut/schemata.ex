@@ -48,16 +48,22 @@ defmodule Juggernaut.Schemata do
 
   @doc """
   The rendered units of `inputs`: each file gets a block of switches, in input order,
-  starting at 1.
+  starting at 1. Files are classified and rendered a scheduler each at once; only the
+  blocks are assigned in order.
   """
   @spec units([input()]) :: [Unit.t()]
   def units(inputs) do
     inputs
-    |> Enum.map_reduce(1, fn input, base ->
-      unit = Unit.new(input.file, input.source, input.mutants, base)
-      {Unit.render(unit), base + unit.size}
-    end)
+    |> parallel(&Unit.new(&1.file, &1.source, &1.mutants, 1))
+    |> Enum.map_reduce(1, fn unit, base -> {%{unit | base: base}, base + unit.size} end)
     |> elem(0)
+    |> parallel(&Unit.render/1)
+  end
+
+  defp parallel(items, fun) do
+    items
+    |> Task.async_stream(fun, timeout: :infinity)
+    |> Enum.map(fn {:ok, value} -> value end)
   end
 
   @doc """
@@ -66,8 +72,9 @@ defmodule Juggernaut.Schemata do
   (the project's dependencies, default `<root>/deps`, mirrored once per build into
   `Juggernaut.Sandbox.deps_dir/1`, which the compile uses, so the project's own are only
   read), `:rounds` (poison rounds per file, default 5), `:bisect` (compiles per file when
-  a file's poison is bisected, default 32) and `:compile`
-  (a `Compile.run/2`-shaped function, for tests). Unknown options raise.
+  a file's poison is bisected, default 32) and `:compile` (a `Compile.run/2`-shaped
+  function, for tests; by default the build's compiles share one compile server,
+  `Juggernaut.Schemata.Compile.open/2`). Unknown options raise.
   """
   @spec build(Path.t(), [input()], keyword()) :: {:ok, result()} | {:error, Error.t()}
   def build(root, inputs, opts \\ []) do
@@ -77,7 +84,22 @@ defmodule Juggernaut.Schemata do
 
     with {:ok, _report} <- Sandbox.sync_deps(deps, sandbox) do
       opts = Keyword.put(opts, :deps_path, Sandbox.deps_dir(sandbox))
-      loop(units(inputs), root, opts, %{compiles: [], written: []})
+      with_compile(opts, sandbox, &loop(units(inputs), root, &1, %{compiles: [], written: []}))
+    end
+  end
+
+  # Without a `:compile` given, the build's compiles share one compile server.
+  defp with_compile(opts, sandbox, fun) do
+    if Keyword.has_key?(opts, :compile) do
+      fun.(opts)
+    else
+      server = Compile.open(sandbox, deps_path: opts[:deps_path])
+
+      try do
+        fun.(Keyword.put(opts, :compile, &Compile.run(&1, [{:server, server} | &2])))
+      after
+        Compile.close(server)
+      end
     end
   end
 

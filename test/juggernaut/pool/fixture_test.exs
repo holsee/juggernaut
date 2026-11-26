@@ -6,6 +6,7 @@ defmodule Juggernaut.Pool.FixtureTest do
   """
   use Juggernaut.IntegrationCase, async: false
 
+  alias Juggernaut.FixtureProject
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Baseline
   alias Juggernaut.Pool.Worker
@@ -36,7 +37,7 @@ defmodule Juggernaut.Pool.FixtureTest do
 
   setup_all do
     repo = Path.expand("../../..", __DIR__)
-    root = Path.join(Mix.Project.build_path(), "fixture_pool_root")
+    root = FixtureProject.path("fixture_pool_root")
     File.rm_rf!(root)
     File.mkdir_p!(root)
     SchemataHelpers.copy_fixture("plain_lib", root)
@@ -49,7 +50,7 @@ defmodule Juggernaut.Pool.FixtureTest do
     cover = PoolHelpers.cover_root!("plain_lib")
     on_exit(fn -> PoolHelpers.import_cover(cover) end)
 
-    sandbox = Path.join(Mix.Project.build_path(), "fixture_sandbox/pool_lib")
+    sandbox = FixtureProject.path("fixture_sandbox/pool_lib")
     inputs = SchemataHelpers.inputs(root, @files, @config)
 
     {:ok, build} =
