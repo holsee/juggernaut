@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-11-26
+
 ### Added
 
 - Boot-set mutants are tried first on a warm worker: a mutant whose code runs while the
@@ -616,3 +618,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   whole file's code far to the right. The overview's Mutants tile now breaks down the
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
+
+[Unreleased]: ../../compare/v0.1.0...HEAD
+[0.1.0]: ../../releases/tag/v0.1.0

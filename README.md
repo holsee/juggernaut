@@ -13,7 +13,7 @@ only the tests that reach each mutant, and reuses results that nothing has chang
 Every run is recorded, so you can see what changed, where the time went and how much the
 reuse saved (always from recorded durations, and labelled as such).
 
-Status: pre-release (`0.1.0-dev`). Elixir 1.20, OTP 29.
+Status: `0.1.0`, pre-1.0. Elixir 1.20, OTP 29.
 
 ## Install
 
