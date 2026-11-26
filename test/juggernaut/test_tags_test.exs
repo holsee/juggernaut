@@ -126,7 +126,7 @@ defmodule Juggernaut.TestTagsTest do
 
       assert error.message =~ "FixtureProject.copy!"
       assert error.message =~ "Juggernaut.IntegrationCase"
-      refute File.exists?(Path.join(Mix.Project.build_path(), "fixture_" <> name))
+      refute File.exists?(FixtureProject.path("fixture_" <> name))
     end
 
     test "fails from a task it starts too" do

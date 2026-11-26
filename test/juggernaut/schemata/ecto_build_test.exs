@@ -9,6 +9,7 @@ defmodule Juggernaut.Schemata.EctoBuildTest do
   """
   use Juggernaut.IntegrationCase, async: false
 
+  alias Juggernaut.FixtureProject
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Worker
   alias Juggernaut.PoolHelpers
@@ -28,8 +29,8 @@ defmodule Juggernaut.Schemata.EctoBuildTest do
     cover = PoolHelpers.cover_root!("ecto_build")
     on_exit(fn -> PoolHelpers.import_cover(cover) end)
     repo = Path.expand("../../..", __DIR__)
-    root = Path.join(Mix.Project.build_path(), "fixture_ecto_build_root")
-    deps = Path.join(Mix.Project.build_path(), "fixture_deps/ecto_app")
+    root = FixtureProject.path("fixture_ecto_build_root")
+    deps = FixtureProject.path("fixture_deps/ecto_app")
     File.rm_rf!(root)
     File.cp_r!(Path.expand("../../fixtures/ecto_app", __DIR__), root)
     mix = root |> Path.join("mix.exs") |> File.read!()
@@ -44,7 +45,7 @@ defmodule Juggernaut.Schemata.EctoBuildTest do
 
     if status != 0, do: flunk("deps.get failed in the ecto_app fixture:\n#{output}")
 
-    sandbox = Path.join(Mix.Project.build_path(), "fixture_sandbox/ecto_app")
+    sandbox = FixtureProject.path("fixture_sandbox/ecto_app")
     inputs = SchemataHelpers.inputs(root, @files, @config)
     {:ok, build} = Schemata.build(root, inputs, sandbox: sandbox, deps_path: deps)
     source = root |> Path.join("lib/ecto_app/items.ex") |> File.read!()

@@ -7,6 +7,7 @@ defmodule Juggernaut.Runner.KillKindsFixtureTest do
   """
   use Juggernaut.IntegrationCase, async: false
 
+  alias Juggernaut.FixtureProject
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Worker
   alias Juggernaut.PoolHelpers
@@ -19,7 +20,7 @@ defmodule Juggernaut.Runner.KillKindsFixtureTest do
 
   setup_all do
     repo = Path.expand("../../..", __DIR__)
-    root = Path.join(Mix.Project.build_path(), "fixture_kill_kinds_root")
+    root = FixtureProject.path("fixture_kill_kinds_root")
     File.rm_rf!(root)
     File.mkdir_p!(root)
     SchemataHelpers.copy_fixture("kill_kinds", root)
@@ -30,7 +31,7 @@ defmodule Juggernaut.Runner.KillKindsFixtureTest do
     cover = PoolHelpers.cover_root!("kill_kinds")
     on_exit(fn -> PoolHelpers.import_cover(cover) end)
 
-    sandbox = Path.join(Mix.Project.build_path(), "fixture_sandbox/kill_kinds")
+    sandbox = FixtureProject.path("fixture_sandbox/kill_kinds")
     inputs = SchemataHelpers.inputs(root, ["lib/kill_kinds.ex"])
 
     {:ok, build} =

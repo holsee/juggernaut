@@ -13,6 +13,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
 
   alias Juggernaut.Cache
   alias Juggernaut.CLI
+  alias Juggernaut.FixtureProject
   alias Juggernaut.PoolHelpers
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
@@ -27,22 +28,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
   @text_test "test/plain_lib/text_test.exs"
 
   setup_all do
-    repo = Path.expand("../../..", __DIR__)
-    fixture = Path.join(repo, "test/fixtures/plain_lib")
-    root = Path.join(Mix.Project.build_path(), "fixture_cache_plain_lib")
-    File.rm_rf!(root)
-    File.mkdir_p!(root)
-
-    for name <- ~w(lib test mix.exs .juggernaut.exs),
-        do: File.cp_r!(Path.join(fixture, name), Path.join(root, name))
-
-    mix = root |> Path.join("mix.exs") |> File.read!()
-    File.write!(Path.join(root, "mix.exs"), String.replace(mix, ~s("../../.."), inspect(repo)))
-    File.cp!(Path.join(repo, "mix.lock"), Path.join(root, "mix.lock"))
-    File.write!(Path.join(root, ".gitignore"), "/_build/\n/deps/\n")
-    git!(root, ["init", "-q"])
-    git!(root, ["add", "."])
-    git!(root, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "fixture"])
+    root = FixtureProject.copy!("plain_lib", "cache_plain_lib", git: true)
 
     cover = PoolHelpers.cover_root!("cache_plain_lib")
     Mix.shell(Mix.Shell.Process)

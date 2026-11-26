@@ -8,6 +8,7 @@ defmodule Juggernaut.Schemata.BuildTest do
   # One sandbox directory is shared by the tests of this module.
   use Juggernaut.IntegrationCase, async: false
 
+  alias Juggernaut.FixtureProject
   alias Juggernaut.Sandbox
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
@@ -33,7 +34,7 @@ defmodule Juggernaut.Schemata.BuildTest do
     # Stands for `mix deps.get`: the fixture's dependencies are this project's.
     File.cp!(Path.join(repo, "mix.lock"), Path.join(dir, "mix.lock"))
 
-    sandbox = Path.join(Mix.Project.build_path(), "fixture_sandbox/plain_lib")
+    sandbox = FixtureProject.path("fixture_sandbox/plain_lib")
     opts = [sandbox: sandbox, deps_path: Mix.Project.deps_path()]
     %{root: dir, opts: opts, sandbox: sandbox}
   end

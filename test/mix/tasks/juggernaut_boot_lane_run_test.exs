@@ -14,6 +14,7 @@ defmodule Mix.Tasks.JuggernautBootLaneRunTest do
   @moduletag :e2e
 
   alias Juggernaut.CLI
+  alias Juggernaut.FixtureProject
   alias Juggernaut.PoolHelpers
   alias Juggernaut.Store
   alias Juggernaut.Store.Runs
@@ -22,18 +23,7 @@ defmodule Mix.Tasks.JuggernautBootLaneRunTest do
   @moduletag capture_log: true
 
   setup_all do
-    repo = Path.expand("../../..", __DIR__)
-    fixture = Path.join(repo, "test/fixtures/genserver_app")
-    root = Path.join(Mix.Project.build_path(), "fixture_run_genserver_app")
-    File.rm_rf!(root)
-    File.mkdir_p!(root)
-
-    for name <- ~w(lib test mix.exs),
-        do: File.cp_r!(Path.join(fixture, name), Path.join(root, name))
-
-    mix = root |> Path.join("mix.exs") |> File.read!()
-    File.write!(Path.join(root, "mix.exs"), String.replace(mix, ~s("../../.."), inspect(repo)))
-    File.cp!(Path.join(repo, "mix.lock"), Path.join(root, "mix.lock"))
+    root = FixtureProject.copy!("genserver_app", "run_genserver_app")
 
     cover = PoolHelpers.cover_root!("run_genserver_app")
     Mix.shell(Mix.Shell.Process)

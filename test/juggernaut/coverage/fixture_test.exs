@@ -11,6 +11,7 @@ defmodule Juggernaut.Coverage.FixtureTest do
   alias Juggernaut.Coverage
   alias Juggernaut.Coverage.Index
   alias Juggernaut.Coverage.Probe
+  alias Juggernaut.FixtureProject
   alias Juggernaut.Pool
   alias Juggernaut.PoolHelpers
   alias Juggernaut.Runner.BootLane
@@ -31,7 +32,7 @@ defmodule Juggernaut.Coverage.FixtureTest do
 
   setup_all do
     repo = Path.expand("../../..", __DIR__)
-    root = Path.join(Mix.Project.build_path(), "fixture_genserver_root")
+    root = FixtureProject.path("fixture_genserver_root")
     File.rm_rf!(root)
     File.mkdir_p!(root)
     SchemataHelpers.copy_fixture("genserver_app", root)
@@ -42,7 +43,7 @@ defmodule Juggernaut.Coverage.FixtureTest do
     cover = PoolHelpers.cover_root!("genserver_app")
     on_exit(fn -> PoolHelpers.import_cover(cover) end)
 
-    sandbox = Path.join(Mix.Project.build_path(), "fixture_sandbox/genserver_app")
+    sandbox = FixtureProject.path("fixture_sandbox/genserver_app")
     inputs = SchemataHelpers.inputs(root, @files)
 
     {:ok, build} =
