@@ -10,3 +10,7 @@ juggernaut-*.tar
 
 # Temporary files, for example from tests.
 /tmp/
+
+# Fixture projects build in place.
+/test/fixtures/*/_build/
+/test/fixtures/*/deps/

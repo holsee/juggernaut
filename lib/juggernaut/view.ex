@@ -1,0 +1,404 @@
+defmodule Juggernaut.View do
+  alias Juggernaut.Error
+  alias Juggernaut.Mutant
+  alias Juggernaut.Result
+  alias Juggernaut.Run
+  alias Juggernaut.View.Agent
+  alias Juggernaut.View.Github
+  alias Juggernaut.View.Human
+  alias Juggernaut.View.Markdown
+  alias Juggernaut.View.MTE
+
+  @options_schema [
+    thresholds: [
+      type: :keyword_list,
+      default: [],
+      doc: "The configured thresholds (`.juggernaut.exs` `thresholds`).",
+      keys: [
+        core: [type: {:in, 0..100}, default: 100, doc: "Minimum score of core mutants."],
+        changed: [type: {:in, 0..100}, default: 80, doc: "Minimum score elsewhere."],
+        per: [type: {:in, [:file, :run]}, default: :file, doc: "Per file or per run."]
+      ]
+    ],
+    timeouts: [
+      type: {:in, [:killed, :survived]},
+      default: :killed,
+      doc: "How a `timeout` kill is scored; `:survived` lists it with the survivors."
+    ],
+    page: [type: :pos_integer, default: 1, doc: "Page of survivors to show."],
+    per_page: [type: :pos_integer, default: 20, doc: "Survivors per page."],
+    sources: [
+      type: {:map, :string, :string},
+      default: %{},
+      doc: "Original source text by file path, for excerpts and the MTE export."
+    ],
+    test_files: [
+      type: {:list, :string},
+      default: [],
+      doc: "Test files that exist, for the suggested test file."
+    ],
+    ansi: [type: :boolean, default: false, doc: "Colour the human output."],
+    report: [
+      type: :boolean,
+      default: false,
+      doc: "Stream: end with a `report` event holding the agent document."
+    ],
+    ci: [type: :boolean, default: false, doc: "MTE `system.ci`."]
+  ]
+
+  @schema NimbleOptions.new!(@options_schema)
+
+  @moduledoc """
+  The output formats of a run (`DESIGN.md` §5, §11) and the pieces they share.
+
+  Every view is a pure function of a `Juggernaut.Run` (and, for the live view, of the run's
+  events) plus options; none reads engine internals, the clock or the filesystem. The
+  caller supplies what a view cannot know from the run: the configured thresholds, how
+  timeouts are scored, the source text of the mutated files and the test files that exist.
+
+  `render/3` picks a format by its `--format` name:
+
+    * `:human` - `Juggernaut.View.Human`
+    * `:agent` - `Juggernaut.View.Agent`
+    * `:json` - `Juggernaut.View.MTE` (mutation-testing-elements)
+    * `:markdown` - `Juggernaut.View.Markdown`
+    * `:github` - `Juggernaut.View.Github`
+
+  ## Options
+
+  #{NimbleOptions.docs(@schema)}
+  """
+
+  @type options :: %{
+          thresholds: keyword(),
+          timeouts: :killed | :survived,
+          page: pos_integer(),
+          per_page: pos_integer(),
+          sources: %{String.t() => String.t()},
+          test_files: [String.t()],
+          ansi: boolean(),
+          report: boolean(),
+          ci: boolean()
+        }
+
+  @typedoc "How a listed mutant is shown: survived, not covered, or a timeout scored as survived."
+  @type survivor_status :: :survived | :no_coverage | :timeout
+
+  @typedoc "A listed mutant with its result."
+  @type survivor :: {Mutant.t(), Result.t(), survivor_status()}
+
+  @typedoc "Where a page of survivors sits in the whole list."
+  @type page :: %{
+          page: pos_integer(),
+          per_page: pos_integer(),
+          total: non_neg_integer(),
+          more: non_neg_integer()
+        }
+
+  @def_head ~r/^\s*(def|defp|defmacro|defmacrop)\s/
+  @excerpt_lookback 20
+  @excerpt_before 3
+  @excerpt_after 3
+
+  @doc "Renders a finished `run` in `format` (a `--format` name) as iodata."
+  @spec render(:human | :agent | :json | :markdown | :github, Run.t(), keyword() | options()) ::
+          iodata()
+  def render(:human, run, opts), do: Human.render(run, opts)
+  def render(:agent, run, opts), do: Agent.render(run, opts)
+  def render(:json, run, opts), do: MTE.render(run, opts)
+  def render(:markdown, run, opts), do: Markdown.render(run, opts)
+  def render(:github, run, opts), do: Github.render(run, opts)
+
+  @doc """
+  Validates view options, a keyword list or a map (such as one this returned), and fills
+  the defaults. Raises `ArgumentError` when invalid.
+  """
+  @spec options!(keyword() | options()) :: options()
+  def options!(opts) when is_map(opts), do: opts |> Map.to_list() |> options!()
+
+  def options!(opts) when is_list(opts) do
+    case NimbleOptions.validate(opts, @schema) do
+      {:ok, valid} -> valid |> Map.new() |> Map.update!(:thresholds, &thresholds/1)
+      {:error, error} -> raise ArgumentError, "invalid view options: " <> Exception.message(error)
+    end
+  end
+
+  defp thresholds(given), do: Enum.map([:core, :changed, :per], &{&1, Keyword.fetch!(given, &1)})
+
+  @doc """
+  The mutants listed as survivors, core first, then by file, line and id: `survived` and
+  `no_coverage` results, and `timeout` kills when timeouts are scored as survived.
+  """
+  @spec survivors(Run.t(), options()) :: [survivor()]
+  def survivors(%Run{} = run, opts) do
+    run.mutants
+    |> Enum.flat_map(fn mutant ->
+      result = Map.get(run.results, mutant.id)
+
+      case survivor_status(result, opts.timeouts) do
+        nil -> []
+        status -> [{mutant, result, status}]
+      end
+    end)
+    |> Enum.sort_by(fn {mutant, _result, _status} ->
+      {not mutant.core?, mutant.file, Mutant.line(mutant), mutant.id}
+    end)
+  end
+
+  @doc "How a result is listed among the survivors, or `nil` when it is not a survivor."
+  @spec survivor_status(Result.t() | nil, :killed | :survived) :: survivor_status() | nil
+  def survivor_status(%Result{status: :survived}, _timeouts), do: :survived
+  def survivor_status(%Result{status: :no_coverage}, _timeouts), do: :no_coverage
+  def survivor_status(%Result{status: :killed, kill_kind: :timeout}, :survived), do: :timeout
+  def survivor_status(_result, _timeouts), do: nil
+
+  @doc "One page of `items` and where it sits. A page past the end is empty."
+  @spec page([term()], pos_integer(), pos_integer()) :: {[term()], page()}
+  def page(items, page, per_page) do
+    total = length(items)
+    shown = Enum.slice(items, (page - 1) * per_page, per_page)
+    more = max(total - page * per_page, 0)
+    {shown, %{page: page, per_page: per_page, total: total, more: more}}
+  end
+
+  @doc """
+  The command that shows the page after `page` of `run_id`'s survivors, in `format` (`nil`
+  for human output). It always names `--per-page`, so following it shows the next items
+  whatever page size the current output used.
+  """
+  @spec next_page_command(String.t(), page(), atom() | nil) :: String.t()
+  def next_page_command(run_id, page, format),
+    do: page_command(run_id, page.page + 1, page.per_page, format)
+
+  @doc """
+  The command that shows page `number` of `run_id`'s survivors at `per_page` a page, in
+  `format` (`nil` for human output).
+  """
+  @spec page_command(String.t(), pos_integer(), pos_integer(), atom() | nil) :: String.t()
+  def page_command(run_id, number, per_page, format) do
+    "mix juggernaut.survivors --run #{run_id} --page #{number} --per-page #{per_page}" <>
+      format_flag(format)
+  end
+
+  @doc "The number of the last page of `page`'s list; `0` when the list is empty."
+  @spec last_page(page()) :: non_neg_integer()
+  def last_page(%{total: total, per_page: per_page}), do: div(total + per_page - 1, per_page)
+
+  defp format_flag(nil), do: ""
+  defp format_flag(format), do: " --format #{format}"
+
+  @doc """
+  The mutant of `run` named by `ref` (`DESIGN.md` §3): its full short id, its hash part, or
+  a unique prefix of 4 or more hex digits of the hash. An unknown or ambiguous `ref` is a
+  usage error (exit 2); an ambiguous one lists the candidates.
+  """
+  @spec find_mutant(Run.t(), String.t()) :: {:ok, Mutant.t()} | {:error, Error.t()}
+  def find_mutant(%Run{} = run, ref) do
+    case Enum.find(run.mutants, &(&1.id == ref)) do
+      nil -> by_hash(run, ref)
+      mutant -> {:ok, mutant}
+    end
+  end
+
+  defp by_hash(run, ref) do
+    matches =
+      if Regex.match?(~r/\A[0-9a-f]{4,}\z/, ref),
+        do: Enum.filter(run.mutants, &String.starts_with?(hash(&1.id), ref)),
+        else: []
+
+    case matches do
+      [mutant] -> {:ok, mutant}
+      [] -> {:error, Error.usage("unknown mutant #{ref} in run #{run.id}", %{mutant: ref})}
+      many -> {:error, ambiguous(run, ref, Enum.map(many, & &1.id))}
+    end
+  end
+
+  defp ambiguous(run, ref, ids) do
+    Error.usage(
+      "ambiguous mutant #{ref} in run #{run.id}: #{Enum.join(ids, ", ")}",
+      %{mutant: ref, candidates: ids}
+    )
+  end
+
+  @doc "The result of `mutant` in `run`; a mutant without one never ran (`:pending`)."
+  @spec result(Run.t(), Mutant.t()) :: Result.t()
+  def result(%Run{results: results}, %Mutant{id: id}),
+    do: Map.get(results, id, %Result{mutant_id: id, status: :pending})
+
+  @doc "The hash part of a short id (`Grant.check/2:relational:4be1c09` → `4be1c09`)."
+  @spec hash(String.t()) :: String.t()
+  def hash(mutant_id), do: mutant_id |> String.split(":") |> List.last()
+
+  @doc "The command that re-checks one mutant, in `format` (`nil` for human output)."
+  @spec verify_command(String.t(), atom() | nil) :: String.t()
+  def verify_command(mutant_id, nil), do: "mix juggernaut.check " <> hash(mutant_id)
+
+  def verify_command(mutant_id, format), do: verify_command(mutant_id, nil) <> format_flag(format)
+
+  @doc """
+  Where a test that kills the mutant belongs: the nearest miss's test file, else the
+  conventional test file (`lib/a/b.ex` → `test/a/b_test.exs`) when it exists, else `nil`.
+  """
+  @spec suggested_test_file(Mutant.t(), Result.t(), [String.t()]) :: String.t() | nil
+  def suggested_test_file(_mutant, %Result{nearest_miss: %{test: test}}, _test_files),
+    do: test_file(test)
+
+  def suggested_test_file(%Mutant{file: file}, _result, test_files) do
+    conventional = conventional_test_file(file)
+    if conventional in test_files, do: conventional
+  end
+
+  @doc "The file part of a `file:line` test id."
+  @spec test_file(String.t()) :: String.t()
+  def test_file(test_id), do: String.replace(test_id, ~r/:\d+\z/, "")
+
+  @doc """
+  The conventional test file of a source file: `lib/a/b.ex` → `test/a/b_test.exs`, and in
+  an umbrella `apps/x/lib/a.ex` → `apps/x/test/a_test.exs`. The first `lib` segment becomes
+  `test`; a path without one has its first segment replaced (`gates/x.ex` → `test/x_test.exs`).
+  """
+  @spec conventional_test_file(String.t()) :: String.t()
+  def conventional_test_file(file) do
+    parts = Path.split(file)
+
+    parts
+    |> List.replace_at(Enum.find_index(parts, &(&1 == "lib")) || 0, "test")
+    |> Path.join()
+    |> String.replace_suffix(".ex", "_test.exs")
+  end
+
+  @doc """
+  The source lines around a mutant: from the nearest `def`/`defp`/`defmacro(p)` head at
+  most #{@excerpt_lookback} lines above it (else #{@excerpt_before} lines above) to
+  #{@excerpt_after} lines below. `nil` when the file's source was not given.
+  """
+  @spec excerpt(Mutant.t(), %{String.t() => String.t()}) ::
+          %{start_line: pos_integer(), lines: [String.t()]} | nil
+  def excerpt(%Mutant{file: file} = mutant, sources) do
+    case Map.fetch(sources, file) do
+      {:ok, source} ->
+        excerpt_lines(
+          source |> String.split(["\r\n", "\n"]) |> List.to_tuple(),
+          Mutant.line(mutant)
+        )
+
+      :error ->
+        nil
+    end
+  end
+
+  defp excerpt_lines(lines, line) do
+    line = min(line, tuple_size(lines))
+    first = def_head(lines, line)
+    last = min(line + @excerpt_after, tuple_size(lines))
+    %{start_line: first, lines: Enum.map(first..last//1, &elem(lines, &1 - 1))}
+  end
+
+  defp def_head(lines, line) do
+    floor = max(line - @excerpt_lookback, 1)
+    fallback = max(line - @excerpt_before, 1)
+    Enum.find(line..floor//-1, fallback, &(elem(lines, &1 - 1) =~ @def_head))
+  end
+
+  @doc "The run's phases as `{name, duration_ms}`, in run order."
+  @spec phases(Run.t()) :: [{String.t(), non_neg_integer()}]
+  def phases(%Run{phases: phases}),
+    do: Enum.map(phases, &{Atom.to_string(&1.name), &1.duration_ms})
+
+  @doc ~S'A duration for people: `850 ms`, `3.1 s`, `2 min 05 s`.'
+  @spec duration(non_neg_integer()) :: String.t()
+  def duration(ms) when ms < 1_000, do: "#{ms} ms"
+  # One decimal rounds 59_950 ms and up to "60.0 s", so those take the minute form.
+  def duration(ms) when ms < 59_950, do: :erlang.float_to_binary(ms / 1_000, decimals: 1) <> " s"
+
+  def duration(ms) do
+    seconds = div(ms + 500, 1_000)
+
+    "#{div(seconds, 60)} min #{seconds |> rem(60) |> Integer.to_string() |> String.pad_leading(2, "0")} s"
+  end
+
+  @doc "Rows of cells as left-aligned text columns, each padded to its widest cell."
+  @spec columns([[String.t()]]) :: [String.t()]
+  def columns(rows) do
+    widths =
+      rows
+      |> Enum.zip_with(& &1)
+      |> Enum.map(fn column -> column |> Enum.map(&String.length/1) |> Enum.max() end)
+
+    Enum.map(rows, fn cells ->
+      cells
+      |> Enum.zip(widths)
+      |> Enum.map_join("  ", fn {cell, width} -> String.pad_trailing(cell, width) end)
+      |> String.trim_trailing()
+    end)
+  end
+
+  @doc "A mutant's family for people: `relational:>=`, or the operator alone."
+  @spec family(Mutant.t()) :: String.t()
+  def family(%Mutant{operator: operator, variant: nil}), do: "#{operator}"
+  def family(%Mutant{operator: operator, variant: variant}), do: "#{operator}:#{variant}"
+
+  @selection_text %{
+    tests: "the tests that ran the mutated code in the coverage probe",
+    file:
+      "every test of the test file the unattributed hits came from (setup_all, on_exit " <>
+        "or a process its tests started), with the tests of other files that ran the code",
+    suite: "the whole suite: unattributed hits not confined to one test file",
+    warm_first:
+      "the code ran while the application started, and the tests that run it again " <>
+        "killed it on a warm worker (its control passed), so the boot lane did not run it",
+    boot: "boot lane: the code ran while the application started",
+    reconfirm: "reconfirmed on a fresh worker with every test file covering its module",
+    none: "no tests ran"
+  }
+
+  @doc """
+  What a selection (`Juggernaut.Result.selection/0`) runs, for people. The run's own
+  counted reason, when it has one, is the result's `reason`.
+  """
+  @spec selection_text(Result.selection()) :: String.t()
+  def selection_text(selection), do: Map.fetch!(@selection_text, selection)
+
+  @doc "A percentage for people: `97.4%`, or `-` when nothing was scored."
+  @spec percent(number() | nil) :: String.t()
+  def percent(nil), do: "-"
+  def percent(score), do: :erlang.float_to_binary(score / 1, decimals: 1) <> "%"
+
+  @doc "The files of `run` that hold core mutants."
+  @spec core_files(Run.t()) :: MapSet.t(String.t())
+  def core_files(%Run{mutants: mutants}),
+    do: for(%Mutant{core?: true, file: file} <- mutants, into: MapSet.new(), do: file)
+
+  @doc "`n` followed by the singular or plural noun."
+  @spec count(non_neg_integer(), String.t(), String.t()) :: String.t()
+  def count(1, singular, _plural), do: "1 " <> singular
+  def count(n, _singular, plural), do: "#{n} " <> plural
+
+  @doc "The scope of a run for people: `changed vs main (2 files)`, `full`, ..."
+  @spec scope(Run.t()) :: String.t()
+  def scope(%Run{scope: scope}) do
+    base =
+      case scope do
+        %{kind: :changed, ref: ref} when is_binary(ref) -> "changed vs " <> ref
+        %{kind: :since, ref: ref} -> "since " <> to_string(ref)
+        %{kind: kind} -> Atom.to_string(kind)
+      end
+
+    case scope.files do
+      [] -> base
+      files -> base <> " (" <> count(length(files), "file", "files") <> ")"
+    end
+  end
+
+  @doc """
+  The reuse note: how many results were reused and the run time recorded for them. Time
+  saved is only ever reported from these recorded durations, never measured or estimated.
+  """
+  @spec reused(%{results: non_neg_integer(), recorded_ms: non_neg_integer()}) :: String.t() | nil
+  def reused(%{results: 0}), do: nil
+
+  def reused(%{results: n, recorded_ms: ms}) do
+    "Reused #{count(n, "result", "results")} (recorded run time #{duration(ms)}; " <>
+      "from the recorded durations of the reused results, not measured in this run)"
+  end
+end

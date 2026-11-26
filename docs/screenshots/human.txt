@@ -1,0 +1,243 @@
+Survivors (30)
+
+SURVIVED  Application.start/2:alias:59b3c4f
+  lib/genserver_app/application.ex:14:67 in GenserverApp.Application.start/2 (alias)
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, name: Juggernaut.Sentinel)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 59b3c4f
+
+SURVIVED  Application.start/2:atom:af12fc8
+  lib/genserver_app/application.ex:14:61 in GenserverApp.Application.start/2 (atom)
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, juggernaut: GenserverApp.Supervisor)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  11 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check af12fc8
+
+SURVIVED  Counter.start_link/1:integer:6823651
+  lib/genserver_app/counter.ex:8:63 in GenserverApp.Counter.start_link/1 (integer:succ)
+    @@ -8 +8 @@
+    -  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)
+    +  def start_link(_opts), do: GenServer.start_link(__MODULE__, 1, name: __MODULE__)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 6823651
+
+SURVIVED  Counter.start_link/1:integer:d22dda0
+  lib/genserver_app/counter.ex:8:63 in GenserverApp.Counter.start_link/1 (integer:pred)
+    @@ -8 +8 @@
+    -  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)
+    +  def start_link(_opts), do: GenServer.start_link(__MODULE__, -1, name: __MODULE__)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  6 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check d22dda0
+
+SURVIVED  Counter.init/1:integer:2a34be8
+  lib/genserver_app/counter.ex:19:53 in GenserverApp.Counter.init/1 (integer:succ)
+    @@ -19 +19 @@
+    -  def init(total), do: {:ok, %{total: total, ticks: 0}}
+    +  def init(total), do: {:ok, %{total: total, ticks: 1}}
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  6 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 2a34be8
+
+SURVIVED  Counter.init/1:integer:4828de8
+  lib/genserver_app/counter.ex:19:53 in GenserverApp.Counter.init/1 (integer:pred)
+    @@ -19 +19 @@
+    -  def init(total), do: {:ok, %{total: total, ticks: 0}}
+    +  def init(total), do: {:ok, %{total: total, ticks: -1}}
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 4828de8
+
+SURVIVED  Format.label/1:integer:c19ab73
+  lib/genserver_app/format.ex:7:25 in GenserverApp.Format.label/1 (integer:succ)
+    @@ -7 +7 @@
+    -  def label(n) when n > 0, do: "+" <> Integer.to_string(n)
+    +  def label(n) when n > 1, do: "+" <> Integer.to_string(n)
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check c19ab73
+
+SURVIVED  Format.footer/1:arithmetic:0581d36
+  lib/genserver_app/format.ex:12:53 in GenserverApp.Format.footer/1 (arithmetic:-)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: "-- " <> Integer.to_string(count - 1) <> " --"
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 0581d36
+
+SURVIVED  Format.footer/1:integer:1a5a6f8
+  lib/genserver_app/format.ex:12:61 in GenserverApp.Format.footer/1 (integer:zero)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: "-- " <> Integer.to_string(count + 0) <> " --"
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 1a5a6f8
+
+SURVIVED  Format.footer/1:integer:88fd764
+  lib/genserver_app/format.ex:12:61 in GenserverApp.Format.footer/1 (integer:succ)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: "-- " <> Integer.to_string(count + 2) <> " --"
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 88fd764
+
+SURVIVED  Format.footer/1:operand_swap:236c9e4
+  lib/genserver_app/format.ex:12:35 in GenserverApp.Format.footer/1 (operand_swap)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: "-- " <> " --" <> Integer.to_string(count + 1)
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 236c9e4
+
+SURVIVED  Format.footer/1:operand_swap:ca29bbb
+  lib/genserver_app/format.ex:12:26 in GenserverApp.Format.footer/1 (operand_swap)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: (Integer.to_string(count + 1) <> " --") <> "-- "
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check ca29bbb
+
+SURVIVED  Format.footer/1:return_value:69e92dd
+  lib/genserver_app/format.ex:12:26 in GenserverApp.Format.footer/1 (return_value:empty)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: ""
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 69e92dd
+
+SURVIVED  Format.footer/1:return_value:afec15d
+  lib/genserver_app/format.ex:12:26 in GenserverApp.Format.footer/1 (return_value:sentinel)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: "juggernaut"
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check afec15d
+
+SURVIVED  Format.footer/1:string:1c90540
+  lib/genserver_app/format.ex:12:67 in GenserverApp.Format.footer/1 (string:empty)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> ""
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 1c90540
+
+SURVIVED  Format.footer/1:string:1d0c0e6
+  lib/genserver_app/format.ex:12:26 in GenserverApp.Format.footer/1 (string:empty)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: "" <> Integer.to_string(count + 1) <> " --"
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 1d0c0e6
+
+SURVIVED  Format.footer/1:string:3045f62
+  lib/genserver_app/format.ex:12:67 in GenserverApp.Format.footer/1 (string:sentinel)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> "juggernaut"
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 3045f62
+
+SURVIVED  Format.footer/1:string:47f3185
+  lib/genserver_app/format.ex:12:26 in GenserverApp.Format.footer/1 (string:sentinel)
+    @@ -12 +12 @@
+    -  def footer(count), do: "-- " <> Integer.to_string(count + 1) <> " --"
+    +  def footer(count), do: "juggernaut" <> Integer.to_string(count + 1) <> " --"
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 47f3185
+
+NO COVERAGE  Format.unused/1:arithmetic:b33d518
+  lib/genserver_app/format.ex:14:22 in GenserverApp.Format.unused/1 (arithmetic:/)
+    @@ -14 +14 @@
+    -  def unused(x), do: x * 2
+    +  def unused(x), do: x / 2
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check b33d518
+
+NO COVERAGE  Format.unused/1:integer:11313c0
+  lib/genserver_app/format.ex:14:26 in GenserverApp.Format.unused/1 (integer:pred)
+    @@ -14 +14 @@
+    -  def unused(x), do: x * 2
+    +  def unused(x), do: x * 1
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check 11313c0
+
+10 more, see --page 2 (mix juggernaut.survivors --run 20261124T152118Z-2bf4 --page 2 --per-page 20)
+
+run 20261124T152118Z-2bf4 · gate lane · full · commit fee2ff2
+Mutants   189: 159 killed, 24 survived, 6 no coverage
+Kills     42 assertion, 71 exception, 14 timeout, 32 boot
+Score     run 84.1% · core - (threshold 100) · changed threshold 80 per file
+            lib/genserver_app/application.ex   87.5%
+            lib/genserver_app/counter.ex       94.9%
+            lib/genserver_app/format.ex        57.1%
+            lib/genserver_app/greeter.ex       78.9%
+            lib/genserver_app/listener.ex      93.9%
+Timings   wall 2 min 30 s (measured): plan 1 ms · mutate 38 ms · compile 4.3 s · pool_boot 1.8 s · probe 1.1 s · mutants 1 min 09 s · boot_lane 1 min 13 s · report 7 ms
+Verdict   FAIL  exit 1
+  - changed: lib/genserver_app/format.ex scored 57.1%, threshold 80
+  - changed: lib/genserver_app/greeter.ex scored 78.9%, threshold 80

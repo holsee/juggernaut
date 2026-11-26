@@ -1,0 +1,85 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Juggernaut live progress</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1e1f22; font-family: system-ui, sans-serif; }
+  figure { margin: 0 0 24px; }
+  figcaption { color: #9aa0a6; font-size: 13px; margin-bottom: 6px; }
+  pre { margin: 0; padding: 16px 18px; background: #0d0e10; color: #d7dae0; border-radius: 8px;
+        font: 13px/1.45 "DejaVu Sans Mono", "Liberation Mono", monospace; white-space: pre; }
+  .b { font-weight: bold; } .f { opacity: 0.6; }
+  .red { color: #ff6b6b; } .green { color: #69db7c; } .yellow { color: #ffd43b; }
+  .magenta { color: #da77f2; } .cyan { color: #66d9e8; }
+</style></head><body>
+<figure><figcaption>$ mix juggernaut --full   (during the run: a survivor printed as found, the progress line below)</figcaption><pre>$ mix juggernaut --full --workers 2 --seed 7
+juggernaut: run 20261124T152118Z-2bf4 · gate lane · full
+plan: 189 mutants in 5 files, 0 ignored, 0 reused
+<span class="yellow"><span class="b">NO COVERAGE</span></span>  <span class="b">Format.unused/1:arithmetic:b33d518</span>
+  lib/genserver_app/format.ex:14:22 in GenserverApp.Format.unused/1 (arithmetic:/)
+    <span class="cyan">@@ -14 +14 @@</span>
+    <span class="red">-  def unused(x), do: x * 2</span>
+    <span class="green">+  def unused(x), do: x / 2</span>
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check b33d518
+
+<span class="yellow"><span class="b">NO COVERAGE</span></span>  <span class="b">Format.unused/1:return_value:9ccfda2</span>
+  lib/genserver_app/format.ex:14:22 in GenserverApp.Format.unused/1 (return_value:empty)
+    <span class="cyan">@@ -14 +14 @@</span>
+    <span class="red">-  def unused(x), do: x * 2</span>
+    <span class="green">+  def unused(x), do: 0</span>
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check 9ccfda2
+
+<span class="yellow"><span class="b">NO COVERAGE</span></span>  <span class="b">Format.unused/1:return_value:c78db6a</span>
+  lib/genserver_app/format.ex:14:22 in GenserverApp.Format.unused/1 (return_value:sentinel)
+    <span class="cyan">@@ -14 +14 @@</span>
+    <span class="red">-  def unused(x), do: x * 2</span>
+    <span class="green">+  def unused(x), do: 1</span>
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check c78db6a
+
+<span class="yellow"><span class="b">NO COVERAGE</span></span>  <span class="b">Format.unused/1:integer:56df25e</span>
+  lib/genserver_app/format.ex:14:26 in GenserverApp.Format.unused/1 (integer:succ)
+    <span class="cyan">@@ -14 +14 @@</span>
+    <span class="red">-  def unused(x), do: x * 2</span>
+    <span class="green">+  def unused(x), do: x * 3</span>
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check 56df25e
+
+<span class="yellow"><span class="b">NO COVERAGE</span></span>  <span class="b">Format.unused/1:integer:11313c0</span>
+  lib/genserver_app/format.ex:14:26 in GenserverApp.Format.unused/1 (integer:pred)
+    <span class="cyan">@@ -14 +14 @@</span>
+    <span class="red">-  def unused(x), do: x * 2</span>
+    <span class="green">+  def unused(x), do: x * 1</span>
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check 11313c0
+
+<span class="yellow"><span class="b">NO COVERAGE</span></span>  <span class="b">Format.unused/1:integer:d0b25d5</span>
+  lib/genserver_app/format.ex:14:26 in GenserverApp.Format.unused/1 (integer:zero)
+    <span class="cyan">@@ -14 +14 @@</span>
+    <span class="red">-  def unused(x), do: x * 2</span>
+    <span class="green">+  def unused(x), do: x * 0</span>
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check d0b25d5
+
+<span class="red"><span class="b">SURVIVED</span></span>  <span class="b">Format.footer/1:integer:1a5a6f8</span>
+  lib/genserver_app/format.ex:12:61 in GenserverApp.Format.footer/1 (integer:zero)
+    <span class="cyan">@@ -12 +12 @@</span>
+    <span class="red">-  def footer(count), do: "-- " &lt;&gt; Integer.to_string(count + 1) &lt;&gt; " --"</span>
+    <span class="green">+  def footer(count), do: "-- " &lt;&gt; Integer.to_string(count + 0) &lt;&gt; " --"</span>
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 1a5a6f8
+
+<span class="red"><span class="b">SURVIVED</span></span>  <span class="b">Format.footer/1:arithmetic:0581d36</span>
+  lib/genserver_app/format.ex:12:53 in GenserverApp.Format.footer/1 (arithmetic:-)
+    <span class="cyan">@@ -12 +12 @@</span>
+    <span class="red">-  def footer(count), do: "-- " &lt;&gt; Integer.to_string(count + 1) &lt;&gt; " --"</span>
+    <span class="green">+  def footer(count), do: "-- " &lt;&gt; Integer.to_string(count - 1) &lt;&gt; " --"</span>
+  tests ran: 2, all passed
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+  verify: mix juggernaut.check 0581d36
+
+<span class="f">mutants · 89/189 mutants · 81 killed · 2 survived · 6 no coverage · 1 min 09 s</span></pre></figure>
+</body></html>

@@ -1,0 +1,421 @@
+defmodule Mix.Tasks.Juggernaut do
+  @shortdoc "Runs mutation testing on changed code (or --full) and gates on the score"
+
+  use Mix.Task
+
+  alias Juggernaut.CLI
+  alias Juggernaut.CLI.Inputs
+  alias Juggernaut.CLI.RunOutput
+  alias Juggernaut.Config
+  alias Juggernaut.Engine
+  alias Juggernaut.Error
+  alias Juggernaut.Plan
+  alias Juggernaut.Server
+  alias Juggernaut.Server.Client
+  alias Juggernaut.View.DryRun
+  alias Juggernaut.Watch
+
+  @behaviour Juggernaut.CLI.Task
+
+  @cli [
+    options: [
+      changed: [
+        type: :boolean,
+        doc: "Every function in files changed vs the merge base of `base` and HEAD (the default)."
+      ],
+      since: [type: :string, value: "REF", doc: "Only function clauses changed since REF."],
+      full: [type: :boolean, doc: "Every file under `paths`."],
+      files: [
+        type: :string,
+        keep: true,
+        value: "PATH",
+        doc: "These files (globs allowed), whole."
+      ],
+      lane: [
+        type: {:enum, [:inner, :gate, :release]},
+        default: :gate,
+        doc: "Preset of scope, operators, cache and control."
+      ],
+      format: CLI.format_option([:human, :agent, :json, :markdown, :github]),
+      stream: [
+        type: :boolean,
+        doc:
+          "NDJSON events on stdout as they happen; with `--format agent` the last line is the report."
+      ],
+      fail_fast: [
+        type: :boolean,
+        doc: "Stop at the first mutant that fails a threshold (inner: on)."
+      ],
+      max_mutants: [type: :pos_integer, doc: "Run at most N mutants; the rest are pending."],
+      budget: [type: :duration, doc: "Stop dispatching after this long (90s, 5m, 1h)."],
+      workers: [type: :pos_integer, doc: "Pool size for this run."],
+      cache: [type: :boolean, default: true, doc: "Do not read or write the result cache."],
+      dry_run: [type: :boolean, doc: "List the planned mutants only; run nothing."],
+      seed: [
+        type: :non_neg_integer,
+        doc: "ExUnit seed for every job (random and recorded if absent)."
+      ],
+      page: [type: :pos_integer, default: 1, doc: "Page of survivors to show."],
+      per_page: [type: :pos_integer, default: 20, doc: "Survivors per page."],
+      output: [type: :string, value: "PATH", doc: "Also write the document to PATH."],
+      strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
+      watch: [
+        type: :boolean,
+        doc: "Start or attach to the server and run the inner lane on every saved change."
+      ],
+      server: [
+        type: :boolean,
+        default: true,
+        doc: "Never attach to a running server (`--no-server`)."
+      ],
+      force_unlock: [
+        type: :boolean,
+        doc:
+          "Remove the checkout lock first, whoever holds it: for a run whose container was " <>
+            "removed before its lock went stale."
+      ]
+    ],
+    aliases: [],
+    positional: {0, :infinity},
+    exclusive: [[:changed, :since, :full, :files]]
+  ]
+
+  @moduledoc """
+  Runs mutation testing and gates on the result.
+
+      mix juggernaut [--changed | --since REF | --full | --files PATH...] [options]
+
+  With no scope flag, mutates every function in the files changed against `base`
+  (`.juggernaut.exs`, default `main`; `JUGGERNAUT_BASE` overrides). Files may also be
+  given as positional arguments.
+
+  ## Examples
+
+      mix juggernaut                                  # gate lane, files changed vs base
+      mix juggernaut --lane inner --format agent      # advisory, changed functions, agent JSON
+      mix juggernaut --files lib/my_app/policy.ex   # these files, whole
+      mix juggernaut --lane release --full --output cover/mutation.txt
+      mix juggernaut --dry-run --full                 # mutant inventory only
+
+  Output: `human` (live progress on stderr, survivors as they are found, then the
+  summary), `agent` (one compact JSON document), `json` (the mutation-testing-elements
+  report), `markdown` (for pull requests) and `github` (Actions annotations). `--stream`
+  writes NDJSON events instead, ending with the agent document when `--format agent`.
+  Machine formats write only their document to stdout.
+
+  When `mix juggernaut.server` is running for this checkout the run is sent to it and
+  uses its warm pool (unless `--no-server`); the output and exit code are the same.
+  `--watch` starts the server if none is running and runs the inner lane on every saved
+  change under `paths`, `test_paths` and `config/` until interrupted.
+
+  ## Options
+
+  #{Juggernaut.CLI.Options.docs(@cli)}
+
+  ## Exit codes
+
+    * 0 - the gate passed
+    * 1 - the gate failed or is incomplete (survivors over a threshold, mutants left unrun)
+    * 2 - usage or configuration error; nothing was scored
+    * 3 - infrastructure or harness error; never a verdict
+  """
+
+  @impl Mix.Task
+  def run(argv), do: CLI.main(__MODULE__, argv)
+
+  @impl Juggernaut.CLI.Task
+  def cli, do: @cli
+
+  @impl Juggernaut.CLI.Task
+  def execute(opts, args, ctx) do
+    cond do
+      opts[:watch] -> watch(opts, ctx)
+      attach?(opts, ctx) -> attached(opts, args, ctx)
+      true -> standalone(opts, args, ctx)
+    end
+  end
+
+  @doc """
+  Whether this run goes to a running server: not with `--no-server`, `--dry-run` (it runs
+  nothing) or inside the server itself (its jobs carry the pool).
+  """
+  @spec attach?(keyword(), map()) :: boolean()
+  def attach?(opts, ctx),
+    do: opts[:server] != false and !opts[:dry_run] and not Map.has_key?(ctx, :pool)
+
+  defp attached(opts, args, ctx) do
+    case Client.attach("run", Map.get(ctx, :argv, []), ctx) do
+      {:attached, code} -> {:ok, code}
+      :none -> standalone(opts, args, ctx)
+    end
+  end
+
+  defp watch(opts, ctx) do
+    with {:ok, config} <- watch_config(ctx),
+         {:ok, owned} <- ensure_server(opts, ctx) do
+      watch_loop(Map.get(ctx, :argv, []), ctx, config)
+      stop_owned(owned)
+    end
+  end
+
+  # A server this watch started stops with it; one it attached to keeps running.
+  defp stop_owned(nil), do: :ok
+  defp stop_owned(server), do: Server.stop(server)
+
+  defp ensure_server(opts, ctx) do
+    case Client.request(ctx.root, "status", %{}) do
+      {:ok, %{"status" => _running}} ->
+        {:ok, nil}
+
+      _none ->
+        server_opts = Mix.Tasks.Juggernaut.Server.server_opts([idle_timeout: 0] ++ opts, ctx)
+        Server.start(server_opts)
+    end
+  end
+
+  @doc """
+  The config a watch runs on: `.juggernaut.exs` loaded and its `refuse_env` checked, so a
+  bad config is a usage error (exit 2) before any server is started.
+  """
+  @spec watch_config(map()) :: {:ok, Juggernaut.Config.t()} | {:error, Juggernaut.Error.t()}
+  def watch_config(ctx) do
+    with {:ok, config} <- Config.load(ctx.root, ctx.env),
+         :ok <- Config.check_env(config, ctx.env),
+         do: {:ok, config}
+  end
+
+  @doc """
+  Watches the checkout and sends an inner-lane run of what changed to the server after
+  every settled change (`Juggernaut.Watch`), until interrupted. `argv` is the watching
+  command line: its other flags are kept, `--watch` is dropped and `--lane inner` added
+  unless a lane is given. `config` gives the watched directories (`watch_config/1`).
+  `ctx.watch_opts` passes `Juggernaut.Watch.loop/3` options (tests).
+  """
+  @spec watch_loop([String.t()], map(), Juggernaut.Config.t()) :: :ok
+  def watch_loop(argv, ctx, config) do
+    dirs = Watch.dirs(config)
+    run_argv = watch_argv(argv)
+
+    Mix.shell().info(
+      "Watching #{Enum.join(dirs, ", ")}: mix juggernaut #{Enum.join(run_argv, " ")} on each saved change."
+    )
+
+    opts = [dirs: dirs] ++ Map.get(ctx, :watch_opts, [])
+
+    Watch.loop(ctx.root, opts, fn changed ->
+      Mix.shell().info("Changed: #{Enum.join(changed, ", ")}")
+      watched_run(Client.attach("run", run_argv, ctx))
+    end)
+  end
+
+  # A change with no server to run it is said, never skipped silently.
+  defp watched_run({:attached, _code}), do: :ok
+
+  defp watched_run(:none) do
+    Mix.shell().error(
+      "error: no server answered for this checkout, so this change was not run " <>
+        "(start one with `mix juggernaut.server`)"
+    )
+  end
+
+  @doc "The run each change sends: `argv` without `--watch`, in the inner lane unless one is named."
+  @spec watch_argv([String.t()]) :: [String.t()]
+  def watch_argv(argv) do
+    argv = Enum.reject(argv, &(&1 == "--watch"))
+
+    if Enum.any?(argv, &String.starts_with?(&1, "--lane")),
+      do: argv,
+      else: ["--lane", "inner" | argv]
+  end
+
+  defp standalone(opts, args, ctx) do
+    with {:ok, scope} <- scope(opts, args),
+         {:ok, config} <- Config.load(ctx.root, ctx.env),
+         :ok <- Config.check_env(config, ctx.env) do
+      scope = lane_scope(scope, opts, config)
+
+      if opts[:dry_run],
+        do: dry_run(opts, scope, config, ctx),
+        else: run(opts, scope, config, ctx)
+    end
+  end
+
+  # The inner lane's default scope is the changed clauses (`--since base`), not files.
+  defp lane_scope(%{kind: :changed, ref: nil} = scope, opts, config) do
+    if opts[:lane] == :inner and !opts[:changed],
+      do: %{kind: :since, ref: config.base, files: []},
+      else: scope
+  end
+
+  defp lane_scope(scope, _opts, _config), do: scope
+
+  defp dry_run(opts, scope, config, ctx) do
+    lane = Keyword.get(opts, :lane, :gate)
+    strict? = opts[:strict_ignores] || config.strict_ignores
+
+    with {:ok, plan} <- Plan.resolve(config, scope, Map.get(ctx, :plan_opts, [])),
+         {:ok, inventory} <- Plan.inventory(plan, config, lane),
+         :ok <- Engine.check_ignores(inventory, strict?) do
+      input = %{lane: lane, scope: plan.scope, inventory: inventory}
+      DryRun.print(input, Keyword.get(opts, :format, :human))
+    end
+  end
+
+  defp run(opts, scope, config, ctx) do
+    format = Keyword.get(opts, :format, :human)
+
+    with :ok <- check_stream(format, opts[:stream]) do
+      lane = Keyword.get(opts, :lane, :gate)
+      {:ok, sink} = Agent.start_link(fn -> new_output(format, opts, config, ctx) end)
+
+      request =
+        %{
+          root: ctx.root,
+          env: ctx.env,
+          config: config,
+          lane: lane,
+          scope: scope,
+          argv: Map.get(ctx, :argv, []),
+          seed: opts[:seed],
+          workers: opts[:workers],
+          max_mutants: opts[:max_mutants],
+          budget_ms: opts[:budget],
+          fail_fast: Keyword.get(opts, :fail_fast, lane == :inner),
+          strict_ignores: opts[:strict_ignores],
+          cache: Keyword.get(opts, :cache, true),
+          plan_opts: Map.get(ctx, :plan_opts, []),
+          deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
+          worker_opts: Map.get(ctx, :worker_opts, []),
+          force_unlock: opts[:force_unlock],
+          on_event: &event(sink, &1, ctx)
+        }
+        |> put_pool(ctx)
+
+      try do
+        with {:ok, run} <- Engine.run(request),
+             output = Agent.get(sink, & &1.output),
+             # The file first: when it fails, stdout carries only the error document.
+             :ok <- write_output(opts[:output], fn -> RunOutput.document(output, run) end) do
+          write(ctx, {:stdout, RunOutput.final(output, run)})
+          {:ok, run.summary.exit_code}
+        end
+      after
+        Agent.stop(sink)
+      end
+    end
+  end
+
+  @doc """
+  Writes the `--output` document (rendered by `render` only when there is a path), or
+  returns the infrastructure error (exit 3) naming the path it could not write.
+  """
+  @spec write_output(Path.t() | nil, (-> iodata())) :: :ok | {:error, Error.t()}
+  def write_output(nil, _render), do: :ok
+
+  def write_output(path, render) do
+    case File.write(path, render.()) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        {:error,
+         Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{
+           path: path
+         })}
+    end
+  end
+
+  @doc false
+  @spec put_pool(map(), map()) :: map()
+  def put_pool(request, %{pool: pool}), do: Map.merge(request, %{pool: pool, lock?: false})
+  def put_pool(request, _ctx), do: request
+
+  @doc """
+  `:ok`, or the usage error for `--stream` with a format other than `human` or `agent`:
+  the stream is the document then, and only the agent document can end it.
+  """
+  @spec check_stream(atom(), boolean() | nil) :: :ok | {:error, Error.t()}
+  def check_stream(format, true) when format not in [:human, :agent],
+    do: {:error, Error.usage("--stream combines only with --format human or agent")}
+
+  def check_stream(_format, _stream), do: :ok
+
+  defp new_output(format, opts, config, ctx) do
+    view_opts =
+      Keyword.take(opts, [:page, :per_page]) ++
+        [
+          timeouts: config.timeouts,
+          thresholds: config.thresholds,
+          test_files: Inputs.test_files(ctx.root, config.test_paths),
+          ansi: Map.get(ctx, :ansi, false) and format == :human
+        ]
+
+    tty? = Map.get(ctx, :tty, false) and not Map.has_key?(ctx, :progress)
+    output = RunOutput.new(format, [stream: opts[:stream] == true, tty: tty?] ++ view_opts)
+    %{output: output, t0: System.monotonic_time(:millisecond)}
+  end
+
+  # Each run event: its writes, in order. The plan names the files, so their sources are
+  # read then, for the excerpts of survivors shown as they are found.
+  defp event(sink, event, ctx) do
+    writes =
+      Agent.get_and_update(sink, fn %{output: output, t0: t0} = state ->
+        output = with_sources(output, event, ctx.root)
+        t_ms = System.monotonic_time(:millisecond) - t0
+        {writes, output} = RunOutput.handle(output, event, t_ms)
+        {writes, %{state | output: output}}
+      end)
+
+    Enum.each(writes, &write(ctx, &1))
+  end
+
+  defp with_sources(output, {:plan, %{by_file: by_file}}, root) do
+    sources =
+      for {file, _count} <- by_file,
+          {:ok, text} <- [File.read(Path.join(root, file))],
+          into: %{},
+          do: {file, text}
+
+    RunOutput.put_options(output, sources: sources)
+  end
+
+  defp with_sources(output, _event, _root), do: output
+
+  @doc """
+  Writes one piece of a run's output: stdout through the Mix shell; stderr line by line to
+  `ctx.progress` when given, else to stderr as it is (the live progress line redraws).
+  """
+  @spec write(map(), {:stdout | :stderr, iodata()}) :: :ok
+  def write(ctx, {device, iodata}) do
+    case {device, IO.iodata_to_binary(iodata)} do
+      {_device, ""} -> :ok
+      {:stdout, text} -> Mix.shell().info(String.trim_trailing(text, "\n"))
+      {:stderr, text} -> stderr(ctx, text)
+    end
+  end
+
+  defp stderr(%{progress: progress}, text) do
+    text |> String.split("\n", trim: true) |> Enum.each(progress)
+  end
+
+  defp stderr(_ctx, text), do: IO.write(:stderr, text)
+
+  @doc """
+  The scope asked for: `%{kind: :changed | :since | :full | :files, ref: ref | nil,
+  files: [path]}`. Positional files join `--files` and cannot be combined with another
+  scope flag. The `:changed` ref is filled from the config's `base` later.
+  """
+  @spec scope(keyword(), [String.t()]) :: {:ok, Juggernaut.Run.scope()} | {:error, Error.t()}
+  def scope(opts, args) do
+    files = Keyword.get(opts, :files, []) ++ args
+    other = Enum.find([:changed, :since, :full], &opts[&1])
+
+    cond do
+      files != [] and other -> {:error, Error.usage("files cannot be combined with --#{other}")}
+      files != [] -> {:ok, %{kind: :files, ref: nil, files: files}}
+      opts[:full] -> {:ok, %{kind: :full, ref: nil, files: []}}
+      opts[:since] -> {:ok, %{kind: :since, ref: opts[:since], files: []}}
+      true -> {:ok, %{kind: :changed, ref: nil, files: []}}
+    end
+  end
+end

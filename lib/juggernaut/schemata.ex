@@ -1,0 +1,142 @@
+defmodule Juggernaut.Schemata do
+  @moduledoc """
+  Metamutant schemata (`DESIGN.md` §10.3, §10.4): every mutant of a run compiled once,
+  each turned on by its switch (`Juggernaut.Peer.Switch`).
+
+  `build/3` renders one metamutant per file with mutants (`Juggernaut.Schemata.Unit`),
+  syncs the sandbox with them (`Juggernaut.Sandbox`), compiles it
+  (`Juggernaut.Schemata.Compile`) and, while the compile fails in mutants, takes the
+  poisoned ones out (`Juggernaut.Schemata.Poison`) and compiles again. Files without
+  mutants are mirrored as written. Switch `0` runs every file as written.
+
+  The result lists the switched mutants, the mutants that cannot run (status
+  `compile_error`, with the reason), each site's switches (keyed by the first, the
+  number a probe hit records) and the compiles it took.
+  """
+
+  alias Juggernaut.Error
+  alias Juggernaut.Mutant
+  alias Juggernaut.Sandbox
+  alias Juggernaut.Schemata.Bisect
+  alias Juggernaut.Schemata.Compile
+  alias Juggernaut.Schemata.Poison
+  alias Juggernaut.Schemata.Unit
+
+  @rounds 5
+  @bisect 32
+
+  @build_opts NimbleOptions.new!(
+                sandbox: [type: :string],
+                paths: [type: {:list, :string}],
+                deps_path: [type: :string],
+                rounds: [type: :pos_integer, default: @rounds],
+                bisect: [type: :pos_integer, default: @bisect],
+                compile: [type: {:fun, 2}]
+              )
+
+  @type input :: %{file: String.t(), source: String.t(), mutants: [Mutant.t()]}
+  @type result :: %{
+          mutants: [Mutant.t()],
+          excluded: [%{mutant: Mutant.t(), status: :compile_error, reason: String.t()}],
+          sites: %{pos_integer() => [pos_integer()]},
+          files: [String.t()],
+          compiles: [
+            %{status: atom(), ms: non_neg_integer(), verification?: boolean(), output: String.t()}
+          ],
+          written: [String.t()]
+        }
+
+  @doc """
+  The rendered units of `inputs`: each file gets a block of switches, in input order,
+  starting at 1.
+  """
+  @spec units([input()]) :: [Unit.t()]
+  def units(inputs) do
+    inputs
+    |> Enum.map_reduce(1, fn input, base ->
+      unit = Unit.new(input.file, input.source, input.mutants, base)
+      {Unit.render(unit), base + unit.size}
+    end)
+    |> elem(0)
+  end
+
+  @doc """
+  Builds and compiles the metamutants of `inputs` in the sandbox of the project at
+  `root`. Options: `:sandbox`, `:paths` (as `Juggernaut.Sandbox.sync/2`), `:deps_path`
+  (the project's dependencies, default `<root>/deps`, mirrored once per build into
+  `Juggernaut.Sandbox.deps_dir/1`, which the compile uses, so the project's own are only
+  read), `:rounds` (poison rounds per file, default 5), `:bisect` (compiles per file when
+  a file's poison is bisected, default 32) and `:compile`
+  (a `Compile.run/2`-shaped function, for tests). Unknown options raise.
+  """
+  @spec build(Path.t(), [input()], keyword()) :: {:ok, result()} | {:error, Error.t()}
+  def build(root, inputs, opts \\ []) do
+    opts = NimbleOptions.validate!(opts, @build_opts)
+    deps = Keyword.get_lazy(opts, :deps_path, fn -> Path.join(Path.expand(root), "deps") end)
+    sandbox = Keyword.get(opts, :sandbox, Sandbox.dir(root))
+
+    with {:ok, _report} <- Sandbox.sync_deps(deps, sandbox) do
+      opts = Keyword.put(opts, :deps_path, Sandbox.deps_dir(sandbox))
+      loop(units(inputs), root, opts, %{compiles: [], written: []})
+    end
+  end
+
+  defp loop(units, root, opts, log) do
+    overrides =
+      for unit <- units, Unit.metamutant?(unit), into: %{}, do: {unit.file, unit.rendered}
+
+    sync_opts = [overrides: overrides] ++ Keyword.take(opts, [:sandbox, :paths])
+    sandbox = Keyword.get(opts, :sandbox, Sandbox.dir(root))
+    compile = Keyword.get(opts, :compile, &Compile.run/2)
+
+    with {:ok, report} <- Sandbox.sync(root, sync_opts),
+         {:ok, compiled} <- compile.(sandbox, deps_path: opts[:deps_path]) do
+      log = %{
+        compiles: log.compiles ++ [Map.take(compiled, [:status, :ms, :verification?, :output])],
+        written: Enum.uniq(log.written ++ report.written)
+      }
+
+      next(compiled, units, root, opts, log)
+    end
+  end
+
+  defp next(compiled, units, root, opts, log) do
+    errors = if compiled.status == :error, do: Compile.errors(compiled), else: []
+
+    cond do
+      compiled.status == :error and errors == [] ->
+        {:error,
+         Error.infrastructure(
+           "the sandbox compile failed without an error diagnostic:\n" <> compiled.output
+         )}
+
+      errors == [] and not Enum.any?(units, &Bisect.active?/1) ->
+        {:ok, result(units, log)}
+
+      true ->
+        with {:ok, units} <- Poison.isolate(units, errors, opts[:rounds], opts[:bisect]) do
+          units |> Enum.map(&render_stale/1) |> loop(root, opts, log)
+        end
+    end
+  end
+
+  # Only a unit that poison isolation changed is rendered again.
+  defp render_stale(%Unit{rendered: nil} = unit), do: Unit.render(unit)
+  defp render_stale(unit), do: unit
+
+  defp result(units, log) do
+    excluded =
+      for unit <- units,
+          {_key, %{mutant: mutant, reason: reason}} <- Enum.sort(unit.excluded),
+          do: %{mutant: mutant, status: :compile_error, reason: reason}
+
+    %{
+      mutants: Enum.flat_map(units, &Unit.switched/1),
+      excluded: excluded,
+      sites: units |> Enum.map(& &1.sites) |> Enum.reduce(%{}, &Map.merge/2),
+      files: for(unit <- units, Unit.metamutant?(unit), do: unit.file),
+      compiles: log.compiles,
+      written: log.written
+    }
+  end
+end

@@ -1,0 +1,120 @@
+defmodule Juggernaut.Plan.Git do
+  @moduledoc """
+  The git queries the planner needs, run in the project root through a runner function
+  (`run/2` by default; tests pass their own). Paths are relative to the project root
+  (`--relative`), so a project in a subdirectory of its repository works.
+
+  Every failure is a usage error (exit 2): git missing, not a repository, or a ref that
+  does not resolve. Nothing falls back silently to another scope.
+  """
+
+  alias Juggernaut.Error
+
+  @type runner :: ([String.t()], Path.t() -> {:ok, String.t()} | {:error, String.t()})
+
+  @doc """
+  Runs git with `args` in `root`. Success returns stdout alone: git writes warnings (such
+  as core.autocrlf's "LF will be replaced by CRLF") to stderr, and merged into stdout they
+  would corrupt the `-z` path listings, so they pass through to the terminal instead. On
+  failure git runs again with stderr captured, for its message.
+  """
+  @spec run([String.t()], Path.t()) :: {:ok, String.t()} | {:error, String.t()}
+  def run(args, root) do
+    case System.find_executable("git") do
+      nil -> {:error, "git is not installed"}
+      git -> run(git, args, root)
+    end
+  end
+
+  defp run(git, args, root) do
+    case System.cmd(git, args, cd: root) do
+      {out, 0} -> {:ok, out}
+      {_out, _status} -> {:error, failure(git, args, root)}
+    end
+  end
+
+  defp failure(git, args, root) do
+    {out, _status} = System.cmd(git, args, cd: root, stderr_to_stdout: true)
+    String.trim(out)
+  end
+
+  @doc "The merge base of `ref` and `HEAD`."
+  @spec merge_base(runner(), Path.t(), String.t()) :: {:ok, String.t()} | {:error, Error.t()}
+  def merge_base(runner, root, ref) do
+    with {:ok, out} <-
+           git(
+             runner,
+             root,
+             ["merge-base", ref, "HEAD"],
+             "cannot find the merge base of #{ref} and HEAD"
+           ) do
+      {:ok, String.trim(out)}
+    end
+  end
+
+  @doc "Files changed since `base` (committed or not), relative to `root`."
+  @spec changed_files(runner(), Path.t(), String.t()) :: {:ok, [String.t()]} | {:error, Error.t()}
+  def changed_files(runner, root, base) do
+    with {:ok, out} <-
+           git(
+             runner,
+             root,
+             ["diff", "--name-only", "-z", "--relative", "--no-renames", base],
+             "cannot diff against #{base}"
+           ) do
+      {:ok, lines(out)}
+    end
+  end
+
+  @doc "Untracked, not ignored files, relative to `root`."
+  @spec untracked(runner(), Path.t()) :: {:ok, [String.t()]} | {:error, Error.t()}
+  def untracked(runner, root) do
+    with {:ok, out} <-
+           git(
+             runner,
+             root,
+             ["ls-files", "-z", "--others", "--exclude-standard"],
+             "cannot list untracked files"
+           ) do
+      {:ok, lines(out)}
+    end
+  end
+
+  @doc "The `-U0` diff of the working tree against `base` for `paths`."
+  @spec diff(runner(), Path.t(), String.t(), [String.t()]) ::
+          {:ok, String.t()} | {:error, Error.t()}
+  def diff(runner, root, base, paths) do
+    args = [
+      "diff",
+      "-U0",
+      "--no-color",
+      "--no-ext-diff",
+      "--no-renames",
+      "--relative",
+      # The headers must read `+++ b/<path>` whatever diff.noprefix, diff.mnemonicPrefix
+      # or diff.srcPrefix/dstPrefix say, or Hunks would find no files.
+      "--src-prefix=a/",
+      "--dst-prefix=b/",
+      base,
+      "--" | paths
+    ]
+
+    git(runner, root, args, "cannot diff against #{base}")
+  end
+
+  defp git(runner, root, args, what) do
+    case runner.(args, root) do
+      {:ok, out} ->
+        {:ok, out}
+
+      {:error, reason} ->
+        {:error,
+         Error.usage("#{what}: #{reason} (name files with --files to run without git)", %{
+           git: Enum.join(args, " ")
+         })}
+    end
+  end
+
+  # `-z` output: NUL-separated paths, never quoted (core.quotePath does not apply).
+  defp lines(out), do: String.split(out, <<0>>, trim: true)
+end

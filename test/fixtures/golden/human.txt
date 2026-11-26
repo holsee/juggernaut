@@ -1,0 +1,32 @@
+Survivors (2)
+
+SURVIVED  Client.backoff/1:integer:0a91c3e
+  lib/demo/client.ex:106:5 in Demo.Client.backoff/1 (integer:pred)
+    @@ -106 +106 @@
+    -10
+    +9
+  tests ran: 1, all passed
+    test/demo/client_test.exs:88  test case at line 88  14 ms
+  nearest miss: test/demo/client_test.exs:88 (ran the mutated code 3 times)
+  verify: mix juggernaut.check 0a91c3e
+
+NO COVERAGE  Client.retry/2:return_value:5c2d7e1
+  lib/demo/client.ex:120:5 in Demo.Client.retry/2 (return_value:empty)
+    @@ -120 +120 @@
+    -{:ok, value}
+    +nil
+  tests ran: none (no test executes this code)
+  verify: mix juggernaut.check 5c2d7e1
+
+run 20261123T150102Z-7f3a · gate lane · changed vs main (2 files) · commit 84d4297 (dirty) · by agent:builder-3
+Mutants   6: 2 killed, 1 survived, 1 no coverage, 1 ignored, 1 pending
+Kills     1 assertion, 1 timeout
+Score     run 50.0% · core 100.0% (threshold 100) · changed threshold 80 per file
+            lib/demo/client.ex    0.0%
+            lib/demo/grant.ex   100.0%  core
+Timings   wall 41.2 s (measured): config 12 ms · plan 210 ms · compile 3.1 s · pool_boot 2.6 s · probe 9.8 s · mutants 24.9 s · report 60 ms
+Reused    1 result (recorded run time 3.0 s; from the recorded durations of the reused results, not measured in this run)
+Ignores   new: lib/demo/client.ex:130 mutare:ignore[string] log text
+Verdict   INCOMPLETE  exit 1
+  - changed: lib/demo/client.ex scored 0.0%, threshold 80
+  - incomplete: 1 mutant not run

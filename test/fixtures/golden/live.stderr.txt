@@ -1,0 +1,11 @@
+juggernaut: run 20261123T150102Z-7f3a · gate lane · changed vs main (2 files) · 4 workers
+phase config 12 ms
+phase plan 210 ms
+plan: 6 mutants in 2 files, 1 ignored, 1 reused
+phase compile 3.1 s
+phase pool_boot 2.6 s
+phase probe 9.8 s
+worker 2 recycled: registered names drifted
+warning: mutare:ignore[integer] suppresses nothing (lib/demo/client.ex:140)
+phase mutants 24.9 s
+phase report 60 ms

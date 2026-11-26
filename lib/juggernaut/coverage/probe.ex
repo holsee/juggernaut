@@ -1,0 +1,172 @@
+defmodule Juggernaut.Coverage.Probe do
+  @moduledoc """
+  The coverage probe (`DESIGN.md` §10.5): every test file run once on the warm pool with
+  the switch in probe mode, to learn which tests run each site.
+
+  Each test file is one job, so a hit the recorder owes to the job itself (`:job`: a
+  `setup_all` process, an `on_exit` runner, a process either started) is owed to that
+  file: the job ran nothing else. Files are packed longest first by the tests' recorded
+  durations (`plan/3`), each to the least loaded worker; a worker runs its files one
+  after another, and the workers run at once.
+
+  A probe job must pass: a test that fails, a job that cannot complete (harness error,
+  deadline passed, dead peer) or a worker error stops the probe with an infrastructure
+  error (exit 3), since the coverage of a broken job would be wrong. A job whose run
+  drifted has recycled its worker, which is reported; its hits stand, since they were
+  recorded before the drift was seen.
+
+  A job that started on a worker holding state that earlier jobs left and a restore
+  cannot put back (the peer's `residue`: a memo in a project server's state) may have
+  recorded no hit for the sites that state spared, so its file would never be selected
+  for their mutants. That file is probed again on a fresh worker (recycled first, unless
+  the job's drift already recycled it), and the fresh job's hits stand.
+  """
+
+  alias Juggernaut.Error
+  alias Juggernaut.Peer.Switch
+  alias Juggernaut.Pool.Worker
+
+  @type id :: {module(), atom()}
+  @type file_result :: %{
+          hits: [{pos_integer(), Juggernaut.Coverage.Selection.label()}],
+          us: non_neg_integer(),
+          tests: non_neg_integer(),
+          worker: pos_integer(),
+          drift: [String.t()]
+        }
+
+  @doc """
+  Probes `files` (`%{test_file => [id]}`, the runnable tests of each file) on `workers`
+  (`[{index, pid}]`). Options: `:durations` (µs by test id, for packing), `:seed` (0),
+  `:timeout_ms` (per test, 60 000). Returns each file's hits, with a job's own hits as
+  `{:file, file}`, its clock and worker.
+  """
+  @spec run([{pos_integer(), GenServer.server()}], %{String.t() => [id()]}, keyword()) ::
+          {:ok, %{String.t() => file_result()}} | {:error, Error.t()}
+  def run(workers, files, opts \\ []) do
+    files
+    |> plan(Keyword.get(opts, :durations, %{}), length(workers))
+    |> Enum.zip(workers)
+    |> Task.async_stream(fn {planned, worker} -> run_worker(worker, planned, files, opts) end,
+      timeout: :infinity,
+      max_concurrency: max(length(workers), 1)
+    )
+    |> Enum.reduce_while({:ok, %{}}, fn
+      {:ok, {:ok, results}}, {:ok, acc} -> {:cont, {:ok, Map.merge(acc, results)}}
+      {:ok, {:error, error}}, _acc -> {:halt, {:error, error}}
+    end)
+  end
+
+  defp run_worker({index, pid}, planned, files, opts) do
+    Enum.reduce_while(planned, {:ok, %{}}, fn file, {:ok, acc} ->
+      case run_file(pid, file, Map.fetch!(files, file), opts) do
+        {:ok, result} -> {:cont, {:ok, Map.put(acc, file, Map.put(result, :worker, index))}}
+        {:error, message} -> {:halt, {:error, probe_error(file, index, message)}}
+      end
+    end)
+  end
+
+  defp run_file(pid, file, ids, opts) do
+    timeout_ms = Keyword.get(opts, :timeout_ms, 60_000)
+
+    job = %{
+      only_test_ids: MapSet.new(ids),
+      switch: Switch.probe(),
+      seed: Keyword.get(opts, :seed, 0),
+      timeout_ms: timeout_ms,
+      max_failures: :infinity
+    }
+
+    deadline_ms = timeout_ms * max(length(ids), 1)
+
+    with {:ok, result} <- run_job(pid, job, deadline_ms),
+         {:ok, result} <- cold(pid, result, job, deadline_ms) do
+      file_result(file, result)
+    end
+  end
+
+  defp run_job(pid, job, deadline_ms) do
+    pid |> Worker.run(job, deadline_ms) |> message()
+  end
+
+  defp message({:error, %Error{message: message}}), do: {:error, message}
+  defp message(ok), do: ok
+
+  # A job that entered holding earlier jobs' state runs again on a fresh worker.
+  defp cold(pid, %{residue: [reason | _]} = result, job, deadline_ms) do
+    with :ok <- fresh(pid, result, reason), do: run_job(pid, job, deadline_ms)
+  end
+
+  defp cold(_pid, result, _job, _deadline_ms), do: {:ok, result}
+
+  # A drifted job has recycled its worker already.
+  defp fresh(pid, result, reason) do
+    if Worker.recycle_reason(result) do
+      :ok
+    else
+      pid
+      |> Worker.recycle("a probe job on a worker holding earlier jobs' state: " <> reason)
+      |> message()
+    end
+  end
+
+  @doc false
+  @spec file_result(String.t(), map()) :: {:ok, map()} | {:error, String.t()}
+  def file_result(file, %{status: :ok, counts: %{failed: 0} = counts} = result) do
+    {:ok,
+     %{
+       hits: Enum.map(result.hits, &owed(&1, file)),
+       us: result.us,
+       tests: counts.run,
+       drift: result.drift
+     }}
+  end
+
+  def file_result(_file, %{status: :ok, outcomes: outcomes}) do
+    failed = for %{state: state, id: id} <- outcomes, state in [:failed, :invalid], do: id
+    {:error, "tests fail during the probe: #{inspect(failed, limit: 10)}"}
+  end
+
+  def file_result(_file, %{status: :harness_error, message: message}), do: {:error, message}
+  def file_result(_file, %{status: :timeout}), do: {:error, "the probe job passed its deadline"}
+
+  def file_result(_file, %{status: :down, reason: reason}),
+    do: {:error, "the worker died during the probe job: #{reason}"}
+
+  defp owed({site, :job}, file), do: {site, {:file, file}}
+  defp owed(hit, _file), do: hit
+
+  defp probe_error(file, index, message) do
+    Error.infrastructure("the coverage probe failed on #{file} (worker #{index}): #{message}", %{
+      phase: "probe",
+      file: file,
+      worker: index
+    })
+  end
+
+  @doc """
+  The files of `files` packed into `n` lists, longest first by the sum of their tests'
+  `durations` (each file to the list with the least total so far, the lower index on a
+  tie; a file of the same cost by name).
+  """
+  @spec plan(%{String.t() => [id()]}, %{id() => non_neg_integer()}, pos_integer()) ::
+          [[String.t()]]
+  def plan(files, durations, n) do
+    files
+    |> Enum.map(fn {file, ids} ->
+      {file, ids |> Enum.map(&Map.get(durations, &1, 0)) |> Enum.sum()}
+    end)
+    |> Enum.sort_by(fn {file, cost} -> {-cost, file} end)
+    |> Enum.reduce(List.duplicate({0, []}, n), &place/2)
+    |> Enum.map(fn {_load, planned} -> Enum.reverse(planned) end)
+  end
+
+  defp place({file, cost}, bins) do
+    {_bin, index} =
+      bins
+      |> Enum.with_index()
+      |> Enum.min_by(fn {{load, planned}, index} -> {load, length(planned), index} end)
+
+    List.update_at(bins, index, fn {load, planned} -> {load + cost, [file | planned]} end)
+  end
+end

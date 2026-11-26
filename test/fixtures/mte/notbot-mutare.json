@@ -1,0 +1,4773 @@
+{
+  "files": {
+    "lib/notbot/brain/reviews.ex": {
+      "language": "elixir",
+      "mutants": [
+        {
+          "duration": 1606,
+          "id": "100",
+          "location": {
+            "end": {
+              "column": 12,
+              "line": 130
+            },
+            "start": {
+              "column": 9,
+              "line": 130
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 6,
+          "position": {
+            "column": 9,
+            "line": 130
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1545,
+          "id": "101",
+          "location": {
+            "end": {
+              "column": 32,
+              "line": 130
+            },
+            "start": {
+              "column": 20,
+              "line": 130
+            }
+          },
+          "mutatorName": "string",
+          "partition": 2,
+          "position": {
+            "column": 20,
+            "line": 130
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1599,
+          "id": "102",
+          "location": {
+            "end": {
+              "column": 32,
+              "line": 130
+            },
+            "start": {
+              "column": 20,
+              "line": 130
+            }
+          },
+          "mutatorName": "string",
+          "partition": 1,
+          "position": {
+            "column": 20,
+            "line": 130
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1445,
+          "id": "103",
+          "location": {
+            "end": {
+              "column": 19,
+              "line": 132
+            },
+            "start": {
+              "column": 9,
+              "line": 132
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 3,
+          "position": {
+            "column": 9,
+            "line": 132
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1531,
+          "id": "104",
+          "location": {
+            "end": {
+              "column": 39,
+              "line": 132
+            },
+            "start": {
+              "column": 27,
+              "line": 132
+            }
+          },
+          "mutatorName": "string",
+          "partition": 4,
+          "position": {
+            "column": 27,
+            "line": 132
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2728,
+          "id": "105",
+          "location": {
+            "end": {
+              "column": 39,
+              "line": 132
+            },
+            "start": {
+              "column": 27,
+              "line": 132
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 27,
+            "line": 132
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1432,
+          "id": "106",
+          "location": {
+            "end": {
+              "column": 63,
+              "line": 132
+            },
+            "start": {
+              "column": 51,
+              "line": 132
+            }
+          },
+          "mutatorName": "string",
+          "partition": 7,
+          "position": {
+            "column": 51,
+            "line": 132
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1368,
+          "id": "107",
+          "location": {
+            "end": {
+              "column": 63,
+              "line": 132
+            },
+            "start": {
+              "column": 51,
+              "line": 132
+            }
+          },
+          "mutatorName": "string",
+          "partition": 8,
+          "position": {
+            "column": 51,
+            "line": 132
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1407,
+          "id": "108",
+          "location": {
+            "end": {
+              "column": 64,
+              "line": 132
+            },
+            "start": {
+              "column": 20,
+              "line": 132
+            }
+          },
+          "mutatorName": "logical",
+          "partition": 8,
+          "position": {
+            "column": 20,
+            "line": 132
+          },
+          "replacement": "review[\"updated_at\"] && review[\"created_at\"]",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1485,
+          "id": "109",
+          "location": {
+            "end": {
+              "column": 64,
+              "line": 132
+            },
+            "start": {
+              "column": 20,
+              "line": 132
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 7,
+          "position": {
+            "column": 20,
+            "line": 132
+          },
+          "replacement": "true",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1521,
+          "id": "110",
+          "location": {
+            "end": {
+              "column": 64,
+              "line": 132
+            },
+            "start": {
+              "column": 20,
+              "line": 132
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 3,
+          "position": {
+            "column": 20,
+            "line": 132
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        }
+      ],
+      "source": ""
+    },
+    "lib/notbot/commands/apply/send.ex": {
+      "language": "elixir",
+      "mutants": [
+        {
+          "duration": 1871,
+          "id": "337",
+          "location": {
+            "end": {
+              "column": 38,
+              "line": 225
+            },
+            "start": {
+              "column": 33,
+              "line": 225
+            }
+          },
+          "mutatorName": "boolean",
+          "partition": 4,
+          "position": {
+            "column": 33,
+            "line": 225
+          },
+          "replacement": "true",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1756,
+          "id": "338",
+          "location": {
+            "end": {
+              "column": 90,
+              "line": 227
+            },
+            "start": {
+              "column": 86,
+              "line": 227
+            }
+          },
+          "mutatorName": "boolean",
+          "partition": 2,
+          "position": {
+            "column": 86,
+            "line": 227
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1765,
+          "id": "339",
+          "location": {
+            "end": {
+              "column": 91,
+              "line": 227
+            },
+            "start": {
+              "column": 8,
+              "line": 227
+            }
+          },
+          "mutatorName": "pattern_swap",
+          "partition": 1,
+          "position": {
+            "column": 8,
+            "line": 227
+          },
+          "replacement": "supersede_done(%{command: %{run: payload, payload: run}, envelope: envelope}, true)",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1746,
+          "id": "340",
+          "location": {
+            "end": {
+              "column": 48,
+              "line": 225
+            },
+            "start": {
+              "column": 3,
+              "line": 225
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 6,
+          "position": {
+            "column": 3,
+            "line": 225
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1931,
+          "id": "341",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 246
+            },
+            "start": {
+              "column": 3,
+              "line": 227
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 5,
+          "position": {
+            "column": 3,
+            "line": 227
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        }
+      ],
+      "source": ""
+    },
+    "lib/notbot/commands/apply/task_update.ex": {
+      "language": "elixir",
+      "mutants": [
+        {
+          "duration": 2169,
+          "id": "501",
+          "location": {
+            "end": {
+              "column": 74,
+              "line": 52
+            },
+            "start": {
+              "column": 57,
+              "line": 52
+            }
+          },
+          "mutatorName": "tuple",
+          "partition": 8,
+          "position": {
+            "column": 57,
+            "line": 52
+          },
+          "replacement": "{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2269,
+          "id": "502",
+          "location": {
+            "end": {
+              "column": 32,
+              "line": 52
+            },
+            "start": {
+              "column": 7,
+              "line": 52
+            }
+          },
+          "mutatorName": "pattern_swap",
+          "partition": 7,
+          "position": {
+            "column": 7,
+            "line": 52
+          },
+          "replacement": "{followups, reply_events}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2247,
+          "id": "548",
+          "location": {
+            "end": {
+              "column": 13,
+              "line": 97
+            },
+            "start": {
+              "column": 7,
+              "line": 97
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 3,
+          "position": {
+            "column": 7,
+            "line": 97
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2243,
+          "id": "549",
+          "location": {
+            "end": {
+              "column": 38,
+              "line": 97
+            },
+            "start": {
+              "column": 14,
+              "line": 97
+            }
+          },
+          "mutatorName": "list",
+          "partition": 2,
+          "position": {
+            "column": 14,
+            "line": 97
+          },
+          "replacement": "[]",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2300,
+          "id": "557",
+          "location": {
+            "end": {
+              "column": 13,
+              "line": 101
+            },
+            "start": {
+              "column": 7,
+              "line": 101
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 6,
+          "position": {
+            "column": 7,
+            "line": 101
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2136,
+          "id": "626",
+          "location": {
+            "end": {
+              "column": 31,
+              "line": 130
+            },
+            "start": {
+              "column": 23,
+              "line": 130
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 1,
+          "position": {
+            "column": 23,
+            "line": 130
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2290,
+          "id": "627",
+          "location": {
+            "end": {
+              "column": 53,
+              "line": 130
+            },
+            "start": {
+              "column": 47,
+              "line": 130
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 4,
+          "position": {
+            "column": 47,
+            "line": 130
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 0,
+          "id": "628",
+          "location": {
+            "end": {
+              "column": 63,
+              "line": 130
+            },
+            "start": {
+              "column": 58,
+              "line": 130
+            }
+          },
+          "mutatorName": "atom",
+          "position": {
+            "column": 58,
+            "line": 130
+          },
+          "replacement": ":mutare",
+          "status": "NoCoverage"
+        },
+        {
+          "duration": 2333,
+          "id": "629",
+          "location": {
+            "end": {
+              "column": 63,
+              "line": 130
+            },
+            "start": {
+              "column": 34,
+              "line": 130
+            }
+          },
+          "mutatorName": "logical",
+          "partition": 5,
+          "position": {
+            "column": 34,
+            "line": 130
+          },
+          "replacement": "Map.get(run, :taint) && :none",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2243,
+          "id": "630",
+          "location": {
+            "end": {
+              "column": 63,
+              "line": 130
+            },
+            "start": {
+              "column": 34,
+              "line": 130
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 8,
+          "position": {
+            "column": 34,
+            "line": 130
+          },
+          "replacement": "true",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2052,
+          "id": "631",
+          "location": {
+            "end": {
+              "column": 63,
+              "line": 130
+            },
+            "start": {
+              "column": 34,
+              "line": 130
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 7,
+          "position": {
+            "column": 34,
+            "line": 130
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1998,
+          "id": "632",
+          "location": {
+            "end": {
+              "column": 64,
+              "line": 130
+            },
+            "start": {
+              "column": 9,
+              "line": 130
+            }
+          },
+          "mutatorName": "tuple",
+          "partition": 3,
+          "position": {
+            "column": 9,
+            "line": 130
+          },
+          "replacement": "{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1921,
+          "id": "633",
+          "location": {
+            "end": {
+              "column": 64,
+              "line": 130
+            },
+            "start": {
+              "column": 9,
+              "line": 130
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 1,
+          "position": {
+            "column": 9,
+            "line": 130
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1961,
+          "id": "634",
+          "location": {
+            "end": {
+              "column": 64,
+              "line": 130
+            },
+            "start": {
+              "column": 9,
+              "line": 130
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 2,
+          "position": {
+            "column": 9,
+            "line": 130
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1559,
+          "id": "635",
+          "location": {
+            "end": {
+              "column": 38,
+              "line": 132
+            },
+            "start": {
+              "column": 33,
+              "line": 132
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 6,
+          "position": {
+            "column": 33,
+            "line": 132
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1580,
+          "id": "636",
+          "location": {
+            "end": {
+              "column": 39,
+              "line": 132
+            },
+            "start": {
+              "column": 27,
+              "line": 132
+            }
+          },
+          "mutatorName": "tuple",
+          "partition": 4,
+          "position": {
+            "column": 27,
+            "line": 132
+          },
+          "replacement": "{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1398,
+          "id": "637",
+          "location": {
+            "end": {
+              "column": 39,
+              "line": 132
+            },
+            "start": {
+              "column": 27,
+              "line": 132
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 5,
+          "position": {
+            "column": 27,
+            "line": 132
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1658,
+          "id": "638",
+          "location": {
+            "end": {
+              "column": 39,
+              "line": 132
+            },
+            "start": {
+              "column": 27,
+              "line": 132
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 8,
+          "position": {
+            "column": 27,
+            "line": 132
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2134,
+          "id": "639",
+          "location": {
+            "end": {
+              "column": 48,
+              "line": 129
+            },
+            "start": {
+              "column": 8,
+              "line": 129
+            }
+          },
+          "mutatorName": "guard_drop",
+          "partition": 6,
+          "position": {
+            "column": 8,
+            "line": 129
+          },
+          "replacement": "run(%Command{run: run})",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2192,
+          "id": "640",
+          "location": {
+            "end": {
+              "column": 64,
+              "line": 130
+            },
+            "start": {
+              "column": 3,
+              "line": 129
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 3,
+          "position": {
+            "column": 3,
+            "line": 129
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2333,
+          "id": "641",
+          "location": {
+            "end": {
+              "column": 39,
+              "line": 132
+            },
+            "start": {
+              "column": 3,
+              "line": 132
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 7,
+          "position": {
+            "column": 3,
+            "line": 132
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2159,
+          "id": "647",
+          "location": {
+            "end": {
+              "column": 72,
+              "line": 152
+            },
+            "start": {
+              "column": 51,
+              "line": 152
+            }
+          },
+          "mutatorName": "string",
+          "partition": 4,
+          "position": {
+            "column": 51,
+            "line": 152
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2117,
+          "id": "648",
+          "location": {
+            "end": {
+              "column": 72,
+              "line": 152
+            },
+            "start": {
+              "column": 51,
+              "line": 152
+            }
+          },
+          "mutatorName": "string",
+          "partition": 1,
+          "position": {
+            "column": 51,
+            "line": 152
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2197,
+          "id": "649",
+          "location": {
+            "end": {
+              "column": 99,
+              "line": 152
+            },
+            "start": {
+              "column": 51,
+              "line": 152
+            }
+          },
+          "mutatorName": "operand_swap",
+          "partition": 2,
+          "position": {
+            "column": 51,
+            "line": 152
+          },
+          "replacement": "result(item.result_ref) <> \"Done: #{item.title}\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2144,
+          "id": "650",
+          "location": {
+            "end": {
+              "column": 99,
+              "line": 152
+            },
+            "start": {
+              "column": 51,
+              "line": 152
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 5,
+          "position": {
+            "column": 51,
+            "line": 152
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2264,
+          "id": "651",
+          "location": {
+            "end": {
+              "column": 99,
+              "line": 152
+            },
+            "start": {
+              "column": 51,
+              "line": 152
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 8,
+          "position": {
+            "column": 51,
+            "line": 152
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1884,
+          "id": "652",
+          "location": {
+            "end": {
+              "column": 32,
+              "line": 155
+            },
+            "start": {
+              "column": 9,
+              "line": 155
+            }
+          },
+          "mutatorName": "string",
+          "partition": 6,
+          "position": {
+            "column": 9,
+            "line": 155
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1964,
+          "id": "653",
+          "location": {
+            "end": {
+              "column": 32,
+              "line": 155
+            },
+            "start": {
+              "column": 9,
+              "line": 155
+            }
+          },
+          "mutatorName": "string",
+          "partition": 3,
+          "position": {
+            "column": 9,
+            "line": 155
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1950,
+          "id": "654",
+          "location": {
+            "end": {
+              "column": 86,
+              "line": 155
+            },
+            "start": {
+              "column": 36,
+              "line": 155
+            }
+          },
+          "mutatorName": "operand_swap",
+          "partition": 4,
+          "position": {
+            "column": 36,
+            "line": 155
+          },
+          "replacement": "blockers(item.blockers) <> result(item.result_ref)",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1931,
+          "id": "655",
+          "location": {
+            "end": {
+              "column": 86,
+              "line": 155
+            },
+            "start": {
+              "column": 9,
+              "line": 155
+            }
+          },
+          "mutatorName": "operand_swap",
+          "partition": 1,
+          "position": {
+            "column": 9,
+            "line": 155
+          },
+          "replacement": "(result(item.result_ref) <> blockers(item.blockers)) <> \"Failed: #{item.title}\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1906,
+          "id": "656",
+          "location": {
+            "end": {
+              "column": 86,
+              "line": 155
+            },
+            "start": {
+              "column": 9,
+              "line": 155
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 7,
+          "position": {
+            "column": 9,
+            "line": 155
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1866,
+          "id": "657",
+          "location": {
+            "end": {
+              "column": 86,
+              "line": 155
+            },
+            "start": {
+              "column": 9,
+              "line": 155
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 2,
+          "position": {
+            "column": 9,
+            "line": 155
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2193,
+          "id": "658",
+          "location": {
+            "end": {
+              "column": 36,
+              "line": 152
+            },
+            "start": {
+              "column": 31,
+              "line": 152
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 5,
+          "position": {
+            "column": 31,
+            "line": 152
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1943,
+          "id": "659",
+          "location": {
+            "end": {
+              "column": 99,
+              "line": 152
+            },
+            "start": {
+              "column": 3,
+              "line": 152
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 8,
+          "position": {
+            "column": 3,
+            "line": 152
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2060,
+          "id": "660",
+          "location": {
+            "end": {
+              "column": 86,
+              "line": 155
+            },
+            "start": {
+              "column": 3,
+              "line": 154
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 6,
+          "position": {
+            "column": 3,
+            "line": 154
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        }
+      ],
+      "source": ""
+    },
+    "lib/notbot/present/bot_page.ex": {
+      "language": "elixir",
+      "mutants": [
+        {
+          "duration": 2477,
+          "id": "779",
+          "location": {
+            "end": {
+              "column": 29,
+              "line": 134
+            },
+            "start": {
+              "column": 5,
+              "line": 131
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 3,
+          "position": {
+            "column": 5,
+            "line": 131
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2721,
+          "id": "780",
+          "location": {
+            "end": {
+              "column": 29,
+              "line": 134
+            },
+            "start": {
+              "column": 5,
+              "line": 131
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 4,
+          "position": {
+            "column": 5,
+            "line": 131
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2098,
+          "id": "783",
+          "location": {
+            "end": {
+              "column": 50,
+              "line": 138
+            },
+            "start": {
+              "column": 42,
+              "line": 138
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 1,
+          "position": {
+            "column": 42,
+            "line": 138
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2097,
+          "id": "784",
+          "location": {
+            "end": {
+              "column": 62,
+              "line": 138
+            },
+            "start": {
+              "column": 40,
+              "line": 138
+            }
+          },
+          "mutatorName": "map",
+          "partition": 7,
+          "position": {
+            "column": 40,
+            "line": 138
+          },
+          "replacement": "%{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2046,
+          "id": "785",
+          "location": {
+            "end": {
+              "column": 44,
+              "line": 139
+            },
+            "start": {
+              "column": 5,
+              "line": 139
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 2,
+          "position": {
+            "column": 5,
+            "line": 139
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1989,
+          "id": "786",
+          "location": {
+            "end": {
+              "column": 44,
+              "line": 139
+            },
+            "start": {
+              "column": 5,
+              "line": 139
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 5,
+          "position": {
+            "column": 5,
+            "line": 139
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 4928,
+          "id": "787",
+          "location": {
+            "end": {
+              "column": 40,
+              "line": 137
+            },
+            "start": {
+              "column": 33,
+              "line": 137
+            }
+          },
+          "mutatorName": "string",
+          "partition": 8,
+          "position": {
+            "column": 33,
+            "line": 137
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 4999,
+          "id": "788",
+          "location": {
+            "end": {
+              "column": 52,
+              "line": 137
+            },
+            "start": {
+              "column": 46,
+              "line": 137
+            }
+          },
+          "mutatorName": "string",
+          "partition": 6,
+          "position": {
+            "column": 46,
+            "line": 137
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 5215,
+          "id": "789",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 140
+            },
+            "start": {
+              "column": 3,
+              "line": 137
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 1,
+          "position": {
+            "column": 3,
+            "line": 137
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2044,
+          "id": "790",
+          "location": {
+            "end": {
+              "column": 45,
+              "line": 142
+            },
+            "start": {
+              "column": 3,
+              "line": 142
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 7,
+          "position": {
+            "column": 3,
+            "line": 142
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2174,
+          "id": "793",
+          "location": {
+            "end": {
+              "column": 44,
+              "line": 152
+            },
+            "start": {
+              "column": 5,
+              "line": 152
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 2,
+          "position": {
+            "column": 5,
+            "line": 152
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2134,
+          "id": "794",
+          "location": {
+            "end": {
+              "column": 44,
+              "line": 152
+            },
+            "start": {
+              "column": 5,
+              "line": 152
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 3,
+          "position": {
+            "column": 5,
+            "line": 152
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2115,
+          "id": "799",
+          "location": {
+            "end": {
+              "column": 10,
+              "line": 159
+            },
+            "start": {
+              "column": 7,
+              "line": 159
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 4,
+          "position": {
+            "column": 7,
+            "line": 159
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 4501,
+          "id": "800",
+          "location": {
+            "end": {
+              "column": 20,
+              "line": 159
+            },
+            "start": {
+              "column": 16,
+              "line": 159
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 16,
+            "line": 159
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 4434,
+          "id": "801",
+          "location": {
+            "end": {
+              "column": 20,
+              "line": 159
+            },
+            "start": {
+              "column": 16,
+              "line": 159
+            }
+          },
+          "mutatorName": "string",
+          "partition": 7,
+          "position": {
+            "column": 16,
+            "line": 159
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2497,
+          "id": "802",
+          "location": {
+            "end": {
+              "column": 13,
+              "line": 160
+            },
+            "start": {
+              "column": 7,
+              "line": 160
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 2,
+          "position": {
+            "column": 7,
+            "line": 160
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 4269,
+          "id": "803",
+          "location": {
+            "end": {
+              "column": 26,
+              "line": 160
+            },
+            "start": {
+              "column": 19,
+              "line": 160
+            }
+          },
+          "mutatorName": "string",
+          "partition": 3,
+          "position": {
+            "column": 19,
+            "line": 160
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2047,
+          "id": "804",
+          "location": {
+            "end": {
+              "column": 26,
+              "line": 160
+            },
+            "start": {
+              "column": 19,
+              "line": 160
+            }
+          },
+          "mutatorName": "string",
+          "partition": 4,
+          "position": {
+            "column": 19,
+            "line": 160
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1760,
+          "id": "805",
+          "location": {
+            "end": {
+              "column": 40,
+              "line": 160
+            },
+            "start": {
+              "column": 36,
+              "line": 160
+            }
+          },
+          "mutatorName": "string",
+          "partition": 8,
+          "position": {
+            "column": 36,
+            "line": 160
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1880,
+          "id": "806",
+          "location": {
+            "end": {
+              "column": 40,
+              "line": 160
+            },
+            "start": {
+              "column": 36,
+              "line": 160
+            }
+          },
+          "mutatorName": "string",
+          "partition": 4,
+          "position": {
+            "column": 36,
+            "line": 160
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3746,
+          "id": "807",
+          "location": {
+            "end": {
+              "column": 41,
+              "line": 160
+            },
+            "start": {
+              "column": 14,
+              "line": 160
+            }
+          },
+          "mutatorName": "logical",
+          "partition": 2,
+          "position": {
+            "column": 14,
+            "line": 160
+          },
+          "replacement": "card[\"title\"] && card[\"id\"]",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3156,
+          "id": "808",
+          "location": {
+            "end": {
+              "column": 41,
+              "line": 160
+            },
+            "start": {
+              "column": 14,
+              "line": 160
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 6,
+          "position": {
+            "column": 14,
+            "line": 160
+          },
+          "replacement": "true",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2894,
+          "id": "809",
+          "location": {
+            "end": {
+              "column": 41,
+              "line": 160
+            },
+            "start": {
+              "column": 14,
+              "line": 160
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 1,
+          "position": {
+            "column": 14,
+            "line": 160
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2784,
+          "id": "810",
+          "location": {
+            "end": {
+              "column": 12,
+              "line": 161
+            },
+            "start": {
+              "column": 7,
+              "line": 161
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 5,
+          "position": {
+            "column": 7,
+            "line": 161
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 4659,
+          "id": "811",
+          "location": {
+            "end": {
+              "column": 24,
+              "line": 161
+            },
+            "start": {
+              "column": 18,
+              "line": 161
+            }
+          },
+          "mutatorName": "string",
+          "partition": 8,
+          "position": {
+            "column": 18,
+            "line": 161
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 4713,
+          "id": "812",
+          "location": {
+            "end": {
+              "column": 24,
+              "line": 161
+            },
+            "start": {
+              "column": 18,
+              "line": 161
+            }
+          },
+          "mutatorName": "string",
+          "partition": 7,
+          "position": {
+            "column": 18,
+            "line": 161
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2082,
+          "id": "813",
+          "location": {
+            "end": {
+              "column": 20,
+              "line": 162
+            },
+            "start": {
+              "column": 7,
+              "line": 162
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 4,
+          "position": {
+            "column": 7,
+            "line": 162
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2012,
+          "id": "814",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 163
+            },
+            "start": {
+              "column": 9,
+              "line": 158
+            }
+          },
+          "mutatorName": "map",
+          "partition": 3,
+          "position": {
+            "column": 9,
+            "line": 158
+          },
+          "replacement": "%{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2048,
+          "id": "815",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 163
+            },
+            "start": {
+              "column": 9,
+              "line": 158
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 6,
+          "position": {
+            "column": 9,
+            "line": 158
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2183,
+          "id": "816",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 163
+            },
+            "start": {
+              "column": 9,
+              "line": 158
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 1,
+          "position": {
+            "column": 9,
+            "line": 158
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        }
+      ],
+      "source": ""
+    },
+    "lib/notbot/present/review_rows.ex": {
+      "language": "elixir",
+      "mutants": [
+        {
+          "duration": 1493,
+          "id": "905",
+          "location": {
+            "end": {
+              "column": 54,
+              "line": 92
+            },
+            "start": {
+              "column": 52,
+              "line": 92
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 52,
+            "line": 92
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1566,
+          "id": "906",
+          "location": {
+            "end": {
+              "column": 54,
+              "line": 92
+            },
+            "start": {
+              "column": 35,
+              "line": 92
+            }
+          },
+          "mutatorName": "logical",
+          "partition": 2,
+          "position": {
+            "column": 35,
+            "line": 92
+          },
+          "replacement": "latest_at(&1) && \"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1593,
+          "id": "907",
+          "location": {
+            "end": {
+              "column": 54,
+              "line": 92
+            },
+            "start": {
+              "column": 35,
+              "line": 92
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 4,
+          "position": {
+            "column": 35,
+            "line": 92
+          },
+          "replacement": "true",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1566,
+          "id": "908",
+          "location": {
+            "end": {
+              "column": 54,
+              "line": 92
+            },
+            "start": {
+              "column": 35,
+              "line": 92
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 3,
+          "position": {
+            "column": 35,
+            "line": 92
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1580,
+          "id": "909",
+          "location": {
+            "end": {
+              "column": 56,
+              "line": 92
+            },
+            "start": {
+              "column": 14,
+              "line": 92
+            }
+          },
+          "mutatorName": "collection",
+          "partition": 6,
+          "position": {
+            "column": 14,
+            "line": 92
+          },
+          "replacement": "Enum.min_by(group, &(latest_at(&1) || \"\"))",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1629,
+          "id": "920",
+          "location": {
+            "end": {
+              "column": 10,
+              "line": 101
+            },
+            "start": {
+              "column": 7,
+              "line": 101
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 5,
+          "position": {
+            "column": 7,
+            "line": 101
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1568,
+          "id": "922",
+          "location": {
+            "end": {
+              "column": 46,
+              "line": 104
+            },
+            "start": {
+              "column": 44,
+              "line": 104
+            }
+          },
+          "mutatorName": "string",
+          "partition": 2,
+          "position": {
+            "column": 44,
+            "line": 104
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1610,
+          "id": "923",
+          "location": {
+            "end": {
+              "column": 46,
+              "line": 104
+            },
+            "start": {
+              "column": 27,
+              "line": 104
+            }
+          },
+          "mutatorName": "logical",
+          "partition": 4,
+          "position": {
+            "column": 27,
+            "line": 104
+          },
+          "replacement": "latest_at(&1) && \"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1575,
+          "id": "924",
+          "location": {
+            "end": {
+              "column": 46,
+              "line": 104
+            },
+            "start": {
+              "column": 27,
+              "line": 104
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 3,
+          "position": {
+            "column": 27,
+            "line": 104
+          },
+          "replacement": "true",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1559,
+          "id": "925",
+          "location": {
+            "end": {
+              "column": 46,
+              "line": 104
+            },
+            "start": {
+              "column": 27,
+              "line": 104
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 1,
+          "position": {
+            "column": 27,
+            "line": 104
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1654,
+          "id": "926",
+          "location": {
+            "end": {
+              "column": 55,
+              "line": 104
+            },
+            "start": {
+              "column": 12,
+              "line": 104
+            }
+          },
+          "mutatorName": "collection_arity",
+          "partition": 8,
+          "position": {
+            "column": 12,
+            "line": 104
+          },
+          "replacement": "Enum.reverse()",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1653,
+          "id": "927",
+          "location": {
+            "end": {
+              "column": 55,
+              "line": 104
+            },
+            "start": {
+              "column": 9,
+              "line": 103
+            }
+          },
+          "mutatorName": "call_removal",
+          "partition": 7,
+          "position": {
+            "column": 12,
+            "line": 104
+          },
+          "replacement": "group",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1679,
+          "id": "928",
+          "location": {
+            "end": {
+              "column": 55,
+              "line": 104
+            },
+            "start": {
+              "column": 12,
+              "line": 104
+            }
+          },
+          "mutatorName": "mode_swap",
+          "partition": 6,
+          "position": {
+            "column": 12,
+            "line": 104
+          },
+          "replacement": "Enum.sort_by(&(latest_at(&1) || \"\"), :asc)",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1661,
+          "id": "943",
+          "location": {
+            "end": {
+              "column": 57,
+              "line": 115
+            },
+            "start": {
+              "column": 47,
+              "line": 115
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 5,
+          "position": {
+            "column": 47,
+            "line": 115
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1684,
+          "id": "944",
+          "location": {
+            "end": {
+              "column": 71,
+              "line": 115
+            },
+            "start": {
+              "column": 31,
+              "line": 115
+            }
+          },
+          "mutatorName": "logical",
+          "partition": 2,
+          "position": {
+            "column": 31,
+            "line": 115
+          },
+          "replacement": "Map.get(review, :latest_at) && review.at",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1680,
+          "id": "945",
+          "location": {
+            "end": {
+              "column": 71,
+              "line": 115
+            },
+            "start": {
+              "column": 31,
+              "line": 115
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 3,
+          "position": {
+            "column": 31,
+            "line": 115
+          },
+          "replacement": "true",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1669,
+          "id": "946",
+          "location": {
+            "end": {
+              "column": 71,
+              "line": 115
+            },
+            "start": {
+              "column": 31,
+              "line": 115
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 1,
+          "position": {
+            "column": 31,
+            "line": 115
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        }
+      ],
+      "source": ""
+    },
+    "lib/notbot/session.ex": {
+      "language": "elixir",
+      "mutants": [
+        {
+          "duration": 7367,
+          "id": "1642",
+          "location": {
+            "end": {
+              "column": 78,
+              "line": 514
+            },
+            "start": {
+              "column": 50,
+              "line": 514
+            }
+          },
+          "mutatorName": "tuple",
+          "partition": 4,
+          "position": {
+            "column": 50,
+            "line": 514
+          },
+          "replacement": "{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 7417,
+          "id": "1643",
+          "location": {
+            "end": {
+              "column": 78,
+              "line": 514
+            },
+            "start": {
+              "column": 5,
+              "line": 514
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 8,
+          "position": {
+            "column": 5,
+            "line": 514
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 7419,
+          "id": "1644",
+          "location": {
+            "end": {
+              "column": 78,
+              "line": 514
+            },
+            "start": {
+              "column": 5,
+              "line": 514
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 7,
+          "position": {
+            "column": 5,
+            "line": 514
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 7378,
+          "id": "2549",
+          "location": {
+            "end": {
+              "column": 13,
+              "line": 1182
+            },
+            "start": {
+              "column": 7,
+              "line": 1182
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 6,
+          "position": {
+            "column": 7,
+            "line": 1182
+          },
+          "replacement": "mutare:",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2722,
+          "id": "2550",
+          "location": {
+            "end": {
+              "column": 16,
+              "line": 1183
+            },
+            "start": {
+              "column": 9,
+              "line": 1183
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 9,
+            "line": 1183
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2457,
+          "id": "2551",
+          "location": {
+            "end": {
+              "column": 16,
+              "line": 1183
+            },
+            "start": {
+              "column": 9,
+              "line": 1183
+            }
+          },
+          "mutatorName": "string",
+          "partition": 2,
+          "position": {
+            "column": 9,
+            "line": 1183
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3128,
+          "id": "2552",
+          "location": {
+            "end": {
+              "column": 34,
+              "line": 1183
+            },
+            "start": {
+              "column": 22,
+              "line": 1183
+            }
+          },
+          "mutatorName": "string",
+          "partition": 1,
+          "position": {
+            "column": 22,
+            "line": 1183
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3017,
+          "id": "2553",
+          "location": {
+            "end": {
+              "column": 34,
+              "line": 1183
+            },
+            "start": {
+              "column": 22,
+              "line": 1183
+            }
+          },
+          "mutatorName": "string",
+          "partition": 3,
+          "position": {
+            "column": 22,
+            "line": 1183
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3977,
+          "id": "2554",
+          "location": {
+            "end": {
+              "column": 62,
+              "line": 1183
+            },
+            "start": {
+              "column": 56,
+              "line": 1183
+            }
+          },
+          "mutatorName": "string",
+          "partition": 2,
+          "position": {
+            "column": 56,
+            "line": 1183
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3730,
+          "id": "2555",
+          "location": {
+            "end": {
+              "column": 62,
+              "line": 1183
+            },
+            "start": {
+              "column": 56,
+              "line": 1183
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 56,
+            "line": 1183
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2239,
+          "id": "2556",
+          "location": {
+            "end": {
+              "column": 99,
+              "line": 1183
+            },
+            "start": {
+              "column": 20,
+              "line": 1183
+            }
+          },
+          "mutatorName": "map",
+          "partition": 3,
+          "position": {
+            "column": 20,
+            "line": 1183
+          },
+          "replacement": "%{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2984,
+          "id": "2557",
+          "location": {
+            "end": {
+              "column": 8,
+              "line": 1184
+            },
+            "start": {
+              "column": 14,
+              "line": 1182
+            }
+          },
+          "mutatorName": "map",
+          "partition": 1,
+          "position": {
+            "column": 14,
+            "line": 1182
+          },
+          "replacement": "%{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3997,
+          "id": "2558",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 1185
+            },
+            "start": {
+              "column": 5,
+              "line": 1181
+            }
+          },
+          "mutatorName": "map",
+          "partition": 3,
+          "position": {
+            "column": 5,
+            "line": 1181
+          },
+          "replacement": "%{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 7141,
+          "id": "2559",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 1185
+            },
+            "start": {
+              "column": 5,
+              "line": 1181
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 4,
+          "position": {
+            "column": 5,
+            "line": 1181
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 7295,
+          "id": "2560",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 1185
+            },
+            "start": {
+              "column": 5,
+              "line": 1181
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 1,
+          "position": {
+            "column": 5,
+            "line": 1181
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2833,
+          "id": "2561",
+          "location": {
+            "end": {
+              "column": 11,
+              "line": 1190
+            },
+            "start": {
+              "column": 7,
+              "line": 1190
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 7,
+            "line": 1190
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2580,
+          "id": "2562",
+          "location": {
+            "end": {
+              "column": 11,
+              "line": 1190
+            },
+            "start": {
+              "column": 7,
+              "line": 1190
+            }
+          },
+          "mutatorName": "string",
+          "partition": 2,
+          "position": {
+            "column": 7,
+            "line": 1190
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2905,
+          "id": "2563",
+          "location": {
+            "end": {
+              "column": 23,
+              "line": 1190
+            },
+            "start": {
+              "column": 20,
+              "line": 1190
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 8,
+          "position": {
+            "column": 20,
+            "line": 1190
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3877,
+          "id": "2564",
+          "location": {
+            "end": {
+              "column": 14,
+              "line": 1191
+            },
+            "start": {
+              "column": 7,
+              "line": 1191
+            }
+          },
+          "mutatorName": "string",
+          "partition": 7,
+          "position": {
+            "column": 7,
+            "line": 1191
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3194,
+          "id": "2565",
+          "location": {
+            "end": {
+              "column": 14,
+              "line": 1191
+            },
+            "start": {
+              "column": 7,
+              "line": 1191
+            }
+          },
+          "mutatorName": "string",
+          "partition": 6,
+          "position": {
+            "column": 7,
+            "line": 1191
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2419,
+          "id": "2566",
+          "location": {
+            "end": {
+              "column": 29,
+              "line": 1191
+            },
+            "start": {
+              "column": 23,
+              "line": 1191
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 2,
+          "position": {
+            "column": 23,
+            "line": 1191
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3005,
+          "id": "2567",
+          "location": {
+            "end": {
+              "column": 13,
+              "line": 1192
+            },
+            "start": {
+              "column": 7,
+              "line": 1192
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 7,
+            "line": 1192
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2961,
+          "id": "2568",
+          "location": {
+            "end": {
+              "column": 13,
+              "line": 1192
+            },
+            "start": {
+              "column": 7,
+              "line": 1192
+            }
+          },
+          "mutatorName": "string",
+          "partition": 3,
+          "position": {
+            "column": 7,
+            "line": 1192
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3823,
+          "id": "2569",
+          "location": {
+            "end": {
+              "column": 27,
+              "line": 1192
+            },
+            "start": {
+              "column": 22,
+              "line": 1192
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 8,
+          "position": {
+            "column": 22,
+            "line": 1192
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2386,
+          "id": "2570",
+          "location": {
+            "end": {
+              "column": 52,
+              "line": 1192
+            },
+            "start": {
+              "column": 47,
+              "line": 1192
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 6,
+          "position": {
+            "column": 47,
+            "line": 1192
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3783,
+          "id": "2571",
+          "location": {
+            "end": {
+              "column": 54,
+              "line": 1192
+            },
+            "start": {
+              "column": 17,
+              "line": 1192
+            }
+          },
+          "mutatorName": "logical",
+          "partition": 7,
+          "position": {
+            "column": 17,
+            "line": 1192
+          },
+          "replacement": "card[:tier] || to_string(card[:tier])",
+          "status": "Survived",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2750,
+          "id": "2572",
+          "location": {
+            "end": {
+              "column": 54,
+              "line": 1192
+            },
+            "start": {
+              "column": 17,
+              "line": 1192
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 2,
+          "position": {
+            "column": 17,
+            "line": 1192
+          },
+          "replacement": "true",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2535,
+          "id": "2573",
+          "location": {
+            "end": {
+              "column": 54,
+              "line": 1192
+            },
+            "start": {
+              "column": 17,
+              "line": 1192
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 5,
+          "position": {
+            "column": 17,
+            "line": 1192
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2145,
+          "id": "2574",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 1193
+            },
+            "start": {
+              "column": 5,
+              "line": 1189
+            }
+          },
+          "mutatorName": "map",
+          "partition": 3,
+          "position": {
+            "column": 5,
+            "line": 1189
+          },
+          "replacement": "%{}",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2652,
+          "id": "2575",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 1193
+            },
+            "start": {
+              "column": 5,
+              "line": 1189
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 6,
+          "position": {
+            "column": 5,
+            "line": 1189
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 3246,
+          "id": "2576",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 1193
+            },
+            "start": {
+              "column": 5,
+              "line": 1189
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 4,
+          "position": {
+            "column": 5,
+            "line": 1189
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        }
+      ],
+      "source": ""
+    },
+    "lib/notbot/session/compose.ex": {
+      "language": "elixir",
+      "mutants": [
+        {
+          "duration": 2150,
+          "id": "2899",
+          "location": {
+            "end": {
+              "column": 70,
+              "line": 63
+            },
+            "start": {
+              "column": 15,
+              "line": 63
+            }
+          },
+          "mutatorName": "operand_swap",
+          "partition": 8,
+          "position": {
+            "column": 15,
+            "line": 63
+          },
+          "replacement": "with_reports(messages, reports, queued_ids) ++ openings",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2238,
+          "id": "2900",
+          "location": {
+            "end": {
+              "column": 70,
+              "line": 63
+            },
+            "start": {
+              "column": 15,
+              "line": 63
+            }
+          },
+          "mutatorName": "list",
+          "partition": 1,
+          "position": {
+            "column": 15,
+            "line": 63
+          },
+          "replacement": "openings -- with_reports(messages, reports, queued_ids)",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2235,
+          "id": "2919",
+          "location": {
+            "end": {
+              "column": 45,
+              "line": 84
+            },
+            "start": {
+              "column": 19,
+              "line": 84
+            }
+          },
+          "mutatorName": "default_drop",
+          "partition": 2,
+          "position": {
+            "column": 19,
+            "line": 84
+          },
+          "replacement": "Map.get(reports, m.id)",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2275,
+          "id": "2920",
+          "location": {
+            "end": {
+              "column": 68,
+              "line": 84
+            },
+            "start": {
+              "column": 49,
+              "line": 84
+            }
+          },
+          "mutatorName": "relational",
+          "partition": 3,
+          "position": {
+            "column": 49,
+            "line": 84
+          },
+          "replacement": "&1.id not in queued_ids",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2271,
+          "id": "2921",
+          "location": {
+            "end": {
+              "column": 68,
+              "line": 84
+            },
+            "start": {
+              "column": 49,
+              "line": 84
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 7,
+          "position": {
+            "column": 49,
+            "line": 84
+          },
+          "replacement": "true",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2286,
+          "id": "2922",
+          "location": {
+            "end": {
+              "column": 68,
+              "line": 84
+            },
+            "start": {
+              "column": 49,
+              "line": 84
+            }
+          },
+          "mutatorName": "conditional",
+          "partition": 5,
+          "position": {
+            "column": 49,
+            "line": 84
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2310,
+          "id": "2923",
+          "location": {
+            "end": {
+              "column": 70,
+              "line": 84
+            },
+            "start": {
+              "column": 7,
+              "line": 84
+            }
+          },
+          "mutatorName": "collection",
+          "partition": 8,
+          "position": {
+            "column": 7,
+            "line": 84
+          },
+          "replacement": "Enum.filter(Map.get(reports, m.id, []), &(&1.id in queued_ids))",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2393,
+          "id": "2924",
+          "location": {
+            "end": {
+              "column": 77,
+              "line": 84
+            },
+            "start": {
+              "column": 74,
+              "line": 84
+            }
+          },
+          "mutatorName": "list",
+          "partition": 6,
+          "position": {
+            "column": 74,
+            "line": 84
+          },
+          "replacement": "[]",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2384,
+          "id": "2925",
+          "location": {
+            "end": {
+              "column": 77,
+              "line": 84
+            },
+            "start": {
+              "column": 7,
+              "line": 84
+            }
+          },
+          "mutatorName": "operand_swap",
+          "partition": 1,
+          "position": {
+            "column": 7,
+            "line": 84
+          },
+          "replacement": "[m] ++ Enum.reject(Map.get(reports, m.id, []), &(&1.id in queued_ids))",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2387,
+          "id": "2926",
+          "location": {
+            "end": {
+              "column": 77,
+              "line": 84
+            },
+            "start": {
+              "column": 7,
+              "line": 84
+            }
+          },
+          "mutatorName": "list",
+          "partition": 4,
+          "position": {
+            "column": 7,
+            "line": 84
+          },
+          "replacement": "Enum.reject(Map.get(reports, m.id, []), &(&1.id in queued_ids)) -- [m]",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2455,
+          "id": "2927",
+          "location": {
+            "end": {
+              "column": 77,
+              "line": 84
+            },
+            "start": {
+              "column": 7,
+              "line": 84
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 2,
+          "position": {
+            "column": 7,
+            "line": 84
+          },
+          "replacement": "[]",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2363,
+          "id": "2928",
+          "location": {
+            "end": {
+              "column": 77,
+              "line": 84
+            },
+            "start": {
+              "column": 7,
+              "line": 84
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 3,
+          "position": {
+            "column": 7,
+            "line": 84
+          },
+          "replacement": "[:mutare]",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2467,
+          "id": "2929",
+          "location": {
+            "end": {
+              "column": 29,
+              "line": 86
+            },
+            "start": {
+              "column": 5,
+              "line": 82
+            }
+          },
+          "mutatorName": "call_removal",
+          "partition": 7,
+          "position": {
+            "column": 8,
+            "line": 86
+          },
+          "replacement": "messages\n|> Enum.flat_map(fn m ->\n  Enum.reject(Map.get(reports, m.id, []), &(&1.id in queued_ids)) ++ [m]\nend)",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2353,
+          "id": "2930",
+          "location": {
+            "end": {
+              "column": 29,
+              "line": 86
+            },
+            "start": {
+              "column": 5,
+              "line": 82
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 5,
+          "position": {
+            "column": 5,
+            "line": 82
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2415,
+          "id": "2931",
+          "location": {
+            "end": {
+              "column": 29,
+              "line": 86
+            },
+            "start": {
+              "column": 5,
+              "line": 82
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 8,
+          "position": {
+            "column": 5,
+            "line": 82
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 0,
+          "id": "2940",
+          "location": {
+            "end": {
+              "column": 69,
+              "line": 103
+            },
+            "start": {
+              "column": 24,
+              "line": 103
+            }
+          },
+          "mutatorName": "operand_swap",
+          "position": {
+            "column": 24,
+            "line": 103
+          },
+          "replacement": "done_note(m) <> handoff_text(m, work_item_id)",
+          "status": "Ignored",
+          "statusReason": "a delegation is never an automatic Done: one of them is \"\""
+        },
+        {
+          "duration": 0,
+          "id": "2941",
+          "location": {
+            "end": {
+              "column": 69,
+              "line": 103
+            },
+            "start": {
+              "column": 13,
+              "line": 103
+            }
+          },
+          "mutatorName": "operand_swap",
+          "position": {
+            "column": 13,
+            "line": 103
+          },
+          "replacement": "(handoff_text(m, work_item_id) <> done_note(m)) <> text(m)",
+          "status": "Ignored",
+          "statusReason": "a delegation is never an automatic Done: one of them is \"\""
+        },
+        {
+          "duration": 2361,
+          "id": "2967",
+          "location": {
+            "end": {
+              "column": 92,
+              "line": 142
+            },
+            "start": {
+              "column": 5,
+              "line": 142
+            }
+          },
+          "mutatorName": "string",
+          "partition": 6,
+          "position": {
+            "column": 5,
+            "line": 142
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2254,
+          "id": "2968",
+          "location": {
+            "end": {
+              "column": 92,
+              "line": 142
+            },
+            "start": {
+              "column": 5,
+              "line": 142
+            }
+          },
+          "mutatorName": "string",
+          "partition": 1,
+          "position": {
+            "column": 5,
+            "line": 142
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2314,
+          "id": "2969",
+          "location": {
+            "end": {
+              "column": 89,
+              "line": 143
+            },
+            "start": {
+              "column": 7,
+              "line": 143
+            }
+          },
+          "mutatorName": "string",
+          "partition": 4,
+          "position": {
+            "column": 7,
+            "line": 143
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2333,
+          "id": "2970",
+          "location": {
+            "end": {
+              "column": 89,
+              "line": 143
+            },
+            "start": {
+              "column": 7,
+              "line": 143
+            }
+          },
+          "mutatorName": "string",
+          "partition": 2,
+          "position": {
+            "column": 7,
+            "line": 143
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2282,
+          "id": "2971",
+          "location": {
+            "end": {
+              "column": 81,
+              "line": 144
+            },
+            "start": {
+              "column": 7,
+              "line": 144
+            }
+          },
+          "mutatorName": "string",
+          "partition": 3,
+          "position": {
+            "column": 7,
+            "line": 144
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2345,
+          "id": "2972",
+          "location": {
+            "end": {
+              "column": 81,
+              "line": 144
+            },
+            "start": {
+              "column": 7,
+              "line": 144
+            }
+          },
+          "mutatorName": "string",
+          "partition": 7,
+          "position": {
+            "column": 7,
+            "line": 144
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2355,
+          "id": "2973",
+          "location": {
+            "end": {
+              "column": 81,
+              "line": 144
+            },
+            "start": {
+              "column": 7,
+              "line": 143
+            }
+          },
+          "mutatorName": "operand_swap",
+          "partition": 5,
+          "position": {
+            "column": 7,
+            "line": 143
+          },
+          "replacement": "\"people read it: do not repeat it; add only what it changes, or nothing.)\" <>\n  \"task_update. What #{name} posted in this thread is already in the thread, where \"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2349,
+          "id": "2974",
+          "location": {
+            "end": {
+              "column": 81,
+              "line": 144
+            },
+            "start": {
+              "column": 5,
+              "line": 142
+            }
+          },
+          "mutatorName": "operand_swap",
+          "partition": 8,
+          "position": {
+            "column": 5,
+            "line": 142
+          },
+          "replacement": "(\"task_update. What #{name} posted in this thread is already in the thread, where \" <>\n   \"people read it: do not repeat it; add only what it changes, or nothing.)\") <>\n  \"\\n\\n(notbot: this work item was #{name}'s and is closed: there is nothing for you to \"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2327,
+          "id": "2975",
+          "location": {
+            "end": {
+              "column": 81,
+              "line": 144
+            },
+            "start": {
+              "column": 5,
+              "line": 142
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 6,
+          "position": {
+            "column": 5,
+            "line": 142
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2271,
+          "id": "2976",
+          "location": {
+            "end": {
+              "column": 81,
+              "line": 144
+            },
+            "start": {
+              "column": 5,
+              "line": 142
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 1,
+          "position": {
+            "column": 5,
+            "line": 142
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2363,
+          "id": "2977",
+          "location": {
+            "end": {
+              "column": 35,
+              "line": 147
+            },
+            "start": {
+              "column": 33,
+              "line": 147
+            }
+          },
+          "mutatorName": "string",
+          "partition": 4,
+          "position": {
+            "column": 33,
+            "line": 147
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2345,
+          "id": "2978",
+          "location": {
+            "end": {
+              "column": 22,
+              "line": 136
+            },
+            "start": {
+              "column": 16,
+              "line": 136
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 2,
+          "position": {
+            "column": 16,
+            "line": 136
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2314,
+          "id": "2979",
+          "location": {
+            "end": {
+              "column": 27,
+              "line": 137
+            },
+            "start": {
+              "column": 21,
+              "line": 137
+            }
+          },
+          "mutatorName": "string",
+          "partition": 3,
+          "position": {
+            "column": 21,
+            "line": 137
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2446,
+          "id": "2980",
+          "location": {
+            "end": {
+              "column": 27,
+              "line": 137
+            },
+            "start": {
+              "column": 21,
+              "line": 137
+            }
+          },
+          "mutatorName": "string",
+          "partition": 7,
+          "position": {
+            "column": 21,
+            "line": 137
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2347,
+          "id": "2981",
+          "location": {
+            "end": {
+              "column": 30,
+              "line": 138
+            },
+            "start": {
+              "column": 24,
+              "line": 138
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 24,
+            "line": 138
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2394,
+          "id": "2982",
+          "location": {
+            "end": {
+              "column": 38,
+              "line": 138
+            },
+            "start": {
+              "column": 34,
+              "line": 138
+            }
+          },
+          "mutatorName": "boolean",
+          "partition": 8,
+          "position": {
+            "column": 34,
+            "line": 138
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2422,
+          "id": "2983",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 145
+            },
+            "start": {
+              "column": 3,
+              "line": 135
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 6,
+          "position": {
+            "column": 3,
+            "line": 135
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2377,
+          "id": "2984",
+          "location": {
+            "end": {
+              "column": 35,
+              "line": 147
+            },
+            "start": {
+              "column": 3,
+              "line": 147
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 1,
+          "position": {
+            "column": 3,
+            "line": 147
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        }
+      ],
+      "source": ""
+    },
+    "lib/notbot/session/store.ex": {
+      "language": "elixir",
+      "mutants": [
+        {
+          "duration": 2422,
+          "id": "3373",
+          "location": {
+            "end": {
+              "column": 18,
+              "line": 371
+            },
+            "start": {
+              "column": 5,
+              "line": 365
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 4,
+          "position": {
+            "column": 5,
+            "line": 365
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2435,
+          "id": "3374",
+          "location": {
+            "end": {
+              "column": 18,
+              "line": 371
+            },
+            "start": {
+              "column": 5,
+              "line": 365
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 2,
+          "position": {
+            "column": 5,
+            "line": 365
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2328,
+          "id": "3375",
+          "location": {
+            "end": {
+              "column": 21,
+              "line": 359
+            },
+            "start": {
+              "column": 15,
+              "line": 359
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 3,
+          "position": {
+            "column": 15,
+            "line": 359
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2498,
+          "id": "3376",
+          "location": {
+            "end": {
+              "column": 29,
+              "line": 362
+            },
+            "start": {
+              "column": 23,
+              "line": 362
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 23,
+            "line": 362
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2439,
+          "id": "3377",
+          "location": {
+            "end": {
+              "column": 37,
+              "line": 362
+            },
+            "start": {
+              "column": 33,
+              "line": 362
+            }
+          },
+          "mutatorName": "boolean",
+          "partition": 7,
+          "position": {
+            "column": 33,
+            "line": 362
+          },
+          "replacement": "false",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2575,
+          "id": "3378",
+          "location": {
+            "end": {
+              "column": 48,
+              "line": 362
+            },
+            "start": {
+              "column": 39,
+              "line": 362
+            }
+          },
+          "mutatorName": "string",
+          "partition": 8,
+          "position": {
+            "column": 39,
+            "line": 362
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2606,
+          "id": "3379",
+          "location": {
+            "end": {
+              "column": 9,
+              "line": 363
+            },
+            "start": {
+              "column": 7,
+              "line": 358
+            }
+          },
+          "mutatorName": "pattern_swap",
+          "partition": 6,
+          "position": {
+            "column": 7,
+            "line": 358
+          },
+          "replacement": "done_report(%Message{\n  kind: :reply,\n  thread_id: author,\n  author_id: thread_id,\n  provenance: %{\"auto\" => true, \"turn_id\" => turn}\n})",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2456,
+          "id": "3380",
+          "location": {
+            "end": {
+              "column": 27,
+              "line": 364
+            },
+            "start": {
+              "column": 7,
+              "line": 358
+            }
+          },
+          "mutatorName": "guard_drop",
+          "partition": 1,
+          "position": {
+            "column": 7,
+            "line": 358
+          },
+          "replacement": "done_report(%Message{\n  kind: :reply,\n  thread_id: thread_id,\n  author_id: author,\n  provenance: %{\"auto\" => true, \"turn_id\" => turn}\n})",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2463,
+          "id": "3381",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 372
+            },
+            "start": {
+              "column": 3,
+              "line": 358
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 4,
+          "position": {
+            "column": 3,
+            "line": 358
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 2496,
+          "id": "3382",
+          "location": {
+            "end": {
+              "column": 38,
+              "line": 374
+            },
+            "start": {
+              "column": 3,
+              "line": 374
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 2,
+          "position": {
+            "column": 3,
+            "line": 374
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        }
+      ],
+      "source": ""
+    },
+    "lib/notbot_web/live/grok/actions.ex": {
+      "language": "elixir",
+      "mutants": [
+        {
+          "duration": 1418,
+          "id": "3639",
+          "location": {
+            "end": {
+              "column": 73,
+              "line": 135
+            },
+            "start": {
+              "column": 59,
+              "line": 135
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 3,
+          "position": {
+            "column": 59,
+            "line": 135
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1370,
+          "id": "3640",
+          "location": {
+            "end": {
+              "column": 44,
+              "line": 138
+            },
+            "start": {
+              "column": 5,
+              "line": 138
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 5,
+          "position": {
+            "column": 5,
+            "line": 138
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1378,
+          "id": "3641",
+          "location": {
+            "end": {
+              "column": 44,
+              "line": 138
+            },
+            "start": {
+              "column": 5,
+              "line": 138
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 7,
+          "position": {
+            "column": 5,
+            "line": 138
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1333,
+          "id": "3644",
+          "location": {
+            "end": {
+              "column": 32,
+              "line": 144
+            },
+            "start": {
+              "column": 27,
+              "line": 144
+            }
+          },
+          "mutatorName": "atom",
+          "partition": 8,
+          "position": {
+            "column": 27,
+            "line": 144
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1388,
+          "id": "3645",
+          "location": {
+            "end": {
+              "column": 56,
+              "line": 144
+            },
+            "start": {
+              "column": 47,
+              "line": 144
+            }
+          },
+          "mutatorName": "string",
+          "partition": 3,
+          "position": {
+            "column": 47,
+            "line": 144
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1376,
+          "id": "3646",
+          "location": {
+            "end": {
+              "column": 56,
+              "line": 144
+            },
+            "start": {
+              "column": 47,
+              "line": 144
+            }
+          },
+          "mutatorName": "string",
+          "partition": 1,
+          "position": {
+            "column": 47,
+            "line": 144
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 0,
+          "id": "3647",
+          "location": {
+            "end": {
+              "column": 75,
+              "line": 144
+            },
+            "start": {
+              "column": 58,
+              "line": 144
+            }
+          },
+          "mutatorName": "collection",
+          "position": {
+            "column": 58,
+            "line": 144
+          },
+          "replacement": "List.first(closed)",
+          "status": "Ignored",
+          "statusReason": "the first and the last answer name the same outcome"
+        },
+        {
+          "duration": 1361,
+          "id": "3648",
+          "location": {
+            "end": {
+              "column": 77,
+              "line": 144
+            },
+            "start": {
+              "column": 9,
+              "line": 144
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 6,
+          "position": {
+            "column": 9,
+            "line": 144
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1274,
+          "id": "3649",
+          "location": {
+            "end": {
+              "column": 77,
+              "line": 144
+            },
+            "start": {
+              "column": 9,
+              "line": 144
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 5,
+          "position": {
+            "column": 9,
+            "line": 144
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1147,
+          "id": "3650",
+          "location": {
+            "end": {
+              "column": 33,
+              "line": 147
+            },
+            "start": {
+              "column": 27,
+              "line": 147
+            }
+          },
+          "mutatorName": "convention",
+          "partition": 7,
+          "position": {
+            "column": 27,
+            "line": 147
+          },
+          "replacement": ":ok",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1187,
+          "id": "3651",
+          "location": {
+            "end": {
+              "column": 61,
+              "line": 147
+            },
+            "start": {
+              "column": 46,
+              "line": 147
+            }
+          },
+          "mutatorName": "string",
+          "partition": 4,
+          "position": {
+            "column": 46,
+            "line": 147
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1241,
+          "id": "3652",
+          "location": {
+            "end": {
+              "column": 61,
+              "line": 147
+            },
+            "start": {
+              "column": 46,
+              "line": 147
+            }
+          },
+          "mutatorName": "string",
+          "partition": 2,
+          "position": {
+            "column": 46,
+            "line": 147
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1218,
+          "id": "3653",
+          "location": {
+            "end": {
+              "column": 71,
+              "line": 147
+            },
+            "start": {
+              "column": 9,
+              "line": 147
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 8,
+          "position": {
+            "column": 9,
+            "line": 147
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1310,
+          "id": "3654",
+          "location": {
+            "end": {
+              "column": 71,
+              "line": 147
+            },
+            "start": {
+              "column": 9,
+              "line": 147
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 3,
+          "position": {
+            "column": 9,
+            "line": 147
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1261,
+          "id": "3655",
+          "location": {
+            "end": {
+              "column": 45,
+              "line": 150
+            },
+            "start": {
+              "column": 13,
+              "line": 150
+            }
+          },
+          "mutatorName": "arithmetic",
+          "partition": 6,
+          "position": {
+            "column": 13,
+            "line": 150
+          },
+          "replacement": "length(closed) - length(refused)",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1261,
+          "id": "3656",
+          "location": {
+            "end": {
+              "column": 13,
+              "line": 154
+            },
+            "start": {
+              "column": 7,
+              "line": 154
+            }
+          },
+          "mutatorName": "convention",
+          "partition": 1,
+          "position": {
+            "column": 7,
+            "line": 154
+          },
+          "replacement": ":ok",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1217,
+          "id": "3657",
+          "location": {
+            "end": {
+              "column": 91,
+              "line": 155
+            },
+            "start": {
+              "column": 7,
+              "line": 155
+            }
+          },
+          "mutatorName": "string",
+          "partition": 7,
+          "position": {
+            "column": 7,
+            "line": 155
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1194,
+          "id": "3658",
+          "location": {
+            "end": {
+              "column": 91,
+              "line": 155
+            },
+            "start": {
+              "column": 7,
+              "line": 155
+            }
+          },
+          "mutatorName": "string",
+          "partition": 5,
+          "position": {
+            "column": 7,
+            "line": 155
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1157,
+          "id": "3659",
+          "location": {
+            "end": {
+              "column": 26,
+              "line": 156
+            },
+            "start": {
+              "column": 9,
+              "line": 156
+            }
+          },
+          "mutatorName": "string",
+          "partition": 4,
+          "position": {
+            "column": 9,
+            "line": 156
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1200,
+          "id": "3660",
+          "location": {
+            "end": {
+              "column": 26,
+              "line": 156
+            },
+            "start": {
+              "column": 9,
+              "line": 156
+            }
+          },
+          "mutatorName": "string",
+          "partition": 2,
+          "position": {
+            "column": 9,
+            "line": 156
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1168,
+          "id": "3661",
+          "location": {
+            "end": {
+              "column": 26,
+              "line": 156
+            },
+            "start": {
+              "column": 7,
+              "line": 155
+            }
+          },
+          "mutatorName": "operand_swap",
+          "partition": 8,
+          "position": {
+            "column": 7,
+            "line": 155
+          },
+          "replacement": "\"#{why(reason)}.\" <>\n  \"Closed #{length(closed)} of this memory's #{total} reviews; the others stay open: \"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1313,
+          "id": "3662",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 157
+            },
+            "start": {
+              "column": 5,
+              "line": 152
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 6,
+          "position": {
+            "column": 5,
+            "line": 152
+          },
+          "replacement": "nil",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1301,
+          "id": "3663",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 157
+            },
+            "start": {
+              "column": 5,
+              "line": 152
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 1,
+          "position": {
+            "column": 5,
+            "line": 152
+          },
+          "replacement": ":mutare",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1331,
+          "id": "3664",
+          "location": {
+            "end": {
+              "column": 77,
+              "line": 144
+            },
+            "start": {
+              "column": 3,
+              "line": 142
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 3,
+          "position": {
+            "column": 3,
+            "line": 142
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1345,
+          "id": "3665",
+          "location": {
+            "end": {
+              "column": 71,
+              "line": 147
+            },
+            "start": {
+              "column": 3,
+              "line": 146
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 7,
+          "position": {
+            "column": 3,
+            "line": 146
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1312,
+          "id": "3666",
+          "location": {
+            "end": {
+              "column": 6,
+              "line": 158
+            },
+            "start": {
+              "column": 3,
+              "line": 149
+            }
+          },
+          "mutatorName": "clause_drop",
+          "partition": 5,
+          "position": {
+            "column": 3,
+            "line": 149
+          },
+          "replacement": "",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1149,
+          "id": "3762",
+          "location": {
+            "end": {
+              "column": 87,
+              "line": 198
+            },
+            "start": {
+              "column": 7,
+              "line": 198
+            }
+          },
+          "mutatorName": "string",
+          "partition": 4,
+          "position": {
+            "column": 7,
+            "line": 198
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1127,
+          "id": "3763",
+          "location": {
+            "end": {
+              "column": 87,
+              "line": 198
+            },
+            "start": {
+              "column": 7,
+              "line": 198
+            }
+          },
+          "mutatorName": "string",
+          "partition": 2,
+          "position": {
+            "column": 7,
+            "line": 198
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1147,
+          "id": "3766",
+          "location": {
+            "end": {
+              "column": 25,
+              "line": 199
+            },
+            "start": {
+              "column": 7,
+              "line": 198
+            }
+          },
+          "mutatorName": "operand_swap",
+          "partition": 8,
+          "position": {
+            "column": 7,
+            "line": 198
+          },
+          "replacement": "\"Keep or Retire\" <>\n  \"the memory has not changed since it was reported; correct it first, or choose \"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1068,
+          "id": "3767",
+          "location": {
+            "end": {
+              "column": 25,
+              "line": 199
+            },
+            "start": {
+              "column": 7,
+              "line": 198
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 1,
+          "position": {
+            "column": 7,
+            "line": 198
+          },
+          "replacement": "\"\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        },
+        {
+          "duration": 1072,
+          "id": "3768",
+          "location": {
+            "end": {
+              "column": 25,
+              "line": 199
+            },
+            "start": {
+              "column": 7,
+              "line": 198
+            }
+          },
+          "mutatorName": "return_value",
+          "partition": 6,
+          "position": {
+            "column": 7,
+            "line": 198
+          },
+          "replacement": "\"mutare\"",
+          "status": "Killed",
+          "testSelection": "tests"
+        }
+      ],
+      "source": ""
+    }
+  },
+  "schemaVersion": "1.0",
+  "thresholds": {
+    "high": 80,
+    "low": 60
+  }
+}

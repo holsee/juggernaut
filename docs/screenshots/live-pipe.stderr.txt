@@ -1,0 +1,77 @@
+juggernaut: run 20261124T152118Z-2bf4 · gate lane · full
+phase plan 1 ms
+phase mutate 38 ms
+plan: 189 mutants in 5 files, 0 ignored, 0 reused
+phase compile 4.3 s
+phase pool_boot 1.8 s
+phase probe 1.1 s
+phase mutants 1 min 09 s
+worker 1 recycled: a probe job on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: the control failed: the job's tests fail without the mutant
+worker 1 recycled: the control passed on a fresh worker: the mutant runs there again
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: the control failed: the job's tests fail without the mutant
+worker 1 recycled: the control passed on a fresh worker: the mutant runs there again
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: a survivor on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 1 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: the control failed: the job's tests fail without the mutant
+worker 2 recycled: the control passed on a fresh worker: the mutant runs there again
+worker 2 recycled: the control failed: the job's tests fail without the mutant
+worker 2 recycled: the control passed on a fresh worker: the mutant runs there again
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: a survivor on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+worker 2 recycled: drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs)
+phase boot_lane 1 min 13 s
+phase report 7 ms

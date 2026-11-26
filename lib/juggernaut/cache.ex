@@ -1,0 +1,377 @@
+defmodule Juggernaut.Cache do
+  @moduledoc """
+  The per-mutant result cache (`DESIGN.md` §7.3, `_build/juggernaut/cache/results/`):
+  a mutant's result from an earlier run, reused while nothing that decided it changed.
+
+  One entry per canonical mutant key, holding the result as it was recorded, the commit
+  and run it came from, the hashes of the test files it rests on (`tests`) and its
+  footprint (`Juggernaut.Cache.Footprint`):
+
+    * a `killed` entry rests on the killing test's file (every file of the job's tests
+      when no single test is known, as for a deadline) and on every function the job
+      executed with the mutant on, the mutated function included. It stands while every
+      one of them hashes the same;
+    * a `survived` entry rests on every test file whose tests ran and, like a kill, on
+      every function its runs executed with the mutant on, the mutated function
+      included: a caller that starts to use the mutated value can kill it with an
+      unchanged test. It stands while they hash the same and the current coverage
+      selects no test outside those files.
+
+  The whole cache is dropped when its `globals` differ (`globals/2`: the config
+  fingerprint, `mix.lock`, `config/`, test support and the helper, every file under
+  `priv/`), and every entry of a commit is dropped when the tests were weakened since it
+  (`Juggernaut.Cache.Weakening`) or git cannot diff against it.
+
+  Only `killed` (controlled, or the lane does not control) and `survived` results of
+  jobs on the warm pool are recorded: boot-lane, reused, pending, harness, compile-error
+  and ignored results never are, nor a kill or survivor whose footprint is not complete. A
+  no-coverage mutant costs no job, so it is decided by the probe on every run.
+
+  `mode/3`: the gate lane reads and writes, the inner lane only reads, the release lane,
+  `--no-cache` and `cache: false` neither read nor write.
+  """
+
+  alias Juggernaut.Cache.Footprint
+  alias Juggernaut.Cache.Shard
+  alias Juggernaut.Error
+  alias Juggernaut.Mutant
+  alias Juggernaut.Result
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Codec
+
+  defstruct globals: nil, entries: %{}
+
+  @type mode :: :read_write | :read | :off
+  @type entry :: %{String.t() => term()}
+  @type t :: %__MODULE__{globals: String.t() | nil, entries: %{String.t() => entry()}}
+
+  @typedoc """
+  What a lookup compares against: the project `root`, each test file's current `tests`
+  hash, the boot `inventory` (test id → `%{file:}`) and the commits whose entries cannot
+  stand (`invalid_commits`).
+  """
+  @type lookup_ctx :: %{
+          root: Path.t(),
+          tests: %{String.t() => String.t()},
+          inventory: map(),
+          invalid_commits: MapSet.t(String.t())
+        }
+
+  @typedoc """
+  Why an entry did not stand: `:boot` for a warm-first job, whose boot-set mutant only
+  the boot lane decides (`DESIGN.md` §10.8), whatever an entry says.
+  """
+  @type miss :: :new | :boot | :weakened | :code | :tests | :coverage
+
+  @doc "How a run uses the cache: `:read_write`, `:read` or `:off` (see the module doc)."
+  @spec mode(Juggernaut.Run.lane(), boolean(), boolean()) :: mode()
+  def mode(:release, _config?, _flag?), do: :off
+  def mode(_lane, false, _flag?), do: :off
+  def mode(_lane, _config?, false), do: :off
+  def mode(:inner, true, true), do: :read
+  def mode(:gate, true, true), do: :read_write
+
+  @doc """
+  The cache's `globals`: SHA-256 over the config fingerprint, the coverage index's
+  globals (`mix.lock`, `config/`, every non-test file under the test paths;
+  `Juggernaut.Coverage.Index.current/4`), every file under `root`'s `priv/` and the
+  digest of the data files (`data_digest/2` of `cache_inputs`).
+  """
+  @spec globals(Path.t(), String.t() | nil, String.t(), String.t()) :: String.t()
+  def globals(root, fingerprint, index_globals, data) do
+    priv =
+      root
+      |> Path.join("priv/**/*")
+      # `Path.wildcard/2` returns its matches sorted.
+      |> Path.wildcard(match_dot: true)
+      |> Enum.filter(&File.regular?/1)
+      |> Enum.map(&{Path.relative_to(&1, root), Footprint.sha(File.read!(&1))})
+
+    # Strings and lists only (no maps), so the encoding is stable.
+    Footprint.sha(:erlang.term_to_binary({fingerprint, index_globals, priv, data}))
+  end
+
+  @doc """
+  SHA-256 over each of `files` (relative to `root`) with the SHA-256 of its content, or
+  `"missing"` for a file that cannot be read: the files outside the code and tests that
+  results rest on, such as data a test reads at run time.
+  """
+  @spec data_digest(Path.t(), [String.t()]) :: String.t()
+  def data_digest(root, files) do
+    hashes =
+      Enum.map(files, fn file ->
+        case File.read(Path.join(root, file)) do
+          {:ok, content} -> {file, Footprint.sha(content)}
+          {:error, _reason} -> {file, "missing"}
+        end
+      end)
+
+    Footprint.sha(:erlang.term_to_binary(hashes))
+  end
+
+  @doc """
+  The cache in the directory `path` for `globals`: the shards of `files` (the source
+  files of the mutants a run looks up; `:all` for every shard), each read only when it was
+  written under `globals` in this format. Empty (with those globals) when nothing
+  stands: a missing or unreadable directory, shards of another format or globals.
+
+  On disk (`Juggernaut.Cache.Shard`) the cache is sharded by the mutated source file,
+  one compact file per source file, under a directory named for the globals, so a run
+  reads only the shards of its mutants' files and writes only the shards it changed.
+  """
+  @spec load(Path.t(), String.t(), [String.t()] | :all) :: t()
+  def load(path, globals, files \\ :all) do
+    dir = Shard.dir(path, globals)
+
+    entries =
+      dir
+      |> Shard.paths(files)
+      |> Task.async_stream(&Shard.read(&1, globals), ordered: false, timeout: :infinity)
+      |> Enum.reduce(%{}, fn {:ok, entries}, acc -> Map.merge(acc, entries) end)
+
+    %__MODULE__{globals: globals, entries: entries}
+  end
+
+  @doc """
+  Writes the shards of `files` (`:all`: every source file `cache` holds an entry of)
+  under `path`, each atomically with exactly `cache`'s entries of that file. Shards of
+  other files are left as they are, and shards written under other globals (and the
+  single-file cache of format 1, `results.json` beside `path`) are removed.
+  """
+  @spec write(Path.t(), t(), [String.t()] | :all) :: :ok | {:error, Error.t()}
+  def write(path, %__MODULE__{} = cache, files \\ :all) do
+    by_file = Enum.group_by(cache.entries, fn {_key, entry} -> Map.get(entry, "file", "") end)
+    files = if files == :all, do: Map.keys(by_file), else: Enum.uniq(files)
+    dir = Shard.dir(path, cache.globals)
+
+    with :ok <- mkdir(dir, path),
+         :ok <- write_shards(dir, cache.globals, files, by_file) do
+      Shard.prune(path, dir)
+    end
+  end
+
+  defp mkdir(dir, path) do
+    case File.mkdir_p(dir) do
+      :ok -> :ok
+      {:error, reason} -> write_error(path, reason)
+    end
+  end
+
+  defp write_shards(dir, globals, files, by_file) do
+    files
+    |> Task.async_stream(
+      fn file ->
+        path = Shard.path(dir, file)
+        entries = Map.new(Map.get(by_file, file, []))
+
+        case Store.write_atomic(path, Shard.encode(globals, file, entries)) do
+          :ok -> :ok
+          {:error, reason} -> write_error(path, reason)
+        end
+      end,
+      ordered: false,
+      timeout: :infinity
+    )
+    |> Enum.find_value(:ok, fn
+      {:ok, :ok} -> nil
+      {:ok, error} -> error
+    end)
+  end
+
+  defp write_error(path, reason),
+    do: {:error, Error.infrastructure("cannot write #{path}: #{inspect(reason)}")}
+
+  @doc "The commits the entries of `cache` were recorded at."
+  @spec commits(t()) :: [String.t()]
+  def commits(%__MODULE__{entries: entries}),
+    do: entries |> Map.values() |> Enum.map(& &1["commit"]) |> Enum.uniq() |> Enum.sort()
+
+  @doc """
+  Splits `jobs` (`Juggernaut.Runner.Schedule` jobs: `mutant` and `tests`) into the
+  results the cache gives (`reused`, each `{job, result}` with `reused_from` set) and the
+  jobs still to run (`misses`), with `stats`: `hits`, `misses`, `recorded_ms` (the
+  recorded durations of the reused results) and `reasons` (misses by `t:miss/0`).
+  """
+  @spec lookup(t(), [map()], lookup_ctx()) :: %{
+          reused: [{map(), Result.t()}],
+          misses: [map()],
+          stats: map()
+        }
+  def lookup(%__MODULE__{entries: entries}, jobs, ctx) do
+    found = Enum.map(jobs, &{&1, Map.get(entries, &1.mutant.key)})
+    current = Footprint.current(ctx.root, for({_job, %{} = e} <- found, do: e["footprint"]))
+
+    {reused, misses} =
+      Enum.reduce(found, {[], []}, fn {job, entry}, {reused, misses} ->
+        case verdict(entry, job, current, ctx) do
+          :ok -> {[{job, reused_result(entry, job.mutant)} | reused], misses}
+          {:miss, reason} -> {reused, [{job, reason} | misses]}
+        end
+      end)
+
+    reused = Enum.reverse(reused)
+    misses = Enum.reverse(misses)
+
+    %{
+      reused: reused,
+      misses: Enum.map(misses, &elem(&1, 0)),
+      stats: %{
+        hits: length(reused),
+        misses: length(misses),
+        recorded_ms: reused |> Enum.map(&elem(&1, 1).duration_ms) |> Enum.sum(),
+        reasons: Enum.frequencies_by(misses, &elem(&1, 1))
+      }
+    }
+  end
+
+  defp verdict(_entry, %{warm_first: true}, _current, _ctx), do: {:miss, :boot}
+  defp verdict(nil, _job, _current, _ctx), do: {:miss, :new}
+
+  defp verdict(entry, job, current, ctx) do
+    cond do
+      MapSet.member?(ctx.invalid_commits, entry["commit"]) -> {:miss, :weakened}
+      not Footprint.stands?(entry["footprint"], current) -> {:miss, :code}
+      not tests_stand?(entry["tests"], ctx.tests) -> {:miss, :tests}
+      not covered_within?(entry, job, ctx.inventory) -> {:miss, :coverage}
+      true -> :ok
+    end
+  end
+
+  defp tests_stand?(recorded, current),
+    do: Enum.all?(recorded, fn {file, hash} -> Map.get(current, file) == hash end)
+
+  defp covered_within?(%{"status" => "survived", "tests" => tests}, job, inventory),
+    do: job.tests |> test_files(inventory) |> Enum.all?(&Map.has_key?(tests, &1))
+
+  defp covered_within?(_killed, _job, _inventory), do: true
+
+  defp test_files(test_ids, inventory) do
+    # A test missing from the inventory has no file (`nil`), so no entry covers it.
+    Enum.map(test_ids, &get_in(inventory, [&1, :file]))
+  end
+
+  defp reused_result(entry, mutant) do
+    {:ok, result} = Codec.decode(:result, entry["result"])
+    %{result | mutant_id: mutant.id, worker: nil, reused_from: entry["run_id"]}
+  end
+
+  @typedoc """
+  What recording needs: the project `root`, the current `tests` hashes, the `run_id`,
+  the full `commit`, the source `paths` a footprint keeps, and whether the lane
+  `controlled?` its kills.
+  """
+  @type record_ctx :: %{
+          root: Path.t(),
+          tests: %{String.t() => String.t()},
+          run_id: String.t(),
+          commit: String.t(),
+          paths: [String.t()],
+          controlled?: boolean()
+        }
+
+  @doc """
+  The cache entry of `mutant`'s `result`, given the functions its job executed with the
+  mutant on (`{file, module, fun, arity}`, files relative to the project; `nil` when not
+  traced), or `:skip` when it is not recorded (see the module doc).
+  """
+  @spec entry(Mutant.t(), Result.t(), [Footprint.function_ref()] | nil, record_ctx()) ::
+          {:ok, entry()} | :skip
+  def entry(mutant, %Result{reused_from: nil} = result, functions, ctx) do
+    if recordable?(result, ctx.controlled?),
+      do: build(mutant, result, functions, ctx),
+      else: :skip
+  end
+
+  def entry(_mutant, _reused, _functions, _ctx), do: :skip
+
+  @doc """
+  The cache entries (by mutant key) of `items`, each `{mutant, result, functions}` as
+  for `entry/4`, leaving out those it skips. Every source file the footprints rest on is
+  read and parsed once for all of them (`Juggernaut.Cache.Footprint.scan/2`), not once
+  per entry: a run that records thousands of entries over the same files no longer
+  parses each file thousands of times.
+  """
+  @spec entries([{Mutant.t(), Result.t(), [Footprint.function_ref()] | nil}], record_ctx()) ::
+          %{String.t() => entry()}
+  def entries(items, ctx) do
+    files =
+      for {mutant, result, functions} <- items,
+          is_list(functions),
+          result.reused_from == nil,
+          {file, _module, _fun, _arity} <- [
+            own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))
+          ],
+          uniq: true,
+          do: file
+
+    ctx = Map.put(ctx, :scans, Footprint.scan(ctx.root, files))
+
+    for {mutant, result, functions} <- items,
+        {:ok, entry} <- [entry(mutant, result, functions, ctx)],
+        into: %{},
+        do: {mutant.key, entry}
+  end
+
+  defp recordable?(%Result{selection: selection}, _controlled?)
+       when selection in [:boot, :none],
+       do: false
+
+  defp recordable?(%Result{status: :survived}, _controlled?), do: true
+
+  defp recordable?(%Result{status: :killed, control: control}, true),
+    do: control in [:passed, :recovered]
+
+  defp recordable?(%Result{status: :killed}, false), do: true
+  defp recordable?(_result, _controlled?), do: false
+
+  defp build(mutant, result, functions, ctx) when is_list(functions) do
+    # Duplicates are harmless: a footprint is keyed by file and function.
+    refs = [own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))]
+    finish(mutant, result, refs, result_files(result), ctx)
+  end
+
+  defp build(_mutant, _untraced, nil, _ctx), do: :skip
+
+  defp finish(_mutant, _result, _refs, [], _ctx), do: :skip
+
+  defp finish(mutant, result, refs, files, ctx) do
+    footprint =
+      case Map.fetch(ctx, :scans) do
+        {:ok, scans} -> Footprint.recorded(scans, refs)
+        :error -> Footprint.record(ctx.root, refs)
+      end
+
+    if Footprint.complete?(footprint, refs) and Enum.all?(files, &Map.has_key?(ctx.tests, &1)) do
+      {:ok,
+       %{
+         "file" => mutant.file,
+         "status" => Atom.to_string(result.status),
+         "result" => Codec.encode(result),
+         "footprint" => footprint,
+         "tests" => Map.new(files, &{&1, Map.fetch!(ctx.tests, &1)}),
+         "run_id" => ctx.run_id,
+         "commit" => ctx.commit
+       }}
+    else
+      :skip
+    end
+  end
+
+  defp own(%Mutant{file: file, module: module, function: {fun, arity}}),
+    do: {file, module, fun, arity}
+
+  defp result_files(%Result{status: :killed, killed_by: %{file: file}}), do: [file]
+  defp result_files(%Result{tests: tests}), do: tests |> Enum.map(& &1.file) |> Enum.uniq()
+
+  defp under?({file, _module, _fun, _arity}, paths),
+    do:
+      Enum.any?(
+        paths,
+        &String.starts_with?(file, String.trim_trailing(&1, "/") <> "/")
+      )
+
+  @doc "`cache` with `entries` (by mutant key) put in, replacing any earlier entry."
+  @spec put(t(), %{String.t() => entry()}) :: t()
+  def put(%__MODULE__{} = cache, entries),
+    do: %{cache | entries: Map.merge(cache.entries, entries)}
+end

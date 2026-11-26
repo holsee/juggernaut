@@ -1,0 +1,34 @@
+$ mix juggernaut.explain 59b3c4f --run latest~1   (exit 0)
+Application.start/2:alias:59b3c4f  SURVIVED  (run 20261124T152118Z-2bf4)
+where      lib/genserver_app/application.ex:14:67 in GenserverApp.Application.start/2
+operator   alias (literal, runtime)
+key        Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1.2.1.1|alias:-|r0617fe4dc449
+diff       
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, name: Juggernaut.Sentinel)
+source     lib/genserver_app/application.ex:6 (as the file reads now)
+       6 |   def start(_type, _args) do
+       7 |     children = [
+       8 |       GenserverApp.Greeter,
+       9 |       GenserverApp.Counter,
+      10 |       {Registry, keys: :duplicate, name: GenserverApp.Bus},
+      11 |       GenserverApp.Listener
+      12 |     ]
+      13 | 
+  >   14 |     Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+      15 |   end
+      16 | end
+      17 | 
+tests ran  7, 7 passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+duration   1.3 s (measured)
+reason     it runs while the app starts or the tests load
+selection  boot: boot lane: the code ran while the application started
+verify     mix juggernaut.check 59b3c4f

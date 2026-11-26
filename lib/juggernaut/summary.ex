@@ -1,0 +1,89 @@
+defmodule Juggernaut.Summary do
+  @moduledoc """
+  The scored outcome of a run (`DESIGN.md` §10.7, §14.1).
+
+  `counts` is keyed by status plus `:mutants` (all mutants), `:timeout` (timeout kills)
+  and `:reused`. Scores are percentages, `nil` when nothing was scored. `new_ignores`,
+  `triage_claims` and `weakening` (the tests weakened since a cached result's commit,
+  `Juggernaut.Cache.Weakening`) are maps with string keys, as they appear in the agent
+  JSON (§5.2).
+  `reused.recorded_ms` is the sum of the recorded durations of the reused results: the
+  only basis on which time saved is ever reported. `timeouts` is the `timeouts` setting
+  the run was scored with (`nil` for a run recorded before it was kept). `error` is the
+  message of the infrastructure error that ended a run with exit 3 before its verdict
+  (`nil` otherwise): such a run is recorded with the phases it got through.
+  """
+
+  @enforce_keys [:verdict, :exit_code]
+  defstruct [
+    :verdict,
+    :exit_code,
+    counts: %{},
+    kill_kinds: %{},
+    score: %{run: nil, core: nil, files: %{}},
+    advisory?: false,
+    failures: [],
+    new_ignores: [],
+    triage_claims: [],
+    weakening: [],
+    reused: %{results: 0, recorded_ms: 0},
+    wall_ms: 0,
+    timeouts: nil,
+    error: nil
+  ]
+
+  @verdicts [:pass, :fail, :incomplete, :error]
+  @rules [:core, :changed, :no_coverage, :incomplete]
+  @count_keys [
+    :mutants,
+    :killed,
+    :survived,
+    :no_coverage,
+    :timeout,
+    :ignored,
+    :equivalent,
+    :compile_error,
+    :harness_error,
+    :pending,
+    :reused
+  ]
+
+  @type verdict :: :pass | :fail | :incomplete | :error
+  @type rule :: :core | :changed | :no_coverage | :incomplete
+  @type failure :: %{
+          rule: rule(),
+          file: String.t() | nil,
+          mutant_id: String.t() | nil,
+          score: float() | nil,
+          threshold: number() | nil
+        }
+
+  @type t :: %__MODULE__{
+          counts: %{atom() => non_neg_integer()},
+          kill_kinds: %{atom() => non_neg_integer()},
+          score: %{run: float() | nil, core: float() | nil, files: %{String.t() => float()}},
+          verdict: verdict(),
+          exit_code: 0..3,
+          advisory?: boolean(),
+          failures: [failure()],
+          new_ignores: [map()],
+          triage_claims: [map()],
+          weakening: [map()],
+          reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
+          wall_ms: non_neg_integer(),
+          timeouts: :killed | :survived | nil,
+          error: String.t() | nil
+        }
+
+  @doc "Every verdict."
+  @spec verdicts() :: [verdict()]
+  def verdicts, do: @verdicts
+
+  @doc "Every gate rule a failure can name."
+  @spec rules() :: [rule()]
+  def rules, do: @rules
+
+  @doc "The keys `counts` may hold."
+  @spec count_keys() :: [atom()]
+  def count_keys, do: @count_keys
+end

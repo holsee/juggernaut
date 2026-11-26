@@ -1,0 +1,126 @@
+defmodule Juggernaut.InstallTest do
+  use Juggernaut.UnitCase, async: true
+
+  alias Juggernaut.Config.Loader
+  alias Juggernaut.Install
+
+  defp evaluate(contents) do
+    {term, _} = Code.eval_string(contents)
+    assert {:ok, opts} = Loader.check(term)
+    opts
+  end
+
+  describe "config_file/1" do
+    test "the default file is formatted and loads as a valid config" do
+      contents = Install.config_file()
+      assert contents == IO.iodata_to_binary(Code.format_string!(contents)) <> "\n"
+      opts = evaluate(contents)
+      assert opts[:paths] == ["lib"]
+      assert opts[:thresholds] == [core: 100, changed: 80, per: :file]
+      assert opts[:raw_calls] == []
+      refute contents =~ "raw_calls"
+    end
+
+    test "an Ecto project gets the three compile-time macros as raw calls" do
+      opts = evaluate(Install.config_file(ecto?: true))
+      assert opts[:raw_calls] == Install.ecto_raw_calls()
+    end
+
+    test "converted routes are added without duplicating the Ecto ones" do
+      contents =
+        Install.config_file(
+          ecto?: true,
+          raw_calls: [{Ecto.Query, :from}, {Repo, :query, 2}],
+          skip_calls: [{Mixpanel, :track, 3}]
+        )
+
+      opts = evaluate(contents)
+      assert opts[:raw_calls] == Install.ecto_raw_calls() ++ [{Repo, :query, 2}]
+      assert opts[:skip_calls] == [{Mixpanel, :track, 3}]
+    end
+  end
+
+  describe "gitignore/1" do
+    test "appends the run data directory when _build is not ignored" do
+      assert Install.gitignore("deps\n") ==
+               {:ok, "deps\n\n# Juggernaut run data.\n/_build/juggernaut/\n"}
+
+      assert Install.gitignore("deps") ==
+               {:ok, "deps\n\n# Juggernaut run data.\n/_build/juggernaut/\n"}
+
+      assert Install.gitignore("") == {:ok, "\n# Juggernaut run data.\n/_build/juggernaut/\n"}
+    end
+
+    test "leaves the file alone when _build or the run data is already ignored" do
+      for line <- [
+            "/_build/",
+            "/_build",
+            "_build",
+            "_build/",
+            "/_build/juggernaut/",
+            "  /_build/  "
+          ] do
+        assert Install.gitignore("deps\n#{line}\n") == :unchanged, line
+      end
+
+      {:ok, once} = Install.gitignore("deps\n")
+      assert Install.gitignore(once) == :unchanged
+    end
+
+    test "a commented or more specific _build line does not count" do
+      assert {:ok, _} = Install.gitignore("# /_build/\n")
+      assert {:ok, _} = Install.gitignore("/_build/test/\n")
+    end
+  end
+
+  describe "agents/1" do
+    test "creates, appends and then replaces the marked section in place" do
+      created = Install.agents(nil)
+      assert created == Install.agents_section() <> "\n"
+
+      appended = Install.agents("# Agents\n\nBe kind.")
+      assert appended == "# Agents\n\nBe kind.\n\n" <> Install.agents_section() <> "\n"
+
+      edited = String.replace(appended, "Never acknowledge", "OLD TEXT")
+      replaced = Install.agents(edited <> "\nAfter.\n")
+      assert replaced == appended <> "\nAfter.\n"
+      assert Install.agents(replaced) == replaced
+    end
+
+    test "a start marker without an end marker is completed once, then left alone" do
+      broken = "# Agents\n\n<!-- juggernaut:start -->\n## Mutation testing (Juggernaut)\n"
+      fixed = Install.agents(broken)
+      assert fixed == "# Agents\n\n" <> Install.agents_section() <> "\n"
+      assert Install.agents(fixed) == fixed
+    end
+
+    test "only the first marked section is replaced; text after it is kept" do
+      contents =
+        "<!-- juggernaut:start -->\nold\n<!-- juggernaut:end -->\nmiddle\n" <>
+          "<!-- juggernaut:end -->\ntail\n"
+
+      updated = Install.agents(contents)
+
+      assert updated ==
+               Install.agents_section() <> "\nmiddle\n<!-- juggernaut:end -->\ntail\n"
+
+      assert Install.agents(updated) == updated
+    end
+
+    test "the section tells agents the loop, the exit codes and never to acknowledge" do
+      section = Install.agents_section()
+      assert section =~ "<!-- juggernaut:start -->"
+      assert String.ends_with?(section, "<!-- juggernaut:end -->")
+      assert section =~ "mix juggernaut --lane inner --format agent"
+      assert section =~ "mix juggernaut.check ID --format agent"
+      assert section =~ "3 infrastructure error"
+      assert section =~ "Never acknowledge"
+    end
+  end
+
+  test "the Igniter-missing message names both ways to install" do
+    message = Install.igniter_missing_message()
+    assert message =~ "mix igniter.install juggernaut"
+    assert message =~ ~s({:igniter, "~> 0.8")
+  end
+end

@@ -1,0 +1,117 @@
+defmodule Juggernaut.Server.Client do
+  @moduledoc """
+  The client side of `mix juggernaut.server` (`DESIGN.md` §12): finds the server of a
+  checkout from `server/server.json` and `server/token`, sends one request and relays the
+  frames that come back.
+
+  `attach/3` is what `mix juggernaut` and `mix juggernaut.check` do when a server is
+  reachable: the job's stdout goes through the Mix shell, its stderr to stderr (or
+  `ctx.progress`), the queue position to stderr, and its exit code is returned. An
+  address file whose server no longer answers is treated as no server.
+  """
+
+  alias Juggernaut.Error
+  alias Juggernaut.Server
+  alias Juggernaut.Server.Protocol
+
+  @connect_ms 2_000
+
+  @typedoc "Where a server listens."
+  @type address :: %{port: :inet.port_number(), token: String.t()}
+
+  @doc "The address of `root`'s server, or `:none` when no address file is readable."
+  @spec address(Path.t()) :: {:ok, address()} | :none
+  def address(root) do
+    {address, token} = Server.files(root)
+
+    with {:ok, json} <- File.read(address),
+         {:ok, %{"port" => port}} when is_integer(port) <- Jason.decode(json),
+         {:ok, token} <- File.read(token) do
+      {:ok, %{port: port, token: String.trim(token)}}
+    else
+      _missing -> :none
+    end
+  end
+
+  @doc """
+  Sends `kind` (`run`, `check`, `status`, `stop`) with `fields` to `root`'s server and
+  calls `on_frame` with each reply frame until the last. Returns `{:ok, last_frame}`,
+  `:none` when no server answers, or an infrastructure error when the connection drops.
+  """
+  @spec request(Path.t(), String.t(), map(), (map() -> term())) ::
+          {:ok, map()} | :none | {:error, Error.t()}
+  def request(root, kind, fields, on_frame \\ fn _frame -> :ok end) do
+    with {:ok, address} <- address(root),
+         {:ok, socket} <- connect(address.port) do
+      try do
+        :ok = :gen_tcp.send(socket, Protocol.request(kind, address.token, fields))
+        frames(socket, on_frame)
+      after
+        :gen_tcp.close(socket)
+      end
+    end
+  end
+
+  defp connect(port) do
+    case :gen_tcp.connect({127, 0, 0, 1}, port, Protocol.socket_opts(), @connect_ms) do
+      {:ok, socket} -> {:ok, socket}
+      {:error, _reason} -> :none
+    end
+  end
+
+  defp frames(socket, on_frame) do
+    with {:ok, binary} <- :gen_tcp.recv(socket, 0),
+         {:ok, frame} <- Protocol.decode(binary) do
+      on_frame.(frame)
+      if last?(frame), do: {:ok, frame}, else: frames(socket, on_frame)
+    else
+      {:error, reason} ->
+        {:error, Error.infrastructure("lost the server connection: #{inspect(reason)}")}
+    end
+  end
+
+  defp last?(frame),
+    do:
+      Map.has_key?(frame, "exit") or Map.has_key?(frame, "status") or
+        Map.has_key?(frame, "stopping")
+
+  @doc """
+  Runs `kind` (`run` or `check`) with `argv` on the server of `ctx.root`: `{:attached,
+  code}` with the job's exit code, or `:none` when no server answers.
+  """
+  @spec attach(String.t(), [String.t()], map()) :: {:attached, 0..3} | :none
+  def attach(kind, argv, ctx) do
+    fields = Map.put(Protocol.client_env(ctx.env), "argv", argv)
+
+    case request(ctx.root, kind, fields, &print(&1, ctx)) do
+      {:ok, %{"exit" => code}} -> {:attached, code}
+      :none -> :none
+      {:error, %Error{} = error} -> print_error(error)
+    end
+  end
+
+  defp print_error(error) do
+    Mix.shell().error("error: " <> error.message)
+    {:attached, 3}
+  end
+
+  @doc "Shows one reply frame of a job: its output, its queue position or a refusal."
+  @spec print(map(), map()) :: :ok
+  def print(%{"out" => "stdout", "data" => data}, _ctx),
+    do: Mix.shell().info(String.trim_trailing(data, "\n"))
+
+  def print(%{"out" => "stderr", "data" => data}, ctx), do: stderr(ctx, data)
+
+  def print(%{"queued" => 0}, _ctx), do: :ok
+
+  def print(%{"queued" => n}, ctx),
+    do: stderr(ctx, "juggernaut: queued on the server, #{n} ahead\n")
+
+  def print(%{"error" => message}, _ctx), do: Mix.shell().error("error: " <> message)
+  def print(_frame, _ctx), do: :ok
+
+  defp stderr(%{progress: progress}, text),
+    do: text |> String.split("\n", trim: true) |> Enum.each(progress)
+
+  defp stderr(_ctx, text), do: IO.write(:stderr, text)
+end

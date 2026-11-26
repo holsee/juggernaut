@@ -1,0 +1,187 @@
+$ mix juggernaut --full    # cold: first run in this checkout
+phase plan: 1 ms
+phase mutate: 39 ms
+fatal: not a git repository (or any of the parent directories): .git
+phase compile: 3721 ms
+phase pool_boot: 4798 ms
+phase probe: 27 ms
+no_coverage Lookup.adults/0:return_value:1fcb36e lib/plain_lib/lookup.ex:6 (no test runs it)
+no_coverage Lookup.adults/0:return_value:2bb618d lib/plain_lib/lookup.ex:6 (no test runs it)
+no_coverage Lookup.minors/1:relational:12757ed lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:relational:0cd775c lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:conditional:9fe4e3a lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:conditional:edf6c1e lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:integer:c58c156 lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:integer:18b965e lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:integer:2ff246b lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Text.suffix/1:operand_swap:6309c06 lib/plain_lib/text.ex:7 (no test runs it)
+no_coverage Text.suffix/1:return_value:47930cf lib/plain_lib/text.ex:7 (no test runs it)
+no_coverage Text.suffix/1:return_value:f57ee5f lib/plain_lib/text.ex:7 (no test runs it)
+no_coverage Text.suffix/1:string:fb4f481 lib/plain_lib/text.ex:7 (no test runs it)
+no_coverage Text.short?/1:relational:1f87a7b lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:conditional:1a68ba9 lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:conditional:23e2e67 lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:string_byte:9fd368c lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:integer:ddf2670 lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:integer:43ced1b lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:integer:80a5c5c lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.greet/1:string:672a68d lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:convention:18fb0be lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:tuple:01652f9 lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:return_value:54cbbbb lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:return_value:2cbe78d lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:atom:0cfda4b lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:convention:5d09cc5 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:tuple:f24c598 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:return_value:8297f57 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:return_value:c8dab4d lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:operand_swap:4f65eb5 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:string:996f610 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:string:c600a9c lib/plain_lib/text.ex:22 (no test runs it)
+survived Text.shout/1:call_removal:432e3d5 lib/plain_lib/text.ex:4
+survived Text.shout/1:string_call:da5d95d lib/plain_lib/text.ex:4
+survived Core.clamp/3:conditional:0e3ab98 lib/plain_lib/core.ex:6
+survived Core.clamp/3:relational:16d5b59 lib/plain_lib/core.ex:6
+survived Core.sign/1:integer:de761c8 lib/plain_lib/core.ex:11
+survived Core.sign/1:integer:bcff824 lib/plain_lib/core.ex:11
+survived Core.sign/1:relational:6023ed2 lib/plain_lib/core.ex:11
+survived Text.words/1:relational:d6264ab lib/plain_lib/text.ex:13
+survived Text.words/1:string:c9fba34 lib/plain_lib/text.ex:13
+phase mutants: 3104 ms
+phase report: 10 ms
+Run 20261123T220610Z-49b0: gate lane, full scope, 3 files, seed 915710, no commit
+Mutants 72: killed 27, survived 9, no_coverage 33, ignored 3, equivalent 0, compile_error 0, harness_error 0, pending 0
+Kill kinds: assertion 24, exception 3, timeout 0, crash 0, boot 0
+Score: run 39.1, core 80.0
+  lib/plain_lib/core.ex  80.0
+  lib/plain_lib/lookup.ex  0.0
+  lib/plain_lib/text.ex  20.0
+Survivors (42, page 1):
+  Core.clamp/3:conditional:0e3ab98  lib/plain_lib/core.ex:6  conditional: low <= high -> true  [survived, selection tests]
+  Core.clamp/3:relational:16d5b59  lib/plain_lib/core.ex:6  relational: low <= high -> low < high  [survived, selection tests]
+  Core.sign/1:integer:bcff824  lib/plain_lib/core.ex:11  integer: 0 -> -1  [survived, selection tests]
+  Core.sign/1:integer:de761c8  lib/plain_lib/core.ex:11  integer: 0 -> 1  [survived, selection tests]
+  Core.sign/1:relational:6023ed2  lib/plain_lib/core.ex:11  relational: n > 0 -> n >= 0  [survived, selection tests]
+  Lookup.adults/0:return_value:1fcb36e  lib/plain_lib/lookup.ex:6  return_value: where(:age, 18 + 0) -> nil  [no_coverage, selection none]
+  Lookup.adults/0:return_value:2bb618d  lib/plain_lib/lookup.ex:6  return_value: where(:age, 18 + 0) -> :juggernaut  [no_coverage, selection none]
+  Lookup.minors/1:conditional:9fe4e3a  lib/plain_lib/lookup.ex:8  conditional: age < 18 -> true  [no_coverage, selection none]
+  Lookup.minors/1:conditional:edf6c1e  lib/plain_lib/lookup.ex:8  conditional: age < 18 -> false  [no_coverage, selection none]
+  Lookup.minors/1:integer:18b965e  lib/plain_lib/lookup.ex:8  integer: 18 -> 17  [no_coverage, selection none]
+  Lookup.minors/1:integer:2ff246b  lib/plain_lib/lookup.ex:8  integer: 18 -> 0  [no_coverage, selection none]
+  Lookup.minors/1:integer:c58c156  lib/plain_lib/lookup.ex:8  integer: 18 -> 19  [no_coverage, selection none]
+  Lookup.minors/1:relational:0cd775c  lib/plain_lib/lookup.ex:8  relational: age < 18 -> age > 18  [no_coverage, selection none]
+  Lookup.minors/1:relational:12757ed  lib/plain_lib/lookup.ex:8  relational: age < 18 -> age <= 18  [no_coverage, selection none]
+  Text.shout/1:call_removal:432e3d5  lib/plain_lib/text.ex:4  call_removal: String.upcase(text) -> text  [survived, selection tests]
+  Text.shout/1:string_call:da5d95d  lib/plain_lib/text.ex:4  string_call: String.upcase(text) -> String.downcase(text)  [survived, selection tests]
+  Text.suffix/1:operand_swap:6309c06  lib/plain_lib/text.ex:7  operand_swap: text <> "-x" -> "-x" <> text  [no_coverage, selection none]
+  Text.suffix/1:return_value:47930cf  lib/plain_lib/text.ex:7  return_value: text <> "-x" -> ""  [no_coverage, selection none]
+  Text.suffix/1:return_value:f57ee5f  lib/plain_lib/text.ex:7  return_value: text <> "-x" -> "juggernaut"  [no_coverage, selection none]
+  Text.suffix/1:string:fb4f481  lib/plain_lib/text.ex:7  string: "-x" -> "juggernaut"  [no_coverage, selection none]
+  22 more, see --page 2
+Phases (ms): plan 1, mutate 39, compile 3721, pool_boot 4798, probe 27, mutants 3104, report 10; wall 11702
+Verdict: fail (exit 1)
+  core: lib/plain_lib/core.ex scored 80.0 < 100
+  changed: lib/plain_lib/lookup.ex scored 0.0 < 80
+  changed: lib/plain_lib/text.ex scored 20.0 < 80
+[exit 1]
+
+$ mix juggernaut --full    # warm: same checkout, nothing changed
+phase plan: 0 ms
+phase mutate: 43 ms
+fatal: not a git repository (or any of the parent directories): .git
+phase compile: 966 ms
+phase pool_boot: 4611 ms
+phase probe: 31 ms
+no_coverage Lookup.adults/0:return_value:1fcb36e lib/plain_lib/lookup.ex:6 (no test runs it)
+no_coverage Lookup.adults/0:return_value:2bb618d lib/plain_lib/lookup.ex:6 (no test runs it)
+no_coverage Lookup.minors/1:relational:12757ed lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:relational:0cd775c lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:conditional:9fe4e3a lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:conditional:edf6c1e lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:integer:c58c156 lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:integer:18b965e lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Lookup.minors/1:integer:2ff246b lib/plain_lib/lookup.ex:8 (no test runs it)
+no_coverage Text.suffix/1:operand_swap:6309c06 lib/plain_lib/text.ex:7 (no test runs it)
+no_coverage Text.suffix/1:return_value:47930cf lib/plain_lib/text.ex:7 (no test runs it)
+no_coverage Text.suffix/1:return_value:f57ee5f lib/plain_lib/text.ex:7 (no test runs it)
+no_coverage Text.suffix/1:string:fb4f481 lib/plain_lib/text.ex:7 (no test runs it)
+no_coverage Text.short?/1:relational:1f87a7b lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:conditional:1a68ba9 lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:conditional:23e2e67 lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:string_byte:9fd368c lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:integer:ddf2670 lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:integer:43ced1b lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.short?/1:integer:80a5c5c lib/plain_lib/text.ex:17 (no test runs it)
+no_coverage Text.greet/1:string:672a68d lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:convention:18fb0be lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:tuple:01652f9 lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:return_value:54cbbbb lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:return_value:2cbe78d lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:atom:0cfda4b lib/plain_lib/text.ex:21 (no test runs it)
+no_coverage Text.greet/1:convention:5d09cc5 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:tuple:f24c598 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:return_value:8297f57 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:return_value:c8dab4d lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:operand_swap:4f65eb5 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:string:996f610 lib/plain_lib/text.ex:22 (no test runs it)
+no_coverage Text.greet/1:string:c600a9c lib/plain_lib/text.ex:22 (no test runs it)
+survived Text.shout/1:call_removal:432e3d5 lib/plain_lib/text.ex:4
+survived Text.shout/1:string_call:da5d95d lib/plain_lib/text.ex:4
+survived Core.clamp/3:conditional:0e3ab98 lib/plain_lib/core.ex:6
+survived Core.clamp/3:relational:16d5b59 lib/plain_lib/core.ex:6
+survived Text.words/1:relational:d6264ab lib/plain_lib/text.ex:13
+survived Text.words/1:string:c9fba34 lib/plain_lib/text.ex:13
+survived Core.sign/1:integer:bcff824 lib/plain_lib/core.ex:11
+survived Core.sign/1:integer:de761c8 lib/plain_lib/core.ex:11
+survived Core.sign/1:relational:6023ed2 lib/plain_lib/core.ex:11
+phase mutants: 3213 ms
+phase report: 7 ms
+Run 20261123T220623Z-dbd5: gate lane, full scope, 3 files, seed 53558, no commit
+Mutants 72: killed 27, survived 9, no_coverage 33, ignored 3, equivalent 0, compile_error 0, harness_error 0, pending 0
+Kill kinds: assertion 24, exception 3, timeout 0, crash 0, boot 0
+Score: run 39.1, core 80.0
+  lib/plain_lib/core.ex  80.0
+  lib/plain_lib/lookup.ex  0.0
+  lib/plain_lib/text.ex  20.0
+Survivors (42, page 1):
+  Core.clamp/3:conditional:0e3ab98  lib/plain_lib/core.ex:6  conditional: low <= high -> true  [survived, selection tests]
+  Core.clamp/3:relational:16d5b59  lib/plain_lib/core.ex:6  relational: low <= high -> low < high  [survived, selection tests]
+  Core.sign/1:integer:bcff824  lib/plain_lib/core.ex:11  integer: 0 -> -1  [survived, selection tests]
+  Core.sign/1:integer:de761c8  lib/plain_lib/core.ex:11  integer: 0 -> 1  [survived, selection tests]
+  Core.sign/1:relational:6023ed2  lib/plain_lib/core.ex:11  relational: n > 0 -> n >= 0  [survived, selection tests]
+  Lookup.adults/0:return_value:1fcb36e  lib/plain_lib/lookup.ex:6  return_value: where(:age, 18 + 0) -> nil  [no_coverage, selection none]
+  Lookup.adults/0:return_value:2bb618d  lib/plain_lib/lookup.ex:6  return_value: where(:age, 18 + 0) -> :juggernaut  [no_coverage, selection none]
+  Lookup.minors/1:conditional:9fe4e3a  lib/plain_lib/lookup.ex:8  conditional: age < 18 -> true  [no_coverage, selection none]
+  Lookup.minors/1:conditional:edf6c1e  lib/plain_lib/lookup.ex:8  conditional: age < 18 -> false  [no_coverage, selection none]
+  Lookup.minors/1:integer:18b965e  lib/plain_lib/lookup.ex:8  integer: 18 -> 17  [no_coverage, selection none]
+  Lookup.minors/1:integer:2ff246b  lib/plain_lib/lookup.ex:8  integer: 18 -> 0  [no_coverage, selection none]
+  Lookup.minors/1:integer:c58c156  lib/plain_lib/lookup.ex:8  integer: 18 -> 19  [no_coverage, selection none]
+  Lookup.minors/1:relational:0cd775c  lib/plain_lib/lookup.ex:8  relational: age < 18 -> age > 18  [no_coverage, selection none]
+  Lookup.minors/1:relational:12757ed  lib/plain_lib/lookup.ex:8  relational: age < 18 -> age <= 18  [no_coverage, selection none]
+  Text.shout/1:call_removal:432e3d5  lib/plain_lib/text.ex:4  call_removal: String.upcase(text) -> text  [survived, selection tests]
+  Text.shout/1:string_call:da5d95d  lib/plain_lib/text.ex:4  string_call: String.upcase(text) -> String.downcase(text)  [survived, selection tests]
+  Text.suffix/1:operand_swap:6309c06  lib/plain_lib/text.ex:7  operand_swap: text <> "-x" -> "-x" <> text  [no_coverage, selection none]
+  Text.suffix/1:return_value:47930cf  lib/plain_lib/text.ex:7  return_value: text <> "-x" -> ""  [no_coverage, selection none]
+  Text.suffix/1:return_value:f57ee5f  lib/plain_lib/text.ex:7  return_value: text <> "-x" -> "juggernaut"  [no_coverage, selection none]
+  Text.suffix/1:string:fb4f481  lib/plain_lib/text.ex:7  string: "-x" -> "juggernaut"  [no_coverage, selection none]
+  22 more, see --page 2
+Phases (ms): plan 0, mutate 43, compile 966, pool_boot 4611, probe 31, mutants 3213, report 7; wall 8875
+Verdict: fail (exit 1)
+  core: lib/plain_lib/core.ex scored 80.0 < 100
+  changed: lib/plain_lib/lookup.ex scored 0.0 < 80
+  changed: lib/plain_lib/text.ex scored 20.0 < 80
+[exit 1]
+
+$ mix juggernaut.check 0e3ab98 Core.sign/1:integer:de761c8
+phase plan: 1 ms
+phase mutate: 32 ms
+fatal: not a git repository (or any of the parent directories): .git
+phase compile: 1003 ms
+phase pool_boot: 1420 ms
+phase probe: 13 ms
+phase mutants: 5 ms
+phase report: 2 ms
+Core.clamp/3:conditional:0e3ab98: survived, 1 tests ran
+Core.sign/1:integer:de761c8: survived, 1 tests ran
+exit 1
+[exit 1]

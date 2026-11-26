@@ -1,0 +1,171 @@
+defmodule Juggernaut.Coverage.ProbeTest do
+  use Juggernaut.UnitCase, async: true
+
+  alias Juggernaut.Coverage.Probe
+
+  @files %{
+    "test/a_test.exs" => [{A, :"test 1"}, {A, :"test 2"}],
+    "test/b_test.exs" => [{B, :"test 3"}],
+    "test/c_test.exs" => [{C, :"test 4"}]
+  }
+
+  describe "plan/3" do
+    test "packs files longest first, each to the least loaded worker" do
+      durations = %{
+        {A, :"test 1"} => 50,
+        {A, :"test 2"} => 50,
+        {B, :"test 3"} => 70,
+        {C, :"test 4"} => 30
+      }
+
+      assert Probe.plan(@files, durations, 2) ==
+               [["test/a_test.exs"], ["test/b_test.exs", "test/c_test.exs"]]
+    end
+
+    test "with no durations, files are dealt by name; extra workers get none" do
+      assert Probe.plan(@files, %{}, 4) ==
+               [["test/a_test.exs"], ["test/b_test.exs"], ["test/c_test.exs"], []]
+    end
+  end
+
+  describe "file_result/2" do
+    test "a passing job's own hits become the file's" do
+      result = %{
+        status: :ok,
+        counts: %{failed: 0, run: 2},
+        outcomes: [],
+        hits: [{3, :job}, {4, {:test, {A, :"test 1"}}}],
+        us: 900,
+        drift: []
+      }
+
+      assert Probe.file_result("test/a_test.exs", result) ==
+               {:ok,
+                %{
+                  hits: [{3, {:file, "test/a_test.exs"}}, {4, {:test, {A, :"test 1"}}}],
+                  us: 900,
+                  tests: 2,
+                  drift: []
+                }}
+    end
+
+    test "a failing test, a harness error, a deadline or a dead worker fails the probe" do
+      failed = %{
+        status: :ok,
+        counts: %{failed: 1, run: 2},
+        outcomes: [%{id: {A, :"test 1"}, state: :failed}, %{id: {A, :"test 2"}, state: :passed}]
+      }
+
+      assert Probe.file_result("f", failed) ==
+               {:error, "tests fail during the probe: [{A, :\"test 1\"}]"}
+
+      assert Probe.file_result("f", %{status: :harness_error, message: "boom"}) ==
+               {:error, "boom"}
+
+      assert Probe.file_result("f", %{status: :timeout}) ==
+               {:error, "the probe job passed its deadline"}
+
+      assert Probe.file_result("f", %{status: :down, reason: ":killed"}) ==
+               {:error, "the worker died during the probe job: :killed"}
+    end
+  end
+
+  test "a worker error stops the probe with an infrastructure error naming the file" do
+    worker =
+      spawn_link(fn ->
+        receive do
+          {:"$gen_call", from, {:run, _job, _deadline}} ->
+            GenServer.reply(
+              from,
+              {:error, Juggernaut.Error.infrastructure("worker 1 failed to boot")}
+            )
+        end
+      end)
+
+    assert {:error, %Juggernaut.Error{type: :infrastructure, message: message, details: details}} =
+             Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+
+    assert message ==
+             "the coverage probe failed on test/b_test.exs (worker 1): worker 1 failed to boot"
+
+    assert details.phase == "probe"
+  end
+
+  # A fake worker: answers each request with the next reply and tells the test what it
+  # was asked.
+  defp fake_worker(replies) do
+    test = self()
+
+    spawn_link(fn ->
+      Enum.each(replies, fn reply ->
+        receive do
+          {:"$gen_call", from, request} ->
+            send(test, {:asked, request})
+            GenServer.reply(from, reply)
+        end
+      end)
+    end)
+  end
+
+  defp job(hits, residue, drift \\ []) do
+    %{
+      status: :ok,
+      counts: %{failed: 0, run: 1},
+      outcomes: [],
+      hits: hits,
+      residue: residue,
+      us: 10,
+      drift: drift
+    }
+  end
+
+  describe "a job that entered holding earlier jobs' state" do
+    test "is probed again on a recycled worker, and the fresh job's hits stand" do
+      worker =
+        fake_worker([
+          {:ok, job([], ["the state of MemoApp.Cache differs from boot"])},
+          :ok,
+          {:ok, job([{5, {:test, {B, :"test 3"}}}], [])}
+        ])
+
+      assert {:ok, %{"test/b_test.exs" => result}} =
+               Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+
+      assert result.hits == [{5, {:test, {B, :"test 3"}}}]
+      assert_received {:asked, {:run, _job, _deadline}}
+
+      assert_received {:asked, {:recycle, reason}}
+      assert reason =~ "holding earlier jobs' state: the state of MemoApp.Cache differs"
+
+      assert_received {:asked, {:run, _job, _deadline}}
+    end
+
+    test "is probed again without a second recycle when its drift recycled the worker" do
+      worker =
+        fake_worker([
+          {:ok, job([], ["ETS table :memo (protected) differs from boot"], ["a name"])},
+          {:ok, job([{5, :job}], [])}
+        ])
+
+      assert {:ok, %{"test/b_test.exs" => result}} =
+               Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+
+      assert result.hits == [{5, {:file, "test/b_test.exs"}}]
+      assert_received {:asked, {:run, _job, _deadline}}
+      assert_received {:asked, {:run, _job, _deadline}}
+      refute_received {:asked, {:recycle, _reason}}
+    end
+
+    test "a recycle that fails stops the probe" do
+      error = Juggernaut.Error.infrastructure("worker 1 failed to boot")
+
+      worker =
+        fake_worker([{:ok, job([], ["the state of S differs from boot"])}, {:error, error}])
+
+      assert {:error, %Juggernaut.Error{message: message}} =
+               Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+
+      assert message =~ "failed on test/b_test.exs (worker 1): worker 1 failed to boot"
+    end
+  end
+end

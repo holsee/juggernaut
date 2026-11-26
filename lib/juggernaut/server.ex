@@ -1,0 +1,467 @@
+defmodule Juggernaut.Server do
+  @moduledoc """
+  The warm daemon of one checkout (`mix juggernaut.server`, `DESIGN.md` §12): one pool of
+  workers kept between runs, a FIFO queue of jobs, and a socket clients attach to.
+
+  It holds the checkout lock for as long as it runs, so a run that does not attach (for
+  example `--no-server`) is refused with exit 3 naming the server, and there are never two
+  pools. It listens on `127.0.0.1` on a port the system picks; `server/server.json` names
+  the port and `server/token` (mode 0600) holds the token every request must carry.
+
+  A `run` or `check` request is a job: the job runs the task (`mix juggernaut` or
+  `mix juggernaut.check`) in a process of its own with the client's argv, exactly as the
+  task runs standalone, with its output sent to the client (`Juggernaut.Server.Shell`).
+  Each job loads `.juggernaut.exs` again, and the `refuse_env` check runs on the client's
+  variable names before the job is queued. The pool boots with the first job (its compile
+  builds the sandbox the workers load) and is reused while the config fingerprint, the
+  pool size, `mix.exs`, `config/` and the test files stay the same (`pool_key/1`);
+  otherwise it is stopped and a new one boots. A stopped acceptor stops the server.
+  Workers load the beams a run's compile changed before its jobs
+  (`Juggernaut.Pool.Worker.reload/1`).
+
+  Options of `start_link/1`: `:root` (required), `:env` (`System.get_env/0`),
+  `:idle_timeout_ms` (default 30 minutes; 0 never), `:workers` (pool size; default from
+  the config), `:deps_path`, `:worker_opts` (extra worker options, for tests),
+  `:force_unlock` (remove the checkout lock first, whoever holds it). A lock taken over
+  from a holder that is gone is named by `status/1` under `"takeover"`.
+  """
+
+  use GenServer
+
+  alias Juggernaut.CLI
+  alias Juggernaut.CLI.ExitCode
+  alias Juggernaut.CLI.Options
+  alias Juggernaut.Config
+  alias Juggernaut.Engine
+  alias Juggernaut.Error
+  alias Juggernaut.Pool
+  alias Juggernaut.Server.Protocol
+  alias Juggernaut.Server.Queue
+  alias Juggernaut.Server.Shell
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Lock
+
+  @tasks %{"run" => Mix.Tasks.Juggernaut, "check" => Mix.Tasks.Juggernaut.Check}
+
+  @doc "Starts the server (see the module doc)."
+  @spec start_link(keyword()) :: GenServer.on_start()
+  def start_link(opts), do: GenServer.start_link(__MODULE__, opts)
+
+  @doc "Starts the server unlinked (a task waits on it with a monitor)."
+  @spec start(keyword()) :: GenServer.on_start()
+  def start(opts), do: GenServer.start(__MODULE__, opts)
+
+  @doc "The server's address and state: port, pool, queue and the running job."
+  @spec status(GenServer.server()) :: map()
+  def status(server), do: GenServer.call(server, :status)
+
+  @doc """
+  Stops the server: the pool, the lock and the address files go with it. A server that is
+  already gone (its idle timeout, `--stop` from another shell) is `:ok` too.
+  """
+  @spec stop(GenServer.server()) :: :ok
+  def stop(server) do
+    GenServer.stop(server, :normal, :infinity)
+  catch
+    :exit, {reason, {GenServer, :stop, _args}} when reason in [:noproc, :normal] -> :ok
+  end
+
+  @doc "The files that name a running server: `{server.json, token}` under `root`'s store."
+  @spec files(Path.t()) :: {Path.t(), Path.t()}
+  def files(root) do
+    dir = Layout.server_dir(Store.root(root))
+    {Path.join(dir, "server.json"), Path.join(dir, "token")}
+  end
+
+  @impl GenServer
+  def init(opts) do
+    Process.flag(:trap_exit, true)
+    root = Keyword.fetch!(opts, :root)
+    store = Store.root(root)
+
+    with {:ok, _layout} <- Layout.ensure(store),
+         {:ok, lock} <-
+           Lock.acquire(store, "server-#{System.os_time(:millisecond)}",
+             force: Keyword.get(opts, :force_unlock, false)
+           ),
+         {:ok, listen} <-
+           :gen_tcp.listen(0, [ip: {127, 0, 0, 1}, reuseaddr: true] ++ Protocol.socket_opts()) do
+      {:ok, port} = :inet.port(listen)
+      token = 24 |> :crypto.strong_rand_bytes() |> Base.url_encode64(padding: false)
+      write_address(root, port, token)
+      Shell.install()
+      server = self()
+      acceptor = spawn_link(fn -> accept(listen, server, token) end)
+      Process.send_after(self(), :refresh, Lock.heartbeat_ms())
+
+      state = %{
+        root: root,
+        env: Keyword.get_lazy(opts, :env, &System.get_env/0),
+        opts: Map.new(opts),
+        lock: lock,
+        takeover: Lock.takeover_message(lock),
+        listen: listen,
+        acceptor: acceptor,
+        port: port,
+        queue: Queue.new(),
+        job: nil,
+        pool: nil,
+        idle: nil,
+        jobs: 0,
+        pools: 0
+      }
+
+      {:ok, arm_idle(state)}
+    else
+      {:error, %Error{} = error} -> {:stop, error}
+      {:error, reason} -> {:stop, Error.infrastructure("cannot listen: #{inspect(reason)}")}
+    end
+  end
+
+  defp write_address(root, port, token) do
+    {address, token_file} = files(root)
+    File.mkdir_p!(Path.dirname(address))
+    File.chmod!(Path.dirname(address), 0o700)
+    # The token is never on disk with wider permissions: the file is 0600 before it is written.
+    :ok = Store.write_atomic(token_file, token, mode: 0o600)
+
+    document = %{"port" => port, "os_pid" => System.pid(), "version" => Juggernaut.version()}
+    :ok = Store.write_atomic(address, Jason.encode!(document))
+  end
+
+  # ---------------------------------------------------------------- connections
+
+  # The acceptor is linked to the server: when it stops (the listen socket closed, or an
+  # accept error other than a client giving up), the server stops too rather than holding
+  # the lock deaf (`handle_info/2` on its exit).
+  defp accept(listen, server, token) do
+    case :gen_tcp.accept(listen) do
+      {:ok, socket} ->
+        hand_off(socket, server, token)
+        accept(listen, server, token)
+
+      {:error, :closed} ->
+        :ok
+
+      {:error, reason} when reason in [:econnaborted, :econnreset] ->
+        accept(listen, server, token)
+
+      {:error, reason} ->
+        exit({:accept, reason})
+    end
+  end
+
+  # A connection whose socket cannot be handed over is dropped; the next one is served.
+  defp hand_off(socket, server, token) do
+    pid = spawn(fn -> connection(server, token) end)
+
+    case :gen_tcp.controlling_process(socket, pid) do
+      :ok ->
+        send(pid, {:socket, socket})
+
+      {:error, _reason} ->
+        Process.exit(pid, :kill)
+        :gen_tcp.close(socket)
+    end
+  end
+
+  defp connection(server, token) do
+    receive do
+      {:socket, socket} ->
+        with {:ok, frame} <- :gen_tcp.recv(socket, 0, 10_000) do
+          serve(socket, Protocol.decode_request(frame, token), server)
+        end
+
+        :gen_tcp.close(socket)
+    end
+  end
+
+  defp serve(socket, {:error, message}, _server),
+    do: reply(socket, %{"error" => message, "exit" => 2})
+
+  defp serve(socket, {:ok, %{request: "status"}}, server),
+    do: reply(socket, %{"status" => status(server)})
+
+  defp serve(socket, {:ok, %{request: "stop"}}, server) do
+    reply(socket, %{"stopping" => true})
+    spawn(fn -> stop(server) end)
+  end
+
+  defp serve(socket, {:ok, request}, server) do
+    ref = Process.monitor(server)
+    GenServer.cast(server, {:enqueue, request, self()})
+    relay(socket, ref)
+  end
+
+  # Frames for the client until the job's exit code, the server going away, or the client
+  # hanging up: this process then ends, and the server drops the job if it still waits.
+  defp relay(socket, ref) do
+    _ = :inet.setopts(socket, active: :once)
+
+    receive do
+      {:tcp, ^socket, _unexpected} ->
+        relay(socket, ref)
+
+      {:tcp_closed, ^socket} ->
+        :ok
+
+      {:tcp_error, ^socket, _reason} ->
+        :ok
+
+      {:queued, position} ->
+        reply(socket, %{"queued" => position})
+        relay(socket, ref)
+
+      {:out, device, text} ->
+        reply(socket, %{"out" => Atom.to_string(device), "data" => text})
+        relay(socket, ref)
+
+      {:exit, code} ->
+        reply(socket, %{"exit" => code})
+
+      {:DOWN, ^ref, :process, _server, _reason} ->
+        reply(socket, %{"error" => "the server stopped", "exit" => 3})
+    end
+  end
+
+  defp reply(socket, frame), do: :gen_tcp.send(socket, Protocol.encode(frame))
+
+  # ---------------------------------------------------------------- server
+
+  @impl GenServer
+  def handle_cast({:enqueue, request, client}, state) do
+    case refused(state, request) do
+      nil ->
+        # A client that hangs up while its job waits is dropped from the queue (`:DOWN`).
+        Process.monitor(client)
+        {position, queue} = Queue.push(state.queue, %{client: client, request: request})
+        tell_waiting(client, position)
+        {:noreply, state |> Map.put(:queue, queue) |> cancel_idle() |> dispatch()}
+
+      error ->
+        report(client, error, request)
+        {:noreply, state}
+    end
+  end
+
+  @impl GenServer
+  def handle_call(:status, _from, state) do
+    status = %{
+      "port" => state.port,
+      "os_pid" => System.pid(),
+      "pool" => pool_status(state.pool),
+      "running" => state.job && Enum.join(state.job.request.argv, " "),
+      "queued" => Queue.waiting(state.queue),
+      "jobs" => state.jobs,
+      "pools" => state.pools,
+      "takeover" => state.takeover
+    }
+
+    {:reply, status, state}
+  end
+
+  def handle_call({:pool, request}, _from, state) do
+    case pool(state, request) do
+      {:ok, pool, state} -> {:reply, {:ok, pool.pid}, %{state | pool: pool}}
+      {:error, error, state} -> {:reply, {:error, error}, state}
+    end
+  end
+
+  @impl GenServer
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %{job: %{ref: ref} = job} = state) do
+    crashed(job.client, reason)
+    state = %{state | job: nil, queue: Queue.done(state.queue), jobs: state.jobs + 1}
+    {:noreply, state |> dispatch() |> arm_idle()}
+  end
+
+  # A client gone: its waiting job is dropped and those behind it move up. A running job
+  # is not cancelled (it may be mid-way through the pool); its output goes nowhere.
+  def handle_info({:DOWN, _ref, :process, client, _reason}, state) do
+    queue = Queue.drop(state.queue, client)
+
+    if Queue.waiting(queue) < Queue.waiting(state.queue), do: tell_positions(queue)
+    {:noreply, %{state | queue: queue}}
+  end
+
+  def handle_info(:idle, state) do
+    if Queue.idle?(state.queue), do: {:stop, :normal, state}, else: {:noreply, state}
+  end
+
+  def handle_info(:refresh, state), do: {:noreply, refresh(state)}
+
+  def handle_info({:EXIT, pid, reason}, %{acceptor: pid} = state),
+    do: {:stop, {:shutdown, {:acceptor, reason}}, state}
+
+  def handle_info({:EXIT, pid, _reason}, state), do: {:noreply, forget_pool(state, pid)}
+  def handle_info(_other, state), do: {:noreply, state}
+
+  defp refresh(state) do
+    Lock.refresh(state.lock)
+    Process.send_after(self(), :refresh, Lock.heartbeat_ms())
+    state
+  end
+
+  # A pool that exits (stopped, or its workers failing past the restart limit) is gone.
+  defp forget_pool(%{pool: %{pid: pid}} = state, pid), do: %{state | pool: nil}
+  defp forget_pool(state, _pid), do: state
+
+  defp crashed(_client, :normal), do: :ok
+  defp crashed(client, _reason), do: send(client, {:exit, 3})
+
+  @impl GenServer
+  def terminate(_reason, state) do
+    stop_pool(state.pool)
+    :gen_tcp.close(state.listen)
+    {address, token} = files(state.root)
+    File.rm(address)
+    File.rm(token)
+    Lock.release(state.lock)
+    Shell.uninstall()
+  end
+
+  # ---------------------------------------------------------------- jobs
+
+  defp dispatch(%{job: nil} = state) do
+    case Queue.next(state.queue) do
+      {job, queue} ->
+        tell_positions(queue)
+        send(job.client, {:queued, 0})
+        server = self()
+        {pid, ref} = spawn_monitor(fn -> run_job(job, state, server) end)
+        %{state | queue: queue, job: Map.merge(job, %{pid: pid, ref: ref})}
+
+      :none ->
+        state
+    end
+  end
+
+  defp dispatch(state), do: state
+
+  # Each client hears `{"queued": n}` when it joins behind others, when the queue moves,
+  # and `{"queued": 0}` once, when its job starts (`dispatch/1`).
+  defp tell_waiting(_client, 0), do: :ok
+  defp tell_waiting(client, position), do: send(client, {:queued, position})
+
+  defp tell_positions(queue) do
+    Enum.each(Queue.positions(queue), fn {waiting, n} -> send(waiting.client, {:queued, n}) end)
+  end
+
+  defp run_job(%{client: client, request: request}, state, server) do
+    Shell.sink(client)
+
+    ctx = %{
+      env: Map.merge(state.env, request.env),
+      root: state.root,
+      argv: request.argv,
+      ansi: false,
+      tty: false,
+      progress: fn line -> send(client, {:out, :stderr, line <> "\n"}) end,
+      pool: fn engine_request -> GenServer.call(server, {:pool, engine_request}, :infinity) end
+    }
+
+    ctx = Map.merge(ctx, Map.take(state.opts, [:deps_path, :worker_opts]))
+    code = CLI.run(Map.fetch!(@tasks, request.request), request.argv, ctx)
+    send(client, {:exit, code})
+  end
+
+  # The client's variable names against `refuse_env`, before the job is queued.
+  defp refused(state, request) do
+    names = Map.new(request.env_names, &{&1, "set"})
+
+    with {:ok, config} <- Config.load(state.root, Map.merge(state.env, request.env)),
+         :ok <- Config.check_env(config, names) do
+      nil
+    else
+      {:error, error} -> error
+    end
+  end
+
+  defp report(client, error, request) do
+    task = Map.fetch!(@tasks, request.request)
+    format = Options.requested_format(request.argv, request.env, task.cli())
+    Shell.sink(client)
+    CLI.report(error, format)
+    Shell.sink(nil)
+    send(client, {:exit, ExitCode.of(error)})
+  end
+
+  # ---------------------------------------------------------------- pool
+
+  defp pool(state, request) do
+    request = Map.put(request, :workers, state.opts[:workers])
+    key = pool_key(request)
+
+    case state.pool do
+      %{key: ^key} = pool -> {:ok, pool, state}
+      old -> start_pool(%{state | pool: stop_pool(old)}, request, key)
+    end
+  end
+
+  defp start_pool(state, request, key) do
+    # One peer's room in the connection budget is kept for the boot lane's worker.
+    with {:ok, opts} <- Engine.pool_options(request, 1),
+         {:ok, pid} <- Pool.start_link(opts) do
+      {:ok, %{pid: pid, key: key, size: opts[:size]}, %{state | pools: state.pools + 1}}
+    else
+      {:error, %Error{} = error} -> {:error, error, state}
+      {:error, reason} -> {:error, Error.infrastructure("pool: #{inspect(reason)}"), state}
+    end
+  end
+
+  defp stop_pool(nil), do: nil
+
+  defp stop_pool(%{pid: pid}) do
+    if Process.alive?(pid), do: Supervisor.stop(pid, :shutdown)
+    nil
+  catch
+    :exit, _gone -> nil
+  end
+
+  @doc """
+  What a warm pool rests on: the config fingerprint (which covers `mix.lock`), the pool
+  size and the files workers load once, at boot (paths and contents): `mix.exs`, every
+  file under `config/` (the application config `loadconfig` and `app.config` read) and
+  the test files. A request with another key gets a new pool. The size is the server's
+  `--workers`, else the config's: a run's own `--workers` does not resize a warm pool.
+  """
+  @spec pool_key(map()) :: term()
+  def pool_key(request) do
+    {request.config.fingerprint, request[:workers], boot_hash(request.root, request.config)}
+  end
+
+  defp boot_hash(root, config) do
+    tests = Enum.map(Engine.test_paths(config), &Path.join([root, &1, "**", "*.{ex,exs}"]))
+    globs = [Path.join(root, "mix.exs"), Path.join([root, "config", "**", "*"]) | tests]
+
+    globs
+    |> Enum.flat_map(&Path.wildcard(&1, match_dot: true))
+    |> Enum.filter(&File.regular?/1)
+    |> Enum.sort()
+    |> Enum.reduce(:crypto.hash_init(:sha256), fn path, acc ->
+      :crypto.hash_update(acc, [path, 0, File.read!(path)])
+    end)
+    |> :crypto.hash_final()
+  end
+
+  defp pool_status(nil), do: nil
+  defp pool_status(pool), do: %{"workers" => pool.size}
+
+  # ---------------------------------------------------------------- idle
+
+  defp arm_idle(state) do
+    state = cancel_idle(state)
+
+    case Map.get(state.opts, :idle_timeout_ms, 1_800_000) do
+      0 -> state
+      ms -> %{state | idle: Process.send_after(self(), :idle, ms)}
+    end
+  end
+
+  defp cancel_idle(%{idle: nil} = state), do: state
+
+  defp cancel_idle(state) do
+    Process.cancel_timer(state.idle)
+    %{state | idle: nil}
+  end
+end

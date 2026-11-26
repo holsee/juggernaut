@@ -1,0 +1,939 @@
+defmodule Juggernaut.RunnerTest do
+  @moduledoc """
+  The dispatch logic against scripted workers: each job request is sent to the test
+  process and answered by a function of the request, so ordering, strikes, control,
+  retries and the dispatch limits are checked without peers.
+  """
+  use Juggernaut.UnitCase, async: true
+
+  alias Juggernaut.Config
+  alias Juggernaut.Error
+  alias Juggernaut.Mutant
+  alias Juggernaut.Result
+  alias Juggernaut.Runner
+
+  @a {T, :"test a"}
+  @b {T, :"test b"}
+  @k {T, :"test k"}
+  @inventory %{
+    @a => %{file: "test/t_test.exs", line: 3},
+    @b => %{file: "test/t_test.exs", line: 7},
+    @k => %{file: "test/k_test.exs", line: 11}
+  }
+
+  defp mutant(id, switch, core?),
+    do: %Mutant{id: id, key: "key-" <> id, switch: switch, file: "lib/x.ex", core?: core?}
+
+  defp job(id, switch, opts \\ []) do
+    Map.merge(
+      %{
+        mutant: mutant(id, switch, Keyword.get(opts, :core?, false)),
+        selection: :tests,
+        reason: nil,
+        tests: [@a, @b],
+        strike: nil,
+        cost_ms: 1,
+        timeout_ms: 1_000,
+        deadline_ms: 2_000
+      },
+      Map.new(Keyword.delete(opts, :core?))
+    )
+  end
+
+  defp outcome(id, :passed), do: %{id: id, state: :passed, time_us: 2_000, failure: nil}
+
+  defp outcome(id, :failed),
+    do: %{
+      id: id,
+      state: :failed,
+      time_us: 3_000,
+      failure: %{kind: :error, exception: ExUnit.AssertionError, message: "failed"}
+    }
+
+  defp ran(outcomes) do
+    failed = Enum.count(outcomes, &(&1.state == :failed))
+    %{status: :ok, outcomes: outcomes, counts: %{failed: failed}, drift: []}
+  end
+
+  # Passes every test, except `killer` (when given) while a mutant is on.
+  defp answer(request, killer) do
+    ids = Enum.sort(request.only_test_ids)
+
+    ran(
+      for id <- ids do
+        if request.switch != 0 and id == killer,
+          do: outcome(id, :failed),
+          else: outcome(id, :passed)
+      end
+    )
+  end
+
+  # Worker calls that report each request to the test process and answer with `fun`.
+  defp scripted(fun) do
+    test = self()
+
+    [
+      run_job: fn pid, request, deadline ->
+        send(test, {:request, pid, request.switch, Enum.sort(request.only_test_ids), deadline})
+
+        case fun.(request) do
+          {:error, _error} = error -> error
+          result -> {:ok, result}
+        end
+      end,
+      recycle: fn pid, reason ->
+        send(test, {:recycle, pid, reason})
+        :ok
+      end,
+      inventory: @inventory
+    ]
+  end
+
+  defp requests do
+    receive do
+      {:request, pid, switch, tests, _deadline} -> [{pid, switch, tests} | requests()]
+    after
+      0 -> []
+    end
+  end
+
+  defp recycles do
+    receive do
+      {:recycle, pid, reason} -> [{pid, reason} | recycles()]
+    after
+      0 -> []
+    end
+  end
+
+  # A counter-backed answer: the n-th request (from 1) gets `fun.(request, n)`.
+  defp counted(fun) do
+    counter = :counters.new(1, [])
+
+    fn request ->
+      :counters.add(counter, 1, 1)
+      fun.(request, :counters.get(counter, 1))
+    end
+  end
+
+  test "jobs go out in queue order, one per idle worker" do
+    jobs = [job("c", 3), job("a", 1), job("b", 2)]
+    %{results: results, stopped: nil} = Runner.run(jobs, [{1, :w1}], scripted(&answer(&1, nil)))
+
+    assert Enum.map(requests(), &elem(&1, 1)) == [3, 1, 2]
+    assert Enum.map(~w(a b c), &results[&1].status) == [:survived, :survived, :survived]
+  end
+
+  test "every worker takes jobs until the queue is empty" do
+    jobs = for i <- 1..6, do: job("m#{i}", i)
+    %{results: results} = Runner.run(jobs, [{1, :w1}, {2, :w2}], scripted(&answer(&1, nil)))
+
+    assert map_size(results) == 6
+    assert requests() |> Enum.map(&elem(&1, 0)) |> Enum.uniq() |> Enum.sort() == [:w1, :w2]
+  end
+
+  test "a survivor's result lists the tests that ran, with file:line, and its selection reason" do
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 1, reason: "why")], [{1, :w1}], scripted(&answer(&1, nil)))
+
+    assert %Result{status: :survived, worker: 1, reason: "why", control: nil} = result
+
+    assert Enum.map(result.tests, &{&1.id, &1.outcome, &1.duration_ms}) ==
+             [{"test/t_test.exs:3", :passed, 2}, {"test/t_test.exs:7", :passed, 2}]
+  end
+
+  test "the previous killer strikes alone first, and a kill there ends the job" do
+    job = job("m", 5, tests: [@k, @a, @b], strike: [@k])
+    opts = [control?: false] ++ scripted(&answer(&1, @k))
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+
+    assert requests() == [{:w1, 5, [@k]}]
+    assert result.status == :killed and result.kill_kind == :assertion
+    assert result.killed_by.id == "test/k_test.exs:11" and result.control == :skipped
+  end
+
+  test "every run of a job, its control's included, names the modules in the job's order" do
+    job = job("m", 5, tests: [{X, :"test x"}, @a, @b, {A, :"test y"}], strike: [{X, :"test x"}])
+    test = self()
+
+    opts =
+      [control?: true] ++
+        Keyword.update!(scripted(&answer(&1, @a)), :run_job, fn run_job ->
+          fn pid, request, deadline ->
+            send(test, {:order, request.order})
+            run_job.(pid, request, deadline)
+          end
+        end)
+
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+    assert result.status == :killed and result.control == :passed
+
+    # The strike, the rest, then the control's two runs: one order, the job's.
+    {:messages, messages} = Process.info(self(), :messages)
+    assert for({:order, order} <- messages, do: order) == List.duplicate([X, T, A], 4)
+    assert Runner.module_order(job.tests) == [X, T, A]
+  end
+
+  test "a strike that does not kill is followed by the rest of the tests" do
+    job = job("m", 5, tests: [@k, @a, @b], strike: [@k])
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], scripted(&answer(&1, @b)))
+
+    assert requests() == [{:w1, 5, [@k]}, {:w1, 5, [@a, @b]}]
+    assert result.status == :killed and result.killed_by.id == "test/t_test.exs:7"
+    assert result.control == :skipped
+
+    assert Enum.map(result.tests, & &1.id) ==
+             ["test/k_test.exs:11", "test/t_test.exs:3", "test/t_test.exs:7"]
+  end
+
+  test "a controlled kill reruns the tests its job ran, in the same order, with every mutant off" do
+    opts = [control?: true] ++ scripted(&answer(&1, @a))
+    %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], opts)
+
+    assert requests() == [{:w1, 4, [@a, @b]}, {:w1, 0, [@a, @b]}]
+    assert result.status == :killed and result.control == :passed
+    assert recycles() == []
+  end
+
+  test "a failing control runs first on a fresh worker, then the mutant on another" do
+    # Request 2 (the first control) fails, as it would on a worker the mutant left a
+    # wrong value on; afterwards the test passes with the mutant off.
+    fun =
+      counted(fn request, n ->
+        if n == 2, do: ran([outcome(@a, :failed)]), else: answer(request, @a)
+      end)
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    # The fresh worker's first job is the control, before the mutant can write anything.
+    assert [{:w1, 4, _}, {:w1, 0, [@a, @b]}, {:w1, 0, [@a, @b]}, {:w1, 4, _}] = requests()
+
+    assert [{:w1, "the control failed: " <> _}, {:w1, "the control passed on a fresh" <> _}] =
+             recycles()
+
+    assert result.status == :killed and result.control == :recovered
+  end
+
+  test "a mutant that leaves state failing its control on the warm worker is still killed" do
+    # The warm worker's control sees what the mutant wrote (it fails whenever a mutant ran
+    # last on the VM); every run on a fresh VM sees a clean one.
+    {:ok, vm} = Agent.start_link(fn -> :clean end)
+
+    run_job = fn _pid, request, _deadline ->
+      dirty? =
+        Agent.get_and_update(vm, &{&1 == :dirty, if(request.switch != 0, do: :dirty, else: &1)})
+
+      killer = if request.switch != 0 or dirty?, do: @a
+
+      {:ok,
+       ran(
+         for id <- Enum.sort(request.only_test_ids),
+             do: outcome(id, if(id == killer, do: :failed, else: :passed))
+       )}
+    end
+
+    recycle = fn _pid, _reason -> Agent.update(vm, fn _ -> :clean end) end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}],
+        control?: true,
+        run_job: run_job,
+        recycle: recycle,
+        inventory: @inventory
+      )
+
+    assert result.status == :killed and result.kill_kind == :assertion
+    assert result.control == :recovered
+  end
+
+  test "a fresh worker that lets the mutant survive gives a survivor" do
+    fun =
+      counted(fn request, n ->
+        cond do
+          n == 2 -> ran([outcome(@a, :failed)])
+          n >= 4 -> answer(request, nil)
+          true -> answer(request, @a)
+        end
+      end)
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.status == :survived and result.control == :recovered
+  end
+
+  test "a survivor on a worker holding earlier jobs' state runs again on a fresh worker" do
+    # The first run finds a memo an earlier job filled and survives; the fresh worker's
+    # run computes and kills.
+    fun =
+      counted(fn request, n ->
+        if n == 1,
+          do: Map.put(answer(request, nil), :residue, ["the state of Memo changed since boot"]),
+          else: answer(request, @a)
+      end)
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, "a survivor on a worker holding earlier jobs' state: the state of Memo" <> _}] =
+             recycles()
+
+    assert [{:w1, 4, _}, {:w1, 4, _}, {:w1, 0, [@a, @b]}] = requests()
+    assert result.status == :killed and result.control == :passed
+  end
+
+  test "a survivor on a clean worker, or on a reconfirmation's fresh one, is not run again" do
+    dirty = fn request -> Map.put(answer(request, nil), :residue, ["left state"]) end
+
+    %{results: %{"m" => clean}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(&answer(&1, nil)))
+
+    assert clean.status == :survived and recycles() == []
+    assert [_one] = requests()
+
+    %{results: %{"f" => fresh}} =
+      Runner.run([job("f", 4, fresh?: true)], [{1, :w1}], [control?: true] ++ scripted(dirty))
+
+    assert fresh.status == :survived
+    assert [{:w1, "a fresh worker to reconfirm"}] = recycles()
+    assert [_one] = requests()
+  end
+
+  test "a control that fails on the fresh worker too is a harness error" do
+    fun = fn request ->
+      ran(for id <- Enum.sort(request.only_test_ids), do: outcome(id, :failed))
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.status == :harness_error and result.kill_kind == nil
+    assert result.control == :failed
+    assert result.reason == "test fails without the mutant: test/t_test.exs:3"
+  end
+
+  test "a kill with no killing test controls with the job's tests" do
+    fun = fn
+      %{switch: 0} = request -> answer(request, nil)
+      _request -> %{status: :timeout}
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, _}, {:w1, 0, [@a, @b]}] = requests()
+    assert result.kill_kind == :timeout and result.control == :passed
+
+    assert Enum.map(result.tests, &{&1.id, &1.outcome}) ==
+             [{"test/t_test.exs:3", nil}, {"test/t_test.exs:7", nil}]
+  end
+
+  test "a kill that an earlier test of the job causes fails its control and is never scored" do
+    # @a leaves state that makes @b fail whenever @a ran before it on the VM, mutant or
+    # not. @b alone passes, so a control of the killing test alone would pass.
+    fun = fn request ->
+      ids = Enum.sort(request.only_test_ids)
+      leak? = @a in ids
+      ran(for id <- ids, do: outcome(id, if(leak? and id == @b, do: :failed, else: :passed)))
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, [@a, @b]}, {:w1, 0, [@a, @b]}, {:w1, 0, [@a, @b]}] = requests()
+    assert result.status == :harness_error and result.control == :failed
+    assert result.reason == "test fails without the mutant: test/t_test.exs:7"
+  end
+
+  test "a kill in the rest after a strike controls the strike, then the rest" do
+    job = job("m", 5, tests: [@k, @a, @b], strike: [@k])
+    opts = [control?: true] ++ scripted(&answer(&1, @b))
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+
+    assert requests() ==
+             [{:w1, 5, [@k]}, {:w1, 5, [@a, @b]}, {:w1, 0, [@k]}, {:w1, 0, [@a, @b]}]
+
+    assert result.status == :killed and result.control == :passed
+  end
+
+  # As a worker runs a job with `max_failures: 1`: the tests in sorted order, none
+  # reported after the first failure (`killer`, failing while a mutant is on).
+  defp stopping(request, killer) do
+    ids = Enum.sort(request.only_test_ids)
+    {before, rest} = Enum.split_while(ids, &(request.switch == 0 or &1 != killer))
+
+    ran(
+      Enum.map(before, &outcome(&1, :passed)) ++
+        Enum.map(Enum.take(rest, 1), &outcome(&1, :failed))
+    )
+  end
+
+  test "a kill's control runs only the tests the kill ran, not the whole selection (E5-1)" do
+    # The mutant's run stopped at its first failure, @b: @k never ran with the mutant on,
+    # and replaying it made a `suite` kill's control a whole suite run.
+    job = job("m", 4, tests: [@a, @b, @k])
+    opts = [control?: true] ++ scripted(&stopping(&1, @b))
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+
+    assert requests() == [{:w1, 4, [@a, @b, @k]}, {:w1, 0, [@a, @b]}]
+    assert result.status == :killed and result.control == :passed
+    assert result.killed_by.id == "test/t_test.exs:7"
+  end
+
+  test "a struck job's control runs its strike in full and its rest up to the killer" do
+    job = job("m", 5, tests: [@k, @a, @b], strike: [@k])
+    opts = [control?: true] ++ scripted(&stopping(&1, @a))
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], opts)
+
+    assert requests() ==
+             [{:w1, 5, [@k]}, {:w1, 5, [@a, @b]}, {:w1, 0, [@k]}, {:w1, 0, [@a]}]
+
+    assert result.status == :killed and result.control == :passed
+  end
+
+  test "a failing narrowed control still runs again on a fresh worker, narrowed the same way" do
+    fun =
+      counted(fn request, n ->
+        if n == 2, do: ran([outcome(@a, :failed)]), else: stopping(request, @a)
+      end)
+
+    job = job("m", 4, tests: [@a, @b, @k])
+
+    %{results: %{"m" => result}} =
+      Runner.run([job], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, _}, {:w1, 0, [@a]}, {:w1, 0, [@a]}, {:w1, 4, [@a, @b, @k]}] = requests()
+    assert result.status == :killed and result.control == :recovered
+  end
+
+  test "control_runs/1 keeps every run but the last, narrowed to the tests it reported" do
+    reported = fn ids -> ran(Enum.map(ids, &outcome(&1, :passed))) end
+
+    assert Runner.control_runs([{[@a, @b, @k], reported.([@a])}]) == [[@a]]
+
+    assert Runner.control_runs([{[@k], reported.([@k])}, {[@a, @b], reported.([@k, @b])}]) ==
+             [[@k], [@b]]
+
+    # A test started but never reported (still running in an async module when the kill
+    # stopped the run) ran with the mutant on: it is replayed too, in the run's order.
+    unfinished = Map.put(reported.([@k]), :unfinished, [@a])
+    assert Runner.control_runs([{[@a, @b, @k], unfinished}]) == [[@a, @k]]
+
+    # No outcomes (a deadline, a dead worker), or none of the run's: replayed in full.
+    assert Runner.control_runs([{[@a, @b], %{status: :timeout}}]) == [[@a, @b]]
+    assert Runner.control_runs([{[@a, @b], nil}]) == [[@a, @b]]
+    assert Runner.control_runs([{[@a, @b], reported.([@k])}]) == [[@a, @b]]
+  end
+
+  test "a harness error is retried twice on a recycled worker, then reported" do
+    fun = fn _request ->
+      %{status: :harness_error, message: "selected 2 tests, ExUnit reported 1"}
+    end
+
+    %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+
+    assert length(requests()) == 3 and length(recycles()) == 2
+    assert result.status == :harness_error
+    assert result.reason == "selected 2 tests, ExUnit reported 1"
+  end
+
+  test "a harness error that clears on a fresh worker gives the fresh verdict" do
+    fun =
+      counted(fn request, n ->
+        if n == 1, do: %{status: :harness_error, message: "x"}, else: answer(request, nil)
+      end)
+
+    %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+    assert result.status == :survived and length(recycles()) == 1
+  end
+
+  test "a worker that fails takes no more jobs; jobs left with no worker are harness errors" do
+    fun = fn _request -> {:error, Error.infrastructure("worker 1 failed to boot (setup): db")} end
+    %{results: results} = Runner.run([job("a", 1), job("b", 2)], [{1, :w1}], scripted(fun))
+
+    assert results["a"].status == :harness_error
+    assert results["a"].reason =~ "the worker failed: worker 1 failed to boot"
+
+    assert results["b"].status == :harness_error and
+             results["b"].reason == "no worker left to run it"
+  end
+
+  @tag capture_log: true
+  test "a job whose process crashes is a harness error and its worker is reused" do
+    fun = fn request -> if request.switch == 1, do: raise("boom"), else: answer(request, nil) end
+    %{results: results} = Runner.run([job("a", 1), job("b", 2)], [{1, :w1}], scripted(fun))
+
+    assert results["a"].status == :harness_error and results["a"].reason =~ "crashed"
+    assert results["b"].status == :survived
+  end
+
+  test "--max-mutants runs the first N jobs; the rest are pending with the reason" do
+    jobs = [job("a", 1), job("b", 2), job("c", 3)]
+
+    %{results: results, stopped: stopped} =
+      Runner.run(jobs, [{1, :w1}], [max_mutants: 1] ++ scripted(&answer(&1, nil)))
+
+    assert stopped == "--max-mutants 1"
+    assert results["a"].status == :survived
+    assert results["b"].status == :pending and results["b"].reason == "not run: --max-mutants 1"
+    assert results["c"].status == :pending
+  end
+
+  test "--budget stops dispatch once spent; running jobs finish" do
+    clock = :counters.new(1, [])
+
+    opts =
+      [
+        budget_ms: 10,
+        clock: fn -> :counters.get(clock, 1) end
+      ] ++
+        scripted(fn request ->
+          :counters.add(clock, 1, 6)
+          answer(request, nil)
+        end)
+
+    %{results: results, stopped: stopped} =
+      Runner.run([job("a", 1), job("b", 2), job("c", 3)], [{1, :w1}], opts)
+
+    assert stopped == "the budget of 10 ms was spent"
+    assert results["a"].status == :survived and results["b"].status == :survived
+    assert results["c"].status == :pending
+    assert results["c"].reason == "not run: the budget of 10 ms was spent"
+  end
+
+  @tag :tmp
+  test "--fail-fast stops dispatch once the gate has failed", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "lib"))
+    {:ok, config} = Config.load(dir, %{})
+    jobs = [job("a", 1, core?: true), job("b", 2, core?: true), job("c", 3, core?: true)]
+    mutants = Enum.map(jobs, & &1.mutant)
+
+    %{results: results, stopped: stopped} =
+      Runner.run(
+        jobs,
+        [{1, :w1}],
+        [fail_fast: {mutants, %{}, config}] ++ scripted(&answer(&1, nil))
+      )
+
+    assert stopped == "--fail-fast: the gate has failed"
+    assert results["a"].status == :survived
+    assert results["b"].status == :pending and results["c"].status == :pending
+  end
+
+  test "a test missing from the inventory is still referenced" do
+    ref = Runner.test_ref({X, :"test x"}, %{}, nil, nil)
+    assert ref.id == "unknown:1" and ref.module == X
+  end
+
+  test "a reconfirmation recycles its worker before it runs" do
+    job = job("m", 4, fresh?: true, selection: :reconfirm)
+    %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], scripted(&answer(&1, @b)))
+
+    assert [{:w1, "a fresh worker to reconfirm"}] = recycles()
+    assert result.status == :killed and result.selection == :reconfirm
+  end
+
+  # A boot lane answering each switch: 0 (the lane's control) with `control`, 1 a boot
+  # kill, 2 a test kill by @a, 3 a survivor; each call is reported to the test process
+  # with the slot it ran in.
+  defp boot_lane(control) do
+    test = self()
+
+    fn switch, opts ->
+      send(test, {:boot, switch, opts[:tests]})
+      send(test, {:slot, switch, opts[:slot]})
+      send(test, {:strike, switch, opts[:strike]})
+
+      case switch do
+        0 -> control
+        1 -> {:killed, :boot, "worker boot failed to boot (start): no"}
+        2 -> {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: 2}, @a)}
+        3 -> {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: 3}, nil)}
+      end
+    end
+  end
+
+  defp boot_jobs,
+    do:
+      for(
+        {id, switch} <- [{"stop", 1}, {"kill", 2}, {"live", 3}],
+        do: job(id, switch, selection: :boot, boot: [tests: [@a, @b]])
+      )
+
+  defp boot_calls do
+    receive do
+      {:boot, switch, _tests} -> [switch | boot_calls()]
+    after
+      0 -> []
+    end
+  end
+
+  test "a boot-lane job runs through the boot lane, uncontrolled without control?" do
+    opts = [control?: false, boot_run: boot_lane(:unused)] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(boot_jobs(), [{:boot, :boot}], opts)
+
+    assert requests() == []
+    assert boot_calls() == [1, 2, 3]
+
+    assert %{status: :killed, kill_kind: :boot, worker: :boot, control: :skipped, tests: []} =
+             results["stop"]
+
+    assert results["stop"].reason =~ "failed to boot (start)"
+    assert %{status: :killed, kill_kind: :assertion, control: :skipped} = results["kill"]
+    assert results["kill"].killed_by.id == "test/t_test.exs:3"
+    assert %{status: :survived, selection: :boot, control: nil} = results["live"]
+    assert length(results["live"].tests) == 2
+  end
+
+  test "with control? the first boot-lane kill starts the lane's control, which its kills wait for" do
+    control = {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
+    test = self()
+    on_result = fn {result, _job} -> send(test, {:result, result.mutant_id, result.control}) end
+    opts = [control?: true, boot_run: boot_lane(control), on_result: on_result]
+
+    %{results: results} =
+      Runner.run(boot_jobs(), [{:boot, :boot}], opts ++ scripted(&answer(&1, nil)))
+
+    # One slot: the kill of "stop" asks for the control, which runs before the next job.
+    assert boot_calls() == [1, 0, 2, 3]
+    assert %{status: :killed, kill_kind: :boot, control: :passed} = results["stop"]
+    assert %{status: :killed, kill_kind: :assertion, control: :passed} = results["kill"]
+    assert %{status: :survived, control: nil} = results["live"]
+
+    # No kill is reported before its control has passed.
+    assert_received {:result, "stop", :passed}
+    assert_received {:result, "kill", :passed}
+    assert_received {:result, "live", nil}
+  end
+
+  test "a boot lane that kills nothing never runs its control" do
+    jobs =
+      for {id, switch} <- [{"live", 3}, {"also", 3}], do: job(id, switch, boot: [tests: [@a, @b]])
+
+    opts = [control?: true, boot_run: boot_lane(:unused)] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(jobs, [{:boot, :boot}], opts)
+
+    assert boot_calls() == [3, 3]
+    assert results["live"].status == :survived and results["also"].status == :survived
+  end
+
+  test "a boot lane whose suite fails with every mutant off scores none of its kills" do
+    failing = {:ran, ran([outcome(@a, :passed), outcome(@b, :failed)])}
+    down = {:error, Error.infrastructure("worker boot failed to boot (setup): no db")}
+    no_app = {:killed, :boot, "worker boot failed to boot (start): no"}
+
+    for {control, reason} <- [
+          {failing, "test fails without the mutant: test/t_test.exs:7"},
+          {down, "worker boot failed to boot (setup): no db"},
+          {no_app, "the app does not start without the mutant: worker boot failed"}
+        ] do
+      opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(boot_jobs(), [{:boot, :boot}], opts)
+
+      assert boot_calls() == [1, 0, 2, 3]
+
+      for id <- ~w(stop kill) do
+        assert %{status: :harness_error, control: :failed, kill_kind: nil, killed_by: nil} =
+                 results[id]
+
+        assert results[id].reason =~ "the boot lane's control failed: "
+        assert results[id].reason =~ reason
+      end
+
+      # A survivor ran the whole suite with the mutant on and nothing failed: it stands.
+      assert %{status: :survived, control: nil} = results["live"]
+    end
+  end
+
+  test "boot-lane jobs run at once, one per slot, each told its slot" do
+    test = self()
+
+    # Each boot waits until the test lets it finish, so two in flight prove two slots.
+    boot_run = fn switch, opts ->
+      send(test, {:started, switch, opts[:slot], self()})
+
+      receive do
+        :finish -> {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: switch}, nil)}
+      end
+    end
+
+    jobs = for i <- 1..3, do: job("b#{i}", 10 + i, boot: [tests: [@a]])
+    opts = [control?: true, boot_run: boot_run] ++ scripted(&answer(&1, nil))
+    runner = Task.async(fn -> Runner.run(jobs, [{:boot, 1}, {:boot, 2}], opts) end)
+
+    assert_receive {:started, 11, slot_a, first}
+    assert_receive {:started, 12, slot_b, second}
+    assert Enum.sort([slot_a, slot_b]) == [1, 2]
+    refute_received {:started, 13, _slot, _pid}
+
+    send(first, :finish)
+    assert_receive {:started, 13, ^slot_a, third}
+    send(second, :finish)
+    send(third, :finish)
+
+    %{results: results} = Task.await(runner)
+    assert Enum.map(~w(b1 b2 b3), &results[&1].status) == [:survived, :survived, :survived]
+    assert Enum.all?(~w(b1 b2 b3), &(results[&1].worker == :boot))
+  end
+
+  test "each slot's first kill runs the control on that slot, while the other slots go on" do
+    control = {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
+    jobs = boot_jobs() ++ [job("live2", 3, boot: [tests: [@a, @b]])]
+    opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(jobs, [{:boot, 1}, {:boot, 2}], opts)
+
+    # "stop" and "kill" start at once, one per slot, and each kill controls its own slot.
+    calls = boot_calls()
+    assert Enum.sort(calls) == [0, 0, 1, 2, 3, 3]
+    assert hd(calls) in [1, 2]
+    assert results["stop"].control == :passed and results["kill"].control == :passed
+    slots = slot_list()
+    assert Enum.sort(for {0, slot} <- slots, do: slot) == [1, 2]
+    assert {1, 1} in slots and {2, 2} in slots
+  end
+
+  test "a kill is controlled on its own slot, never by another slot's control" do
+    # Slot 2's database holds a row an earlier run left: there @a fails with or without
+    # the mutant. Slot 1's control passing proves nothing about slot 2's kills (R5 review).
+    test = self()
+
+    boot_run = fn switch, opts ->
+      slot = opts[:slot]
+      send(test, {:slot, switch, slot})
+      if {switch, slot} == {5, 2}, do: wait_for_finish(test)
+
+      case {switch, slot} do
+        {_switch, 2} -> {:ran, ran([outcome(@a, :failed), outcome(@b, :passed)])}
+        {switch, 1} -> {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: switch}, @a)}
+      end
+    end
+
+    jobs = [
+      job("kill", 2, selection: :boot, boot: [tests: [@a, @b]]),
+      job("polluted", 5, selection: :boot, boot: [tests: [@a, @b]])
+    ]
+
+    opts = [control?: true, boot_run: boot_run] ++ scripted(&answer(&1, nil))
+    runner = Task.async(fn -> Runner.run(jobs, [{:boot, 1}, {:boot, 2}], opts) end)
+
+    # Slot 2's kill arrives only once slot 1's kill and its control are done.
+    assert_receive {:waiting, polluted}
+    assert_receive {:slot, 0, 1}
+    send(polluted, :finish)
+    %{results: results} = Task.await(runner)
+
+    assert %{status: :killed, control: :passed} = results["kill"]
+    assert %{status: :harness_error, control: :failed, killed_by: nil} = results["polluted"]
+    assert results["polluted"].reason =~ "the boot lane's control failed: "
+    assert {0, 2} in slot_list()
+  end
+
+  defp wait_for_finish(test) do
+    send(test, {:waiting, self()})
+
+    receive do
+      :finish -> :ok
+    end
+  end
+
+  defp slot_list do
+    receive do
+      {:slot, switch, slot} -> [{switch, slot} | slot_list()]
+    after
+      0 -> []
+    end
+  end
+
+  describe "warm-first jobs" do
+    defp warm(id, switch), do: job(id, switch, selection: :warm_first, warm_first: true)
+
+    test "a kill, controlled, and a survivor are both deferred to the boot lane, unreported" do
+      test = self()
+      on_result = fn {result, _job} -> send(test, {:reported, result.mutant_id}) end
+      killer = fn request -> answer(request, if(request.switch == 1, do: @a)) end
+      opts = [control?: true, on_result: on_result] ++ scripted(killer)
+
+      outcome = Runner.run([warm("dies", 1), warm("lives", 2)], [{1, :w1}], opts)
+
+      # The kill's control ran (switch 0 replayed), yet it does not settle the mutant.
+      assert %{status: :killed, selection: :warm_first, control: :passed, kill_kind: :assertion} =
+               outcome.deferred["dies"]
+
+      assert 0 in Enum.map(requests(), &elem(&1, 1))
+      assert %{status: :survived, selection: :warm_first} = outcome.deferred["lives"]
+      assert outcome.results == %{}
+      refute_received {:reported, _id}
+    end
+
+    test "a timeout kill or a harness error on a warm worker is deferred too" do
+      timeout = %{status: :timeout}
+      down = {:error, Error.infrastructure("worker 1 failed to boot (setup): db")}
+
+      outcome =
+        Runner.run([warm("slow", 1)], [{1, :w1}], scripted(fn _ -> timeout end))
+
+      assert %{status: :killed, kill_kind: :timeout} = outcome.deferred["slow"]
+      assert outcome.results == %{}
+
+      outcome = Runner.run([warm("lost", 1)], [{1, :w1}], scripted(fn _ -> down end))
+      assert %{status: :harness_error} = outcome.deferred["lost"]
+    end
+
+    test "strikes?/1 takes kills other than timeouts" do
+      assert Runner.strikes?(%Result{mutant_id: "a", status: :killed, kill_kind: :exception})
+      refute Runner.strikes?(%Result{mutant_id: "a", status: :killed, kill_kind: :timeout})
+      refute Runner.strikes?(%Result{mutant_id: "a", status: :survived})
+      refute Runner.strikes?(%Result{mutant_id: "a", status: :harness_error})
+    end
+  end
+
+  test "the lane's control runs the whole suite, never a job's strike" do
+    control = {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
+    jobs = [job("kill", 2, boot: [tests: [@a, @b], strike: [@b]])]
+    opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
+    %{results: results} = Runner.run(jobs, [{:boot, :boot}], opts)
+
+    assert results["kill"].control == :passed
+    assert_received {:strike, 2, [@b]}
+    assert_received {:strike, 0, nil}
+  end
+
+  describe "struck boot-lane kills" do
+    # Boot-lane runs as `BootLane.run/2` reports them (`:runs`): switch 2 kills by @b in
+    # its strike ([@b]); switch 4 passes its strike and kills by @a in the rest; switch 6
+    # kills by @a in one run of the whole suite. Switch 0 with `:replay` is a struck kill's
+    # own control, answered by `replayed`; without, the lane's control, which passes.
+    defp struck_lane(replayed) do
+      test = self()
+
+      fn switch, opts ->
+        send(test, {:struck, switch, opts[:replay], opts[:slot]})
+
+        case {switch, opts[:replay]} do
+          {0, nil} -> {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
+          {0, runs} -> replayed.(runs)
+          {2, _} -> {:ran, Map.put(ran([outcome(@b, :failed)]), :runs, [[@b]])}
+          {4, _} -> {:ran, Map.put(ran(struck_rest()), :runs, [[@b], [@a]])}
+          {6, _} -> {:ran, Map.put(ran([outcome(@a, :failed)]), :runs, [[@a, @b]])}
+        end
+      end
+    end
+
+    defp struck_rest, do: [outcome(@b, :passed), outcome(@a, :failed)]
+
+    defp struck_jobs(switches) do
+      for {id, switch} <- switches,
+          do: job(id, switch, selection: :boot, boot: [tests: [@a, @b], strike: [@b]])
+    end
+
+    defp struck_calls do
+      receive do
+        {:struck, switch, replay, _slot} -> [{switch, replay} | struck_calls()]
+      after
+        0 -> []
+      end
+    end
+
+    defp passing(runs),
+      do: {:ran, ran(for(tests <- runs, id <- tests, do: outcome(id, :passed)))}
+
+    test "a struck kill replays its own runs without the mutant on a fresh boot" do
+      jobs = struck_jobs([{"strike", 2}, {"rest", 4}])
+      opts = [control?: true, boot_run: struck_lane(&passing/1)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(jobs, [{:boot, 1}], opts)
+
+      assert %{status: :killed, control: :passed} = results["strike"]
+      assert results["strike"].killed_by.id == "test/t_test.exs:7"
+      assert %{status: :killed, control: :passed} = results["rest"]
+      assert results["rest"].killed_by.id == "test/t_test.exs:3"
+
+      # Each replays exactly its runs (the strike alone; the strike, then the rest), in
+      # its own slot, and the lane's control (a replay of nil) never runs.
+      assert struck_calls() == [{2, nil}, {0, [[@b]]}, {4, nil}, {0, [[@b], [@a]]}]
+    end
+
+    test "a struck kill's replay runs its rest only up to the test that killed (E5-1)" do
+      test = self()
+
+      lane = fn
+        0, opts ->
+          send(test, {:replay, opts[:replay]})
+          passing(opts[:replay])
+
+        8, _opts ->
+          rest = [outcome(@k, :passed), outcome(@a, :failed)]
+          {:ran, Map.put(ran(rest), :runs, [[@k], [@a, @b]])}
+      end
+
+      job = job("rest", 8, selection: :boot, boot: [tests: [@a, @b, @k], strike: [@k]])
+      opts = [control?: true, boot_run: lane] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run([job], [{:boot, 1}], opts)
+
+      assert %{status: :killed, control: :passed} = results["rest"]
+      assert_received {:replay, [[@k], [@a]]}
+    end
+
+    test "a struck kill whose test fails first on a fresh boot without the mutant is not scored" do
+      # @b passes only after state @a leaves: on a fresh boot, run first, it fails with
+      # every mutant off too, so the strike's kill is no verdict.
+      replayed = fn [[@b]] -> {:ran, ran([outcome(@b, :failed)])} end
+      opts = [control?: true, boot_run: struck_lane(replayed)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(struck_jobs([{"strike", 2}]), [{:boot, 1}], opts)
+
+      assert %{status: :harness_error, control: :failed, kill_kind: nil, killed_by: nil} =
+               results["strike"]
+
+      assert results["strike"].reason ==
+               "the kill's own control failed: test fails without the mutant: test/t_test.exs:7"
+    end
+
+    test "a replay that does not boot, or gives no verdict, fails the kill's control" do
+      no_app = fn _runs -> {:killed, :boot, "worker boot failed to boot (start): no"} end
+      lost = fn _runs -> {:ran, %{status: :timeout}} end
+
+      for {replayed, reason} <- [
+            {no_app, "the app does not start without the mutant: worker boot failed"},
+            {lost, "the tests fail without the mutant: the job passed its deadline"}
+          ] do
+        opts = [control?: true, boot_run: struck_lane(replayed)] ++ scripted(&answer(&1, nil))
+        %{results: results} = Runner.run(struck_jobs([{"rest", 4}]), [{:boot, 1}], opts)
+
+        assert %{status: :harness_error, control: :failed} = results["rest"]
+        assert results["rest"].reason =~ "the kill's own control failed: " <> reason
+      end
+    end
+
+    test "a kill that ran the whole suite in one run waits for the lane's control instead" do
+      jobs = struck_jobs([{"whole", 6}])
+      opts = [control?: true, boot_run: struck_lane(&passing/1)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(jobs, [{:boot, 1}], opts)
+
+      assert %{status: :killed, control: :passed} = results["whole"]
+      assert struck_calls() == [{6, nil}, {0, nil}]
+    end
+
+    test "without control? a struck kill is not replayed" do
+      opts = [control?: false, boot_run: struck_lane(&passing/1)] ++ scripted(&answer(&1, nil))
+      %{results: results} = Runner.run(struck_jobs([{"strike", 2}]), [{:boot, 1}], opts)
+
+      assert %{status: :killed, control: :skipped} = results["strike"]
+      assert struck_calls() == [{2, nil}]
+    end
+  end
+
+  test "an unknown or mistyped option, or a missing inventory, raises" do
+    opts = scripted(&answer(&1, nil))
+
+    assert_raise NimbleOptions.ValidationError, ~r/unknown options \[:max_mutant\]/, fn ->
+      Runner.run([job("m", 1)], [{1, :w1}], [max_mutant: 1] ++ opts)
+    end
+
+    assert_raise NimbleOptions.ValidationError, ~r/:budget_ms/, fn ->
+      Runner.run([job("m", 1)], [{1, :w1}], [budget_ms: -1] ++ opts)
+    end
+
+    assert_raise NimbleOptions.ValidationError, ~r/required :inventory option/, fn ->
+      Runner.run([job("m", 1)], [{1, :w1}], Keyword.delete(opts, :inventory))
+    end
+  end
+end

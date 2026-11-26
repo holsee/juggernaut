@@ -1,0 +1,737 @@
+defmodule Juggernaut.Runner do
+  @moduledoc """
+  Runs scheduled jobs on the warm pool and turns each into a `Juggernaut.Result`
+  (`DESIGN.md` §10.6-§10.8).
+
+  `run/3` keeps one job per worker: jobs are taken in queue order
+  (`Juggernaut.Runner.Schedule.queue/1`, longest first) and each goes to the first idle
+  worker. Each job runs in a process of its own, so a job that crashes the controller's
+  side is a `harness_error` for that mutant, never the end of the run. One job:
+
+    1. its strike, when it has one (`Juggernaut.Runner.Schedule`), then, unless the
+       strike killed, the rest of its tests, with the mutant on and `max_failures: 1`;
+       the result is classified by `Juggernaut.Runner.Classify`;
+    2. a harness error recycles the worker and runs the job again, at most twice more;
+       still failing, the mutant is a `harness_error` (exit 3);
+    3. a survivor whose runs found state that earlier jobs left on the worker and the
+       snapshot could not put back (the peer's `residue`: a protected ETS table's
+       contents, a project server's state) recycles the worker and runs again; the fresh
+       worker's verdict stands (a reconfirmation, already fresh, is never run again);
+    4. with `control?` (gate and release lanes), a kill is controlled: the job's runs
+       (strike, then rest) run again with the same tests and seed, so in the same order,
+       with every mutant off on the same worker, the last narrowed to the tests the kill's
+       run reported (`control_runs/1`). It passes: `control: :passed`. It fails: the
+       worker is recycled and
+       the control runs first on the fresh worker, before anything the mutant could
+       write. Failing there: `harness_error` "test fails without the mutant",
+       `control: :failed`. Passing: the worker is recycled again, the mutant runs on it
+       and that verdict stands (`:recovered`).
+
+  Dispatch stops early on `--max-mutants` (only the first N jobs are taken), `--budget`
+  (no job starts once the budget is spent) and `--fail-fast` (no job starts once
+  `Juggernaut.Verdict.failed_already?/3` holds). Jobs not run are `pending`, with the
+  reason; jobs already running finish.
+
+  The worker is reached through `:run_job` and `:recycle` functions
+  (`Juggernaut.Pool.Worker.run/3` and `recycle/2` by default), so the dispatch logic is
+  tested without peers. A worker whose calls answer an error (it failed to boot again
+  after a recycle) takes no more jobs; jobs left with no worker are `harness_error`.
+  """
+
+  alias Juggernaut.Pool.Worker
+  alias Juggernaut.Result
+  alias Juggernaut.Runner.BootLane
+  alias Juggernaut.Runner.Classify
+  alias Juggernaut.TestRef
+  alias Juggernaut.Verdict
+
+  @retries 2
+
+  @type worker :: {pos_integer(), term()}
+  @type outcome :: %{
+          results: %{String.t() => Result.t()},
+          deferred: %{String.t() => Result.t()},
+          stopped: String.t() | nil,
+          footprints: %{String.t() => [Juggernaut.Peer.Footprint.function_ref()]}
+        }
+
+  @options NimbleOptions.new!(
+             inventory: [type: {:map, :any, :any}, required: true],
+             seed: [type: :non_neg_integer, default: 0],
+             control?: [type: :boolean, default: false],
+             footprint?: [type: :boolean, default: false],
+             max_mutants: [type: {:or, [:non_neg_integer, nil]}, default: nil],
+             budget_ms: [type: {:or, [:non_neg_integer, nil]}, default: nil],
+             fail_fast: [
+               type: {:or, [{:tuple, [{:list, :any}, {:map, :any, :any}, :any]}, nil]},
+               default: nil
+             ],
+             clock: [type: {:fun, 0}, default: &__MODULE__.monotonic_ms/0],
+             on_result: [type: {:fun, 1}, default: &__MODULE__.ignore/1],
+             run_job: [type: {:fun, 3}, default: &Worker.run/3],
+             recycle: [type: {:fun, 2}, default: &Worker.recycle/2],
+             boot_run: [type: {:fun, 2}, default: &BootLane.run/2]
+           )
+
+  @doc false
+  @spec monotonic_ms() :: integer()
+  def monotonic_ms, do: System.monotonic_time(:millisecond)
+
+  @doc false
+  @spec ignore(term()) :: :ok
+  def ignore(_term), do: :ok
+
+  @doc """
+  Runs `jobs` (in dispatch order) on `workers`. Options:
+
+    * `:inventory` (required) - `%{test_id => %{file:, line:}}`, for test references;
+    * `:seed` (0), `:control?` (false);
+    * `:footprint?` (false) - measure each job's footprint (`Juggernaut.Peer.Footprint`):
+      the outcome's `footprints` then holds, by mutant id, the functions every run of the
+      job executed with the mutant on, for the jobs whose runs were all measured;
+    * `:max_mutants`, `:budget_ms` - limits on dispatch (none by default);
+    * `:fail_fast` - `{mutants, known_results, config}`: stop once the gate has failed,
+      counting the results of mutants that never get a job (`known_results`);
+    * `:clock` - milliseconds now (`System.monotonic_time/1`);
+    * `:on_result` - called with each `{result, job}` as it arrives;
+    * `:run_job`, `:recycle`, `:boot_run` - the worker calls (see the module doc).
+
+  A job with a `:boot` key (`Juggernaut.Runner.BootLane.run/2` options) is a boot-lane
+  job: it runs on a fresh worker of its own through `:boot_run`, given its worker's slot
+  (the workers are then `{:boot, slot}`: one boot at a time per slot, so as many run at
+  once as there are slots). With `control?`, a boot-lane kill is
+  held until its slot's control has passed: the first boot-lane job's suite run once
+  through `:boot_run` with switch 0 in that slot, started there when the slot's first
+  kill arrives (never in a slot with none), while the other slots go on. Each slot has
+  its own database, which outlives the run, so a slot's control settles only that slot's
+  kills. Passing, the slot's held kills and every later one are `control: :passed`;
+  failing, each of them is a `harness_error` with `control: :failed`, while survivors
+  stand. A struck kill (its runs were its strike
+  alone, or its strike then the rest, not the suite in one run) is not held: its runs are
+  made again with switch 0 on a fresh boot in the same slot (`:boot_run` given
+  `:replay`), since the lane's control never makes them and a test that needs an earlier
+  test's state could fail first thing on a fresh boot; that control settles it the same
+  way. Without `control?` every boot-lane kill is `:skipped`.
+
+  A job with `warm_first: true` is a boot-set mutant tried on a warm worker first,
+  controlled as any job's. Its result never settles the mutant: on a warm worker the app
+  booted with the mutant off, so what boot built comes from the original code, and a test
+  that compares a direct call with that state can fail warm and pass in a real boot. The
+  result goes to the outcome's `deferred`, is not passed to `:on_result`, and the boot
+  lane decides the mutant; a warm kill (`strikes?/1`) only makes its tests the boot-lane
+  job's strike.
+  A job with `fresh?: true` (a reconfirmation) recycles its worker first. Unknown or
+  mistyped options raise `NimbleOptions.ValidationError`.
+  """
+  @spec run([map()], [worker()], keyword()) :: outcome()
+  def run(jobs, workers, opts) do
+    opts = NimbleOptions.validate!(opts, @options)
+    {queue, cut} = limit(jobs, opts[:max_mutants])
+
+    state = %{
+      queue: queue,
+      idle: workers,
+      running: %{},
+      results: pending(cut, "not run: --max-mutants #{opts[:max_mutants]}"),
+      deferred: %{},
+      footprints: %{},
+      stopped: nil,
+      limited: if(cut != [], do: "--max-mutants #{opts[:max_mutants]}"),
+      started: opts[:clock].(),
+      control: if(opts[:control?], do: %{}, else: :skipped),
+      control_job: Enum.find(queue, &Map.has_key?(&1, :boot)),
+      held: %{}
+    }
+
+    state = loop(state, opts)
+
+    %{
+      results: state.results,
+      deferred: state.deferred,
+      stopped: state.stopped || state.limited,
+      footprints: state.footprints
+    }
+  end
+
+  # The boot lane's control (`DESIGN.md` §10.8), one per slot: the lane's suite once on a
+  # fresh boot worker in that slot with every mutant off, with the same tests and seed as
+  # each boot-lane job, so in the same order. The warm pool's baseline is sharded and
+  # never shows the whole suite passing in one VM, nor a boot partition at all; and each
+  # slot has a database of its own that outlives the run, so a control on one slot proves
+  # nothing of another's (R5 review: a row left in slot 2's database made every slot-2
+  # job kill, accepted on slot 1's control). A slot's first kill by a test of the suite
+  # asks for its control (`:wanted`); the slot's worker came back idle with that kill, so
+  # the control starts on it before any other job, and its verdict settles the slot's
+  # kills held meanwhile.
+  defp launch_controls(%{control: :skipped} = state, _opts), do: state
+
+  defp launch_controls(state, opts) do
+    Enum.reduce(state.control, state, fn
+      {slot, :wanted}, acc -> launch_control(acc, slot, opts)
+      _settled_or_pending, acc -> acc
+    end)
+  end
+
+  defp launch_control(state, slot, opts) do
+    case Enum.split_with(state.idle, &match?({_index, ^slot}, &1)) do
+      {[worker], idle} ->
+        parent = self()
+        job = state.control_job
+
+        {pid, ref} =
+          spawn_monitor(fn ->
+            send(parent, {:control_done, self(), boot_baseline(job, worker, opts)})
+          end)
+
+        running = Map.put(state.running, pid, {ref, {:control, slot}, worker})
+        control = Map.put(state.control, slot, :pending)
+        %{state | idle: idle, running: running, control: control}
+
+      {[], _idle} ->
+        state
+    end
+  end
+
+  defp boot_baseline(job, {_index, slot}, opts) do
+    boot = job.boot |> Keyword.delete(:strike) |> Keyword.put(:slot, slot)
+    baseline(opts[:boot_run].(0, boot), opts)
+  end
+
+  # A struck boot-lane kill (one whose runs were not the whole suite in one run: its
+  # strike alone, or its strike then the rest) has runs the lane's control never makes,
+  # so a test that passes only after state an earlier test left could fail first thing on
+  # a fresh boot and kill there. Its own control makes those runs again with switch 0 on
+  # a fresh boot, in the same slot: `:passed` or `{:failed, reason}`; nil when the lane's
+  # control covers the kill (or nothing is controlled). As a warm job's control, its last
+  # run is narrowed to the tests the kill's run reported (`control_runs/1`).
+  defp struck_control(%{status: :killed}, {:ran, %{runs: runs} = result}, boot_opts, opts) do
+    if opts[:control?] and runs != [Keyword.fetch!(boot_opts, :tests)] do
+      {earlier, [last]} = Enum.split(runs, -1)
+      replay = control_runs(Enum.map(earlier, &{&1, nil}) ++ [{last, result}])
+      baseline(opts[:boot_run].(0, Keyword.put(boot_opts, :replay, replay)), opts)
+    end
+  end
+
+  defp struck_control(_verdict, _outcome, _boot_opts, _opts), do: nil
+
+  defp own_control(result, nil), do: result
+  defp own_control(result, :passed), do: %{result | control: :passed}
+
+  defp own_control(result, {:failed, reason}),
+    do: control_failed_result(result, "the kill's own control failed: " <> reason)
+
+  # A switch-0 boot-lane outcome as a control's verdict.
+  defp baseline({:ran, result}, opts),
+    do: baseline_verdict(Classify.job(result), opts[:inventory])
+
+  defp baseline({:killed, _kind, message}, _opts),
+    do: {:failed, "the app does not start without the mutant: " <> message}
+
+  defp baseline({:error, error}, _opts), do: {:failed, error.message}
+
+  defp baseline_verdict(%{status: :survived}, _inventory), do: :passed
+
+  defp baseline_verdict(%{killed_by: {_module, _name} = test}, inventory),
+    do: {:failed, "test fails without the mutant: " <> failing_test(test, inventory)}
+
+  defp baseline_verdict(verdict, _inventory),
+    do: {:failed, "the tests fail without the mutant: " <> verdict.reason}
+
+  defp lane_control_failed(result, reason),
+    do: control_failed_result(result, "the boot lane's control failed: " <> reason)
+
+  defp control_failed_result(result, reason),
+    do: %{
+      result
+      | status: :harness_error,
+        kill_kind: nil,
+        killed_by: nil,
+        control: :failed,
+        reason: reason
+    }
+
+  # A slot's control verdict: `:passed` or `{:failed, reason}`; the slot's held kills
+  # follow it.
+  defp control_done(state, slot, verdict, opts) do
+    {held, rest} = Map.pop(state.held, slot, [])
+    state = %{state | control: Map.put(state.control, slot, verdict), held: rest}
+
+    held
+    |> Enum.reverse()
+    |> Enum.reduce(state, fn {job, result}, acc -> record_boot(acc, job, slot, result, opts) end)
+  end
+
+  defp limit(jobs, nil), do: {jobs, []}
+  defp limit(jobs, n), do: Enum.split(jobs, n)
+
+  defp pending(jobs, reason) do
+    Map.new(jobs, fn job ->
+      {job.mutant.id,
+       %Result{
+         mutant_id: job.mutant.id,
+         status: :pending,
+         selection: job.selection,
+         reason: reason
+       }}
+    end)
+  end
+
+  defp loop(state, opts) do
+    state = state |> launch_controls(opts) |> dispatch(opts)
+
+    if state.running == %{} do
+      finish(state)
+    else
+      state |> await(opts) |> loop(opts)
+    end
+  end
+
+  # No kill is still held here: a boot slot always comes back idle (a boot-lane job
+  # answers `worker_ok?` true, and a crashed job's worker is put back) with the kill that
+  # wants its control, and `launch_controls/2` runs before `dispatch/2`, so a wanted
+  # control has always started on its slot and has answered before `running` is empty.
+  defp finish(%{queue: []} = state), do: state
+
+  defp finish(%{idle: []} = state) do
+    results =
+      Map.new(state.queue, fn job ->
+        {job.mutant.id,
+         %Result{
+           mutant_id: job.mutant.id,
+           status: :harness_error,
+           selection: job.selection,
+           reason: "no worker left to run it"
+         }}
+      end)
+
+    %{state | queue: [], results: Map.merge(state.results, results)}
+  end
+
+  defp finish(state) do
+    reason = "not run: #{state.stopped}"
+    %{state | queue: [], results: Map.merge(state.results, pending(state.queue, reason))}
+  end
+
+  defp dispatch(%{queue: [job | rest], idle: [worker | idle], stopped: nil} = state, opts) do
+    case stop_reason(state, opts) do
+      nil ->
+        parent = self()
+
+        {pid, ref} =
+          spawn_monitor(fn -> send(parent, {:job_done, self(), execute(job, worker, opts)}) end)
+
+        running = Map.put(state.running, pid, {ref, job, worker})
+        dispatch(%{state | queue: rest, idle: idle, running: running}, opts)
+
+      reason ->
+        %{state | stopped: reason}
+    end
+  end
+
+  defp dispatch(state, _opts), do: state
+
+  defp stop_reason(state, opts) do
+    cond do
+      budget_spent?(state, opts) -> "the budget of #{opts[:budget_ms]} ms was spent"
+      failed?(state, opts[:fail_fast]) -> "--fail-fast: the gate has failed"
+      true -> nil
+    end
+  end
+
+  defp budget_spent?(state, opts) do
+    budget = opts[:budget_ms]
+    budget != nil and opts[:clock].() - state.started >= budget
+  end
+
+  defp failed?(_state, nil), do: false
+
+  defp failed?(state, {mutants, known, config}),
+    do: Verdict.failed_already?(mutants, Map.merge(known, state.results), config)
+
+  defp await(state, opts) do
+    receive do
+      {:control_done, pid, verdict} ->
+        {{ref, {:control, slot}, worker}, running} = Map.pop!(state.running, pid)
+        Process.demonitor(ref, [:flush])
+        state = %{state | running: running, idle: state.idle ++ [worker]}
+        control_done(state, slot, verdict, opts)
+
+      {:job_done, pid, {result, worker_ok?, footprint}} ->
+        {{ref, job, worker}, running} = Map.pop!(state.running, pid)
+        Process.demonitor(ref, [:flush])
+        state = put_footprint(%{state | running: running}, result, footprint)
+        record(state, job, worker, result, worker_ok?, opts)
+
+      {:DOWN, _ref, :process, pid, reason} when is_map_key(state.running, pid) ->
+        {{_ref, job, worker}, running} = Map.pop!(state.running, pid)
+        crashed(%{state | running: running}, job, worker, inspect(reason, limit: 20), opts)
+    end
+  end
+
+  defp crashed(state, {:control, slot}, worker, reason, opts) do
+    state = %{state | idle: state.idle ++ [worker]}
+    control_done(state, slot, {:failed, "its process crashed: " <> reason}, opts)
+  end
+
+  defp crashed(state, job, worker, reason, opts) do
+    result = harness(job, worker, "the job's process crashed: " <> reason)
+    record(state, job, worker, result, true, opts)
+  end
+
+  defp put_footprint(state, _result, nil), do: state
+
+  defp put_footprint(state, result, footprint),
+    do: %{state | footprints: Map.put(state.footprints, result.mutant_id, footprint)}
+
+  defp record(state, job, worker, result, worker_ok?, opts) do
+    idle = if worker_ok?, do: state.idle ++ [worker], else: state.idle
+    state = %{state | idle: idle}
+
+    cond do
+      Map.has_key?(job, :boot) -> record_boot(state, job, elem(worker, 1), result, opts)
+      Map.get(job, :warm_first, false) -> defer(state, result)
+      true -> put_result(state, job, result, opts)
+    end
+  end
+
+  @doc """
+  Whether a warm-first job's `result` gives its boot-lane job a strike (its tests run
+  first there): a kill, controlled where the lane controls (a failed control is a
+  `harness_error`), other than a timeout (a slow test is worth no head start).
+  """
+  @spec strikes?(Result.t()) :: boolean()
+  def strikes?(%Result{status: :killed, kill_kind: kind}), do: kind != :timeout
+  def strikes?(%Result{}), do: false
+
+  defp defer(state, result),
+    do: %{state | deferred: Map.put(state.deferred, result.mutant_id, result)}
+
+  defp put_result(state, job, result, opts) do
+    opts[:on_result].({result, job})
+    %{state | results: Map.put(state.results, result.mutant_id, result)}
+  end
+
+  # A boot-lane result from `slot`. A kill with no control of its own (`struck_control/4`)
+  # stands only once its slot's control has passed: it is held until then, and the slot's
+  # first one asks for the control. Anything else is recorded as it is: a survivor ran the
+  # whole suite with the mutant on and nothing failed, and a struck kill's own control
+  # (on its own slot) has settled it.
+  defp record_boot(state, job, slot, %Result{status: :killed, control: nil} = result, opts) do
+    case slot_control(state, slot) do
+      :passed -> put_result(state, job, %{result | control: :passed}, opts)
+      :skipped -> put_result(state, job, %{result | control: :skipped}, opts)
+      {:failed, reason} -> put_result(state, job, lane_control_failed(result, reason), opts)
+      :idle -> hold(state, slot, job, result, :wanted)
+      wanted_or_pending -> hold(state, slot, job, result, wanted_or_pending)
+    end
+  end
+
+  defp record_boot(state, job, _slot, result, opts), do: put_result(state, job, result, opts)
+
+  defp slot_control(%{control: :skipped}, _slot), do: :skipped
+  defp slot_control(%{control: controls}, slot), do: Map.get(controls, slot, :idle)
+
+  defp hold(state, slot, job, result, control),
+    do: %{
+      state
+      | held: Map.update(state.held, slot, [{job, result}], &[{job, result} | &1]),
+        control: Map.put(state.control, slot, control)
+    }
+
+  @doc false
+  # One job on one worker: `{result, whether the worker can take another job, the
+  # functions its runs with the mutant on executed (nil when not all were measured)}`.
+  @spec execute(map(), worker(), keyword()) :: {Result.t(), boolean(), list() | nil}
+  def execute(%{boot: boot_opts} = job, {_index, slot} = worker, opts) do
+    started = opts[:clock].()
+    boot_opts = Keyword.put(boot_opts, :slot, slot)
+    outcome = opts[:boot_run].(job.mutant.switch, boot_opts)
+
+    runs =
+      case outcome do
+        {:ran, result} -> [{Keyword.fetch!(boot_opts, :tests), result}]
+        _not_run -> []
+      end
+
+    verdict = Classify.boot(outcome)
+    control = struck_control(verdict, outcome, boot_opts, opts)
+    result = build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts)
+    {own_control(result, control), true, nil}
+  end
+
+  def execute(job, {_index, pid} = worker, opts) do
+    started = opts[:clock].()
+    fresh? = Map.get(job, :fresh?, false)
+    if fresh?, do: recycle!(pid, "a fresh worker to reconfirm", opts)
+    {:ok, verdict, runs} = attempt(job, pid, opts, job.strike, @retries)
+    {verdict, runs} = cold_survivor(verdict, runs, job, pid, fresh?, opts)
+    {verdict, runs, control} = control(verdict, runs, job, pid, opts)
+    result = build(job, worker, verdict, runs, control, opts[:clock].() - started, opts)
+    {result, true, footprint(runs, opts[:footprint?])}
+  catch
+    {:worker, message} -> {harness(job, worker, message), false, nil}
+  end
+
+  # The union of the measured runs' footprints; nil when one was not measured, or was
+  # incomplete (a timeout, a dead worker, a module loaded again).
+  defp footprint(_runs, false), do: nil
+
+  defp footprint(runs, true) do
+    footprints = Enum.map(runs, fn {_tests, result} -> Map.get(result, :footprint) end)
+
+    if Enum.all?(footprints, &is_list/1),
+      do: footprints |> Enum.concat() |> Enum.uniq(),
+      else: nil
+  end
+
+  # A survivor on a worker that entered its runs holding state earlier jobs left (the
+  # peer's `residue`: a memo, a server's state) may have been spared by that state: it
+  # runs again on a fresh worker, whose verdict stands.
+  defp cold_survivor(%{status: :survived} = verdict, runs, job, pid, false, opts) do
+    case residue(runs) do
+      [] ->
+        {verdict, runs}
+
+      reasons ->
+        recycle!(pid, "a survivor on a worker holding earlier jobs' state: " <> hd(reasons), opts)
+        {:ok, again, again_runs} = attempt(job, pid, opts, job.strike, @retries)
+        {again, again_runs}
+    end
+  end
+
+  defp cold_survivor(verdict, runs, _job, _pid, _fresh?, _opts), do: {verdict, runs}
+
+  # State under a lasting supervisor (`lasting`) may spare a mutant as a memo can; the
+  # probe ignores it, a survivor does not.
+  defp residue(runs) do
+    Enum.flat_map(runs, fn {_tests, result} ->
+      Map.get(result, :residue, []) ++ Map.get(result, :lasting, [])
+    end)
+  end
+
+  # The mutant's run: the strike first, then the rest; retried on a harness error.
+  defp attempt(job, pid, opts, strike, retries) do
+    runs = mutant_runs(job, pid, opts, strike)
+    verdict = runs |> List.last() |> elem(1) |> Classify.job()
+
+    cond do
+      verdict.status != :harness_error ->
+        {:ok, verdict, runs}
+
+      retries > 0 ->
+        recycle!(pid, "harness error: #{verdict.reason}", opts)
+        attempt(job, pid, opts, strike, retries - 1)
+
+      true ->
+        {:ok, verdict, runs}
+    end
+  end
+
+  defp mutant_runs(job, pid, opts, nil),
+    do: [run_tests(job, pid, job.tests, job.mutant.switch, opts)]
+
+  defp mutant_runs(job, pid, opts, strike) do
+    first = run_tests(job, pid, strike, job.mutant.switch, opts)
+
+    case {Classify.job(elem(first, 1)).status, job.tests -- strike} do
+      {:survived, [_ | _] = rest} -> [first, run_tests(job, pid, rest, job.mutant.switch, opts)]
+      _killed_or_done -> [first]
+    end
+  end
+
+  # Every run of a job, its control's included, names the modules in the order of the
+  # job's tests (`module_order/1`), so a control replays the kill's modules in its order.
+  defp run_tests(job, pid, tests, switch, opts) do
+    request = %{
+      only_test_ids: MapSet.new(tests),
+      order: module_order(job.tests),
+      switch: switch,
+      seed: opts[:seed],
+      timeout_ms: job.timeout_ms,
+      max_failures: 1,
+      footprint: opts[:footprint?] and switch != 0
+    }
+
+    case opts[:run_job].(pid, request, job.deadline_ms) do
+      {:ok, result} -> {tests, result}
+      {:error, error} -> throw({:worker, "the worker failed: " <> error.message})
+    end
+  end
+
+  @doc """
+  The modules of a job's `tests` in the order the tests are scheduled (each module where
+  its first test is): the order a worker names them to ExUnit in
+  (`Juggernaut.Peer.Runner.modules/2`). With the killer and the tests that hit the site
+  first (`Juggernaut.Runner.Schedule.order/4`), their modules start first.
+  """
+  @spec module_order([{module(), atom()}]) :: [module()]
+  def module_order(tests), do: tests |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+
+  defp recycle!(pid, reason, opts) do
+    case opts[:recycle].(pid, reason) do
+      :ok -> :ok
+      {:error, error} -> throw({:worker, "the worker failed: " <> error.message})
+    end
+  end
+
+  defp control(%{status: :killed} = verdict, runs, job, pid, opts) do
+    if opts[:control?],
+      do: controlled(verdict, runs, job, pid, opts),
+      else: {verdict, runs, :skipped}
+  end
+
+  defp control(verdict, runs, _job, _pid, _opts), do: {verdict, runs, nil}
+
+  # A control that fails on the worker the mutant just ran on may only see what the
+  # mutant left there (a wrong value in a memo), so it runs again first thing on a fresh
+  # worker. Failing there, the test fails without the mutant. Passing, the mutant runs
+  # once more on a fresh worker of its own (a kill on a worker that held earlier jobs'
+  # state may come from that state), and that verdict stands.
+  defp controlled(verdict, runs, job, pid, opts) do
+    case control_run(runs, job, pid, opts) do
+      :passed ->
+        {verdict, runs, :passed}
+
+      {:failed, _test} ->
+        recycle!(pid, "the control failed: the job's tests fail without the mutant", opts)
+
+        case control_run(runs, job, pid, opts) do
+          :passed ->
+            recycle!(
+              pid,
+              "the control passed on a fresh worker: the mutant runs there again",
+              opts
+            )
+
+            {:ok, again, again_runs} = attempt(job, pid, opts, nil, @retries)
+            {again, again_runs, :recovered}
+
+          {:failed, test} ->
+            {control_failed(verdict, test, opts[:inventory]), runs, :failed}
+        end
+    end
+  end
+
+  defp control_failed(verdict, test, inventory),
+    do: %{
+      verdict
+      | status: :harness_error,
+        kill_kind: nil,
+        reason: "test fails without the mutant: " <> failing_test(test, inventory)
+    }
+
+  defp failing_test(nil, _inventory), do: "the job's tests"
+  defp failing_test(test, inventory), do: test_ref(test, inventory, nil, nil).id
+
+  # The control replays the job's runs (the strike, then the rest when it ran) with the
+  # same tests and seed, so the same order, and every mutant off: a kill that an earlier
+  # test of the run caused (state it leaked) fails here too and is never scored. The last
+  # run is narrowed to the tests the kill reported (`control_runs/1`). `:passed`, or
+  # `{:failed, the first failing test or nil}`.
+  defp control_run(runs, job, pid, opts) do
+    runs
+    |> control_runs()
+    |> Enum.reduce_while(:passed, fn tests, :passed ->
+      {_tests, result} = run_tests(job, pid, tests, 0, opts)
+
+      case result do
+        %{status: :ok, counts: %{failed: 0}} -> {:cont, :passed}
+        failed -> {:halt, {:failed, failed_test(failed)}}
+      end
+    end)
+  end
+
+  @doc """
+  The test lists a kill's control runs, in order, from the kill's runs (`{tests, result}`,
+  `result` `nil` when not known): every run in full but the last, which is narrowed to
+  the tests its result shows ran: those it reported finished (`outcomes`) and those
+  ExUnit started but never reported (`unfinished`: an async module's test still running
+  when `max_failures` stopped the run), when it reported any.
+
+  The kill's run stopped at its first failure (`max_failures: 1`), so the tests ExUnit
+  never started never ran with the mutant on, and replaying them made a `suite` kill's
+  control cost a whole suite run (E5-1). A started test that was not reported did run
+  with the mutant on and could have leaked the state that killed, so it is replayed.
+  The order is unchanged: ExUnit shuffles a module's whole test list with the seed and
+  only then drops the tests not selected, and a worker names the modules to ExUnit in
+  the job's order (`module_order/1`, `Juggernaut.Peer.Runner.modules/2`) whatever the
+  subset, so sync modules run in the same relative order (`docs/dependencies/exunit.md`,
+  "Selecting tests"). A kill with no outcomes (a passed deadline, a dead worker) replays
+  its runs in full.
+  """
+  @spec control_runs([{[test], map() | nil}]) :: [[test]] when test: {module(), atom()}
+  def control_runs(runs) do
+    {earlier, [{last, result}]} = Enum.split(runs, -1)
+    Enum.map(earlier, &elem(&1, 0)) ++ [reported(last, result)]
+  end
+
+  defp reported(tests, %{outcomes: [_ | _] = outcomes} = result) do
+    ids = MapSet.new(Enum.map(outcomes, & &1.id) ++ Map.get(result, :unfinished, []))
+
+    case Enum.filter(tests, &MapSet.member?(ids, &1)) do
+      [] -> tests
+      ran -> ran
+    end
+  end
+
+  defp reported(tests, _result), do: tests
+
+  defp failed_test(%{status: :ok} = result), do: Classify.job(result).killed_by
+  defp failed_test(_result), do: nil
+
+  defp build(job, {index, _pid}, verdict, runs, control, duration_ms, opts) do
+    %Result{
+      mutant_id: job.mutant.id,
+      status: verdict.status,
+      kill_kind: verdict.kill_kind,
+      selection: job.selection,
+      tests: Enum.flat_map(runs, &test_refs(&1, opts[:inventory])),
+      killed_by: verdict.killed_by && test_ref(verdict.killed_by, opts[:inventory], nil, nil),
+      duration_ms: duration_ms,
+      worker: index,
+      control: control,
+      reason: reason(verdict, job)
+    }
+  end
+
+  defp reason(%{status: :survived}, job), do: job.reason
+  defp reason(verdict, _job), do: verdict.reason
+
+  defp harness(job, {index, _pid}, message) do
+    %Result{
+      mutant_id: job.mutant.id,
+      status: :harness_error,
+      selection: job.selection,
+      worker: index,
+      reason: message
+    }
+  end
+
+  defp test_refs({_tests, %{outcomes: [_ | _] = outcomes}}, inventory) do
+    for outcome <- outcomes,
+        do: test_ref(outcome.id, inventory, div(outcome.time_us, 1000), outcome_state(outcome))
+  end
+
+  defp test_refs({tests, _result}, inventory),
+    do: Enum.map(tests, &test_ref(&1, inventory, nil, nil))
+
+  defp outcome_state(%{state: :invalid}), do: :failed
+  defp outcome_state(%{state: state}), do: state
+
+  @doc "A test reference for `{module, name}` from the boot inventory."
+  @spec test_ref({module(), atom()}, map(), non_neg_integer() | nil, TestRef.outcome() | nil) ::
+          TestRef.t()
+  def test_ref({module, name} = id, inventory, duration_ms, outcome) do
+    %{file: file, line: line} = Map.get(inventory, id, %{file: "unknown", line: 1})
+
+    %TestRef{
+      id: "#{file}:#{line}",
+      module: module,
+      name: name,
+      file: file,
+      line: line,
+      duration_ms: duration_ms,
+      outcome: outcome
+    }
+  end
+end

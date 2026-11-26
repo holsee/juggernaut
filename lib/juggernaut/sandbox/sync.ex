@@ -1,0 +1,247 @@
+defmodule Juggernaut.Sandbox.Sync do
+  @moduledoc """
+  Mirrors a directory into the sandbox incrementally (`DESIGN.md` §10.2).
+
+  The inputs are the files under `dirs` (recursively; directories named in `:skip`, by
+  default `_build`, `deps`, `.git`, `node_modules` and `.elixir_ls`, are left out, and
+  so are symbolic links to directories) and the root `files`. Each one's wanted content
+  is its `override` (a metamutant) when given, else the file itself (`mix.exs` through
+  `Juggernaut.Sandbox.MixExs`). A file is written only when the wanted content differs
+  from what the sandbox holds, so Mix sees only real changes, and every sandbox file with
+  no input is deleted. Those are found by walking the sandbox with the same skips (unless
+  `prune: false`), so a lost manifest, or a file a test or a mutant wrote, never stays
+  behind.
+
+  Every mirrored file gets its input's permission bits (an override gets the bits of
+  the file it replaces), so a script a test runs stays executable, and a change of mode
+  alone is mirrored too.
+
+  The manifest (`<sandbox>.json`, format 3) records, per file, the hash of the content
+  written, the size, mtime and mode of its input, and the size, mtime and mode the
+  sandbox file had after the sync. An input with the same size, mtime and mode and no
+  override, whose sandbox file still has its recorded size, mtime and mode, is not read
+  again. A sandbox file changed since (by a test or a mutant run with the sandbox as
+  working directory) is read, compared and restored. Known limit: a same-size change within the second of the sync
+  is not seen, because mtimes are in seconds.
+
+  Reads come from the source directory; every write is under the sandbox, which may not
+  be the source root, one of the mirrored directories, or above them, nor anywhere under
+  the source root except below a skipped directory (such as `_build`): every file git
+  lists is an input, so a sandbox elsewhere in the tree would be mirrored into itself.
+  """
+
+  alias Juggernaut.Error
+  alias Juggernaut.Sandbox.MixExs
+  alias Juggernaut.Store
+
+  @skip ~w(_build deps .git node_modules .elixir_ls)
+  @format 3
+
+  @type report :: %{written: [String.t()], deleted: [String.t()], kept: non_neg_integer()}
+
+  @doc """
+  Syncs `root` into `sandbox`. Options: `:dirs`, `:files` (root files), `:overrides`
+  (`%{relative path => content}`) `:skip` (directory names left out, default `#{inspect(@skip)}`) and
+  `:prune` (default `true`; `false` deletes only files the manifest names, leaving files
+  others wrote in the sandbox, such as a dependency's build output).
+  """
+  @spec run(Path.t(), Path.t(), keyword()) :: {:ok, report()} | {:error, Error.t()}
+  def run(root, sandbox, opts) do
+    root = Path.expand(root)
+    sandbox = Path.expand(sandbox)
+    dirs = Keyword.get(opts, :dirs, [])
+    skip = Keyword.get(opts, :skip, @skip)
+
+    with :ok <- check_place(root, sandbox, dirs, skip) do
+      overrides = Keyword.get(opts, :overrides, %{})
+      inputs = inputs(root, dirs, Keyword.get(opts, :files, []), skip)
+      old = read_manifest(manifest(sandbox))
+      wanted = inputs |> MapSet.new() |> MapSet.union(MapSet.new(Map.keys(overrides)))
+
+      {entries, written} =
+        wanted
+        |> Enum.sort()
+        |> Enum.map_reduce([], fn rel, written ->
+          sync_one(rel, root, sandbox, Map.get(old, rel), Map.get(overrides, rel), written)
+        end)
+
+      on_disk = if Keyword.get(opts, :prune, true), do: list(sandbox, "", skip), else: []
+      deleted = stale(old, on_disk, wanted)
+      Enum.each(deleted, &File.rm(Path.join(sandbox, &1)))
+      write_manifest(manifest(sandbox), Map.new(entries))
+      written = Enum.reverse(written)
+      {:ok, %{written: written, deleted: deleted, kept: length(entries) - length(written)}}
+    end
+  end
+
+  @doc "The manifest file of `sandbox`."
+  @spec manifest(Path.t()) :: Path.t()
+  def manifest(sandbox), do: sandbox <> ".json"
+
+  @doc "The directory names a sync leaves out by default."
+  @spec skip() :: [String.t()]
+  def skip, do: @skip
+
+  defp check_place(root, sandbox, dirs, skip) do
+    mirrored = Enum.map(dirs, &Path.join(root, &1))
+
+    if sandbox == root or inside?(root, sandbox) or unskipped_under?(sandbox, root, skip) or
+         Enum.any?(mirrored, &(sandbox == &1 or inside?(sandbox, &1))),
+       do:
+         {:error,
+          Error.usage(
+            "the sandbox #{sandbox} must be outside the mirrored sources (inside the project, only below a skipped directory such as _build)"
+          )},
+       else: :ok
+  end
+
+  defp inside?(path, dir), do: String.starts_with?(path, dir <> "/")
+
+  # Under `root` with no skipped directory above it: the sandbox, its manifest and its
+  # deps mirror (siblings) would be inputs of the next sync.
+  defp unskipped_under?(sandbox, root, skip) do
+    inside?(sandbox, root) and
+      sandbox
+      |> Path.relative_to(root)
+      |> Path.split()
+      |> Enum.drop(-1)
+      |> Enum.all?(&(&1 not in skip))
+  end
+
+  # Sandbox files with no input: those the manifest names and those found on disk.
+  defp stale(old, on_disk, wanted) do
+    old
+    |> Map.keys()
+    |> Enum.concat(on_disk)
+    |> Enum.uniq()
+    |> Enum.reject(&MapSet.member?(wanted, &1))
+    |> Enum.sort()
+  end
+
+  # Inputs -------------------------------------------------------------------------------
+
+  defp inputs(root, dirs, files, skip) do
+    from_dirs = Enum.flat_map(dirs, &list(root, &1, skip))
+    top = Enum.filter(files, &regular?(Path.join(root, &1)))
+    Enum.uniq(top ++ from_dirs)
+  end
+
+  # The files under the directory `rel` of `root` (`""` for `root` itself).
+  defp list(root, rel, skip) do
+    case File.ls(Path.join(root, rel)) do
+      {:ok, names} ->
+        names |> Enum.sort() |> Enum.flat_map(&entry(root, join(rel, &1), &1, skip))
+
+      {:error, _reason} ->
+        []
+    end
+  end
+
+  defp join("", name), do: name
+  defp join(rel, name), do: Path.join(rel, name)
+
+  defp entry(root, rel, name, skip) do
+    case File.lstat(Path.join(root, rel)) do
+      {:ok, %{type: :directory}} -> if name in skip, do: [], else: list(root, rel, skip)
+      {:ok, %{type: :regular}} -> [rel]
+      {:ok, %{type: :symlink}} -> if regular?(Path.join(root, rel)), do: [rel], else: []
+      _other -> []
+    end
+  end
+
+  defp regular?(path), do: match?({:ok, %{type: :regular}}, File.stat(path))
+
+  # One file -----------------------------------------------------------------------------
+
+  defp sync_one(rel, root, sandbox, old, override, written) do
+    source = Path.join(root, rel)
+    target = Path.join(sandbox, rel)
+    stat = stat(source)
+    override_hash = override && hash(override)
+    target_kept? = old != nil and old["target"] == target_stat(target)
+
+    if target_kept? and unchanged_input?(old, stat, override_hash) do
+      {{rel, old}, written}
+    else
+      content = override || content(rel, source, root)
+      entry = Map.merge(%{"hash" => hash(content), "override" => override_hash}, stat)
+      held? = if target_kept?, do: old["hash"] == entry["hash"], else: holds?(target, content)
+      written = if held?, do: written, else: write!(target, content, rel, written)
+      :ok = keep_mode(target, stat["mode"])
+      {{rel, Map.put(entry, "target", target_stat(target))}, written}
+    end
+  end
+
+  # Whether the sandbox file holds `content`, read and compared.
+  defp holds?(target, content), do: File.read(target) == {:ok, content}
+
+  defp unchanged_input?(old, stat, override_hash) do
+    old["size"] == stat["size"] and old["mtime"] == stat["mtime"] and old["mode"] == stat["mode"] and
+      old["override"] == override_hash and (override_hash == nil or old["hash"] == override_hash)
+  end
+
+  defp stat(path) do
+    case File.stat(path, time: :posix) do
+      {:ok, %{size: size, mtime: mtime, mode: mode}} ->
+        %{"size" => size, "mtime" => mtime, "mode" => permissions(mode)}
+
+      {:error, _reason} ->
+        %{"size" => nil, "mtime" => nil, "mode" => nil}
+    end
+  end
+
+  defp target_stat(path) do
+    case File.stat(path, time: :posix) do
+      {:ok, %{size: size, mtime: mtime, mode: mode}} -> [size, mtime, permissions(mode)]
+      {:error, _reason} -> nil
+    end
+  end
+
+  defp permissions(mode), do: Bitwise.band(mode, 0o7777)
+
+  # The sandbox file gets its input's permission bits; an override with no input file
+  # keeps the default.
+  defp keep_mode(_target, nil), do: :ok
+
+  defp keep_mode(target, mode) do
+    case target_stat(target) do
+      [_size, _mtime, ^mode] -> :ok
+      _other -> File.chmod(target, mode)
+    end
+  end
+
+  defp content("mix.exs", source, root), do: source |> File.read!() |> MixExs.rewrite(root)
+  defp content(_rel, source, _root), do: File.read!(source)
+
+  # Mix looks at a file again only when its mtime or size differs from what it recorded,
+  # so a same-size rewrite within the same second must still move the mtime
+  # (docs/dependencies/mix-compile.md). Any different value will do, an earlier one too.
+  defp write!(target, content, rel, written) do
+    before = mtime(target)
+    :ok = Store.write_atomic(target, content)
+    if before != nil and mtime(target) == before, do: File.touch!(target, before - 1)
+    [rel | written]
+  end
+
+  defp mtime(path) do
+    case File.stat(path, time: :posix) do
+      {:ok, %{mtime: mtime}} -> mtime
+      {:error, _reason} -> nil
+    end
+  end
+
+  defp hash(content), do: :crypto.hash(:sha256, content) |> Base.encode16(case: :lower)
+
+  # Manifest -----------------------------------------------------------------------------
+
+  defp read_manifest(path) do
+    case Store.read_json(path) do
+      {:ok, %{"format" => @format, "files" => files}} when is_map(files) -> files
+      _missing_or_other -> %{}
+    end
+  end
+
+  defp write_manifest(path, files) do
+    :ok = Store.write_atomic(path, Jason.encode!(%{"format" => @format, "files" => files}))
+  end
+end

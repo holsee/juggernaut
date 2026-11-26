@@ -1,0 +1,421 @@
+defmodule Juggernaut.Peer.Boot do
+  @moduledoc """
+  Boots a worker: run once inside a fresh `:peer`, before any job (`DESIGN.md` §10.5).
+
+  `boot/1` goes through these stages, timing each:
+
+    1. `:project` - cd into the sandbox, start Mix in `:test`, load the sandbox's
+       `mix.exs` with type inference off (as the sandbox compile does, so Mix sees the
+       same options and does not recompile), and run `app.config` (load paths, a compile
+       that finds nothing to do, the project's config). The worker's environment
+       (`MIX_TEST_PARTITION`) was set by `:peer` before this, so the config sees it;
+    2. `:setup` - the `worker_setup` tasks (by default the steps of the project's `test`
+       alias other than `test`, such as `ecto.create` and `ecto.migrate`), each retried
+       `retries` times, `backoff_ms` apart and doubling, before the boot fails;
+    3. `:start` - on a boot-lane worker, mark the `progress` file (`mark_switched/1`)
+       and set its switch; on any other, start recording
+       the boot set (`Juggernaut.Peer.Recorder.arm_boot/0`, the switch in probe mode);
+       then `app.start`;
+    4. `:tests` - `ExUnit.start(autorun: false)`, each test path's `test_helper.exs`, and
+       the test files (Mix's `test_load_filters`, default `*_test.exs`) required once, and the
+       `ExUnit.after_suite/1` callbacks they registered dropped (`drop_after_suite/0`);
+       then the boot set is taken and the switch set back to 0 (not on a boot-lane
+       worker, whose mutant stays on);
+    5. `:ready` - one run with no test selected, which empties ExUnit's module queue (test
+       modules register themselves when they load); the test inventory; the partition
+       facts; the state snapshot (`Juggernaut.Peer.Snapshot`) and the health fingerprint
+       (`Juggernaut.Peer.Health`) that every job is compared against.
+
+  The stages run in a keeper process that lives as long as the worker (`kept/1`), so what
+  the test helpers own outlives the boot, as under `mix test`. It returns `{:ok, info}` or
+  `{:error, %{stage: stage, message: message}}`; nothing it does raises past it. The info carries the inventory (each test's file, line and
+  whether the project's tag filters exclude it), the databases of the project's Ecto
+  repos (the partition check), the boot set (`boot_sites`: the sites hit from app start to
+  the test files loaded), the stage clocks in milliseconds, and memory.
+
+  This module runs inside workers and is never mutated.
+  """
+
+  alias Juggernaut.Peer.Footprint
+  alias Juggernaut.Peer.Formatter
+  alias Juggernaut.Peer.Health
+  alias Juggernaut.Peer.Recorder
+  alias Juggernaut.Peer.Reload
+  alias Juggernaut.Peer.Runner
+  alias Juggernaut.Peer.Snapshot
+  alias Juggernaut.Peer.Switch
+
+  @state_key {__MODULE__, :state}
+  @peer_modules [Footprint, Formatter, Health, Recorder, Reload, Runner, Snapshot, Switch]
+
+  @type opts :: %{
+          required(:sandbox) => Path.t(),
+          optional(:setup) => :test_alias | [String.t()],
+          optional(:lasting) => [atom()],
+          optional(:retries) => non_neg_integer(),
+          optional(:backoff_ms) => non_neg_integer(),
+          optional(:switch) => integer(),
+          optional(:progress) => Path.t(),
+          optional(:env_names) => [String.t()]
+        }
+
+  @type test_info :: %{file: String.t(), line: pos_integer(), excluded?: boolean()}
+
+  @type info :: %{
+          tests: %{{module(), atom()} => test_info()},
+          databases: [String.t()],
+          boot_sites: [pos_integer()],
+          env: %{String.t() => String.t() | nil},
+          clocks: %{atom() => non_neg_integer()},
+          memory: non_neg_integer(),
+          schedulers: pos_integer()
+        }
+
+  @defaults %{setup: :test_alias, lasting: [], retries: 4, backoff_ms: 500, switch: 0}
+
+  @doc "Boots the worker (see the module doc)."
+  @spec boot(opts()) :: {:ok, info()} | {:error, %{stage: atom(), message: String.t()}}
+  def boot(opts) do
+    # Loaded before Mix runs: Mix prunes code paths it does not know, and the worker's
+    # own modules must stay callable (`Juggernaut.Peer.Switch` from every metamutant).
+    Enum.each(@peer_modules, &Code.ensure_loaded!/1)
+    opts = Map.merge(@defaults, opts)
+
+    kept(fn ->
+      stages(
+        [
+          project: &project/1,
+          setup: &setup/1,
+          start: &start/1,
+          tests: &tests/1,
+          ready: &ready/1
+        ],
+        %{opts: opts, clocks: %{}}
+      )
+    end)
+  end
+
+  @doc """
+  Runs `fun` in a process that outlives the call (the keeper) and returns its result.
+  `:peer.call/4` runs `boot/1` in a process that exits once it returns, and under `mix
+  test` the test helper runs in the process that lives for the whole run: what a helper
+  owns (a named ETS table, a process linked to it) must outlive the boot, or the first
+  job finds it gone. A keeper that exits before answering is an error of the `:boot`
+  stage.
+  """
+  @spec kept((-> result)) :: result | {:error, %{stage: :boot, message: String.t()}}
+        when result: term()
+  def kept(fun) do
+    caller = self()
+    ref = make_ref()
+
+    {pid, monitor} =
+      spawn_monitor(fn ->
+        send(caller, {ref, fun.()})
+        keep()
+      end)
+
+    receive do
+      {^ref, result} ->
+        Process.demonitor(monitor, [:flush])
+        result
+
+      {:DOWN, ^monitor, :process, ^pid, reason} ->
+        {:error, %{stage: :boot, message: "the boot process exited: #{inspect(reason)}"}}
+    end
+  end
+
+  defp keep do
+    receive do
+      _message -> keep()
+    end
+  end
+
+  @doc """
+  Runs `stages` in order over `acc`, each a function returning `{:ok, acc}` or
+  `{:error, message}`, recording each stage's clock in `acc.clocks`. The first error
+  stops the boot; a stage that raises, throws or exits is an error of that stage.
+  """
+  @spec stages([{atom(), (map() -> {:ok, map()} | {:error, String.t()})}], map()) ::
+          {:ok, info()} | {:error, %{stage: atom(), message: String.t()}}
+  def stages([], acc), do: {:ok, Map.put(acc.info, :clocks, acc.clocks)}
+
+  def stages([{stage, fun} | rest], acc) do
+    started = System.monotonic_time(:millisecond)
+
+    case guarded(fun, acc) do
+      {:ok, acc} ->
+        clock = System.monotonic_time(:millisecond) - started
+        stages(rest, %{acc | clocks: Map.put(acc.clocks, stage, clock)})
+
+      {:error, message} ->
+        {:error, %{stage: stage, message: message}}
+    end
+  end
+
+  defp guarded(fun, acc) do
+    fun.(acc)
+  rescue
+    error -> {:error, Exception.format(:error, error, __STACKTRACE__)}
+  catch
+    kind, reason -> {:error, Exception.format(kind, reason, __STACKTRACE__)}
+  end
+
+  defp project(acc) do
+    File.cd!(acc.opts.sandbox)
+    Mix.start()
+    Mix.env(:test)
+    Mix.Local.append_archives()
+    Mix.Local.append_paths()
+    Code.compile_file("mix.exs")
+    inference_off()
+    # What the mix command line does before any task: the project's config/config.exs.
+    Mix.Task.run("loadconfig")
+    Mix.Task.run("app.config")
+    {:ok, Map.put(acc, :project, Mix.Project.config())}
+  end
+
+  # The sandbox compile turns inference off in the project's `elixirc_options`
+  # (`Juggernaut.Schemata.Compile`); the same options here keep `app.config`'s compile a
+  # no-op instead of a rebuild with different options.
+  defp inference_off do
+    with true <- Map.has_key?(Code.compiler_options(), :infer_signatures),
+         %{name: name, file: file, config: config} <- Mix.ProjectStack.pop() do
+      options = Keyword.put(config[:elixirc_options] || [], :infer_signatures, false)
+      :ok = Mix.ProjectStack.push(name, Keyword.put(config, :elixirc_options, options), file)
+    end
+  end
+
+  defp setup(acc) do
+    acc.opts.setup
+    |> setup_steps(Keyword.get(acc.project, :aliases, []))
+    |> Enum.reduce_while({:ok, acc}, fn step, ok ->
+      case retried(step, acc.opts.retries, acc.opts.backoff_ms) do
+        :ok -> {:cont, ok}
+        {:error, message} -> {:halt, {:error, message}}
+      end
+    end)
+  end
+
+  @doc """
+  The setup steps: the given list, or for `:test_alias` the string steps of the
+  project's `test` alias that do not run `test` itself.
+  """
+  @spec setup_steps(:test_alias | [String.t()], keyword()) :: [String.t()]
+  def setup_steps(:test_alias, aliases) do
+    aliases
+    |> Keyword.get(:test, [])
+    |> List.wrap()
+    |> Enum.filter(&(is_binary(&1) and not test_step?(&1)))
+  end
+
+  def setup_steps(steps, _aliases) when is_list(steps), do: steps
+
+  defp test_step?(step), do: step |> OptionParser.split() |> List.first() == "test"
+
+  @doc """
+  Runs the Mix task `step` (`"name arg..."`) until it succeeds, at most `retries + 1`
+  times, waiting `backoff_ms` before the first retry and twice as long before each next.
+  The error names the number of attempts made and the last attempt's message.
+  """
+  @spec retried(String.t(), non_neg_integer(), non_neg_integer(), (String.t(), [String.t()] ->
+                                                                     term())) ::
+          :ok | {:error, String.t()}
+  def retried(step, retries, backoff_ms, run \\ &Mix.Task.rerun/2) do
+    [task | args] = OptionParser.split(step)
+    retry(step, fn -> attempt(run, task, args) end, {1, retries + 1}, backoff_ms)
+  end
+
+  defp retry(step, attempt, {made, total}, backoff_ms) do
+    case attempt.() do
+      :ok ->
+        :ok
+
+      {:error, message} when made == total ->
+        {:error, "#{step} failed after #{attempts(total)}: #{message}"}
+
+      {:error, _message} ->
+        Process.sleep(backoff_ms)
+        retry(step, attempt, {made + 1, total}, backoff_ms * 2)
+    end
+  end
+
+  defp attempts(1), do: "1 attempt"
+  defp attempts(n), do: "#{n} attempts"
+
+  defp attempt(run, task, args) do
+    run.(task, args)
+    :ok
+  rescue
+    error -> {:error, Exception.message(error)}
+  catch
+    kind, reason -> {:error, Exception.format_banner(kind, reason)}
+  end
+
+  # A boot-lane worker starts with its mutant on. Any other worker records the sites hit
+  # from here to the end of the `tests` stage (the app starting, the test helpers and the
+  # test files loading): the boot set, which no job can test, since none of it runs again.
+  defp start(acc) do
+    if acc.opts.switch == 0 do
+      Recorder.arm_boot()
+      Switch.set(Switch.probe())
+    else
+      mark_switched(acc.opts[:progress])
+      Switch.set(acc.opts.switch)
+    end
+
+    Mix.Task.run("app.start")
+    {:ok, acc}
+  end
+
+  @doc """
+  Marks, in the file `progress` (when given), that the boot-lane switch is about to go
+  on, so that the controller can tell a peer lost from then on (dead or hung) from one
+  lost before. A file that cannot be written is left unmarked: the loss then counts as
+  an infrastructure error, the conservative answer.
+  """
+  @spec mark_switched(Path.t() | nil) :: :ok
+  def mark_switched(nil), do: :ok
+
+  def mark_switched(progress) do
+    _ignored = File.write(progress, "switched")
+    :ok
+  end
+
+  defp tests(acc) do
+    ExUnit.start(autorun: false)
+    paths = Keyword.get(acc.project, :test_paths, ["test"])
+
+    for path <- paths,
+        helper = Path.join(path, "test_helper.exs"),
+        File.regular?(helper),
+        do: Code.require_file(helper)
+
+    files = test_files(paths, Keyword.get(acc.project, :test_load_filters))
+
+    case Kernel.ParallelCompiler.require(files, return_diagnostics: true) do
+      {:ok, modules, _warnings} ->
+        :ok = drop_after_suite()
+
+        {:ok,
+         acc
+         |> Map.put(:modules, Enum.filter(modules, &test_module?/1))
+         |> Map.put(:boot_sites, boot_sites(acc.opts.switch))}
+
+      {:error, errors, _warnings} ->
+        {:error, "test files failed to load: #{inspect(errors)}"}
+    end
+  end
+
+  @doc """
+  Removes the `ExUnit.after_suite/1` callbacks the test helpers and test files
+  registered. A worker calls `ExUnit.run/1` once per job, and each call would run them,
+  though no job is the end of the suite. A callback written for the end of a whole run,
+  such as one reading a table its helper's process owned, can fail in a job and fail
+  it; and its report would come once per job. Returns `:ok`.
+  """
+  @spec drop_after_suite() :: :ok
+  def drop_after_suite, do: ExUnit.configure(after_suite: [])
+
+  @doc "The worker's own modules, loaded before Mix prunes the code paths (`boot/1`)."
+  @spec peer_modules() :: [module()]
+  def peer_modules, do: @peer_modules
+
+  defp boot_sites(0) do
+    Switch.set(0)
+    Recorder.take_boot()
+  end
+
+  defp boot_sites(_switch), do: []
+
+  @doc """
+  The test files under `paths`: `.exs` files kept by `filters` (Mix's
+  `test_load_filters`: regexes or one-argument functions; default: ending in
+  `_test.exs`), sorted.
+  """
+  @spec test_files([Path.t()], [Regex.t() | (String.t() -> boolean())] | nil) :: [Path.t()]
+  def test_files(paths, filters) do
+    filters = filters || [&String.ends_with?(&1, "_test.exs")]
+
+    paths
+    |> Enum.flat_map(&Path.wildcard(Path.join(&1, "**/*.exs")))
+    |> Enum.filter(fn file -> Enum.any?(filters, &keep?(&1, file)) end)
+    |> Enum.sort()
+  end
+
+  defp keep?(%Regex{} = regex, file), do: Regex.match?(regex, file)
+  defp keep?(fun, file) when is_function(fun, 1), do: fun.(file)
+
+  defp test_module?(module), do: function_exported?(module, :__ex_unit__, 0)
+
+  defp ready(acc) do
+    # Test modules queued themselves in ExUnit's server as they loaded; a run that
+    # selects nothing takes them, so each job runs only the modules it names.
+    ExUnit.configure(only_test_ids: MapSet.new(), formatters: [], autorun: false)
+    ExUnit.run()
+
+    app = Keyword.fetch!(acc.project, :app)
+    owners = [app | List.wrap(Application.spec(app, :modules))]
+    tests = inventory(acc.modules, File.cwd!())
+
+    :persistent_term.put(@state_key, %{
+      tests: tests,
+      apps: [app],
+      lasting: acc.opts.lasting,
+      lasting_counts: Health.lasting_counts(acc.opts.lasting),
+      snapshot: Snapshot.take(owners, [app]),
+      fingerprint: Health.fingerprint([app], acc.opts.lasting)
+    })
+
+    {:ok,
+     Map.put(acc, :info, %{
+       tests: tests,
+       databases: databases(app),
+       boot_sites: acc.boot_sites,
+       env: Map.new(Map.get(acc.opts, :env_names, []), &{&1, System.get_env(&1)}),
+       memory: :erlang.memory(:total),
+       schedulers: System.schedulers_online()
+     })}
+  end
+
+  @doc "The state recorded at boot: the inventory, the snapshot and the fingerprint."
+  @spec state() :: map()
+  def state, do: :persistent_term.get(@state_key)
+
+  @doc "Each test of `modules` by id: its file (relative to `root`), line and exclusion."
+  @spec inventory([module()], Path.t()) :: %{{module(), atom()} => test_info()}
+  def inventory(modules, root) do
+    config = ExUnit.configuration()
+
+    for module <- modules, %ExUnit.Test{} = test <- module.__ex_unit__().tests, into: %{} do
+      {{module, test.name},
+       %{
+         file: Path.relative_to(test.tags.file, root),
+         line: test.tags.line,
+         excluded?: excluded?(test.tags, config)
+       }}
+    end
+  end
+
+  defp excluded?(tags, config) do
+    case ExUnit.Filters.eval(config[:include], config[:exclude], tags, []) do
+      :ok -> false
+      _excluded_or_skipped -> true
+    end
+  end
+
+  # The database each of the project's Ecto repos uses: workers must not share one.
+  defp databases(app), do: app |> Application.get_env(:ecto_repos, []) |> repo_databases()
+
+  @doc """
+  The `:database` each of `repos` is configured with (from the repo's `config/0`, as Ecto
+  repos have); a module that is not a repo, or a repo with no database, gives none.
+  """
+  @spec repo_databases([module()]) :: [String.t()]
+  def repo_databases(repos) do
+    for repo <- repos,
+        Code.ensure_loaded?(repo) and function_exported?(repo, :config, 0),
+        database = repo.config()[:database],
+        do: to_string(database)
+  end
+end

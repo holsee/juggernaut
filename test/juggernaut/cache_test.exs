@@ -1,0 +1,458 @@
+defmodule Juggernaut.CacheTest do
+  use Juggernaut.UnitCase, async: true
+
+  import Juggernaut.CacheHelpers
+
+  alias Juggernaut.Cache
+  alias Juggernaut.Result
+
+  setup do
+    root = project!()
+    on_exit(fn -> File.rm_rf!(root) end)
+    %{root: root, mutants: mutants(), results: results()}
+  end
+
+  describe "mode/3" do
+    test "the gate lane reads and writes, the inner lane only reads" do
+      assert Cache.mode(:gate, true, true) == :read_write
+      assert Cache.mode(:inner, true, true) == :read
+    end
+
+    test "the release lane, --no-cache and cache: false use no cache" do
+      assert Cache.mode(:release, true, true) == :off
+      assert Cache.mode(:gate, true, false) == :off
+      assert Cache.mode(:inner, false, true) == :off
+    end
+  end
+
+  describe "entry/4" do
+    test "a controlled kill records its footprint within the paths and its killer's file",
+         %{root: root, mutants: m, results: r} do
+      assert {:ok, entry} = Cache.entry(m.killed, r.killed, killed_footprint(), record_ctx(root))
+
+      assert entry["status"] == "killed"
+      assert entry["commit"] == "c0ffee"
+      assert entry["run_id"] == "20261124T100000Z-aaaa"
+      assert Map.keys(entry["tests"]) == ["test/shop_test.exs"]
+
+      assert entry["footprint"]["lib/shop.ex"]["functions"] |> Map.keys() |> Enum.sort() ==
+               ["Elixir.Shop|price/1", "Elixir.Shop|total/1"]
+
+      refute Map.has_key?(entry["footprint"], "deps/x/x.ex")
+    end
+
+    test "a survivor records every function its job ran and every test file that ran",
+         %{root: root, mutants: m, results: r} do
+      assert {:ok, entry} =
+               Cache.entry(m.survived, r.survived, survived_footprint(), record_ctx(root))
+
+      assert Map.keys(entry["tests"]) == ["test/other_test.exs"]
+
+      assert entry["footprint"]["lib/shop.ex"]["functions"] |> Map.keys() |> Enum.sort() ==
+               ["Elixir.Shop|price/1", "Elixir.Shop|unused/1"]
+    end
+
+    test "a survivor whose job was not traced is not recorded",
+         %{root: root, mutants: m, results: r} do
+      assert Cache.entry(m.survived, r.survived, nil, record_ctx(root)) == :skip
+    end
+
+    test "results that are not recorded", %{root: root, mutants: m, results: r} do
+      ctx = record_ctx(root)
+      foot = killed_footprint()
+
+      # A kill without a footprint, an uncontrolled or failed control in a controlled lane.
+      assert Cache.entry(m.killed, r.killed, nil, ctx) == :skip
+      assert Cache.entry(m.killed, struct!(r.killed, control: :skipped), foot, ctx) == :skip
+      assert Cache.entry(m.killed, struct!(r.killed, control: nil), foot, ctx) == :skip
+
+      # A reused result, a boot-lane kill, and statuses that are never cached.
+      assert Cache.entry(m.killed, struct!(r.killed, reused_from: "earlier"), foot, ctx) == :skip
+      assert Cache.entry(m.killed, struct!(r.killed, selection: :boot), foot, ctx) == :skip
+
+      for status <- [
+            :no_coverage,
+            :pending,
+            :harness_error,
+            :compile_error,
+            :ignored,
+            :equivalent
+          ],
+          do: assert(Cache.entry(m.killed, struct!(r.killed, status: status), foot, ctx) == :skip)
+    end
+
+    test "an uncontrolled lane records its kills", %{root: root, mutants: m, results: r} do
+      ctx = %{record_ctx(root) | controlled?: false}
+
+      assert {:ok, _entry} =
+               Cache.entry(
+                 m.killed,
+                 struct!(r.killed, control: :skipped),
+                 killed_footprint(),
+                 ctx
+               )
+    end
+
+    test "a kill with no single killer rests on every file of its tests",
+         %{root: root, mutants: m, results: r} do
+      deadline =
+        struct!(r.killed,
+          killed_by: nil,
+          kill_kind: :timeout,
+          tests: r.killed.tests ++ r.survived.tests
+        )
+
+      assert {:ok, entry} = Cache.entry(m.killed, deadline, killed_footprint(), record_ctx(root))
+
+      assert entry["tests"] |> Map.keys() |> Enum.sort() == [
+               "test/other_test.exs",
+               "test/shop_test.exs"
+             ]
+    end
+
+    test "entries/2 gives every entry entry/4 gives, and skips the same",
+         %{root: root, mutants: m, results: r} do
+      ctx = record_ctx(root)
+      {:ok, killed} = Cache.entry(m.killed, r.killed, killed_footprint(), ctx)
+      {:ok, survived} = Cache.entry(m.survived, r.survived, survived_footprint(), ctx)
+
+      items = [
+        {m.killed, r.killed, killed_footprint()},
+        {m.survived, r.survived, survived_footprint()}
+      ]
+
+      assert Cache.entries(items, ctx) == %{m.killed.key => killed, m.survived.key => survived}
+      assert Cache.entries([{m.survived, r.survived, nil}], ctx) == %{}
+      assert killed["file"] == m.killed.file
+    end
+
+    test "a footprint file that cannot be read records nothing", %{
+      root: root,
+      mutants: m,
+      results: r
+    } do
+      footprint = [{"lib/gone.ex", Gone, :f, 0} | killed_footprint()]
+      assert Cache.entry(m.killed, r.killed, footprint, record_ctx(root)) == :skip
+    end
+
+    test "a kill or survivor without a covering selection, and a kill with no test files",
+         %{root: root, mutants: m, results: r} do
+      ctx = record_ctx(root)
+      foot = killed_footprint()
+
+      assert Cache.entry(m.killed, struct!(r.killed, selection: :none), foot, ctx) == :skip
+      assert Cache.entry(m.survived, struct!(r.survived, selection: :none), nil, ctx) == :skip
+
+      lone = struct!(r.killed, killed_by: nil, kill_kind: :timeout, tests: [])
+      assert Cache.entry(m.killed, lone, foot, ctx) == :skip
+    end
+
+    test "a kill whose control recovered on a fresh worker is recorded",
+         %{root: root, mutants: m, results: r} do
+      recovered = struct!(r.killed, control: :recovered)
+
+      assert {:ok, _entry} =
+               Cache.entry(m.killed, recovered, killed_footprint(), record_ctx(root))
+    end
+
+    test "a named killer's file is the only one a kill rests on",
+         %{root: root, mutants: m, results: r} do
+      killed = struct!(r.killed, tests: r.killed.tests ++ r.survived.tests)
+      assert {:ok, entry} = Cache.entry(m.killed, killed, killed_footprint(), record_ctx(root))
+      assert Map.keys(entry["tests"]) == ["test/shop_test.exs"]
+    end
+
+    test "the footprint keeps functions under any path, given with or without a slash",
+         %{root: root, mutants: m, results: r} do
+      write!(root, "src/extra.ex", "defmodule Extra do\n  def f, do: 1\nend\n")
+      write!(root, "libx/near.ex", "defmodule Near do\n  def f, do: 1\nend\n")
+      ctx = %{record_ctx(root) | paths: ["src/", "lib"]}
+
+      footprint = [
+        {"src/extra.ex", Extra, :f, 0},
+        {"libx/near.ex", Near, :f, 0} | killed_footprint()
+      ]
+
+      assert {:ok, entry} = Cache.entry(m.killed, r.killed, footprint, ctx)
+      assert entry["footprint"] |> Map.keys() |> Enum.sort() == ["lib/shop.ex", "src/extra.ex"]
+    end
+  end
+
+  describe "two test files" do
+    test "a kill resting on two test files is recorded only when both are hashed, and stands only while both are unchanged",
+         %{root: root, mutants: m, results: r} do
+      deadline =
+        struct!(r.killed,
+          killed_by: nil,
+          kill_kind: :timeout,
+          tests: r.killed.tests ++ r.survived.tests
+        )
+
+      ctx = record_ctx(root)
+      partial = %{ctx | tests: Map.delete(ctx.tests, "test/other_test.exs")}
+      assert Cache.entry(m.killed, deadline, killed_footprint(), partial) == :skip
+
+      {:ok, entry} = Cache.entry(m.killed, deadline, killed_footprint(), ctx)
+      cache = Cache.put(%Cache{globals: "g"}, %{m.killed.key => entry})
+      [killed_job, _survived_job] = jobs()
+      assert Cache.lookup(cache, [killed_job], lookup_ctx(root)).stats.hits == 1
+
+      write!(root, "test/other_test.exs", "defmodule OtherTest do\nend\n")
+      assert Cache.lookup(cache, [killed_job], lookup_ctx(root)).stats.reasons == %{tests: 1}
+    end
+  end
+
+  describe "lookup/3" do
+    test "an unchanged project reuses both results, with the recorded run and time", %{root: root} do
+      cache = recorded(root)
+      outcome = Cache.lookup(cache, jobs(), lookup_ctx(root))
+
+      assert outcome.misses == []
+      assert outcome.stats == %{hits: 2, misses: 0, recorded_ms: 43, reasons: %{}}
+
+      for {job, result} <- outcome.reused do
+        assert result.mutant_id == job.mutant.id
+        assert result.reused_from == "20261124T100000Z-aaaa"
+        assert result.worker == nil
+      end
+
+      assert [
+               {_job,
+                %Result{
+                  status: :killed,
+                  kill_kind: :assertion,
+                  killed_by: %{file: "test/shop_test.exs"}
+                }}
+               | _
+             ] =
+               outcome.reused
+    end
+
+    test "a warm-first job is never reused: the boot lane decides its mutant", %{root: root} do
+      jobs = Enum.map(jobs(), &Map.put(&1, :warm_first, true))
+      outcome = Cache.lookup(recorded(root), jobs, lookup_ctx(root))
+
+      assert outcome.reused == []
+      assert outcome.stats.reasons == %{boot: 2}
+      assert outcome.misses == jobs
+    end
+
+    test "a mutant with no entry is a miss of reason :new", %{root: root} do
+      outcome = Cache.lookup(%Cache{globals: "g"}, jobs(), lookup_ctx(root))
+      assert outcome.stats == %{hits: 0, misses: 2, recorded_ms: 0, reasons: %{new: 2}}
+      assert length(outcome.misses) == 2
+    end
+
+    test "entries of a weakened commit do not stand", %{root: root} do
+      outcome = Cache.lookup(recorded(root), jobs(), lookup_ctx(root, ["c0ffee"]))
+      assert outcome.stats.reasons == %{weakened: 2}
+    end
+
+    test "a new covering test outside the survivor's files brings it down", %{root: root} do
+      [killed, survived] = jobs()
+      survived = %{survived | tests: survived.tests ++ [{ShopTest, :"test total"}]}
+      outcome = Cache.lookup(recorded(root), [killed, survived], lookup_ctx(root))
+
+      assert outcome.stats.reasons == %{coverage: 1}
+      assert [%{mutant: %{id: "Shop.unused/1:return_value:bbbb222"}}] = outcome.misses
+    end
+
+    test "reused results and misses keep the order of the jobs, with each miss's reason",
+         %{root: root} do
+      [killed, survived] = jobs()
+      cache = recorded(root)
+      fresh = fn id -> %{killed | mutant: %{killed.mutant | id: id, key: "new-" <> id}} end
+      jobs = [fresh.("z"), survived, fresh.("a"), killed, fresh.("m")]
+
+      outcome = Cache.lookup(cache, jobs, lookup_ctx(root))
+      assert Enum.map(outcome.reused, &elem(&1, 0)) == [survived, killed]
+      assert Enum.map(outcome.misses, & &1.mutant.id) == ["z", "a", "m"]
+
+      # The killed entry rests on total/1, the survivor on test/other_test.exs.
+      write!(root, "lib/shop.ex", String.replace(source(), "&price/1))", "&price/1)) + 0"))
+      write!(root, "test/other_test.exs", "defmodule OtherTest do\nend\n")
+
+      assert Cache.lookup(cache, jobs(), lookup_ctx(root)).stats.reasons ==
+               %{code: 1, tests: 1}
+    end
+
+    test "a survivor falls when a function its job ran changes, though its own did not",
+         %{root: root} do
+      cache = recorded(root)
+      # price/1 ran in the survivor's job: a caller or collaborator now using the mutated
+      # value can kill it with the unchanged test, so the survivor must run again.
+      write!(root, "lib/shop.ex", String.replace(source(), "x * @rate", "x * @rate + 0"))
+      outcome = Cache.lookup(cache, jobs(), lookup_ctx(root))
+      assert outcome.stats.reasons == %{code: 2}
+      assert outcome.reused == []
+    end
+
+    test "a covering test missing from the inventory brings a survivor down", %{root: root} do
+      [killed, survived] = jobs()
+      survived = %{survived | tests: survived.tests ++ [{GoneTest, :"test gone"}]}
+      outcome = Cache.lookup(recorded(root), [killed, survived], lookup_ctx(root))
+      assert outcome.stats.reasons == %{coverage: 1}
+    end
+  end
+
+  describe "load/2, write/2 and commits/1" do
+    test "a written cache loads under the same globals only", %{root: root} do
+      path = Path.join(root, "_build/juggernaut/cache/results")
+      cache = recorded(root, "g1")
+      assert Cache.write(path, cache) == :ok
+
+      assert Cache.load(path, "g1") == cache
+      assert Cache.load(path, "g2") == %Cache{globals: "g2"}
+      assert Cache.load(Path.join(root, "missing.json"), "g1") == %Cache{globals: "g1"}
+      assert Cache.commits(cache) == ["c0ffee"]
+    end
+
+    test "a file of another format is ignored", %{root: root} do
+      path = Path.join(root, "results.json")
+      File.write!(path, ~s({"format": 99, "globals": "g", "entries": {}}))
+      assert Cache.load(path, "g") == %Cache{globals: "g"}
+    end
+
+    test "an unwritable path is an infrastructure error", %{root: root} do
+      File.write!(Path.join(root, "blocker"), "")
+
+      assert {:error, %{type: :infrastructure}} =
+               Cache.write(Path.join(root, "blocker/c.json"), recorded(root))
+    end
+
+    test "commits are listed once each, sorted", %{root: root} do
+      cache = recorded(root)
+      [entry | _] = Map.values(cache.entries)
+
+      cache =
+        Cache.put(cache, %{
+          "a" => %{entry | "commit" => "c2"},
+          "b" => %{entry | "commit" => "c3"},
+          "c" => %{entry | "commit" => "c1"}
+        })
+
+      assert Cache.commits(cache) == ["c0ffee", "c1", "c2", "c3"]
+    end
+
+    test "the cache is sharded by source file and a load of some files reads only theirs",
+         %{root: root, mutants: m} do
+      path = Path.join(root, "_build/juggernaut/cache/results")
+      cache = recorded(root, "g1")
+      [entry | _] = Map.values(cache.entries)
+      cache = Cache.put(cache, %{"other" => %{entry | "file" => "lib/other.ex"}})
+      assert Cache.write(path, cache) == :ok
+
+      assert path |> Path.join("g-*/*.json") |> Path.wildcard() |> length() == 2
+      assert Cache.load(path, "g1") == cache
+      assert Map.keys(Cache.load(path, "g1", ["lib/other.ex"]).entries) == ["other"]
+
+      assert Cache.load(path, "g1", ["lib/shop.ex"]).entries |> Map.keys() |> Enum.sort() ==
+               Enum.sort([m.killed.key, m.survived.key])
+
+      assert Cache.load(path, "g1", ["lib/none.ex"]).entries == %{}
+    end
+
+    test "a write of some files leaves the other shards as they were", %{root: root} do
+      path = Path.join(root, "cache/results")
+      cache = recorded(root, "g1")
+      :ok = Cache.write(path, cache)
+      [{key, entry} | _] = Enum.sort(cache.entries)
+      moved = Cache.put(%Cache{globals: "g1"}, %{"new" => %{entry | "file" => "lib/new.ex"}})
+
+      assert Cache.write(path, moved, ["lib/new.ex"]) == :ok
+      loaded = Cache.load(path, "g1")
+      assert loaded.entries[key] == entry
+      assert loaded.entries["new"]["file"] == "lib/new.ex"
+      assert map_size(loaded.entries) == 3
+    end
+
+    test "a write under new globals removes the old shards and the format 1 file",
+         %{root: root} do
+      path = Path.join(root, "cache/results")
+      :ok = Cache.write(path, recorded(root, "g1"))
+      File.write!(path <> ".json", ~s({"format": 1}))
+
+      :ok = Cache.write(path, recorded(root, "g2"))
+      assert path |> Path.join("g-*") |> Path.wildcard() |> length() == 1
+      refute File.exists?(path <> ".json")
+      assert Cache.load(path, "g1").entries == %{}
+      assert map_size(Cache.load(path, "g2").entries) == 2
+    end
+
+    test "a shard holds each footprint hash and test reference once", %{root: root} do
+      path = Path.join(root, "cache/results")
+      cache = recorded(root, "g1")
+      [entry | _] = Map.values(cache.entries)
+      many = Map.new(1..50, &{"k#{&1}", entry})
+      :ok = Cache.write(path, Cache.put(cache, many))
+
+      [shard] = path |> Path.join("g-*/*.json") |> Path.wildcard()
+      json = File.read!(shard)
+      [{_file, %{"functions" => functions}} | _] = Enum.to_list(entry["footprint"])
+      [{_key, hash} | _] = Enum.to_list(functions)
+      assert length(String.split(json, hash)) == 2
+      [%{"id" => test_id} | _] = entry["result"]["tests"]
+      assert length(String.split(json, ~s("#{test_id}"))) == 2
+
+      loaded = Cache.load(path, "g1")
+      assert map_size(loaded.entries) == 52
+      assert loaded.entries["k7"] == entry
+    end
+
+    test "a shard that does not decode is ignored", %{root: root} do
+      path = Path.join(root, "cache/results")
+      :ok = Cache.write(path, recorded(root, "g1"))
+      [shard] = path |> Path.join("g-*/*.json") |> Path.wildcard()
+      File.write!(shard, ~s({"format": 2, "globals": "g1", "sources": 1, "entries": {}}))
+      assert Cache.load(path, "g1").entries == %{}
+    end
+
+    test "an unwritable path is named in the error", %{root: root} do
+      File.write!(Path.join(root, "blocker"), "")
+      path = Path.join(root, "blocker/c.json")
+      assert {:error, error} = Cache.write(path, recorded(root))
+      assert error.message =~ "cannot write #{path}: "
+    end
+  end
+
+  describe "globals/4" do
+    test "every file under priv/, dotfiles included, the fingerprint and index globals count",
+         %{root: root} do
+      base = Cache.globals(root, "fp", "ig", "data")
+      assert base == Cache.globals(root, "fp", "ig", "data")
+      refute Cache.globals(root, "fp2", "ig", "data") == base
+      refute Cache.globals(root, "fp", "ig2", "data") == base
+      refute Cache.globals(root, "fp", "ig", "data2") == base
+
+      write!(root, "priv/.hidden", "x")
+      hidden = Cache.globals(root, "fp", "ig", "data")
+      refute hidden == base
+
+      write!(root, "priv/.hidden", "y")
+      refute Cache.globals(root, "fp", "ig", "data") == hidden
+    end
+  end
+
+  describe "data_digest/2" do
+    test "changes with a data file's content, and tells a missing file apart", %{root: root} do
+      write!(root, "data/limit.txt", "5\n")
+      five = Cache.data_digest(root, ["data/limit.txt"])
+      assert five == Cache.data_digest(root, ["data/limit.txt"])
+
+      write!(root, "data/limit.txt", "10\n")
+      ten = Cache.data_digest(root, ["data/limit.txt"])
+      refute ten == five
+
+      File.rm!(Path.join(root, "data/limit.txt"))
+      refute Cache.data_digest(root, ["data/limit.txt"]) in [five, ten]
+      refute Cache.data_digest(root, []) == Cache.data_digest(root, ["data/limit.txt"])
+    end
+  end
+
+  test "put/2 replaces an entry of the same key", %{root: root, mutants: m} do
+    cache = recorded(root)
+    replaced = Cache.put(cache, %{m.killed.key => %{"status" => "survived"}})
+    assert replaced.entries[m.killed.key] == %{"status" => "survived"}
+    assert map_size(replaced.entries) == 2
+  end
+end

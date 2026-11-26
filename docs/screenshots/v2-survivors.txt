@@ -1,0 +1,98 @@
+$ mix juggernaut.survivors --group-by module --per-page 6   (exit 0)
+Survivors of run 20261124T152348Z-543e: 31 survived, 8 not covered, by module
+
+GenserverApp.Application  (2 survivors)
+
+SURVIVED  Application.start/2:alias:59b3c4f
+  lib/genserver_app/application.ex:14:67 in GenserverApp.Application.start/2 (alias)
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, name: Juggernaut.Sentinel)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 59b3c4f
+
+SURVIVED  Application.start/2:atom:af12fc8
+  lib/genserver_app/application.ex:14:61 in GenserverApp.Application.start/2 (atom)
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, juggernaut: GenserverApp.Supervisor)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check af12fc8
+
+GenserverApp.Counter  (4 survivors)
+
+SURVIVED  Counter.start_link/1:integer:6823651
+  lib/genserver_app/counter.ex:8:63 in GenserverApp.Counter.start_link/1 (integer:succ)
+    @@ -8 +8 @@
+    -  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)
+    +  def start_link(_opts), do: GenServer.start_link(__MODULE__, 1, name: __MODULE__)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 6823651
+
+SURVIVED  Counter.start_link/1:integer:d22dda0
+  lib/genserver_app/counter.ex:8:63 in GenserverApp.Counter.start_link/1 (integer:pred)
+    @@ -8 +8 @@
+    -  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)
+    +  def start_link(_opts), do: GenServer.start_link(__MODULE__, -1, name: __MODULE__)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check d22dda0
+
+SURVIVED  Counter.init/1:integer:2a34be8
+  lib/genserver_app/counter.ex:19:53 in GenserverApp.Counter.init/1 (integer:succ)
+    @@ -19 +19 @@
+    -  def init(total), do: {:ok, %{total: total, ticks: 0}}
+    +  def init(total), do: {:ok, %{total: total, ticks: 1}}
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 2a34be8
+
+SURVIVED  Counter.init/1:integer:4828de8
+  lib/genserver_app/counter.ex:19:53 in GenserverApp.Counter.init/1 (integer:pred)
+    @@ -19 +19 @@
+    -  def init(total), do: {:ok, %{total: total, ticks: 0}}
+    +  def init(total), do: {:ok, %{total: total, ticks: -1}}
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 4828de8
+
+33 more, see --page 2 (mix juggernaut.survivors --run 20261124T152348Z-543e --page 2 --per-page 6 --group-by module)

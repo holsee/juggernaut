@@ -1,0 +1,198 @@
+defmodule Juggernaut.Cache.Footprint do
+  @moduledoc """
+  Function hashes, and the footprint a cached result rests on (`DESIGN.md` §7.3).
+
+  A function's hash is the SHA-256 of its module's *context* (every module-body
+  expression that is not a function clause, a nested module or a documentation
+  attribute: `use`, `import`, `alias`, attributes, `defstruct`, ...) and all its clauses
+  in source order, as Sourceror parses them with every node's metadata stripped. So a
+  comment, a blank line or a layout change keeps the hash; an edit in the function, or in
+  what its module gives it (an attribute it reads, an alias it calls through), changes it.
+
+  A function the source does not write (`__struct__/0`, a default-argument arity, a
+  schemata copy) resolves to its module's context hash, and a module the file does not
+  define (or a file that does not parse) to the hash of the whole file: never a hash that
+  could stay the same while the code behind it changed.
+
+  A footprint, as recorded in a cache entry, is `%{file => %{"sha" => content sha,
+  "functions" => %{key => hash}}}`, keys as `key/3` makes them. It stands while every
+  file's content is unchanged, or, where the content changed, every recorded function
+  hashes the same.
+  """
+
+  alias Juggernaut.Mutator.ModuleScan
+
+  @type hashes :: %{
+          sha: String.t(),
+          functions: %{String.t() => String.t()},
+          modules: %{String.t() => String.t()}
+        }
+  @type recorded :: %{String.t() => %{String.t() => term()}}
+  @type function_ref :: {file :: String.t(), module(), atom(), arity()}
+  @typedoc "Each file of the footprints looked at: its content sha and, if needed, its hashes."
+  @type current :: %{String.t() => %{sha: String.t(), hashes: hashes() | nil} | nil}
+
+  @doc "The footprint key of a function: `\"Elixir.Mod|fun/arity\"`."
+  @spec key(module() | String.t(), atom(), arity()) :: String.t()
+  def key(module, fun, arity), do: "#{module_name(module)}|#{fun}/#{arity}"
+
+  defp module_name(module) when is_atom(module), do: Atom.to_string(module)
+  defp module_name(module) when is_binary(module), do: module
+
+  @doc "The hashes of every function and module of `source`."
+  @spec file(String.t()) :: hashes()
+  def file(source) do
+    base = %{sha: sha(source), functions: %{}, modules: %{}}
+
+    case Sourceror.parse_string(source) do
+      {:ok, ast} -> ast |> ModuleScan.modules() |> Enum.reduce(base, &add_module/2)
+      {:error, _reason} -> base
+    end
+  end
+
+  defp add_module(info, acc) do
+    name = Atom.to_string(info.module)
+    context = info.context |> strip() |> digest()
+
+    functions =
+      info.clauses
+      |> Enum.group_by(&{&1.name, &1.arity}, & &1.node)
+      |> Map.new(fn {{fun, arity}, nodes} ->
+        {key(name, fun, arity), digest({context, strip(nodes)})}
+      end)
+
+    %{
+      acc
+      | functions: Map.merge(acc.functions, functions),
+        modules: Map.put(acc.modules, name, context)
+    }
+  end
+
+  @doc """
+  The hash of `key` in a file's `hashes`: the function's own, else its module's context
+  hash, else `"file:"` and the file's content hash.
+  """
+  @spec resolve(hashes(), String.t()) :: String.t()
+  def resolve(hashes, key) do
+    module = key |> String.split("|", parts: 2) |> hd()
+
+    Map.get(hashes.functions, key) || Map.get(hashes.modules, module) ||
+      "file:" <> hashes.sha
+  end
+
+  @doc """
+  The footprint of `functions` (`{file, module, fun, arity}`, files relative to `root`)
+  as the files under `root` are now. A file that cannot be read is left out, which no
+  later footprint check can confirm, so callers record no entry for it (`complete?/2`).
+  """
+  @spec record(Path.t(), [function_ref()]) :: recorded()
+  def record(root, functions) do
+    files = functions |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+    recorded(scan(root, files), functions)
+  end
+
+  @doc """
+  The hashes of each of `files` (relative to `root`) as it is now, `nil` for a file that
+  cannot be read. Each file is parsed once, in parallel, so a run that records many
+  footprints over the same files (`recorded/2`) parses a file once, not once per
+  footprint.
+  """
+  @spec scan(Path.t(), [String.t()]) :: %{String.t() => hashes() | nil}
+  def scan(root, files) do
+    files
+    |> Enum.uniq()
+    |> Task.async_stream(&{&1, scan_file(root, &1)}, ordered: false, timeout: :infinity)
+    |> Map.new(fn {:ok, pair} -> pair end)
+  end
+
+  defp scan_file(root, file) do
+    case File.read(Path.join(root, file)) do
+      {:ok, source} -> file(source)
+      {:error, _reason} -> nil
+    end
+  end
+
+  @doc """
+  The footprint of `functions` from `scans` (`scan/2` of their files). As in `record/2`,
+  a file `scans` holds no hashes for (unreadable, or not scanned) is left out.
+  """
+  @spec recorded(%{String.t() => hashes() | nil}, [function_ref()]) :: recorded()
+  def recorded(scans, functions) do
+    functions
+    |> Enum.group_by(&elem(&1, 0))
+    |> Enum.flat_map(fn {file, refs} ->
+      case Map.get(scans, file) do
+        %{} = hashes -> [{file, recorded_file(hashes, refs)}]
+        nil -> []
+      end
+    end)
+    |> Map.new()
+  end
+
+  defp recorded_file(hashes, refs) do
+    functions =
+      Map.new(refs, fn {_file, module, fun, arity} ->
+        key = key(module, fun, arity)
+        {key, resolve(hashes, key)}
+      end)
+
+    %{"sha" => hashes.sha, "functions" => functions}
+  end
+
+  @doc "Whether `recorded` names every file of `functions`."
+  @spec complete?(recorded(), [function_ref()]) :: boolean()
+  def complete?(recorded, functions),
+    do: Enum.all?(functions, &Map.has_key?(recorded, elem(&1, 0)))
+
+  @doc """
+  The current state of every file in `footprints` (recorded footprints): its content sha,
+  and its hashes only when its content differs from a sha some footprint recorded. `nil`
+  for a file that cannot be read.
+  """
+  @spec current(Path.t(), [recorded()]) :: current()
+  def current(root, footprints) do
+    footprints
+    |> Enum.flat_map(fn footprint ->
+      Enum.map(footprint, fn {file, rec} -> {file, rec["sha"]} end)
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {file, shas} -> {file, current_file(root, file, shas)} end)
+  end
+
+  defp current_file(root, file, shas) do
+    case File.read(Path.join(root, file)) do
+      {:ok, source} ->
+        sha = sha(source)
+        hashes = if Enum.all?(shas, &(&1 == sha)), do: nil, else: file(source)
+        %{sha: sha, hashes: hashes}
+
+      {:error, _reason} ->
+        nil
+    end
+  end
+
+  @doc "Whether a recorded footprint stands against `current` (see the module doc)."
+  @spec stands?(recorded(), current()) :: boolean()
+  def stands?(recorded, current),
+    do: Enum.all?(recorded, fn {file, rec} -> file_stands?(rec, Map.get(current, file)) end)
+
+  defp file_stands?(_rec, nil), do: false
+  defp file_stands?(%{"sha" => sha}, %{sha: sha}), do: true
+  defp file_stands?(_rec, %{hashes: nil}), do: false
+
+  defp file_stands?(%{"functions" => functions}, %{hashes: hashes}),
+    do: Enum.all?(functions, fn {key, hash} -> resolve(hashes, key) == hash end)
+
+  defp strip(ast) do
+    Macro.prewalk(ast, fn
+      {form, meta, args} when is_list(meta) -> {form, [], args}
+      other -> other
+    end)
+  end
+
+  defp digest(term), do: term |> :erlang.term_to_binary([:deterministic]) |> sha()
+
+  @doc false
+  @spec sha(iodata()) :: String.t()
+  def sha(data), do: :sha256 |> :crypto.hash(data) |> Base.encode16(case: :lower)
+end

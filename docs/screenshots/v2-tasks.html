@@ -1,0 +1,275 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>Juggernaut analysis tasks</title>
+<style>
+  body { margin: 0; padding: 24px; background: #1e1f22; font-family: system-ui, sans-serif; }
+  figure { margin: 0 0 24px; }
+  figcaption { color: #9aa0a6; font-size: 13px; margin-bottom: 6px; }
+  pre { margin: 0; padding: 16px 18px; background: #0d0e10; color: #d7dae0; border-radius: 8px;
+        font: 13px/1.45 "DejaVu Sans Mono", "Liberation Mono", monospace; white-space: pre; }
+  .b { font-weight: bold; } .f { opacity: 0.6; }
+  .red { color: #ff6b6b; } .green { color: #69db7c; } .yellow { color: #ffd43b; }
+  .magenta { color: #da77f2; } .cyan { color: #66d9e8; }
+</style></head><body>
+<figure><figcaption>$ mix juggernaut.explain 59b3c4f --run latest~1   (exit 0)</figcaption><pre>Application.start/2:alias:59b3c4f  SURVIVED  (run 20261124T152118Z-2bf4)
+where      lib/genserver_app/application.ex:14:67 in GenserverApp.Application.start/2
+operator   alias (literal, runtime)
+key        Elixir.GenserverApp.Application|start/2|c0|p1.0.1.1.2.1.1|alias:-|r0617fe4dc449
+diff       
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, name: Juggernaut.Sentinel)
+source     lib/genserver_app/application.ex:6 (as the file reads now)
+       6 |   def start(_type, _args) do
+       7 |     children = [
+       8 |       GenserverApp.Greeter,
+       9 |       GenserverApp.Counter,
+      10 |       {Registry, keys: :duplicate, name: GenserverApp.Bus},
+      11 |       GenserverApp.Listener
+      12 |     ]
+      13 | 
+  &gt;   14 |     Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+      15 |   end
+      16 | end
+      17 | 
+tests ran  7, 7 passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+duration   1.3 s (measured)
+reason     it runs while the app starts or the tests load
+selection  boot: boot lane: the code ran while the application started
+verify     mix juggernaut.check 59b3c4f</pre></figure>
+<figure><figcaption>$ mix juggernaut.survivors --group-by module --per-page 6   (exit 0)</figcaption><pre>Survivors of run 20261124T152348Z-543e: 31 survived, 8 not covered, by module
+
+GenserverApp.Application  (2 survivors)
+
+SURVIVED  Application.start/2:alias:59b3c4f
+  lib/genserver_app/application.ex:14:67 in GenserverApp.Application.start/2 (alias)
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, name: Juggernaut.Sentinel)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 59b3c4f
+
+SURVIVED  Application.start/2:atom:af12fc8
+  lib/genserver_app/application.ex:14:61 in GenserverApp.Application.start/2 (atom)
+    @@ -14 +14 @@
+    -    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)
+    +    Supervisor.start_link(children, strategy: :one_for_one, juggernaut: GenserverApp.Supervisor)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check af12fc8
+
+GenserverApp.Counter  (4 survivors)
+
+SURVIVED  Counter.start_link/1:integer:6823651
+  lib/genserver_app/counter.ex:8:63 in GenserverApp.Counter.start_link/1 (integer:succ)
+    @@ -8 +8 @@
+    -  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)
+    +  def start_link(_opts), do: GenServer.start_link(__MODULE__, 1, name: __MODULE__)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 6823651
+
+SURVIVED  Counter.start_link/1:integer:d22dda0
+  lib/genserver_app/counter.ex:8:63 in GenserverApp.Counter.start_link/1 (integer:pred)
+    @@ -8 +8 @@
+    -  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)
+    +  def start_link(_opts), do: GenServer.start_link(__MODULE__, -1, name: __MODULE__)
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check d22dda0
+
+SURVIVED  Counter.init/1:integer:2a34be8
+  lib/genserver_app/counter.ex:19:53 in GenserverApp.Counter.init/1 (integer:succ)
+    @@ -19 +19 @@
+    -  def init(total), do: {:ok, %{total: total, ticks: 0}}
+    +  def init(total), do: {:ok, %{total: total, ticks: 1}}
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 2a34be8
+
+SURVIVED  Counter.init/1:integer:4828de8
+  lib/genserver_app/counter.ex:19:53 in GenserverApp.Counter.init/1 (integer:pred)
+    @@ -19 +19 @@
+    -  def init(total), do: {:ok, %{total: total, ticks: 0}}
+    +  def init(total), do: {:ok, %{total: total, ticks: -1}}
+  tests ran: 7, all passed
+    test/genserver_app/greeter_test.exs:4  test the greeting is built at boot  0 ms
+    test/genserver_app/format_test.exs:20  test label leaves zero alone  0 ms
+    test/genserver_app/format_test.exs:15  test label signs a positive number  0 ms
+    test/genserver_app/counter_test.exs:17  test a timer ticks  5 ms
+    test/genserver_app/counter_test.exs:11  test a delayed cast adds to the total later  5 ms
+    test/genserver_app/counter_test.exs:6  test bump adds to the total and replies with it  0 ms
+    test/genserver_app/listener_test.exs:6  test a broadcast reaches the listener  0 ms
+  verify: mix juggernaut.check 4828de8
+
+33 more, see --page 2 (mix juggernaut.survivors --run 20261124T152348Z-543e --page 2 --per-page 6 --group-by module)</pre></figure>
+<figure><figcaption>$ mix juggernaut.history    (exit 0)</figcaption><pre>Runs (2 of 2, newest first; * = uncommitted changes)
+RUN                    STARTED           ACTOR  LANE  SCOPE  COMMIT   MUTANTS  SCORE  VERDICT  WALL        REUSED
+20261124T152348Z-543e  2026-11-24 15:23  -      gate  full   0100f57  189      79.3%  fail     2 min 25 s  -
+20261124T152118Z-2bf4  2026-11-24 15:21  -      gate  full   fee2ff2  189      84.1%  fail     2 min 30 s  -
+
+Trends, oldest to newest (2 runs)
+  score    █▁  84.1% → 79.3%
+  mutants  ▄▄  189 → 189
+  wall     █▁  2 min 30 s → 2 min 25 s
+  reused   ▄▄  0 → 0</pre></figure>
+<figure><figcaption>$ mix juggernaut.profile latest~1   (exit 0)</figcaption><pre>Profile of run 20261124T152118Z-2bf4: wall 2 min 30 s (measured)
+
+Phases (measured)
+  plan       1 ms        0.0%
+  mutate     38 ms       0.0%
+  compile    4.3 s       2.9%
+  pool_boot  1.8 s       1.2%
+  probe      1.1 s       0.7%
+  mutants    1 min 09 s  46.2%
+  boot_lane  1 min 13 s  48.9%
+  report     7 ms        0.0%
+
+Mutant jobs by test selection (measured; reused results excluded)
+  selection  jobs  p50    p90    p99    max    total
+  tests      81    1.2 s  2.3 s  4.8 s  4.8 s  1 min 40 s
+  file       21    8 ms   18 ms  1.9 s  1.9 s  3.8 s
+  suite      24    1.3 s  2.1 s  2.1 s  2.1 s  34.3 s
+  boot       57    1.2 s  1.4 s  2.5 s  2.5 s  1 min 12 s
+
+Fallbacks
+  file: 21 mutants, 3.8 s (hits from processes no test could be named for, confined to one test file: every test of that file ran, with the tests of other files that hit it)
+    GenserverApp.Format.footer/1  11 mutants, 3.7 s
+    GenserverApp.Format.banner/1  10 mutants, 99 ms
+  suite: 24 mutants, 34.3 s (hits from processes no test could be named for, not confined to one file: the whole suite ran)
+    GenserverApp.Counter.handle_cast/2  9 mutants, 12.7 s
+    GenserverApp.Counter.handle_info/2  9 mutants, 12.1 s
+    GenserverApp.Listener.handle_info/2  6 mutants, 9.6 s
+  boot: 57 mutants, 1 min 12 s (the code ran while the application started: a fresh worker per mutant (boot lane))
+    GenserverApp.Application.start/2  16 mutants, 20.7 s
+    GenserverApp.Counter.init/1  9 mutants, 14.2 s
+    GenserverApp.Greeter.init/1  8 mutants, 9.5 s
+    GenserverApp.Greeter.build/1  6 mutants, 6.8 s
+    GenserverApp.Counter.start_link/1  5 mutants, 5.7 s
+    GenserverApp.Listener.start_link/1  5 mutants, 5.6 s
+    GenserverApp.Listener.init/1  5 mutants, 5.5 s
+    GenserverApp.Greeter.start_link/1  3 mutants, 3.7 s
+
+Tests by cost across mutant jobs (measured)
+  test/genserver_app/counter_test.exs:17  285 ms  61 jobs  32 kills  test a timer ticks
+  test/genserver_app/counter_test.exs:11  210 ms  43 jobs  24 kills  test a delayed cast adds to the total later
+  test/genserver_app/listener_test.exs:6  44 ms   36 jobs  24 kills  test a broadcast reaches the listener
+  test/genserver_app/counter_test.exs:6   39 ms   34 jobs  13 kills  test bump adds to the total and replies with it
+  test/genserver_app/greeter_test.exs:4   26 ms   51 jobs  10 kills  test the greeting is built at boot
+  test/genserver_app/format_test.exs:15   3 ms    79 jobs  18 kills  test label signs a positive number
+  test/genserver_app/format_test.exs:20   1 ms    80 jobs  6 kills   test label leaves zero alone
+
+Workers (busy time in mutant jobs, share of the mutants phase; boot: of the boot lane)
+  worker 1     60 jobs  1 min 09 s  100.0%
+  worker 2     66 jobs  1 min 09 s  100.0%
+  worker boot  57 jobs  1 min 12 s  98.1%
+
+Recycles
+  44 × drift: supervision tree drifted at [[:genserver_app, GenserverApp.Counter]]; the new state is under [GenserverApp.Counter]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs) (workers 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2)
+  12 × drift: supervision tree drifted at [[:genserver_app, GenserverApp.Listener]]; the new state is under [GenserverApp.Listener]: if tests are meant to leave it there, list them in :lasting_supervisors (.juggernaut.exs) (workers 1, 1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2)
+  4 × the control failed: the job's tests fail without the mutant (workers 1, 1, 2, 2)
+  4 × the control passed on a fresh worker: the mutant runs there again (workers 1, 1, 2, 2)
+  2 × a survivor on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot (workers 1, 2)
+  1 × a probe job on a worker holding earlier jobs' state: the state of GenserverApp.Counter differs from boot (workers 1)
+
+Reused
+  none
+
+Selection misses
+  none found by reconfirmation</pre></figure>
+<figure><figcaption>$ mix juggernaut.compare latest~1 latest   (exit 0)</figcaption><pre>Compare A run 20261124T152118Z-2bf4 (189 mutants) with B run 20261124T152348Z-543e (189 mutants)
+Paired 189 mutants by stable key; only in A: 0, only in B: 0
+
+BLOCKING: killed in A, not killed in B, on core (0)
+  none
+
+Other status changes (9)
+  Greeter.greeting/0:return_value:759e9ab  lib/genserver_app/greeter.ex:12  killed (assertion) → no_coverage
+  Greeter.greeting/0:return_value:e84e2a8  lib/genserver_app/greeter.ex:12  killed (assertion) → no_coverage
+  Greeter.init/1:string:7866276  lib/genserver_app/greeter.ex:16  killed (assertion) → survived
+  Greeter.init/1:string:cf5388d  lib/genserver_app/greeter.ex:16  killed (assertion) → survived
+  Greeter.build/1:operand_swap:34f212a  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:return_value:429a905  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:return_value:5495f69  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:string:8afb3ca  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+  Greeter.build/1:string:afa8d9d  lib/genserver_app/greeter.ex:20  killed (assertion) → survived
+
+Counts
+               A    B    Δ
+  mutants      189  189  0
+  killed       159  150  -9
+  survived     24   31   +7
+  no_coverage  6    8    +2
+
+Score
+           A      B      Δ
+  stryker  84.1%  79.4%  -4.7  Stryker: killed / (killed + survived + no coverage); Juggernaut's formula
+  mutare   86.9%  82.9%  -4.0  Mutare: killed / (killed + survived); no coverage left out
+
+Time
+  measured   A           B           Δ
+  wall       2 min 30 s  2 min 25 s  -5.1 s
+  plan       1 ms        0 ms        -1 ms
+  mutate     38 ms       6 ms        -32 ms
+  compile    4.3 s       1.3 s       -3.0 s
+  pool_boot  1.8 s       1.8 s       +16 ms
+  probe      1.1 s       37 ms       -1.1 s
+  mutants    1 min 09 s  1 min 10 s  +811 ms
+  boot_lane  1 min 13 s  1 min 11 s  -1.8 s
+  report     7 ms        0 ms        -7 ms
+  per-mutant time recorded for the 181 pairs both sides ran (reused excluded): 3 min 30 s → 3 min 29 s (-1.2 s)
+  largest changes (10 of 168 that changed):
+    Counter.total/0:return_value:9097e42  4.2 s → 19 ms (-4.1 s)
+    Counter.handle_cast/2:return_value:ca5bd98  1.3 s → 5.0 s (+3.8 s)
+    Counter.ticks/0:return_value:36455fb  4.8 s → 3.2 s (-1.6 s)
+    Listener.handle_call/3:return_value:664c31c  2.5 s → 1.3 s (-1.2 s)
+    Listener.total/0:atom:dcbec26  2.4 s → 1.3 s (-1.1 s)
+    Counter.handle_info/2:atom:61ea40b  1.3 s → 2.2 s (+936 ms)
+    Counter.bump_later/2:atom:597eb09  3.0 s → 2.0 s (-913 ms)
+    Counter.handle_call/3:clause_drop:6502917  1.9 s → 2.8 s (+907 ms)
+    Counter.handle_call/3:return_value:141c009  1.3 s → 2.2 s (+898 ms)
+    Counter.handle_info/2:atom:f15cdc8  1.2 s → 2.0 s (+787 ms)
+
+Only in A (0)
+  none
+
+Only in B (0)
+  none</pre></figure>
+</body></html>

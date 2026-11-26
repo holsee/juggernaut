@@ -1,0 +1,1071 @@
+{
+  "format": 1,
+  "kind": "run",
+  "summary": {
+    "run_id": "20261124T152118Z-2bf4",
+    "verdict": "fail",
+    "exit_code": 1,
+    "advisory": false,
+    "lane": "gate",
+    "scope": {
+      "kind": "full",
+      "base": null,
+      "files": 5
+    },
+    "commit": "fee2ff2",
+    "dirty": false,
+    "seed": 7,
+    "counts": {
+      "mutants": 189,
+      "killed": 159,
+      "survived": 24,
+      "no_coverage": 6,
+      "timeout": 14,
+      "ignored": 0,
+      "equivalent": 0,
+      "compile_error": 0,
+      "harness_error": 0,
+      "pending": 0,
+      "reused": 0
+    },
+    "kill_kinds": {
+      "assertion": 42,
+      "exception": 71,
+      "timeout": 14,
+      "crash": 0,
+      "boot": 32
+    },
+    "score": {
+      "run": 84.1,
+      "core": null,
+      "files": {
+        "lib/genserver_app/application.ex": 87.5,
+        "lib/genserver_app/counter.ex": 94.9,
+        "lib/genserver_app/format.ex": 57.1,
+        "lib/genserver_app/greeter.ex": 78.9,
+        "lib/genserver_app/listener.ex": 93.9
+      }
+    },
+    "thresholds": {
+      "core": 100,
+      "changed": 80,
+      "per": "file"
+    },
+    "failures": [
+      {
+        "rule": "changed",
+        "file": "lib/genserver_app/format.ex",
+        "mutant_id": null,
+        "score": 57.1,
+        "threshold": 80
+      },
+      {
+        "rule": "changed",
+        "file": "lib/genserver_app/greeter.ex",
+        "mutant_id": null,
+        "score": 78.9,
+        "threshold": 80
+      }
+    ],
+    "new_ignores": [],
+    "triage_claims": [],
+    "weakening": [],
+    "durations_ms": {
+      "wall": 149645,
+      "phases": {
+        "plan": 1,
+        "mutate": 38,
+        "compile": 4319,
+        "pool_boot": 1832,
+        "probe": 1119,
+        "mutants": 69200,
+        "boot_lane": 73124,
+        "report": 7
+      }
+    },
+    "reused": {
+      "results": 0,
+      "recorded_ms": 0,
+      "basis": "recorded durations of the reused results"
+    },
+    "recycles": 67
+  },
+  "survivors": [
+    {
+      "id": "Application.start/2:alias:59b3c4f",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/application.ex",
+      "line": 14,
+      "column": 67,
+      "function": "GenserverApp.Application.start/2",
+      "operator": "alias",
+      "variant": null,
+      "diff": "@@ -14 +14 @@\n-    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)\n+    Supervisor.start_link(children, strategy: :one_for_one, name: Juggernaut.Sentinel)\n",
+      "excerpt": {
+        "start_line": 6,
+        "lines": [
+          "  def start(_type, _args) do",
+          "    children = [",
+          "      GenserverApp.Greeter,",
+          "      GenserverApp.Counter,",
+          "      {Registry, keys: :duplicate, name: GenserverApp.Bus},",
+          "      GenserverApp.Listener",
+          "    ]",
+          "",
+          "    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)",
+          "  end",
+          "end",
+          ""
+        ]
+      },
+      "selection": "boot",
+      "selection_reason": "it runs while the app starts or the tests load",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/greeter_test.exs:4",
+          "name": "test the greeting is built at boot",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:17",
+          "name": "test a timer ticks",
+          "ms": 5,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:11",
+          "name": "test a delayed cast adds to the total later",
+          "ms": 5,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:6",
+          "name": "test bump adds to the total and replies with it",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/listener_test.exs:6",
+          "name": "test a broadcast reaches the listener",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": null,
+      "verify": "mix juggernaut.check 59b3c4f --format agent"
+    },
+    {
+      "id": "Application.start/2:atom:af12fc8",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/application.ex",
+      "line": 14,
+      "column": 61,
+      "function": "GenserverApp.Application.start/2",
+      "operator": "atom",
+      "variant": null,
+      "diff": "@@ -14 +14 @@\n-    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)\n+    Supervisor.start_link(children, strategy: :one_for_one, juggernaut: GenserverApp.Supervisor)\n",
+      "excerpt": {
+        "start_line": 6,
+        "lines": [
+          "  def start(_type, _args) do",
+          "    children = [",
+          "      GenserverApp.Greeter,",
+          "      GenserverApp.Counter,",
+          "      {Registry, keys: :duplicate, name: GenserverApp.Bus},",
+          "      GenserverApp.Listener",
+          "    ]",
+          "",
+          "    Supervisor.start_link(children, strategy: :one_for_one, name: GenserverApp.Supervisor)",
+          "  end",
+          "end",
+          ""
+        ]
+      },
+      "selection": "boot",
+      "selection_reason": "it runs while the app starts or the tests load",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/greeter_test.exs:4",
+          "name": "test the greeting is built at boot",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:17",
+          "name": "test a timer ticks",
+          "ms": 11,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:11",
+          "name": "test a delayed cast adds to the total later",
+          "ms": 5,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:6",
+          "name": "test bump adds to the total and replies with it",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/listener_test.exs:6",
+          "name": "test a broadcast reaches the listener",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": null,
+      "verify": "mix juggernaut.check af12fc8 --format agent"
+    },
+    {
+      "id": "Counter.start_link/1:integer:6823651",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/counter.ex",
+      "line": 8,
+      "column": 63,
+      "function": "GenserverApp.Counter.start_link/1",
+      "operator": "integer",
+      "variant": "succ",
+      "diff": "@@ -8 +8 @@\n-  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)\n+  def start_link(_opts), do: GenServer.start_link(__MODULE__, 1, name: __MODULE__)\n",
+      "excerpt": {
+        "start_line": 8,
+        "lines": [
+          "  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)",
+          "",
+          "  def bump(n), do: GenServer.call(__MODULE__, {:bump, n})",
+          "  def total, do: GenServer.call(__MODULE__, :total)"
+        ]
+      },
+      "selection": "boot",
+      "selection_reason": "it runs while the app starts or the tests load",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/greeter_test.exs:4",
+          "name": "test the greeting is built at boot",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:17",
+          "name": "test a timer ticks",
+          "ms": 5,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:11",
+          "name": "test a delayed cast adds to the total later",
+          "ms": 5,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:6",
+          "name": "test bump adds to the total and replies with it",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/listener_test.exs:6",
+          "name": "test a broadcast reaches the listener",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/counter_test.exs",
+      "verify": "mix juggernaut.check 6823651 --format agent"
+    },
+    {
+      "id": "Counter.start_link/1:integer:d22dda0",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/counter.ex",
+      "line": 8,
+      "column": 63,
+      "function": "GenserverApp.Counter.start_link/1",
+      "operator": "integer",
+      "variant": "pred",
+      "diff": "@@ -8 +8 @@\n-  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)\n+  def start_link(_opts), do: GenServer.start_link(__MODULE__, -1, name: __MODULE__)\n",
+      "excerpt": {
+        "start_line": 8,
+        "lines": [
+          "  def start_link(_opts), do: GenServer.start_link(__MODULE__, 0, name: __MODULE__)",
+          "",
+          "  def bump(n), do: GenServer.call(__MODULE__, {:bump, n})",
+          "  def total, do: GenServer.call(__MODULE__, :total)"
+        ]
+      },
+      "selection": "boot",
+      "selection_reason": "it runs while the app starts or the tests load",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/greeter_test.exs:4",
+          "name": "test the greeting is built at boot",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:17",
+          "name": "test a timer ticks",
+          "ms": 6,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:11",
+          "name": "test a delayed cast adds to the total later",
+          "ms": 5,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:6",
+          "name": "test bump adds to the total and replies with it",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/listener_test.exs:6",
+          "name": "test a broadcast reaches the listener",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/counter_test.exs",
+      "verify": "mix juggernaut.check d22dda0 --format agent"
+    },
+    {
+      "id": "Counter.init/1:integer:2a34be8",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/counter.ex",
+      "line": 19,
+      "column": 53,
+      "function": "GenserverApp.Counter.init/1",
+      "operator": "integer",
+      "variant": "succ",
+      "diff": "@@ -19 +19 @@\n-  def init(total), do: {:ok, %{total: total, ticks: 0}}\n+  def init(total), do: {:ok, %{total: total, ticks: 1}}\n",
+      "excerpt": {
+        "start_line": 19,
+        "lines": [
+          "  def init(total), do: {:ok, %{total: total, ticks: 0}}",
+          "",
+          "  @impl GenServer",
+          "  def handle_call({:bump, n}, _from, state) do"
+        ]
+      },
+      "selection": "boot",
+      "selection_reason": "it runs while the app starts or the tests load",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/greeter_test.exs:4",
+          "name": "test the greeting is built at boot",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:17",
+          "name": "test a timer ticks",
+          "ms": 6,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:11",
+          "name": "test a delayed cast adds to the total later",
+          "ms": 5,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:6",
+          "name": "test bump adds to the total and replies with it",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/listener_test.exs:6",
+          "name": "test a broadcast reaches the listener",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/counter_test.exs",
+      "verify": "mix juggernaut.check 2a34be8 --format agent"
+    },
+    {
+      "id": "Counter.init/1:integer:4828de8",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/counter.ex",
+      "line": 19,
+      "column": 53,
+      "function": "GenserverApp.Counter.init/1",
+      "operator": "integer",
+      "variant": "pred",
+      "diff": "@@ -19 +19 @@\n-  def init(total), do: {:ok, %{total: total, ticks: 0}}\n+  def init(total), do: {:ok, %{total: total, ticks: -1}}\n",
+      "excerpt": {
+        "start_line": 19,
+        "lines": [
+          "  def init(total), do: {:ok, %{total: total, ticks: 0}}",
+          "",
+          "  @impl GenServer",
+          "  def handle_call({:bump, n}, _from, state) do"
+        ]
+      },
+      "selection": "boot",
+      "selection_reason": "it runs while the app starts or the tests load",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/greeter_test.exs:4",
+          "name": "test the greeting is built at boot",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:17",
+          "name": "test a timer ticks",
+          "ms": 5,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:11",
+          "name": "test a delayed cast adds to the total later",
+          "ms": 5,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/counter_test.exs:6",
+          "name": "test bump adds to the total and replies with it",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/listener_test.exs:6",
+          "name": "test a broadcast reaches the listener",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/counter_test.exs",
+      "verify": "mix juggernaut.check 4828de8 --format agent"
+    },
+    {
+      "id": "Format.label/1:integer:c19ab73",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 7,
+      "column": 25,
+      "function": "GenserverApp.Format.label/1",
+      "operator": "integer",
+      "variant": "succ",
+      "diff": "@@ -7 +7 @@\n-  def label(n) when n > 0, do: \"+\" <> Integer.to_string(n)\n+  def label(n) when n > 1, do: \"+\" <> Integer.to_string(n)\n",
+      "excerpt": {
+        "start_line": 7,
+        "lines": [
+          "  def label(n) when n > 0, do: \"+\" <> Integer.to_string(n)",
+          "  def label(n), do: Integer.to_string(n)",
+          "",
+          "  def banner(title), do: \"== \" <> String.upcase(title) <> \" ==\""
+        ]
+      },
+      "selection": "tests",
+      "selection_reason": null,
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check c19ab73 --format agent"
+    },
+    {
+      "id": "Format.footer/1:arithmetic:0581d36",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 53,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "arithmetic",
+      "variant": "-",
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"-- \" <> Integer.to_string(count - 1) <> \" --\"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 0581d36 --format agent"
+    },
+    {
+      "id": "Format.footer/1:integer:1a5a6f8",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 61,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "integer",
+      "variant": "zero",
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"-- \" <> Integer.to_string(count + 0) <> \" --\"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 1a5a6f8 --format agent"
+    },
+    {
+      "id": "Format.footer/1:integer:88fd764",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 61,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "integer",
+      "variant": "succ",
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"-- \" <> Integer.to_string(count + 2) <> \" --\"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 88fd764 --format agent"
+    },
+    {
+      "id": "Format.footer/1:operand_swap:236c9e4",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 35,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "operand_swap",
+      "variant": null,
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"-- \" <> \" --\" <> Integer.to_string(count + 1)\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 236c9e4 --format agent"
+    },
+    {
+      "id": "Format.footer/1:operand_swap:ca29bbb",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 26,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "operand_swap",
+      "variant": null,
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: (Integer.to_string(count + 1) <> \" --\") <> \"-- \"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check ca29bbb --format agent"
+    },
+    {
+      "id": "Format.footer/1:return_value:69e92dd",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 26,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "return_value",
+      "variant": "empty",
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"\"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 69e92dd --format agent"
+    },
+    {
+      "id": "Format.footer/1:return_value:afec15d",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 26,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "return_value",
+      "variant": "sentinel",
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"juggernaut\"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check afec15d --format agent"
+    },
+    {
+      "id": "Format.footer/1:string:1c90540",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 67,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "string",
+      "variant": "empty",
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \"\"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 1c90540 --format agent"
+    },
+    {
+      "id": "Format.footer/1:string:1d0c0e6",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 26,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "string",
+      "variant": "empty",
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"\" <> Integer.to_string(count + 1) <> \" --\"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 1d0c0e6 --format agent"
+    },
+    {
+      "id": "Format.footer/1:string:3045f62",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 67,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "string",
+      "variant": "sentinel",
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \"juggernaut\"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 3045f62 --format agent"
+    },
+    {
+      "id": "Format.footer/1:string:47f3185",
+      "status": "survived",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 12,
+      "column": 26,
+      "function": "GenserverApp.Format.footer/1",
+      "operator": "string",
+      "variant": "sentinel",
+      "diff": "@@ -12 +12 @@\n-  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"\n+  def footer(count), do: \"juggernaut\" <> Integer.to_string(count + 1) <> \" --\"\n",
+      "excerpt": {
+        "start_line": 12,
+        "lines": [
+          "  def footer(count), do: \"-- \" <> Integer.to_string(count + 1) <> \" --\"",
+          "",
+          "  def unused(x), do: x * 2",
+          "end"
+        ]
+      },
+      "selection": "file",
+      "selection_reason": "it runs outside any single test in test/genserver_app/format_test.exs (setup_all, on_exit or a process they started): all 2 tests of that file run",
+      "tests_ran": [
+        {
+          "id": "test/genserver_app/format_test.exs:20",
+          "name": "test label leaves zero alone",
+          "ms": 0,
+          "passed": true
+        },
+        {
+          "id": "test/genserver_app/format_test.exs:15",
+          "name": "test label signs a positive number",
+          "ms": 0,
+          "passed": true
+        }
+      ],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 47f3185 --format agent"
+    },
+    {
+      "id": "Format.unused/1:arithmetic:b33d518",
+      "status": "no_coverage",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 14,
+      "column": 22,
+      "function": "GenserverApp.Format.unused/1",
+      "operator": "arithmetic",
+      "variant": "/",
+      "diff": "@@ -14 +14 @@\n-  def unused(x), do: x * 2\n+  def unused(x), do: x / 2\n",
+      "excerpt": {
+        "start_line": 14,
+        "lines": [
+          "  def unused(x), do: x * 2",
+          "end",
+          ""
+        ]
+      },
+      "selection": "none",
+      "selection_reason": "no test runs it",
+      "tests_ran": [],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check b33d518 --format agent"
+    },
+    {
+      "id": "Format.unused/1:integer:11313c0",
+      "status": "no_coverage",
+      "core": false,
+      "file": "lib/genserver_app/format.ex",
+      "line": 14,
+      "column": 26,
+      "function": "GenserverApp.Format.unused/1",
+      "operator": "integer",
+      "variant": "pred",
+      "diff": "@@ -14 +14 @@\n-  def unused(x), do: x * 2\n+  def unused(x), do: x * 1\n",
+      "excerpt": {
+        "start_line": 14,
+        "lines": [
+          "  def unused(x), do: x * 2",
+          "end",
+          ""
+        ]
+      },
+      "selection": "none",
+      "selection_reason": "no test runs it",
+      "tests_ran": [],
+      "nearest_miss": null,
+      "suggested_test_file": "test/genserver_app/format_test.exs",
+      "verify": "mix juggernaut.check 11313c0 --format agent"
+    }
+  ],
+  "not_scored": [],
+  "page": {
+    "page": 1,
+    "per_page": 20,
+    "total": 30,
+    "more": 10,
+    "next": "mix juggernaut.survivors --run 20261124T152118Z-2bf4 --page 2 --per-page 20 --format agent"
+  }
+}

@@ -1,0 +1,41 @@
+#!/bin/sh
+# Run a command in the juggernaut-dev image with this checkout at /workspace, on the nbdev
+# network with the dev Postgres (nbdev-db). Usage: bin/dev <command> [args...]
+# Build the image first: docker build -t juggernaut-dev -f .devcontainer/Dockerfile .
+set -eu
+
+# Stop Git Bash rewriting the Linux paths passed to docker.
+MSYS_NO_PATHCONV=1
+export MSYS_NO_PATHCONV
+
+root_posix=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+
+case $(uname -s) in
+  MINGW* | MSYS* | CYGWIN*) root=$(cd -- "$root_posix" && pwd -W) ;;
+  *) root=$root_posix ;;
+esac
+
+# Docker volume names allow only these characters. Each checkout (and each worktree) gets its
+# own build volumes and its own test partition, so parallel checkouts never share state.
+name=$(basename -- "$root_posix" | tr -c 'a-zA-Z0-9_.\n-' '-')
+partition=$(printf '%s' "$name" | tr -c 'a-zA-Z0-9_\n' '_')
+
+if [ -t 0 ] && [ -t 1 ]; then
+  tty_flags=-it
+else
+  tty_flags=-i
+fi
+
+exec docker run --rm "$tty_flags" \
+  --network nbdev \
+  -v "$root:/workspace" \
+  -v "jg-$name-build:/workspace/_build" \
+  -v "jg-$name-deps:/workspace/deps" \
+  -v "nb-hex:/root/.hex" \
+  -w /workspace \
+  -e DB_HOST=nbdev-db \
+  -e SHELL=/bin/sh \
+  -e MIX_TEST_PARTITION="_$partition" \
+  -e MIX_ENV \
+  -e JUGGERNAUT_ACTOR \
+  juggernaut-dev "$@"

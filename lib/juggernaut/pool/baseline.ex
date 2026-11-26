@@ -1,0 +1,228 @@
+defmodule Juggernaut.Pool.Baseline do
+  @moduledoc """
+  The sharded baseline (`DESIGN.md` §10.5, plan I19): the needed tests, every mutant
+  off, split across the workers so that every worker runs at least one shard. It proves
+  each worker (its partition, its database, its loaded tests) before any mutant runs on
+  it, and records each test's duration for scheduling.
+
+  Shards are packed longest first (`shards/3`) by the durations given (an unknown
+  duration counts as 0). When there are fewer tests than workers, tests are repeated so
+  that no worker is left unproven. Each shard runs with `max_failures: :infinity`.
+
+  A test that fails is run once more on the same worker. Still failing: the baseline
+  fails; passing the second time: the baseline is flaky. Both are infrastructure errors
+  (exit 3) naming the tests and workers, because a mutant scored against a failing or
+  flaky test would be a false kill. A harness error, a deadline passed or a dead peer,
+  in the shard or in the re-run of its failed tests, is an infrastructure error too.
+
+  A shard whose run drifts recycles its worker, so the shard runs once more, on the
+  fresh peer: the run that proves the worker, and whose failed tests are re-run on that
+  same peer, is one that left the worker as it found it. Drift on that second run too
+  fails the baseline (exit 3): the suite leaves state behind that a restore cannot put
+  back, so no job on the worker could be trusted.
+  """
+
+  alias Juggernaut.Error
+  alias Juggernaut.Pool.Worker
+
+  @type id :: {module(), atom()}
+
+  @doc """
+  Runs `tests` on the `workers` (`[{index, pid}]`). Options: `:durations` (µs by test
+  id, for packing), `:seed` (0), `:timeout_ms` (per test, 60 000), `:deadline_ms` (per
+  shard, default the sum of the per-test timeouts). Returns the measured duration of each
+  test (µs) and each shard's worker, size, clock and counts, with `drift` the drift of
+  a first run that recycled the worker (`[]` when none did).
+  """
+  @spec run([{pos_integer(), GenServer.server()}], [id()], keyword()) ::
+          {:ok, %{durations: %{id() => non_neg_integer()}, shards: [map()]}} | {:error, Error.t()}
+  def run(workers, tests, opts \\ []) do
+    shards = shards(tests, Keyword.get(opts, :durations, %{}), length(workers))
+
+    workers
+    |> Enum.zip(shards)
+    |> Task.async_stream(
+      fn {{index, pid}, shard} -> {index, shard, run_shard(pid, shard, opts)} end,
+      timeout: :infinity,
+      max_concurrency: max(length(workers), 1)
+    )
+    |> Enum.map(fn {:ok, shard_result} -> shard_result end)
+    |> verdict()
+  end
+
+  defp run_shard(pid, shard, opts) do
+    timeout_ms = Keyword.get(opts, :timeout_ms, 60_000)
+
+    job = %{
+      only_test_ids: MapSet.new(shard),
+      switch: 0,
+      seed: Keyword.get(opts, :seed, 0),
+      timeout_ms: timeout_ms,
+      max_failures: :infinity
+    }
+
+    deadline = Keyword.get(opts, :deadline_ms, timeout_ms * max(length(shard), 1))
+
+    with {:ok, first} <- proving_run(pid, job, deadline) do
+      rerun_failed(pid, job, deadline, first)
+    end
+  end
+
+  defp proving_run(pid, job, deadline) do
+    case Worker.run(pid, job, deadline) do
+      {:ok, %{status: :ok, drift: [_ | _] = drift}} ->
+        with {:ok, again} <- Worker.run(pid, job, deadline),
+             do: {:ok, Map.put(again, :recycled_for, drift)}
+
+      other ->
+        other
+    end
+  end
+
+  defp rerun_failed(pid, job, deadline, %{status: :ok} = first) do
+    case failed_ids(first) do
+      [] ->
+        {:ok, %{first: first, again: nil}}
+
+      ids ->
+        with {:ok, again} <- Worker.run(pid, %{job | only_test_ids: MapSet.new(ids)}, deadline) do
+          {:ok, %{first: first, again: again}}
+        end
+    end
+  end
+
+  defp rerun_failed(_pid, _job, _deadline, first), do: {:ok, %{first: first, again: nil}}
+
+  defp failed_ids(result),
+    do: for(%{state: state, id: id} <- result.outcomes, state in [:failed, :invalid], do: id)
+
+  @doc """
+  `tests` packed into `n` shards, longest first by `durations` (each test to the shard
+  with the least total so far, the lower index on a tie). Every shard gets at least one
+  test while there are tests: with fewer tests than shards, tests are repeated in order.
+  """
+  @spec shards([id()], %{id() => non_neg_integer()}, pos_integer()) :: [[id()]]
+  def shards([], _durations, n), do: List.duplicate([], n)
+
+  def shards(tests, durations, n) do
+    tests = Enum.uniq(tests)
+    padded = tests |> Stream.cycle() |> Enum.take(max(n, length(tests)))
+
+    padded
+    |> Enum.sort_by(&{-Map.get(durations, &1, 0), &1})
+    |> Enum.reduce(List.duplicate({0, []}, n), &place(&1, &2, durations))
+    |> Enum.map(fn {_load, shard} -> Enum.reverse(shard) end)
+  end
+
+  defp place(test, bins, durations) do
+    {_bin, index} =
+      bins
+      |> Enum.with_index()
+      |> Enum.min_by(fn {{load, shard}, index} -> {load, length(shard), index} end)
+
+    List.update_at(bins, index, fn {load, shard} ->
+      {load + Map.get(durations, test, 0), [test | shard]}
+    end)
+  end
+
+  @doc false
+  @spec verdict([{pos_integer(), [id()], {:ok, map()} | {:error, Error.t()}}]) ::
+          {:ok, map()} | {:error, Error.t()}
+  def verdict(results) do
+    with :ok <- infrastructure(results),
+         :ok <- harness(results),
+         :ok <- drift(results),
+         :ok <- failures(results) do
+      {:ok, %{durations: durations(results), shards: Enum.map(results, &shard_summary/1)}}
+    end
+  end
+
+  defp infrastructure(results) do
+    case Enum.find(results, &match?({_index, _shard, {:error, _error}}, &1)) do
+      nil -> :ok
+      {_index, _shard, {:error, error}} -> {:error, error}
+    end
+  end
+
+  defp harness(results) do
+    broken =
+      for {index, _shard, {:ok, runs}} <- results,
+          {run, %{status: status} = result} <- [first: runs.first, again: runs.again],
+          status != :ok,
+          do: {index, run, Map.get(result, :message) || status}
+
+    if broken == [],
+      do: :ok,
+      else: baseline_error("the baseline could not run on every worker", broken)
+  end
+
+  defp drift(results) do
+    drifted =
+      for {index, shard, {:ok, %{first: %{drift: [_ | _] = drift}}}} <- results,
+          do: drifted_shard(index, shard, drift)
+
+    if drifted == [] do
+      :ok
+    else
+      message = "the baseline drifts on a fresh worker: " <> Enum.join(drifted, " | ")
+      {:error, Error.infrastructure(message, %{phase: "baseline", tests: message})}
+    end
+  end
+
+  # Names the test modules whose run left the state, so that it can be found.
+  defp drifted_shard(index, shard, drift) do
+    modules = shard |> Enum.map(&test_module/1) |> Enum.uniq()
+
+    "worker #{index}, after the #{length(shard)} tests of #{inspect(modules, limit: 10)}: " <>
+      Enum.join(drift, "; ")
+  end
+
+  defp test_module({module, _name}), do: module
+  defp test_module(test), do: test
+
+  defp failures(results) do
+    {failing, flaky} =
+      for {index, _shard, {:ok, %{again: %{} = again}}} <- results,
+          %{id: id, state: state} <- again.outcomes,
+          reduce: {[], []} do
+        {failing, flaky} when state in [:failed, :invalid] -> {[{index, id} | failing], flaky}
+        {failing, flaky} -> {failing, [{index, id} | flaky]}
+      end
+
+    cond do
+      failing != [] ->
+        baseline_error("tests fail with every mutant off", Enum.reverse(failing))
+
+      flaky != [] ->
+        baseline_error("flaky baseline: tests failed, then passed", Enum.reverse(flaky))
+
+      true ->
+        :ok
+    end
+  end
+
+  defp baseline_error(message, detail) do
+    {:error,
+     Error.infrastructure("#{message}: #{inspect(detail, limit: 20)}", %{
+       phase: "baseline",
+       tests: inspect(detail, limit: 50)
+     })}
+  end
+
+  defp durations(results) do
+    for {_index, _shard, {:ok, %{first: first}}} <- results,
+        %{id: id, time_us: us} <- first.outcomes,
+        reduce: %{},
+        do: (acc -> Map.update(acc, id, us, &max(&1, us)))
+  end
+
+  defp shard_summary({index, shard, {:ok, %{first: first}}}) do
+    %{
+      worker: index,
+      tests: length(shard),
+      us: first.us,
+      counts: first.counts,
+      drift: Map.get(first, :recycled_for, [])
+    }
+  end
+end
