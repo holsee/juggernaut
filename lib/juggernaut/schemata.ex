@@ -66,8 +66,9 @@ defmodule Juggernaut.Schemata do
   (the project's dependencies, default `<root>/deps`, mirrored once per build into
   `Juggernaut.Sandbox.deps_dir/1`, which the compile uses, so the project's own are only
   read), `:rounds` (poison rounds per file, default 5), `:bisect` (compiles per file when
-  a file's poison is bisected, default 32) and `:compile`
-  (a `Compile.run/2`-shaped function, for tests). Unknown options raise.
+  a file's poison is bisected, default 32) and `:compile` (a `Compile.run/2`-shaped
+  function, for tests; by default the build's compiles share one compile server,
+  `Juggernaut.Schemata.Compile.open/2`). Unknown options raise.
   """
   @spec build(Path.t(), [input()], keyword()) :: {:ok, result()} | {:error, Error.t()}
   def build(root, inputs, opts \\ []) do
@@ -77,7 +78,22 @@ defmodule Juggernaut.Schemata do
 
     with {:ok, _report} <- Sandbox.sync_deps(deps, sandbox) do
       opts = Keyword.put(opts, :deps_path, Sandbox.deps_dir(sandbox))
-      loop(units(inputs), root, opts, %{compiles: [], written: []})
+      with_compile(opts, sandbox, &loop(units(inputs), root, &1, %{compiles: [], written: []}))
+    end
+  end
+
+  # Without a `:compile` given, the build's compiles share one compile server.
+  defp with_compile(opts, sandbox, fun) do
+    if Keyword.has_key?(opts, :compile) do
+      fun.(opts)
+    else
+      server = Compile.open(sandbox, deps_path: opts[:deps_path])
+
+      try do
+        fun.(Keyword.put(opts, :compile, &Compile.run(&1, [{:server, server} | &2])))
+      after
+        Compile.close(server)
+      end
     end
   end
 

@@ -1166,7 +1166,24 @@ events (§15).
   once more without it. The switch is loaded because code run at compile time
   (a module attribute, a template, a macro calling a function) reaches metamutants:
   notbot has no Juggernaut dependency, and appending the path did not survive Mix's code
-  path pruning [M]. In-VM compile in the server is a later optimisation, measured first.
+  path pruning [M].
+- Compile server (D3): a build compiles the sandbox once per poison round, and each
+  subprocess paid for starting the VM, loading `mix.exs` and `loadpaths` (about 1.5 to 3 s
+  on a loaded host [M]) while an incremental compile of one changed file took 20 to
+  300 ms. `Schemata.build/3` therefore opens one `Compile.open/2` server per build: an
+  `elixir -e` subprocess reading one request per line (`out<TAB>args`), which sets the
+  project up on the first request (the sandbox may still be empty when it starts) and,
+  before each later one, re-enables the compile tasks as IEx's `recompile` does
+  (`Mix.Task.Compiler.reenable/1`, `compile.protocols`), then answers by writing the
+  result file and printing a per-server random marker line. End of input stops it. A
+  server whose VM exits (a module body that halts) is never used again: that compile and
+  the later ones run one-shot, and the output says the server exited. Mix sees a change
+  by size or by an mtime other than the one it recorded, so a same-size rewrite within
+  the second must move the mtime; `Sandbox.Sync` already does (the old mtime minus one),
+  and with compiles this fast it matters on every round. Measured on `ecto_app`
+  (`items.ex`, 35 mutants, 21 compiles, a loaded host): build 79.7 s one-shot, 5.5 s
+  with the server (first compile 3.4 s, the others 20 to 270 ms), the same switched and
+  excluded mutants, and the same beams (stripped, compared in one sandbox path) [M].
 - Only files with switchable mutants get a metamutant; others are copied verbatim.
 - Known limit (self-run): the sandbox's source files are the metamutant text, so a test
   that reads the project's own sources (`File.read!("lib/...")`) sees the metamutants.

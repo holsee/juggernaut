@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The compile phase keeps one compile VM for the whole build instead of starting
+  `elixir` for every compile. A build compiles the sandbox again after each poisoned
+  mutant it takes out, and each fresh VM spent seconds starting Mix and loading the
+  dependency paths before compiling one changed file. On the `ecto_app` fixture (one
+  file with 35 mutants inside Ecto query macros, 21 compiles) the build went from
+  79.7 s to 5.5 s on a loaded host, with the same mutants switched and byte-identical
+  beams. A compile VM that exits hands its compile, and the rest, to a fresh one.
+
 ## [0.1.0] - 2026-11-26
 
 ### Added
