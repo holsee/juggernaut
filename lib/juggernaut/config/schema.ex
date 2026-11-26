@@ -59,6 +59,14 @@ defmodule Juggernaut.Config.Schema do
               default: 2,
               doc: "Schedulers (`+S`) per worker."
             ],
+            spares: [
+              type: :boolean,
+              default: true,
+              doc:
+                "Keep spare worker VMs parked with the project loaded (no app started, no " <>
+                  "database connection held), so a worker recycle or a boot-lane job " <>
+                  "skips starting a VM and loading the project."
+            ],
             operators: [
               type: {:custom, __MODULE__, :operators, []},
               default: :default,

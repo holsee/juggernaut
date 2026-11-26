@@ -27,7 +27,8 @@ defmodule Juggernaut.Engine do
     6. `:boot_lane` - after the pool stops, each boot-set mutant on a fresh worker of its
        own (its strike's tests first), as many at once as
        `Juggernaut.Runner.BootLane.concurrency/2` allows, each slot with its own
-       partition; the run records its boot set (`Run.boot_lane`);
+       partition (with `spares`, a held worker per slot boots each job from a VM parked
+       while the job before ran); the run records its boot set (`Run.boot_lane`);
     7. `:report` - the verdict (`Juggernaut.Verdict`); then the run files and the history
        line are written (`Juggernaut.Store`), then the cache entries of the jobs that ran
        (gate lane, clean tree).
@@ -776,18 +777,35 @@ defmodule Juggernaut.Engine do
     lane = %{jobs: length(jobs), concurrency: concurrency, reason: reason}
     request.on_event.({:boot_lane, lane})
     opts = state |> runner_opts(plan, control?, false) |> Keyword.put(:max_mutants, nil)
-    results = boot_results(jobs, concurrency, reason, opts)
+    results = boot_results(jobs, concurrency, reason, opts, request.config.spares)
     {put_results(state, results ++ cut, false), lane}
   end
 
   # With no room in the connection budget for a boot worker the lane does not run: its
   # mutants are pending, with the reason.
-  defp boot_results(jobs, 0, reason, _opts),
+  defp boot_results(jobs, 0, reason, _opts, _spares?),
     do: boot_pending(Enum.map(jobs, & &1.mutant), "not run: " <> reason)
 
-  defp boot_results(jobs, concurrency, _reason, opts) do
+  defp boot_results(jobs, concurrency, _reason, opts, spares?)
+       when jobs == [] or not spares? do
     slots = for slot <- 1..concurrency, do: {:boot, slot}
     Map.values(Runner.run(jobs, slots, opts).results)
+  end
+
+  # With spares, each slot has a held worker that parks the next job's VM while the
+  # current job runs (`BootLane.start_held/2`). A parked VM holds no connection, so the
+  # lane's budget is the same.
+  defp boot_results([job | _] = jobs, concurrency, reason, opts, true) do
+    # Every job carries the same lane options; the held workers take theirs from the first.
+    held = BootLane.start_held(Enum.to_list(1..concurrency), job.boot)
+
+    try do
+      jobs
+      |> Enum.map(&%{&1 | boot: Keyword.put(&1.boot, :held, held)})
+      |> boot_results(concurrency, reason, opts, false)
+    after
+      BootLane.stop_held(held)
+    end
   end
 
   defp boot_pending(mutants, reason) do

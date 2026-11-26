@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Spare workers (`spares: true`, the default): a worker VM parked with the project
+  loaded, which has started no app, loaded no test file and touched no database, so it
+  holds no database connection and the connection budget is unchanged. A pool worker
+  that has recycled once keeps one beside its own, and its next recycle boots from it
+  once the old VM has stopped; each boot-lane slot keeps one, so every boot-lane job
+  finds its VM started and its project loaded while the job before it runs. Nothing the
+  spare did depends on the mutant or the database, so a boot from it is the same boot a
+  fresh VM gives. `spares: false` starts every VM inline, as before.
+
 ## [0.1.0] - 2026-11-26
 
 ### Added

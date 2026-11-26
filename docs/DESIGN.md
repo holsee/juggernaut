@@ -345,6 +345,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   base: "main",
   workers: :auto,
   worker_schedulers: 2,
+  spares: true,
   operators: :default,
   ignore_prefixes: ["juggernaut:ignore", "mutare:ignore"],
   strict_ignores: false,
@@ -373,6 +374,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
 | `worker_schedulers` | pos int | `+S` per worker. Also caps pools sized from `schedulers_online` (notbot: pool 4). |
+| `spares` | boolean | Parked spare VMs (D4, §10.5): a pool worker that has recycled keeps one, and each boot-lane slot keeps one, so a recycle or a boot-lane job skips the VM start and the project load. A parked VM holds no database connection. `false`: every boot starts a VM. |
 | `operators` | `:default`, `:all` or list | `:default` = all 47 families. A non-empty list (an empty one is an error) holds family atoms or categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). Unknown name: error listing valid names. |
 | `ignore_prefixes` | list of strings | Comment prefixes recognised (§8.3). |
 | `strict_ignores` | boolean | Ignore warnings are exit 2. |
@@ -1306,6 +1308,21 @@ them):
   the peer died, when a canary fails, or on request; each recycle is recorded with its
   reason and the job count. A boot that fails leaves the worker failed: every later call
   returns the boot's exit-3 error (no retry loop).
+- Spares (D4): each peer is started by a holder process linked to the worker (the
+  `:peer` process's parent), which parks it (`Boot.park/1`: the `project` stage only, in
+  the keeper that later runs the other stages) and lives as long as it, so a peer's death
+  is its holder's exit. With `spare: :after_recycle` (pool workers, `spares: true`, §4)
+  a worker that has recycled once parks a second peer beside its own in the background;
+  a recycle stops the old peer, then boots the spare the rest of the way
+  (`Boot.resume/1`: `setup`, `start`, `tests`, `ready`) and parks the next. Soundness: a
+  parked peer has run only what does not read the switch or touch the database (Mix
+  started, `mix.exs`, `loadconfig`, `app.config`'s no-op compile), so it can wait beside
+  a peer on the same partition, holds no connection (the budget is unchanged) and boots
+  exactly as a fresh peer would; the database is touched only after the old peer has
+  stopped (`:peer.stop/1` returns once it has). `test files loaded` stays out of the
+  spare: loading them runs code of the boot set after `app.start`, so it cannot come
+  first. A reload replaces the spare, which loaded the project before the beams
+  changed. `Worker.stats/1` counts `boots` and `spare_boots`.
 - Coverage of the worker modules (E4): they run in peers, not in the test VM. A worker
   started with `cover: dir` cover-compiles them in its peer and exports there after the
   boot and after each job; Juggernaut's fixture tests import the exports into the test
@@ -1680,7 +1697,12 @@ Baseline and probe:
 - Boot lane: each boot-set mutant runs on a fresh worker with the switch set before
   app start. App fails to start: killed `boot`. Otherwise the whole suite runs with
   `max_failures: 1` (its strike first, when it has one). It runs after the pool has
-  stopped. B1 decision (replaces E6's one at a time): up to `BootLane.concurrency/2`
+  stopped. D4: with `spares: true` (§4) each slot has a held worker
+  (`BootLane.start_held/2`) whose parked spare is the slot's next VM: a job reboots it
+  with the mutant's switch, from the spare, and the next spare parks while the job runs.
+  A parked VM holds no connection, so the slots and the budget are as below; a held
+  worker's recycle mid-job reboots with the same switch, as a fresh worker per job did.
+  B1 decision (replaces E6's one at a time): up to `BootLane.concurrency/2`
   boot workers run at once, one per slot
   (`{:boot, slot}` in the runner), each with its own partition (`{worker}` = `boot<slot>`,
   so its own database, created and migrated by its `worker_setup` once and reused by the

@@ -84,10 +84,21 @@ defmodule Juggernaut.PoolTest do
 
     test "sizes the pool within the connection budget and passes templates and schedulers" do
       assert Pool.options(config([]), 32) ==
-               {:ok, [size: 8, templates: [{"MIX_TEST_PARTITION", "_x{worker}"}], schedulers: 3]}
+               {:ok,
+                [
+                  size: 8,
+                  templates: [{"MIX_TEST_PARTITION", "_x{worker}"}],
+                  schedulers: 3,
+                  spare: :never
+                ]}
 
       assert {:ok, [size: 2] ++ _rest} =
                Pool.options(config(connections: [budget: 13, per_worker: 6]), 32)
+    end
+
+    test "spares give each worker a spare once it has recycled" do
+      assert {:ok, opts} = Pool.options(config(spares: true), 32)
+      assert opts[:spare] == :after_recycle
     end
 
     test "a budget below one worker is a config error" do
