@@ -2,8 +2,8 @@ defmodule Juggernaut.Report.Overview do
   @moduledoc """
   The overview page's data (`DESIGN.md` §11): the recorded verdict, each gate rule with
   the recorded score it was judged on and whether the run's recorded failures name it,
-  the counts and kill kinds, the survivors with the new ones first, new ignores, triage
-  claims, reuse and the wall time.
+  the counts and kill kinds, the survivors with the new ones first, the mutants killed only
+  by integration tests, new ignores, triage claims, reuse and the wall time.
 
   A rule is shown as failed exactly when the run's summary lists a failure for it; the
   page never re-judges the gate. The run records thresholds only with its failures, so a
@@ -37,6 +37,7 @@ defmodule Juggernaut.Report.Overview do
       timeouts: options.timeouts,
       rules: rules(run, options.thresholds),
       survivors: survivors(run, new_keys, options),
+      integration_only: integration_only(run, options),
       compared: not is_nil(new_keys)
     })
   end
@@ -234,5 +235,25 @@ defmodule Juggernaut.Report.Overview do
       new: new_keys && MapSet.member?(new_keys, mutant.key),
       tests: length(result.tests)
     }
+  end
+
+  @doc """
+  The mutants of `run` killed only by integration tests (`Juggernaut.View.integration_only/2`:
+  they count as killed), each with its killing test's id.
+  """
+  @spec integration_only(Run.t(), View.options()) :: [map()]
+  def integration_only(run, options) do
+    for {mutant, result} <- View.integration_only(run, options) do
+      %{
+        id: mutant.id,
+        hash: View.hash(mutant.id),
+        file: mutant.file,
+        line: Mutant.line(mutant),
+        function: Mutant.mfa(mutant),
+        family: View.family(mutant),
+        core: mutant.core?,
+        killed_by: result.killed_by && result.killed_by.id
+      }
+    end
   end
 end

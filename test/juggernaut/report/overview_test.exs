@@ -218,6 +218,19 @@ defmodule Juggernaut.Report.OverviewTest do
              ]
 
       assert Enum.all?(overview.survivors, &is_nil(&1.new))
+
+      assert overview.integration_only == [
+               %{
+                 id: "Grant.check/2:relational:4be1c09",
+                 hash: "4be1c09",
+                 file: "lib/demo/grant.ex",
+                 line: 41,
+                 function: "Demo.Grant.check/2",
+                 family: "relational:>=",
+                 core: true,
+                 killed_by: "test/demo/grant_test.exs:12"
+               }
+             ]
     end
 
     test "lists new survivors first" do

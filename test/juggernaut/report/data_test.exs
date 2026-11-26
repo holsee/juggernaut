@@ -68,6 +68,7 @@ defmodule Juggernaut.Report.DataTest do
              survivor: false,
              new: nil,
              kill_kind: :assertion,
+             test_lane: :integration,
              killed_by: [_, 14, :failed],
              tests: [[_, 14, :failed]],
              control: :passed,

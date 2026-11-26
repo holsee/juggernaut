@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mix juggernaut.compare` counts each side's kills made only by integration tests and
   lists the mutants killed on both sides by a different test lane (a unit test in A, only
   an integration test in B: a unit test that no longer catches it), in every format.
+- The `mix juggernaut.report` dashboard shows the kills made only by integration tests:
+  on the Killed tile, in a card of their own on the overview (each opens the
+  inspector), and as a Test lane line in the inspector.
 
 ## [0.1.0] - 2026-11-26
 

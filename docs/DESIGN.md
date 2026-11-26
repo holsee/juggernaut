@@ -1881,6 +1881,12 @@ internals.
   on that line: the schema does not require test ids to be unique, and a separate id per
   name would no longer be the `file:line` id the other formats print.
 
+  E1 decisions (test lanes, §10.6): the overview's Killed tile adds how many kills only
+  an integration test made, and a `Killed only by integration tests (N)` card after the
+  survivors lists them (`Report.Overview.integration_only/2`: mutant, where, killing test;
+  a row opens the inspector), shown only when there are some; the inspector has a `Test
+  lane` line for a kill (each mutant carries `test_lane`).
+
 ## 12. Server and watch (S1)
 
 - `mix juggernaut.server` holds the checkout lock and one pool. It listens on
