@@ -75,9 +75,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mix juggernaut.install --agents` also installs an agent skill,
   `.claude/skills/juggernaut/SKILL.md`: when to use the inner, gate and release lanes,
   how to read the agent output and kill a survivor, when code needs a fresh boot or the
-  integration tests (two-stage `test_lanes`) and why, how to use `mix juggernaut.advise`,
-  and that an agent never declares warm-safe code or acknowledges a claim. A second run
-  changes nothing; an outdated or edited skill is written again.
+  integration tests (two-stage `test_lanes`: their tags, paths and timeout) and why, how
+  to use `mix juggernaut.advise`, and that an agent never declares warm-safe code or
+  acknowledges a claim. A second run changes nothing; an outdated or edited skill is
+  written again.
 
 ### Changed
 

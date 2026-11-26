@@ -238,8 +238,11 @@ defmodule Juggernaut.Install do
       is slow and sound. After changing such code, `config/`, `mix.lock` or
       `test_helper.exs`, run the gate, and before a tag the release lane.
     - Code reached by casts, timers, messages or `setup_all` (selection `suite` or `file`)
-      runs whole files or the whole suite per mutant. The integration tests (`test_lanes`)
-      run only for mutants the unit tests miss, so a fast unit test is the cheapest killer.
+      runs whole files or the whole suite per mutant. The integration tests run only for
+      mutants the unit tests miss, so a fast unit test is the cheapest killer. They are
+      named in `.juggernaut.exs` by `test_lanes: [integration: [tags: [...], paths:
+      [...]]]` (by default the `:integration` tag and `test/integration/`) and held to
+      their own deadline, `test_lanes: [integration: [timeout: [multiplier:, min_ms:]]]`.
       Run the integration tests when you change code behind processes, the database or an
       external boundary.
     - `mix juggernaut.advise` classifies every mutant and test file, flags tests that
