@@ -19,6 +19,15 @@ defmodule Juggernaut.Schemata.Compile do
   subprocess that leaves no result is an infrastructure error carrying the end of its
   output.
 
+  A build compiles the sandbox many times (poison isolation compiles again after each
+  failure), and starting the VM, loading `mix.exs` and `loadpaths` cost more than an
+  incremental compile of one changed file. A compile server (`open/2`) is one such
+  subprocess kept for the build: it sets the project up on its first compile and, for
+  each later one, re-enables the compile tasks as IEx's `recompile` does and runs the
+  compile task again. `run/2` with `:server` compiles there; a server that has stopped
+  (its VM exited) is never used again, and that compile and the later ones run in a
+  subprocess of their own, as without a server.
+
   Diagnostics come back with paths relative to the sandbox and positions as
   `{line, column}`, a line, or `nil` (no position).
   """
@@ -26,25 +35,25 @@ defmodule Juggernaut.Schemata.Compile do
   alias Juggernaut.Error
   alias Juggernaut.Sandbox
 
-  @script """
-  out = System.fetch_env!("JUGGERNAUT_COMPILE_OUT")
-  args = String.split(System.get_env("JUGGERNAUT_COMPILE_ARGS", ""), " ", trim: true)
+  # The project's set-up and the compile, shared by the one-shot script and the server.
+  @prelude """
+  setup = fn ->
+    Mix.start()
+    Mix.Local.append_archives()
+    Mix.Local.append_paths()
+    Code.compile_file("mix.exs")
 
-  Mix.start()
-  Mix.Local.append_archives()
-  Mix.Local.append_paths()
-  Code.compile_file("mix.exs")
-
-  # Mix's Elixir compiler sets `infer_signatures` from the project's `elixirc_options`
-  # (default on), overriding `Code.put_compiler_option/2`, so it goes into the config of
-  # the project `mix.exs` just pushed.
-  with true <- Map.has_key?(Map.new(Code.compiler_options()), :infer_signatures),
-       %{name: name, file: file, config: config} <- Mix.ProjectStack.pop() do
-    options = Keyword.put(config[:elixirc_options] || [], :infer_signatures, false)
-    :ok = Mix.ProjectStack.push(name, Keyword.put(config, :elixirc_options, options), file)
+    # Mix's Elixir compiler sets `infer_signatures` from the project's `elixirc_options`
+    # (default on), overriding `Code.put_compiler_option/2`, so it goes into the config of
+    # the project `mix.exs` just pushed.
+    with true <- Map.has_key?(Map.new(Code.compiler_options()), :infer_signatures),
+         %{name: name, file: file, config: config} <- Mix.ProjectStack.pop() do
+      options = Keyword.put(config[:elixirc_options] || [], :infer_signatures, false)
+      :ok = Mix.ProjectStack.push(name, Keyword.put(config, :elixirc_options, options), file)
+    end
   end
 
-  result =
+  compile = fn args ->
     try do
       Mix.Task.run("loadpaths", [])
 
@@ -64,9 +73,49 @@ defmodule Juggernaut.Schemata.Compile do
     catch
       kind, reason -> {:raised, Exception.format(kind, reason, __STACKTRACE__)}
     end
-
-  File.write!(out, :erlang.term_to_binary(result))
+  end
   """
+
+  @script @prelude <>
+            """
+            out = System.fetch_env!("JUGGERNAUT_COMPILE_OUT")
+            args = String.split(System.get_env("JUGGERNAUT_COMPILE_ARGS", ""), " ", trim: true)
+            setup.()
+            File.write!(out, :erlang.term_to_binary(compile.(args)))
+            """
+
+  # One request per line on stdin, `out<TAB>args`; each answered by writing the result to
+  # `out` and printing the marker on a line of its own. The project is set up on the
+  # first request (the sandbox may be empty when the server starts); later requests
+  # re-enable the compile tasks, as IEx's `recompile` does, since Mix runs a task once
+  # per VM. End of input stops the server.
+  @server @prelude <>
+            """
+            marker = System.fetch_env!("JUGGERNAUT_COMPILE_MARKER")
+
+            reenable = fn ->
+              config = Mix.Project.config()
+              Mix.Task.Compiler.reenable(config[:compilers] || Mix.compilers())
+              Mix.Task.reenable("compile.protocols")
+            end
+
+            serve = fn serve, ready? ->
+              case IO.read(:stdio, :line) do
+                line when is_binary(line) ->
+                  [out, args] = line |> String.trim_trailing("\\n") |> String.split("\\t")
+                  if ready?, do: reenable.(), else: setup.()
+                  result = compile.(String.split(args, " ", trim: true))
+                  File.write!(out, :erlang.term_to_binary(result))
+                  IO.write("\\n" <> marker <> "\\n")
+                  serve.(serve, true)
+
+                _eof ->
+                  :ok
+              end
+            end
+
+            serve.(serve, false)
+            """
 
   @type diagnostic :: %{
           file: String.t(),
@@ -81,11 +130,19 @@ defmodule Juggernaut.Schemata.Compile do
           output: String.t(),
           ms: non_neg_integer()
         }
+  @typedoc "A compile server (`open/2`): one subprocess kept for a build's compiles."
+  @type server :: %{port: port() | nil, marker: String.t()}
+
   @run_opts NimbleOptions.new!(
               deps_path: [type: :string],
               preload: [type: {:list, :string}],
+              server: [type: :map],
               cmd: [type: {:fun, 3}]
             )
+  @open_opts NimbleOptions.new!(
+               deps_path: [type: :string],
+               preload: [type: {:list, :string}]
+             )
 
   @type cmd :: (String.t(), [String.t()], keyword() -> {Collectable.t(), non_neg_integer()})
 
@@ -93,8 +150,9 @@ defmodule Juggernaut.Schemata.Compile do
   Compiles `sandbox`. Options: `:deps_path` (default
   `Juggernaut.Sandbox.deps_dir(sandbox)`), `:preload` (beam paths without `.beam` loaded
   into the compiling VM unless their module already loads; default
-  `Juggernaut.Peer.Switch`'s), `:cmd` (a `System.cmd/3`-shaped function, for tests).
-  Unknown options raise.
+  `Juggernaut.Peer.Switch`'s), `:server` (a compile server from `open/2`, which then
+  compiles, with the options it was opened with) and `:cmd` (a `System.cmd/3`-shaped
+  function, for tests). Unknown options raise.
   """
   @spec run(Path.t(), keyword()) :: {:ok, result()} | {:error, Error.t()}
   def run(sandbox, opts \\ []) do
@@ -106,21 +164,61 @@ defmodule Juggernaut.Schemata.Compile do
     end
   end
 
+  @doc """
+  Starts a compile server for `sandbox` (created if missing): an `elixir` subprocess that
+  compiles it on each `run/2` given `server: server`, until `close/1`. Options as
+  `run/2`'s `:deps_path` and `:preload`. A server that cannot start is returned stopped,
+  so every compile runs in a subprocess of its own.
+  """
+  @spec open(Path.t(), keyword()) :: server()
+  def open(sandbox, opts \\ []) do
+    opts = NimbleOptions.validate!(opts, @open_opts)
+    File.mkdir_p!(sandbox)
+    marker = "JUGGERNAUT_COMPILED_" <> Base.encode16(:crypto.strong_rand_bytes(8))
+    env = [{"JUGGERNAUT_COMPILE_MARKER", marker} | env(sandbox, nil, nil, opts)]
+
+    port =
+      Port.open({:spawn_executable, elixir()}, [
+        :binary,
+        :exit_status,
+        :stderr_to_stdout,
+        {:line, 65_536},
+        {:args, ["-e", @server]},
+        {:cd, sandbox},
+        {:env, Enum.map(env, &port_env/1)}
+      ])
+
+    %{port: port, marker: marker}
+  rescue
+    ErlangError -> %{port: nil, marker: ""}
+  end
+
+  @doc "Stops a compile server (its VM exits at the end of its input)."
+  @spec close(server()) :: :ok
+  def close(%{port: nil}), do: :ok
+
+  def close(%{port: port}) do
+    if Port.info(port), do: Port.close(port)
+    flush(port)
+  rescue
+    ArgumentError -> flush(port)
+  end
+
+  # A server that exited between compiles left its exit status in the mailbox.
+  defp flush(port) do
+    receive do
+      {^port, _message} -> flush(port)
+    after
+      0 -> :ok
+    end
+  end
+
   defp attempt(sandbox, verification_off?, opts) do
     out = Path.join([sandbox, "_build", "juggernaut_compile.etf"])
     File.mkdir_p!(Path.dirname(out))
     _ = File.rm(out)
-    cmd = Keyword.get(opts, :cmd, &System.cmd/3)
     args = if verification_off?, do: "--no-verification", else: ""
-
-    {output, _status} =
-      cmd.(elixir(), ["-e", @script],
-        cd: sandbox,
-        stderr_to_stdout: true,
-        env: env(sandbox, out, args, opts)
-      )
-
-    output = IO.iodata_to_binary(output)
+    output = exec(sandbox, out, args, opts)
 
     case read(out) do
       {:ok, {:raised, message}} when verification_off? ->
@@ -146,6 +244,59 @@ defmodule Juggernaut.Schemata.Compile do
     end
   end
 
+  # On the server when one is given and still running, else in a subprocess of its own
+  # (after the output of a server that stopped on this compile).
+  defp exec(sandbox, out, args, opts) do
+    case serve(opts[:server], out, args) do
+      {:ok, output} ->
+        output
+
+      {:stopped, output} ->
+        output <> one_shot(sandbox, out, args, opts)
+    end
+  end
+
+  defp serve(%{port: port, marker: marker}, out, args) when is_port(port) do
+    if Port.info(port) do
+      true = Port.command(port, [out, ?\t, args, ?\n])
+      await(port, marker, [])
+    else
+      {:stopped, ""}
+    end
+  end
+
+  defp serve(_none, _out, _args), do: {:stopped, ""}
+
+  defp await(port, marker, acc) do
+    receive do
+      {^port, {:data, {:eol, ^marker}}} ->
+        {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
+
+      {^port, {:data, {:eol, line}}} ->
+        await(port, marker, ["\n", line | acc])
+
+      {^port, {:data, {:noeol, chunk}}} ->
+        await(port, marker, [chunk | acc])
+
+      {^port, {:exit_status, status}} ->
+        output = acc |> Enum.reverse() |> IO.iodata_to_binary()
+        {:stopped, output <> "(the compile server exited with status #{status})\n"}
+    end
+  end
+
+  defp one_shot(sandbox, out, args, opts) do
+    cmd = Keyword.get(opts, :cmd, &System.cmd/3)
+
+    {output, _status} =
+      cmd.(elixir(), ["-e", @script],
+        cd: sandbox,
+        stderr_to_stdout: true,
+        env: env(sandbox, out, args, opts)
+      )
+
+    IO.iodata_to_binary(output)
+  end
+
   defp elixir, do: System.find_executable("elixir") || "elixir"
 
   defp env(sandbox, out, args, opts) do
@@ -160,6 +311,10 @@ defmodule Juggernaut.Schemata.Compile do
       {"JUGGERNAUT_PRELOAD", Enum.join(Keyword.get(opts, :preload, switch_beam()), ":")}
     ]
   end
+
+  # A port's environment: charlists, and `false` to unset.
+  defp port_env({name, nil}), do: {String.to_charlist(name), false}
+  defp port_env({name, value}), do: {String.to_charlist(name), String.to_charlist(value)}
 
   # Code that runs at compile time (a module attribute, a macro, a template) can reach a
   # metamutant, which calls the switch: its module must be loaded in the compiling VM

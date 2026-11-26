@@ -10,7 +10,10 @@ defmodule Juggernaut.Run do
   first on a warm worker, `warm_killed` killed there (each then a strike in the boot lane,
   never a verdict), `warm_ms` the job time those warm attempts took, `boot_lane` mutants
   run in the boot lane, `strike_killed` of them killed by a test of their strike, at
-  `concurrency` at once for `reason`.
+  `concurrency` at once for `reason`. `warm` holds, by mutant id, each warm attempt that
+  was killed or survived (`status`) and the hash of the mutated function the run saw
+  (`hash`): with the boot lane's result for the same mutant, the evidence a warm-safe
+  declaration rests on (`Juggernaut.WarmSafe.pairs/2`).
   """
 
   alias Juggernaut.Mutant
@@ -91,7 +94,8 @@ defmodule Juggernaut.Run do
           boot_lane: non_neg_integer(),
           strike_killed: non_neg_integer(),
           concurrency: non_neg_integer(),
-          reason: String.t()
+          reason: String.t(),
+          warm: %{String.t() => %{status: :killed | :survived, hash: String.t()}}
         }
 
   @doc "The run file format version."

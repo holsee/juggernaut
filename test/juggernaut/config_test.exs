@@ -42,6 +42,11 @@ defmodule Juggernaut.ConfigTest do
       assert config.skip_calls == []
       assert config.arid_calls == []
       assert config.timeout == [multiplier: 3.0, min_ms: 1_000]
+
+      assert config.test_lanes == [
+               integration: [tags: [:integration], paths: ["test/integration/**"], timeout: []]
+             ]
+
       assert config.env == [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}]
       assert config.worker_setup == :test_alias
       assert config.lasting_supervisors == []
@@ -116,6 +121,12 @@ defmodule Juggernaut.ConfigTest do
 
       assert error_message(dir, "[thresholds: [core: 90, core: 100]]") ==
                ".juggernaut.exs: key :core given twice (in options [:thresholds])"
+
+      assert error_message(dir, "[test_lanes: [integration: [tags: [], tags: [:db]]]]") ==
+               ".juggernaut.exs: key :tags given twice (in options [:test_lanes, :integration])"
+
+      assert error_message(dir, "[test_lanes: [integration: [timeout: [min_ms: 1, min_ms: 2]]]]") ==
+               ".juggernaut.exs: key :min_ms given twice (in options [:test_lanes, :integration, :timeout])"
     end
 
     test "unknown keys are reported together", %{tmp_dir: dir} do
@@ -203,6 +214,25 @@ defmodule Juggernaut.ConfigTest do
 
       assert {:ok, %{timeout: [multiplier: 2, min_ms: 1_000]}} =
                load(project(dir, "[timeout: [multiplier: 2]]"))
+    end
+
+    test "test_lanes take tags, path globs and a timeout of their own", %{tmp_dir: dir} do
+      assert {:ok, config} =
+               load(
+                 project(dir, "[test_lanes: [integration: [tags: [:db], timeout: [min_ms: 9]]]]")
+               )
+
+      assert config.test_lanes == [
+               integration: [tags: [:db], paths: ["test/integration/**"], timeout: [min_ms: 9]]
+             ]
+
+      assert error_message(dir, "[test_lanes: [integration: [tags: [\"db\"]]]]") =~
+               "expected atom, got: \"db\" (in options [:test_lanes, :integration])"
+
+      assert error_message(dir, "[test_lanes: [integration: [timeout: [multiplier: 1]]]]") =~
+               "expected a number greater than 1.0, got: 1"
+
+      assert error_message(dir, "[test_lanes: [unit: []]]") =~ "unknown options [:unit]"
     end
 
     test "env entries are {name, template} strings", %{tmp_dir: dir} do

@@ -33,6 +33,7 @@
           "juggernaut": {
             "key": "Demo.Client|backoff/1|c0|p0.1|integer:pred|r0a91c3e00000",
             "kill_kind": null,
+            "test_lane": null,
             "selection": "tests",
             "reused_from": null,
             "worker": 3
@@ -58,6 +59,7 @@
           "juggernaut": {
             "key": "Demo.Client|retry/2|c0|p0.1|return_value:empty|r5c2d7e100000",
             "kill_kind": null,
+            "test_lane": null,
             "selection": "none",
             "reused_from": null,
             "worker": null
@@ -84,6 +86,7 @@
           "juggernaut": {
             "key": "Demo.Client|log/1|c0|p0.1|string:empty|re3f40b200000",
             "kill_kind": null,
+            "test_lane": null,
             "selection": "none",
             "reused_from": null,
             "worker": null
@@ -108,6 +111,7 @@
           "juggernaut": {
             "key": "Demo.Client|retry/2|c0|p0.1|integer:zero|r77ab01200000",
             "kill_kind": null,
+            "test_lane": null,
             "selection": "none",
             "reused_from": null,
             "worker": null
@@ -146,6 +150,7 @@
           "juggernaut": {
             "key": "Demo.Grant|check/2|c0|p0.1|relational:>=|r4be1c0900000",
             "kill_kind": "assertion",
+            "test_lane": "integration",
             "selection": "tests",
             "reused_from": null,
             "worker": 1
@@ -178,6 +183,7 @@
           "juggernaut": {
             "key": "Demo.Grant|check/2|c0|p0.1|boolean:negate|r91aa0e200000",
             "kill_kind": "timeout",
+            "test_lane": "unit",
             "selection": "file",
             "reused_from": "20261122T090000Z-0001",
             "worker": 2

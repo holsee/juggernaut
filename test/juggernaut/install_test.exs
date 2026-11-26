@@ -38,6 +38,38 @@ defmodule Juggernaut.InstallTest do
       assert opts[:raw_calls] == Install.ecto_raw_calls() ++ [{Repo, :query, 2}]
       assert opts[:skip_calls] == [{Mixpanel, :track, 3}]
     end
+
+    test "names the integration test lane: :integration, plus the tags found" do
+      assert evaluate(Install.config_file())[:test_lanes][:integration][:tags] == [:integration]
+
+      opts = evaluate(Install.config_file(integration_tags: [:db, :external, :integration]))
+      assert opts[:test_lanes][:integration][:tags] == [:integration, :db, :external]
+      assert opts[:test_lanes][:integration][:paths] == ["test/integration/**"]
+    end
+  end
+
+  describe "integration_tags/1" do
+    test "finds the conventional integration tags a test file sets, in every form" do
+      sources = [
+        """
+        defmodule ATest do
+          use ExUnit.Case
+          @moduletag :external
+          @describetag e2e: true
+          @tag :db
+          @tag integration: true
+        end
+        """,
+        "@moduletag :db\n@tag :slowish\n@tag capture_log: true\n@tag network: false\n"
+      ]
+
+      assert Install.integration_tags(sources) == [:db, :e2e, :external, :integration]
+    end
+
+    test "nothing found in tests that set no conventional tag" do
+      assert Install.integration_tags([]) == []
+      assert Install.integration_tags(["@tag :capture_log\n@moduletag timeout: 1_000\n"]) == []
+    end
   end
 
   describe "gitignore/1" do
@@ -81,7 +113,7 @@ defmodule Juggernaut.InstallTest do
       appended = Install.agents("# Agents\n\nBe kind.")
       assert appended == "# Agents\n\nBe kind.\n\n" <> Install.agents_section() <> "\n"
 
-      edited = String.replace(appended, "Never acknowledge", "OLD TEXT")
+      edited = String.replace(appended, "never an agent, acknowledges", "OLD TEXT")
       replaced = Install.agents(edited <> "\nAfter.\n")
       assert replaced == appended <> "\nAfter.\n"
       assert Install.agents(replaced) == replaced
@@ -111,10 +143,58 @@ defmodule Juggernaut.InstallTest do
       section = Install.agents_section()
       assert section =~ "<!-- juggernaut:start -->"
       assert String.ends_with?(section, "<!-- juggernaut:end -->")
-      assert section =~ "mix juggernaut --lane inner --format agent"
+      assert section =~ "mix juggernaut --lane inner"
+      assert section =~ "--lane release --full"
+      assert section =~ "mix juggernaut.advise --format agent"
+      assert section =~ Install.skill_path()
       assert section =~ "mix juggernaut.check ID --format agent"
       assert section =~ "3 infrastructure error"
-      assert section =~ "Never acknowledge"
+      assert section =~ "never an agent, acknowledges"
+    end
+  end
+
+  describe "skill/0" do
+    test "a skill file with its name and when to use it, then the body" do
+      skill = Install.skill()
+      assert Install.skill_path() == ".claude/skills/juggernaut/SKILL.md"
+      assert ["", frontmatter, body] = String.split(skill, "---\n", parts: 3)
+      assert frontmatter =~ ~r/^name: juggernaut$/m
+      assert frontmatter =~ ~r/^description: Mutation testing with Juggernaut/m
+      assert body =~ "mix juggernaut.install --agents"
+    end
+
+    test "it teaches the lanes, the output, warm or fresh, and what an agent never does" do
+      skill = Install.skill()
+
+      for text <- [
+            "--lane inner",
+            "before handing over or merging",
+            "--lane release --full",
+            "JUGGERNAUT_ACTOR=agent:",
+            "Exit 3 is never about the tests",
+            "selection",
+            "test_lanes: [integration: [tags: [...], paths:",
+            "test_lanes: [integration: [timeout: [multiplier:, min_ms:]]]",
+            "integration_only",
+            "fresh boot",
+            "mix juggernaut.advise",
+            "--verify",
+            "seams",
+            "misclassified",
+            "for_a_person"
+          ] do
+        assert skill =~ text, text
+      end
+
+      [_before, never] = String.split(skill, "## Never")
+      assert never =~ "--warm-safe" and never =~ "--ack"
+      assert never =~ ".juggernaut.warm_safe.json"
+    end
+
+    test "skill_file/1 writes the skill when it is missing or differs, else nothing" do
+      assert Install.skill_file(nil) == {:ok, Install.skill()}
+      assert Install.skill_file("edited") == {:ok, Install.skill()}
+      assert Install.skill_file(Install.skill()) == :unchanged
     end
   end
 

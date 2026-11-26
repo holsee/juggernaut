@@ -4,6 +4,8 @@ defmodule Juggernaut.CacheTest do
   import Juggernaut.CacheHelpers
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.Footprint
+  alias Juggernaut.Cache.Shard
   alias Juggernaut.Result
 
   setup do
@@ -69,6 +71,9 @@ defmodule Juggernaut.CacheTest do
       # A reused result, a boot-lane kill, and statuses that are never cached.
       assert Cache.entry(m.killed, struct!(r.killed, reused_from: "earlier"), foot, ctx) == :skip
       assert Cache.entry(m.killed, struct!(r.killed, selection: :boot), foot, ctx) == :skip
+
+      # A boot-set mutant settled on a warm worker (a warm-safe declaration): decided afresh.
+      assert Cache.entry(m.killed, struct!(r.killed, selection: :warm_first), foot, ctx) == :skip
 
       for status <- [
             :no_coverage,
@@ -235,6 +240,12 @@ defmodule Juggernaut.CacheTest do
       assert outcome.reused == []
       assert outcome.stats.reasons == %{boot: 2}
       assert outcome.misses == jobs
+    end
+
+    test "a warm-safe job is never reused either: it is decided afresh", %{root: root} do
+      jobs = Enum.map(jobs(), &Map.put(&1, :selection, :warm_first))
+      outcome = Cache.lookup(recorded(root), jobs, lookup_ctx(root))
+      assert outcome.reused == [] and outcome.stats.reasons == %{boot: 2}
     end
 
     test "a mutant with no entry is a miss of reason :new", %{root: root} do
@@ -407,6 +418,40 @@ defmodule Juggernaut.CacheTest do
       assert Cache.load(path, "g1").entries == %{}
     end
 
+    test "a write of some files writes only theirs, each once", %{root: root} do
+      path = Path.join(root, "cache/results")
+      cache = recorded(root, "g1")
+      [entry | _] = Map.values(cache.entries)
+      cache = Cache.put(cache, %{"other" => %{entry | "file" => "lib/other.ex"}})
+
+      assert Cache.write(path, cache, ["lib/other.ex", "lib/other.ex"]) == :ok
+      assert [_one] = path |> Path.join("g-*/*.json") |> Path.wildcard()
+      assert Map.keys(Cache.load(path, "g1").entries) == ["other"]
+    end
+
+    test "a file with no entry left is written empty", %{root: root} do
+      path = Path.join(root, "cache/results")
+      cache = recorded(root, "g1")
+      :ok = Cache.write(path, cache)
+
+      assert Cache.write(path, %Cache{globals: "g1"}, ["lib/shop.ex"]) == :ok
+      assert Cache.load(path, "g1").entries == %{}
+    end
+
+    test "a shard that cannot be written is the write's error, whatever the others did",
+         %{root: root} do
+      path = Path.join(root, "cache/results")
+      cache = recorded(root, "g1")
+      [entry | _] = Map.values(cache.entries)
+      cache = Cache.put(cache, %{"other" => %{entry | "file" => "lib/other.ex"}})
+      blocked = path |> Shard.dir("g1") |> Shard.path("lib/other.ex")
+      File.mkdir_p!(Path.join(blocked, "in-the-way"))
+
+      assert {:error, %{type: :infrastructure} = error} = Cache.write(path, cache)
+      assert error.message =~ "cannot write #{blocked}: "
+      assert Map.keys(Cache.load(path, "g1", ["lib/shop.ex"]).entries) |> length() == 2
+    end
+
     test "an unwritable path is named in the error", %{root: root} do
       File.write!(Path.join(root, "blocker"), "")
       path = Path.join(root, "blocker/c.json")
@@ -446,6 +491,9 @@ defmodule Juggernaut.CacheTest do
       File.rm!(Path.join(root, "data/limit.txt"))
       refute Cache.data_digest(root, ["data/limit.txt"]) in [five, ten]
       refute Cache.data_digest(root, []) == Cache.data_digest(root, ["data/limit.txt"])
+
+      assert Cache.data_digest(root, ["data/limit.txt"]) ==
+               Footprint.sha(:erlang.term_to_binary([{"data/limit.txt", "missing"}]))
     end
   end
 

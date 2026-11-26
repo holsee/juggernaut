@@ -2,8 +2,9 @@ defmodule Juggernaut.Summary do
   @moduledoc """
   The scored outcome of a run (`DESIGN.md` §10.7, §14.1).
 
-  `counts` is keyed by status plus `:mutants` (all mutants), `:timeout` (timeout kills)
-  and `:reused`. Scores are percentages, `nil` when nothing was scored. `new_ignores`,
+  `counts` is keyed by status plus `:mutants` (all mutants), `:timeout` (timeout kills),
+  `:reused` and `:integration_only` (the kills, as scored, that only an integration test
+  made: `Juggernaut.Result.integration_only?/1`; they count as killed too). Scores are percentages, `nil` when nothing was scored. `new_ignores`,
   `triage_claims` and `weakening` (the tests weakened since a cached result's commit,
   `Juggernaut.Cache.Weakening`) are maps with string keys, as they appear in the agent
   JSON (§5.2).
@@ -45,7 +46,8 @@ defmodule Juggernaut.Summary do
     :compile_error,
     :harness_error,
     :pending,
-    :reused
+    :reused,
+    :integration_only
   ]
 
   @type verdict :: :pass | :fail | :incomplete | :error

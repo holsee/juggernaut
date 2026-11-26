@@ -1,0 +1,10 @@
+1795701200 Mutation gate: 10 Elixir files
+1795701218 juggernaut: run 20261126T135326Z-79f6 · gate lane · files (10 files)
+1795701218 phase prepare 13.9 s
+1795701218 phase plan 60 ms
+1795701219 phase mutate 186 ms
+1795701219 plan: 1665 mutants in 10 files, 0 ignored, 0 reused
+1795701253 phase compile 34.8 s
+1795701275 phase pool_boot 21.5 s
+1795701463 phase probe 3 min 07 s
+1795701463 ** (Mix) The Elixir mutation tool exited with status 3

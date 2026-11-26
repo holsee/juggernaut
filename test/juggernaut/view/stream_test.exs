@@ -74,6 +74,7 @@ defmodule Juggernaut.View.StreamTest do
              "operator" => "boolean",
              "status" => "killed",
              "kill_kind" => "timeout",
+             "test_lane" => "unit",
              "selection" => "file",
              "tests" => 1,
              "duration_ms" => 3020,

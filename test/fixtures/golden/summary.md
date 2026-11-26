@@ -42,6 +42,14 @@
   +nil
   ```
 
+### Killed only by integration tests (1)
+
+Counted as killed; every unit test of these mutants passed with the mutant on.
+
+| Mutant | Location | Killed by |
+| --- | --- | --- |
+| `Grant.check/2:relational:4be1c09` (core) | `lib/demo/grant.ex:41` | `test/demo/grant_test.exs:12` |
+
 ### Timings (measured, ms)
 
 | Phase | ms |

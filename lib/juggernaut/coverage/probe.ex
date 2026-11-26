@@ -20,6 +20,14 @@ defmodule Juggernaut.Coverage.Probe do
   recorded no hit for the sites that state spared, so its file would never be selected
   for their mutants. That file is probed again on a fresh worker (recycled first, unless
   the job's drift already recycled it), and the fresh job's hits stand.
+
+  So that the next file seldom has to run twice, each probe job also reports what it
+  leaves (the runner's `left`: the same check, after the job): a job that leaves such
+  state recycles its worker at once when the worker has more files to probe, so the next
+  file starts on a fresh worker and its first run stands. The check before each job
+  still runs, for state that changes between jobs. A recycle then costs one boot, where
+  it cost a boot and the next file's run; with spares (`Juggernaut.Pool.Worker`) the boot
+  starts from a parked VM.
   """
 
   alias Juggernaut.Error
@@ -58,15 +66,19 @@ defmodule Juggernaut.Coverage.Probe do
   end
 
   defp run_worker({index, pid}, planned, files, opts) do
-    Enum.reduce_while(planned, {:ok, %{}}, fn file, {:ok, acc} ->
-      case run_file(pid, file, Map.fetch!(files, file), opts) do
+    last = length(planned)
+
+    planned
+    |> Enum.with_index(1)
+    |> Enum.reduce_while({:ok, %{}}, fn {file, n}, {:ok, acc} ->
+      case run_file(pid, file, Map.fetch!(files, file), n < last, opts) do
         {:ok, result} -> {:cont, {:ok, Map.put(acc, file, Map.put(result, :worker, index))}}
         {:error, message} -> {:halt, {:error, probe_error(file, index, message)}}
       end
     end)
   end
 
-  defp run_file(pid, file, ids, opts) do
+  defp run_file(pid, file, ids, more?, opts) do
     timeout_ms = Keyword.get(opts, :timeout_ms, 60_000)
 
     job = %{
@@ -74,13 +86,15 @@ defmodule Juggernaut.Coverage.Probe do
       switch: Switch.probe(),
       seed: Keyword.get(opts, :seed, 0),
       timeout_ms: timeout_ms,
-      max_failures: :infinity
+      max_failures: :infinity,
+      left: true
     }
 
     deadline_ms = timeout_ms * max(length(ids), 1)
 
     with {:ok, result} <- run_job(pid, job, deadline_ms),
-         {:ok, result} <- cold(pid, result, job, deadline_ms) do
+         {:ok, result} <- cold(pid, result, job, deadline_ms),
+         :ok <- tidy(pid, result, more?) do
       file_result(file, result)
     end
   end
@@ -98,6 +112,20 @@ defmodule Juggernaut.Coverage.Probe do
   end
 
   defp cold(_pid, result, _job, _deadline_ms), do: {:ok, result}
+
+  # A job that left such state recycles its worker before the worker's next file (none
+  # when it was the last, or when its drift recycled the worker already).
+  defp tidy(pid, %{left: [reason | _]} = result, true) do
+    if Worker.recycle_reason(result) do
+      :ok
+    else
+      pid
+      |> Worker.recycle("a probe job left state a restore cannot put back: " <> reason)
+      |> message()
+    end
+  end
+
+  defp tidy(_pid, _result, _more?), do: :ok
 
   # A drifted job has recycled its worker already.
   defp fresh(pid, result, reason) do

@@ -2,7 +2,8 @@ defmodule Juggernaut.View.Markdown do
   @moduledoc """
   The markdown format (`--format markdown`, `DESIGN.md` §5.4), for pull requests, CI step
   summaries and release notes: a summary table, the failed rules, the score of each file,
-  one page of survivors grouped by file with their diffs, and the measured timings.
+  one page of survivors grouped by file with their diffs, the mutants killed only by
+  integration tests (when there are any), and the measured timings.
 
   Options: see `Juggernaut.View`.
   """
@@ -27,6 +28,7 @@ defmodule Juggernaut.View.Markdown do
       failures(summary),
       files(run, summary.score, opts.thresholds),
       survivors(run, shown, page),
+      integration_only(View.integration_only(run, opts)),
       timings(run, summary)
     ]
   end
@@ -170,6 +172,24 @@ defmodule Juggernaut.View.Markdown do
       end
 
     "tests ran: #{ran}#{miss}"
+  end
+
+  defp integration_only([]), do: []
+
+  defp integration_only(listed) do
+    rows =
+      Enum.map(listed, fn {mutant, result} ->
+        core = if mutant.core?, do: " (core)", else: ""
+        killer = if result.killed_by, do: "`#{result.killed_by.id}`", else: "-"
+        ["`#{mutant.id}`#{core}", "`#{mutant.file}:#{Mutant.line(mutant)}`", killer]
+      end)
+
+    [
+      "### Killed only by integration tests (#{length(listed)})\n\n",
+      "Counted as killed; every unit test of these mutants passed with the mutant on.\n\n",
+      table(["Mutant", "Location", "Killed by"], rows),
+      ?\n
+    ]
   end
 
   defp more(_run, %{more: 0}), do: []

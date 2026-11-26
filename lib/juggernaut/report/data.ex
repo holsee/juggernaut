@@ -129,6 +129,7 @@ defmodule Juggernaut.Report.Data do
       survivor: not is_nil(shown),
       new: new?(shown, new_keys, m.key),
       kill_kind: result.kill_kind,
+      test_lane: result.test_lane,
       selection: result.selection,
       tests: Enum.map(result.tests, &ran(&1, index)),
       killed_by: result.killed_by && ran(result.killed_by, index),

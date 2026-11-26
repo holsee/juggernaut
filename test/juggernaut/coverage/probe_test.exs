@@ -168,4 +168,71 @@ defmodule Juggernaut.Coverage.ProbeTest do
       assert message =~ "failed on test/b_test.exs (worker 1): worker 1 failed to boot"
     end
   end
+
+  describe "a job that leaves state a restore cannot put back" do
+    defp leaving(left, drift \\ []), do: Map.put(job([], [], drift), :left, left)
+
+    test "asks the worker for what it leaves" do
+      worker = fake_worker([{:ok, job([], [])}])
+      assert {:ok, _results} = Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+      assert_received {:asked, {:run, %{left: true}, _deadline}}
+    end
+
+    test "recycles its worker before the worker's next file, which then runs once" do
+      files = Map.take(@files, ["test/a_test.exs", "test/b_test.exs"])
+
+      worker =
+        fake_worker([
+          {:ok, leaving(["the state of S differs from boot"])},
+          :ok,
+          {:ok, job([{5, :job}], [])}
+        ])
+
+      assert {:ok, %{"test/a_test.exs" => _a, "test/b_test.exs" => b}} =
+               Probe.run([{1, worker}], files)
+
+      assert b.hits == [{5, {:file, "test/b_test.exs"}}]
+      assert_received {:asked, {:run, %{only_test_ids: first}, _deadline}}
+      assert MapSet.member?(first, {A, :"test 1"})
+      assert_received {:asked, {:recycle, reason}}
+
+      assert reason ==
+               "a probe job left state a restore cannot put back: the state of S differs from boot"
+
+      assert_received {:asked, {:run, %{only_test_ids: second}, _deadline}}
+      assert MapSet.to_list(second) == [{B, :"test 3"}]
+      refute_received {:asked, _more}
+    end
+
+    test "on the worker's last file, or when its drift recycled the worker, recycles nothing" do
+      worker = fake_worker([{:ok, leaving(["the state of S differs from boot"])}])
+      assert {:ok, _results} = Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+      assert_received {:asked, {:run, _job, _deadline}}
+      refute_received {:asked, {:recycle, _reason}}
+
+      files = Map.take(@files, ["test/a_test.exs", "test/b_test.exs"])
+
+      worker =
+        fake_worker([
+          {:ok, leaving(["the state of S differs from boot"], ["a name"])},
+          {:ok, job([], [])}
+        ])
+
+      assert {:ok, _results} = Probe.run([{1, worker}], files)
+      assert_received {:asked, {:run, _first, _deadline}}
+      assert_received {:asked, {:run, _second, _deadline}}
+      refute_received {:asked, {:recycle, _reason}}
+    end
+
+    test "a recycle that fails stops the probe" do
+      error = Juggernaut.Error.infrastructure("worker 1 failed to boot")
+      files = Map.take(@files, ["test/a_test.exs", "test/b_test.exs"])
+
+      worker =
+        fake_worker([{:ok, leaving(["the state of S differs from boot"])}, {:error, error}])
+
+      assert {:error, %Juggernaut.Error{message: message}} = Probe.run([{1, worker}], files)
+      assert message =~ "failed on test/a_test.exs (worker 1): worker 1 failed to boot"
+    end
+  end
 end

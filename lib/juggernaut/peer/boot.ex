@@ -26,6 +26,14 @@ defmodule Juggernaut.Peer.Boot do
        facts; the state snapshot (`Juggernaut.Peer.Snapshot`) and the health fingerprint
        (`Juggernaut.Peer.Health`) that every job is compared against.
 
+  A boot can stop after the first stage: `park/1` runs `:project` only and leaves the peer
+  parked (a fresh VM with the project loaded, no database touched, the app not started,
+  no test file loaded), and `resume/1` runs the other four later, with options merged
+  over the parked ones (a boot-lane job's switch and progress file). A parked peer is a
+  worker's spare (`Juggernaut.Pool.Worker`): nothing it has done depends on the switch or
+  on the database, so a recycle or a boot-lane job that takes it skips the VM start and
+  the project load and loses nothing. `boot/1` is `park/1` then `resume/1`.
+
   The stages run in a keeper process that lives as long as the worker (`kept/1`), so what
   the test helpers own outlives the boot, as under `mix test`. It returns `{:ok, info}` or
   `{:error, %{stage: stage, message: message}}`; nothing it does raises past it. The info carries the inventory (each test's file, line and
@@ -46,7 +54,13 @@ defmodule Juggernaut.Peer.Boot do
   alias Juggernaut.Peer.Switch
 
   @state_key {__MODULE__, :state}
+  @parked_key {__MODULE__, :parked}
+  @keeper :juggernaut_boot_keeper
   @peer_modules [Footprint, Formatter, Health, Recorder, Reload, Runner, Snapshot, Switch]
+
+  # The tags ExUnit sets on every test (and on doctests), which say nothing of its lane.
+  @exunit_tags [:file, :line, :module, :test, :async, :registered, :describe, :describe_line] ++
+                 [:test_type, :doctest, :doctest_line, :doctest_data, :test_pid]
 
   @type opts :: %{
           required(:sandbox) => Path.t(),
@@ -59,7 +73,12 @@ defmodule Juggernaut.Peer.Boot do
           optional(:env_names) => [String.t()]
         }
 
-  @type test_info :: %{file: String.t(), line: pos_integer(), excluded?: boolean()}
+  @type test_info :: %{
+          file: String.t(),
+          line: pos_integer(),
+          excluded?: boolean(),
+          tags: [atom()]
+        }
 
   @type info :: %{
           tests: %{{module(), atom()} => test_info()},
@@ -73,26 +92,72 @@ defmodule Juggernaut.Peer.Boot do
 
   @defaults %{setup: :test_alias, lasting: [], retries: 4, backoff_ms: 500, switch: 0}
 
-  @doc "Boots the worker (see the module doc)."
+  @doc "Boots the worker (see the module doc): `park/1`, then `resume/1` with no overrides."
   @spec boot(opts()) :: {:ok, info()} | {:error, %{stage: atom(), message: String.t()}}
   def boot(opts) do
+    with {:ok, _parked} <- park(opts), do: resume(%{})
+  end
+
+  @doc """
+  Runs the `:project` stage in a new keeper (`kept/1`) and parks the peer there:
+  `{:ok, %{clocks: clocks}}`, or the stage's error. Nothing in it reads the switch or
+  touches the database, so the peer can wait beside a worker whose peer uses the same
+  partition. `resume/1` boots it the rest of the way.
+  """
+  @spec park(opts()) :: {:ok, %{clocks: map()}} | {:error, %{stage: atom(), message: String.t()}}
+  def park(opts) do
     # Loaded before Mix runs: Mix prunes code paths it does not know, and the worker's
     # own modules must stay callable (`Juggernaut.Peer.Switch` from every metamutant).
     Enum.each(@peer_modules, &Code.ensure_loaded!/1)
     opts = Map.merge(@defaults, opts)
 
     kept(fn ->
+      with {:ok, acc} <- run_stages([project: &project/1], %{opts: opts, clocks: %{}}) do
+        Process.put(@parked_key, acc)
+        Process.register(self(), @keeper)
+        {:ok, %{clocks: acc.clocks}}
+      end
+    end)
+  end
+
+  @doc """
+  Boots a parked peer the rest of the way (`:setup`, `:start`, `:tests`, `:ready`) in its
+  keeper, with `overrides` merged over the options `park/1` was given (a boot-lane job's
+  `switch` and `progress`). The info's clocks hold every stage's, `:project` included.
+  A peer that was never parked, or a keeper that is gone, is an error of the `:boot`
+  stage.
+  """
+  @spec resume(map()) :: {:ok, info()} | {:error, %{stage: atom(), message: String.t()}}
+  def resume(overrides) do
+    in_keeper(fn ->
+      acc = Process.get(@parked_key)
+      acc = %{acc | opts: Map.merge(acc.opts, overrides)}
+
       stages(
-        [
-          project: &project/1,
-          setup: &setup/1,
-          start: &start/1,
-          tests: &tests/1,
-          ready: &ready/1
-        ],
-        %{opts: opts, clocks: %{}}
+        [setup: &setup/1, start: &start/1, tests: &tests/1, ready: &ready/1],
+        acc
       )
     end)
+  end
+
+  defp in_keeper(fun) do
+    case Process.whereis(@keeper) do
+      nil ->
+        {:error, %{stage: :boot, message: "the peer was not parked: no keeper"}}
+
+      keeper ->
+        ref = Process.monitor(keeper)
+        send(keeper, {:juggernaut_continue, fun, self(), ref})
+
+        receive do
+          {^ref, result} ->
+            Process.demonitor(ref, [:flush])
+            result
+
+          {:DOWN, ^ref, :process, ^keeper, reason} ->
+            {:error, %{stage: :boot, message: "the boot process exited: #{inspect(reason)}"}}
+        end
+    end
   end
 
   @doc """
@@ -125,9 +190,15 @@ defmodule Juggernaut.Peer.Boot do
     end
   end
 
+  # The keeper runs what `resume/1` sends it, so the later stages run in it too.
   defp keep do
     receive do
-      _message -> keep()
+      {:juggernaut_continue, fun, caller, ref} ->
+        send(caller, {ref, fun.()})
+        keep()
+
+      _message ->
+        keep()
     end
   end
 
@@ -138,15 +209,20 @@ defmodule Juggernaut.Peer.Boot do
   """
   @spec stages([{atom(), (map() -> {:ok, map()} | {:error, String.t()})}], map()) ::
           {:ok, info()} | {:error, %{stage: atom(), message: String.t()}}
-  def stages([], acc), do: {:ok, Map.put(acc.info, :clocks, acc.clocks)}
+  def stages(stages, acc) do
+    with {:ok, acc} <- run_stages(stages, acc),
+         do: {:ok, Map.put(acc.info, :clocks, acc.clocks)}
+  end
 
-  def stages([{stage, fun} | rest], acc) do
+  defp run_stages([], acc), do: {:ok, acc}
+
+  defp run_stages([{stage, fun} | rest], acc) do
     started = System.monotonic_time(:millisecond)
 
     case guarded(fun, acc) do
       {:ok, acc} ->
         clock = System.monotonic_time(:millisecond) - started
-        stages(rest, %{acc | clocks: Map.put(acc.clocks, stage, clock)})
+        run_stages(rest, %{acc | clocks: Map.put(acc.clocks, stage, clock)})
 
       {:error, message} ->
         {:error, %{stage: stage, message: message}}
@@ -382,7 +458,11 @@ defmodule Juggernaut.Peer.Boot do
   @spec state() :: map()
   def state, do: :persistent_term.get(@state_key)
 
-  @doc "Each test of `modules` by id: its file (relative to `root`), line and exclusion."
+  @doc """
+  Each test of `modules` by id: its file (relative to `root`), line, exclusion, and the
+  tags it has set (to anything but `false` or `nil`) besides those ExUnit sets on every
+  test, sorted: what the test lanes are told by (`Juggernaut.TestLanes`).
+  """
   @spec inventory([module()], Path.t()) :: %{{module(), atom()} => test_info()}
   def inventory(modules, root) do
     config = ExUnit.configuration()
@@ -392,9 +472,17 @@ defmodule Juggernaut.Peer.Boot do
        %{
          file: Path.relative_to(test.tags.file, root),
          line: test.tags.line,
-         excluded?: excluded?(test.tags, config)
+         excluded?: excluded?(test.tags, config),
+         tags: set_tags(test.tags)
        }}
     end
+  end
+
+  defp set_tags(tags) do
+    tags
+    |> Enum.filter(fn {key, value} -> key not in @exunit_tags and value not in [nil, false] end)
+    |> Enum.map(&elem(&1, 0))
+    |> Enum.sort()
   end
 
   defp excluded?(tags, config) do

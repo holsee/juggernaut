@@ -273,6 +273,13 @@ V2 decisions (`Juggernaut.Compare`, `Juggernaut.Import.MTE`, `Juggernaut.View.Co
   change and unpaired mutant is listed.
 - Report ids are shown as `#<id>` (run-local). A report entry with an unknown status,
   no `mutatorName` or no location is exit 2 naming the file.
+- E1 (test lanes, §10.6): each entry keeps its kill's `test_lane` (read from our own
+  export's `juggernaut.test_lane`; `nil` from any other tool), each side counts its kills,
+  as scored, that only an integration test made (`integration_only`), and `lane_changes`
+  lists the pairs killed on both sides by a different known lane. A kill that moved from
+  a unit test in A to only an integration test in B is not blocking (the gate counts it
+  killed), but it names a unit test that stopped catching the change. Human and Markdown
+  show the row and the section only when there are some.
 
 ### `mix juggernaut.report`
 
@@ -301,6 +308,49 @@ not read, so a claim is `unacked` only by its recorded `core`), reason, `by` and
 A malformed triage file (not JSON, another format, an entry without `key`, `id`, `file`,
 `reason` or `function_hash`) is a config error, exit 2, for this task and for runs.
 
+### `mix juggernaut.advise [RUN]` (E2)
+
+Advice from the data Juggernaut already keeps: the run's results (`RUN`, default the
+latest scored run), the coverage index (§10.5) and the warm/fresh pairs (§10.8). No
+mutant runs unless `--verify` is given. `Juggernaut.Advise` (pure), `.Advise.Tags`,
+`.View.Advise`.
+
+- Mutants by category, from their selection: `unit` (`tests`, `reconfirm`), `startup`
+  (`boot`, or `warm_first` once a declaration settled it), `integration` (`suite`,
+  `file`), `uncovered` (`no_coverage`), `unscored`; and per module, the most fallbacks
+  first. `integration_only` counts the kills only an integration test made, where the
+  run has two-stage test lanes.
+- Each boot-set function: its pairs at the current code (from the run and from
+  `--verify`; `stale` counts those at another hash) and one advice: `declared` (a
+  declaration applies), `unsafe` (a pair disagrees), `boot_only` (no test runs it after
+  boot: no index label for any of its mutants), `declare` (pairs, none disagreeing),
+  `verify` (no pair at this code).
+- Each probed test file: `observed` from its index record (`integration` when a hit of
+  its job had no owner, `{:none, _}`; `startup` when it hit a boot-set site; else
+  `unit`), `declared` from the test lanes (`test_lanes.integration` tags and paths;
+  default the tag `integration` and `test/integration/**`; `--integration-tag`
+  replaces the tags). Tags are read from the source (`@moduletag`, `@describetag`,
+  `@tag`, and the `using` block of a case template under the test paths that the file
+  `use`s). Misclassified: declared unit and observed integration, or declared integration
+  with every hit owned by its own tests.
+- Seams: `startup_only` (a function only the app start runs; for a process start, let
+  tests start their own instance), `boot_state` (an unsafe function: pass the value in),
+  `unowned_process` (code reached from a process no test owns, by module, with the
+  causes: decide in the caller, or carry `$callers`), `file_level` (`setup_all`,
+  `on_exit`: set the state up per test).
+- `next` (agent document) lists the `--verify` commands an agent may run;
+  `for_a_person` the `--warm-safe` and `--ack` commands only a person may.
+- `--verify [--function F]... [--sample N] [--seed N]`: up to N (default 5) boot-set
+  mutants per function that tests reach after boot, chosen by the seed, run through
+  `Engine.check/1` with `warm_safe: false`, so each is tried warm and decided on a fresh
+  boot; the pairs are merged into `advise/verified.json` (a pair seen again is kept once;
+  two different outcomes of one mutant at one hash are both kept). Exit 3 when a mutant
+  hit a harness error, else 0.
+- `--warm-safe F --reason TEXT` (a person: refused when `JUGGERNAUT_ACTOR` starts with
+  `agent`), `--ack F --as NAME` (a person), `--revoke F`, `--declarations`. `F` is
+  `MOD.FUN/ARITY`. Declaring needs evidence at the current hash that allows it (§10.8);
+  otherwise exit 2, naming the disagreeing mutants or the `--verify` command to run.
+
 ### `mix juggernaut.server`
 
 Starts the single warm daemon for this checkout (§12): one pool, a job queue, file
@@ -317,9 +367,17 @@ Run as `mix igniter.install juggernaut` or `mix juggernaut.install`. Adds
 (skipped with a notice if present), appends `/_build/juggernaut/` to `.gitignore` unless
 `_build` is already ignored (the triage file is committed, so it is never ignored), and
 with `--agents` writes a marked `<!-- juggernaut:start -->`/`end` section
-in AGENTS.md. `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
+in AGENTS.md and the agent skill `.claude/skills/juggernaut/SKILL.md`
+(`Install.skill/0`; the file is Juggernaut's and is written again when it differs; E4). `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
 `:skip` → `skip_calls`; other treatments are a warning naming the route). When
 `ecto_sql` is a dependency the created config lists the three Ecto raw calls (§13).
+E1: the created config names the integration test lane (`test_lanes`, §10.6): the
+`:integration` tag plus the conventional integration tags its test files set
+(`Install.integration_tags/1`: `@tag`, `@describetag` or `@moduletag` as `:name` or
+`name: true`, for `integration`, `external`, `e2e`, `end_to_end`, `acceptance`, `feature`,
+`browser`, `db`, `database`, `network`, `system`; only those names, so nothing read
+becomes an atom), with a notice naming the ones found. Mutare has no test lanes, so
+`--from-mutare` writes the same entry.
 No test helper hook is needed: workers load `test/test_helper.exs` themselves. Idempotent:
 a second run makes no change (`--check` exits 0). Without Igniter the task prints how to
 add it and exits 2. Igniter's own `--check` codes are Igniter's (deps:igniter).
@@ -345,6 +403,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   base: "main",
   workers: :auto,
   worker_schedulers: 2,
+  spares: true,
   operators: :default,
   ignore_prefixes: ["juggernaut:ignore", "mutare:ignore"],
   strict_ignores: false,
@@ -352,6 +411,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   skip_calls: [],
   arid_calls: [],
   timeout: [multiplier: 3.0, min_ms: 1_000],
+  test_lanes: [integration: [tags: [:integration], paths: ["test/integration/**"], timeout: []]],
   env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],
   worker_setup: :test_alias,
   lasting_supervisors: [],
@@ -373,6 +433,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
 | `worker_schedulers` | pos int | `+S` per worker. Also caps pools sized from `schedulers_online` (notbot: pool 4). |
+| `spares` | boolean | Parked spare VMs (D4, §10.5): a pool worker that has recycled keeps one, and each boot-lane slot keeps one, so a recycle or a boot-lane job skips the VM start and the project load. A parked VM holds no database connection. `false`: every boot starts a VM. |
 | `operators` | `:default`, `:all` or list | `:default` = all 47 families. A non-empty list (an empty one is an error) holds family atoms or categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). Unknown name: error listing valid names. |
 | `ignore_prefixes` | list of strings | Comment prefixes recognised (§8.3). |
 | `strict_ignores` | boolean | Ignore warnings are exit 2. |
@@ -380,6 +441,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `skip_calls` | list | Same shapes without positions: the call, its arguments and its piped upstream are never mutated (Mutare `:skip`). |
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
+| `test_lanes` | keyword | E1, E3: `integration`: `tags` (atoms; a test with one set, by `@tag`, `@describetag` or `@moduletag`, to anything but `false` or `nil`), `paths` (globs of test files) and `timeout` (`multiplier`, `min_ms`; a key left out is the top-level `timeout`'s). Every other test is a unit test. A mutant runs its unit tests first and its integration tests only when they all pass (§10.6). `tags: [], paths: []` turns the lane off. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
 | `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start, each retried 4 times before exit 3. `:test_alias` = the string steps of the project's `test` alias other than `test` (a Phoenix project: `ecto.create --quiet`, `ecto.migrate --quiet`); a function alias gives none (E4: notbot's is `&test/1`, so notbot lists its steps). |
 | `lasting_supervisors` | list of atoms | F0 (B1). Registered supervisors under which tests may leave state that is meant to last: a pool started on first use (`Req.FinchSupervisor`), sessions or watchers the app keeps (notbot: `Notbot.Sessions.Supervisor`, `Notbot.Computers.WatcherSupervisor`). Their subtrees are not drift (§10.5); a supervisor not running is ignored. |
@@ -525,6 +587,14 @@ removed within format 1; new keys may be added.
 - I1 (the V1 view now renders runs): `summary` also holds `seed` after `dirty` and
   `recycles` (the number of worker recycles) after `reused`; the human summary prints the
   triage claims on one `Triage` row and the weakening findings on a `Weakened` row.
+- E1 (test lanes, §10.6): `summary.counts` also holds `integration_only` (after
+  `reused`), the kills only an integration test made; they count in `killed` too. After
+  `not_scored`, `integration_only` lists each of them, never paged (`id`, `core`, `file`,
+  `line`, `function`, `operator`, `variant`, `killed_by`), each a change no unit test
+  catches (`View.integration_only/2`: a timeout scored as survived is a survivor
+  instead). The `check` mutant object and the `explain` document add `test_lane` after
+  `kill_kind`. The human summary has a `Lanes` row naming them, when there are any, and
+  `explain` a `lane` row under the killing test.
 
 ### 5.3 NDJSON stream (`--stream`), format 1
 
@@ -537,7 +607,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `phase_started` / `phase_finished` | `phase`, (`duration_ms` on finished) |
 | `plan` | `mutants`, `by_file` (`{path: n}`), `ignored`, `reused` |
 | `worker` | `worker`, `state` (`up`, `recycled`, `down`), `reason`, `duration_ms` |
-| `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `selection`, `tests`, `duration_ms`, `worker`, `reused` |
+| `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `test_lane` (E1: `unit`, `integration`, or `null` but for a kill), `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
 | `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1) |
@@ -561,6 +631,9 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
   `markdown` (V1): headline, counts table, failed rules, a files table (score and the
   threshold that applies), the survivors page grouped by file with `diff` fences longer than
   any backtick run in the diff, then the measured phase table and the labelled reuse line.
+  E1: after the survivors, markdown has a `Killed only by integration tests (N)` table
+  (mutant, location, killing test) when there are any, and github a `::notice` at each
+  one's line, after the summary annotation (so a passing summary is never crowded out).
 - `json`: mutation-testing-elements, `schemaVersion: "2"`, written for every run to
   `runs/<id>/mutation.json`. Mapping (deps:mutation-testing-elements, decision taken here):
 
@@ -576,8 +649,9 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `harness_error` | `RuntimeError` | `statusReason`: the diagnostic |
 | `pending` | `Pending` | partial/streaming export, budget |
 
-Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `selection`,
-`reused_from`, `worker`. `mutatorName` is the family name; `description` is
+Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `test_lane`
+(E1), `selection`, `reused_from`, `worker`. Decision: an integration-only kill is told by
+`test_lane` alone, not by `statusReason`, which `Import.MTE` reads as a kill in doubt. `mutatorName` is the family name; `description` is
 `family:variant`. Ids in the export are short ids (unique per run by §6).
 
 V1 decisions (`Juggernaut.View.MTE`): a crash kill is `Killed` (not `Timeout`), with
@@ -645,6 +719,7 @@ _build/juggernaut/
   sandbox_deps.json           its manifest (§10.2)
   schemata/<Module>.etf       switch ↔ key map and span map (poison map); written from S1 (§10.4)
   coverage/index.etf          coverage index (§10.5)
+  advise/verified.json        warm/fresh pairs recorded by `mix juggernaut.advise --verify` (§10.8)
   cache/results/g-<globals>/<file>.json  per-mutant result cache, one shard per source file (§7.3)
   history/runs.ndjson         one summary line per finished run, append-only
   runs/<run_id>/run.json      the Run (§14.1) without mutants/results
@@ -882,6 +957,30 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   `equivalent (<by>): <reason>`; `unacked` and `lapsed` claims leave it to run. A mutant
   counts as core for a claim when it is core now or was when claimed.
 
+### 7.5 Warm-safe declarations (`.juggernaut.warm_safe.json`, committed)
+
+```json
+{"format": 1, "entries": [
+  {"function": "Elixir.GenserverApp.Limits|limit/1", "name": "GenserverApp.Limits.limit/1",
+   "file": "lib/genserver_app/limits.ex", "function_hash": "…",
+   "reason": "its tests check it against constants",
+   "evidence": {"pairs": 13, "killed": 7, "survived": 6,
+                "sources": ["run 20261126T030356Z-1338"], "mutants": ["Limits.limit/1:…"]},
+   "by": "holsee", "at": "2026-11-26T03:09:00Z", "core": false, "ack": null}
+]}
+```
+
+- Entries sorted by `function` (`Juggernaut.Cache.Footprint.key/3`); keys in a fixed
+  order, 2-space indent. A malformed file (not JSON, another format, an entry without
+  `function`, `file`, `reason` or `function_hash`) is a config error, exit 2, for runs
+  and for `mix juggernaut.advise`.
+- States (`WarmSafe.state/3`): `lapsed` (the function's hash differs, or it is gone),
+  `unacked` (core now or when declared, no `ack`), `applies`. Only `applies` settles
+  mutants warm (§10.8), and never in the release lane.
+- Written only by `mix juggernaut.advise --warm-safe` (a person, on evidence that
+  allows it), `--ack` (a person) and `--revoke`. Declaring again replaces the entry and
+  drops its `ack`.
+
 ## 8. Mutation model
 
 ### 8.1 Operators
@@ -1004,12 +1103,27 @@ Only in the inner lane, never on core files:
    write it is an infrastructure error, recorded with the phases so far. The phase runs
    only when the write will happen (`Engine.Reuse.recordable?/2`: a writing lane and the
    tree still clean at the start commit), so a run whose tree changed meanwhile shows no
-   empty `cache` phase.
+   empty `cache` phase. D5 fix (E6-3: 9.5 s and 26.3 s fell between `mutants` and `cache`
+   in notbot's pre-warm runs): that check is itself `git status` over the project, twice,
+   which takes seconds on a large tree; it ran before the phase opened. The phase now
+   opens whenever the run may write (`Engine.Reuse.writable?/1`: a writing lane, the tree
+   clean at the start and the cache loaded) and holds the check, so a run whose tree
+   changed shows the check's time as a `cache` phase that wrote nothing.
 10. **Verdict** (`Juggernaut.Verdict`): merge reused and fresh results, apply thresholds
    (the `report` phase); then **record**: run files, history line, MTE export, views.
 
 Telemetry spans wrap the run and each phase; the NDJSON stream is fed from the same
 events (§15).
+
+D5 (the server's first request reached `run_started` after 15.2 s on notbot): the work
+before the run's span (the checkout read, `Engine.Reuse.start/2`: the triage file, the
+clean-tree check and the digest of `cache_inputs`, which with `:tracked` reads and hashes
+every tracked file outside the code and the tests; and the checkout lock) is the
+`prepare` phase, timed from the request (`started_ms` 0), so it is in the recorded wall;
+it has no telemetry span (it ends before the run's span starts) and its two phase events
+follow `run_started`. `mix juggernaut.profile` shows what is left of the wall after the
+phases as "in no phase" (JSON `unphased_ms`); the run files and the history line are
+written after the clock stops, so they are in neither.
 
 ### 10.2 Sandbox mirror (I8)
 
@@ -1166,7 +1280,24 @@ events (§15).
   once more without it. The switch is loaded because code run at compile time
   (a module attribute, a template, a macro calling a function) reaches metamutants:
   notbot has no Juggernaut dependency, and appending the path did not survive Mix's code
-  path pruning [M]. In-VM compile in the server is a later optimisation, measured first.
+  path pruning [M].
+- Compile server (D3): a build compiles the sandbox once per poison round, and each
+  subprocess paid for starting the VM, loading `mix.exs` and `loadpaths` (about 1.5 to 3 s
+  on a loaded host [M]) while an incremental compile of one changed file took 20 to
+  300 ms. `Schemata.build/3` therefore opens one `Compile.open/2` server per build: an
+  `elixir -e` subprocess reading one request per line (`out<TAB>args`), which sets the
+  project up on the first request (the sandbox may still be empty when it starts) and,
+  before each later one, re-enables the compile tasks as IEx's `recompile` does
+  (`Mix.Task.Compiler.reenable/1`, `compile.protocols`), then answers by writing the
+  result file and printing a per-server random marker line. End of input stops it. A
+  server whose VM exits (a module body that halts) is never used again: that compile and
+  the later ones run one-shot, and the output says the server exited. Mix sees a change
+  by size or by an mtime other than the one it recorded, so a same-size rewrite within
+  the second must move the mtime; `Sandbox.Sync` already does (the old mtime minus one),
+  and with compiles this fast it matters on every round. Measured on `ecto_app`
+  (`items.ex`, 35 mutants, 21 compiles, a loaded host): build 79.7 s one-shot, 5.5 s
+  with the server (first compile 3.4 s, the others 20 to 270 ms), the same switched and
+  excluded mutants, and the same beams (stripped, compared in one sandbox path) [M].
 - Only files with switchable mutants get a metamutant; others are copied verbatim.
 - Known limit (self-run): the sandbox's source files are the metamutant text, so a test
   that reads the project's own sources (`File.read!("lib/...")`) sees the metamutants.
@@ -1306,6 +1437,21 @@ them):
   the peer died, when a canary fails, or on request; each recycle is recorded with its
   reason and the job count. A boot that fails leaves the worker failed: every later call
   returns the boot's exit-3 error (no retry loop).
+- Spares (D4): each peer is started by a holder process linked to the worker (the
+  `:peer` process's parent), which parks it (`Boot.park/1`: the `project` stage only, in
+  the keeper that later runs the other stages) and lives as long as it, so a peer's death
+  is its holder's exit. With `spare: :after_recycle` (pool workers, `spares: true`, §4)
+  a worker that has recycled once parks a second peer beside its own in the background;
+  a recycle stops the old peer, then boots the spare the rest of the way
+  (`Boot.resume/1`: `setup`, `start`, `tests`, `ready`) and parks the next. Soundness: a
+  parked peer has run only what does not read the switch or touch the database (Mix
+  started, `mix.exs`, `loadconfig`, `app.config`'s no-op compile), so it can wait beside
+  a peer on the same partition, holds no connection (the budget is unchanged) and boots
+  exactly as a fresh peer would; the database is touched only after the old peer has
+  stopped (`:peer.stop/1` returns once it has). `test files loaded` stays out of the
+  spare: loading them runs code of the boot set after `app.start`, so it cannot come
+  first. A reload replaces the spare, which loaded the project before the beams
+  changed. `Worker.stats/1` counts `boots` and `spare_boots`.
 - Coverage of the worker modules (E4): they run in peers, not in the test VM. A worker
   started with `cover: dir` cover-compiles them in its peer and exports there after the
   boot and after each job; Juggernaut's fixture tests import the exports into the test
@@ -1426,6 +1572,11 @@ Baseline and probe:
   durations onto the workers, each worker running its files one after another. A failing
   test, a job that does not complete or a worker error is exit 3: coverage from a broken
   job would be wrong. A job that drifted has recycled its worker; its hits stand.
+  D4: a probe job also reports what it leaves (`left`, the residue check after the job);
+  one that leaves residue recycles its worker before the worker's next file, so that file
+  runs once on a fresh worker instead of running, finding the residue and running again
+  (notcomputer's probe recycled 58 times on `Notcomputer.Debug.Buffer` and
+  `Backend.Fake` state, each a boot plus a second run). The entry check still runs.
 - Recorder (`Juggernaut.Peer.Recorder`, E5): a public ETS set owned by a holder process
   of its own (a `:peer` call's process exits when the call returns). `Switch.site/2` in
   probe mode calls `Recorder.hit(first)`, which stores `{site, label}` once, in the
@@ -1532,6 +1683,22 @@ Baseline and probe:
   sorted before the killer's (notbot: suite-job p50 151 ms to 6.1 s). The boot lane
   keeps sorted modules: its slot control is one suite run shared by every kill of the
   slot, so a per-mutant order could not be replayed by it.
+- Test lanes (E1, `Juggernaut.TestLanes`): the boot inventory lists each test's set tags
+  (`Peer.Boot.inventory/2`), and `test_lanes.integration` (tags and file globs; default
+  the tag `:integration` and `test/integration/`) makes a test an integration test; every
+  other is a unit test. A job's unit tests come first and its integration tests after,
+  each lane ordered as above with a strike of its own, and its runs are staged
+  (`Schedule.stages/3`): the unit lane's strike, the rest of the unit lane, then, only
+  when all of them passed, the integration lane's strike and the rest. The boot lane runs
+  its suite the same way (`BootLane.staged/3`), and its control makes the suite's lane
+  runs, so it covers a kill in either lane (`BootLane.lane_runs?/2`). A kill made by an
+  integration-lane run is `test_lane: :integration`: killed only by integration, since
+  every unit test of its selection passed first. It counts as killed for the gate and
+  is reported apart in every view (`counts.integration_only`). Decision: lanes are
+  staged per job, on the same worker, rather than in two passes over the pool: it needs
+  no second dispatch, the control replays the kill's runs as before, and a mutant's
+  integration tests run only when its unit tests have all passed, which is what "killed
+  only by integration" means.
 - Jobs: estimated cost = sum of selected tests' recorded durations; dispatched longest
   first (LPT, ties by mutant id) to the first idle worker. Each job runs in its own
   process, so a crash on the controller's side is that mutant's `harness_error`. A worker
@@ -1548,6 +1715,10 @@ Baseline and probe:
 
 ### 10.7 Statuses, kill kinds, timeouts
 
+- Timeouts are per test lane (E3): each run is one lane's (§10.6), and has that lane's
+  timeout and deadline, the unit lane from `timeout`, the integration lane from
+  `test_lanes.integration.timeout` (each key defaulting to `timeout`'s), calibrated from
+  that lane's tests only.
 - Per-test ExUnit `timeout` = `max(min_ms, multiplier × the slowest selected test's
   recorded time)` (ExUnit has one timeout per run). Job deadline = `max(that timeout,
   multiplier × estimated cost)`, plus the worker's 2 s slack; past it the controller
@@ -1676,11 +1847,44 @@ Baseline and probe:
   project to declare which state boot builds from which code. Measured on notbot as
   committed (warm kills as strikes; rounds 5 and 6, `docs/benchmarks.md`): 0 of 430
   settled warm, boot_lane 38 min 37 s to 19 min 34 s with 8 slots (1.97x), each boot
-  3.4x slower at p50; the decision is still open.
+  3.4x slower at p50. Decided in the plan agreed with the operator (E2, 2026-11-25): the
+  third choice, as warm-safe declarations (below); warm-first stays as strikes for
+  everything else.
+- Warm-safe declarations (E2, `Juggernaut.WarmSafe`, the committed
+  `.juggernaut.warm_safe.json`, §7.5): a person declares that a function's boot-set
+  mutants may be judged on a warm worker. In the inner and gate lanes such a mutant, when
+  tests run its code again after boot (its selection's `warm` is `tests`, `file` or
+  `suite`), is an ordinary job with those tests (`Schedule.plan/2` `:warm_safe`,
+  selection `warm_first` without the `warm_first` flag): controlled as any job's, its
+  result is the verdict, and it is not listed for the boot lane. A boot-set mutant no
+  test runs after boot still boots fresh, declared or not. The release lane ignores every
+  declaration, and so does a request with `warm_safe: false` (`mix juggernaut.advise
+  --verify`): every boot-set mutant boots fresh there. A warm-settled result is never
+  looked up in the cache nor written to it (miss `:boot`), so revoking a declaration
+  takes effect on the next run. Evidence: each run records, for every warm-first attempt
+  that was killed or survived, its outcome and the hash of the mutated function as the
+  run saw it (`Run.boot_lane.warm`); with the boot lane's result for the same mutant
+  that is a *pair* (`WarmSafe.pairs/2`). A declaration needs at least one pair at the
+  function's current hash and no pair that disagrees (warm killed and fresh survived,
+  the false kill above, or the reverse); it records the function's hash and lapses when
+  that changes, like a triage claim. On core code it changes nothing until a person
+  acknowledges it. Declaring and acknowledging are refused to an actor whose name
+  starts with `agent` (`JUGGERNAUT_ACTOR`, `--as`). Soundness: the declaration is the
+  project's claim, checked against every pair seen at that code, that nothing boot
+  builds from the function makes a warm result differ from a boot's; `genserver_app`'s
+  `Limits.limit/1` (all pairs agree) can be declared and `Limits.window/1` (warm kills,
+  fresh survivors) cannot. Limit: the pairs are a sample of the function's mutants in
+  the runs seen; a mutant never paired may still differ, which is why a person decides
+  and the release lane never relies on it.
 - Boot lane: each boot-set mutant runs on a fresh worker with the switch set before
   app start. App fails to start: killed `boot`. Otherwise the whole suite runs with
   `max_failures: 1` (its strike first, when it has one). It runs after the pool has
-  stopped. B1 decision (replaces E6's one at a time): up to `BootLane.concurrency/2`
+  stopped. D4: with `spares: true` (§4) each slot has a held worker
+  (`BootLane.start_held/2`) whose parked spare is the slot's next VM: a job reboots it
+  with the mutant's switch, from the spare, and the next spare parks while the job runs.
+  A parked VM holds no connection, so the slots and the budget are as below; a held
+  worker's recycle mid-job reboots with the same switch, as a fresh worker per job did.
+  B1 decision (replaces E6's one at a time): up to `BootLane.concurrency/2`
   boot workers run at once, one per slot
   (`{:boot, slot}` in the runner), each with its own partition (`{worker}` = `boot<slot>`,
   so its own database, created and migrated by its `worker_setup` once and reused by the
@@ -1840,6 +2044,12 @@ internals.
   on that line: the schema does not require test ids to be unique, and a separate id per
   name would no longer be the `file:line` id the other formats print.
 
+  E1 decisions (test lanes, §10.6): the overview's Killed tile adds how many kills only
+  an integration test made, and a `Killed only by integration tests (N)` card after the
+  survivors lists them (`Report.Overview.integration_only/2`: mutant, where, killing test;
+  a row opens the inspector), shown only when there are some; the inspector has a `Test
+  lane` line for a kill (each mutant carries `test_lane`).
+
 ## 12. Server and watch (S1)
 
 - `mix juggernaut.server` holds the checkout lock and one pool. It listens on
@@ -1975,9 +2185,12 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` (E5) | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
 | `Juggernaut.Coverage`, `.Coverage.Probe`, `.Coverage.Index`, `.Coverage.Selection` | The probe pass, index and selection rules. | E5 |
 | `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Classify`, `.Runner.BootLane` (its single-mutant run lands in E5), `.Verdict` | Jobs and verdict. | E6 |
+| `Juggernaut.TestLanes` | Which tests are integration tests (`test_lanes`), and each lane's timeout config (§10.6, §10.7). | E1 (lanes) |
 | `Juggernaut.Engine`, `.Engine.Checkout` | One run end to end (phases, lock, pool, probe, baseline, jobs, boot lane, record) and `check`; the commit and dirty-tree facts. | E6 |
 | `Juggernaut.View.Brief` | Interim human summary and agent document of a run (and of `check`) until the V1 views are merged; then `mix juggernaut` renders through `View.Human`/`View.Agent`. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage`, `.Engine.Reuse`, `.Peer.Footprint` | Reuse and triage: the cache file and its rules, function hashes and footprints, weakening, the triage file, their use in a run, the worker-side call counting. | E7 |
+| `Juggernaut.WarmSafe` | Warm-safe declarations (§7.5): the file, their states, the functions a run settles warm, and the warm/fresh pairs and evidence they rest on. | E2 |
+| `Juggernaut.Advise`, `.Advise.Tags`, `.View.Advise` | `mix juggernaut.advise`: categories of mutants and test files from the run and the coverage index, misclassified tests, seams, advice per boot-set function; tags read from test sources; human and agent output. | E2 |
 | `Juggernaut.View` (options, survivor listing, paging, excerpts, shared text), `.View.JSON` (ordered objects, UTF-8 scrub), `.View.Human`, `.View.Live` (the live terminal view, a reducer over run events), `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
 | `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.View.Compare`, `.Compare`, `.Import.MTE`, `.CLI.Inputs` | Analysis views; `Compare` pairs and scores two sides; `Import.MTE` reads a report as a side; `CLI.Inputs` loads a run and the view options (config, sources, test files) for the tasks. | V2 |
 | `Juggernaut.Report` (reads the store, writes the page), `.Report.Data` (the embedded document), `.Report.Overview`, `.Report.CodeMap`, `.Report.Tests`, `.Report.Trends`, `.Report.Html`, `.Report.Assets` (`assets/report.css`, `report.js`, read at compile time) | Dashboard. | V3 |
@@ -2026,6 +2239,7 @@ functions that only send a message (to `Store.Writer`, or any pid through
   mutant_id: String.t(),
   status: :killed | :survived | :no_coverage | :ignored | :equivalent | :compile_error | :harness_error | :pending,
   kill_kind: :assertion | :exception | :timeout | :crash | :boot | nil,
+  test_lane: :unit | :integration | nil,
   selection: :tests | :file | :suite | :warm_first | :boot | :reconfirm | :none,
   tests: [Juggernaut.TestRef.t()], killed_by: Juggernaut.TestRef.t() | nil,
   nearest_miss: %{test: String.t(), site_hits: pos_integer()} | nil,
@@ -2062,7 +2276,9 @@ functions that only send a message (to `Store.Writer`, or any pid through
   mutants: [Juggernaut.Mutant.t()], results: %{String.t() => Juggernaut.Result.t()},
   summary: Juggernaut.Summary.t() | nil, recycles: [%{worker: non_neg_integer() | :boot, reason: String.t()}],
   boot_lane: %{boot_set:, warm_tried:, warm_killed:, warm_ms:, boot_lane:, strike_killed:,
-               concurrency:, reason: String.t()} | nil   # B1: the boot set's record (§10.8); nil without one
+               concurrency:, reason: String.t(),
+               warm: %{mutant_id => %{status: :killed | :survived, hash: String.t()}}}
+             | nil   # B1: the boot set's record (§10.8); nil without one; E2: `warm`, the pairs' warm side
 }
 ```
 
@@ -2077,9 +2293,13 @@ Frozen in E1 (each module's `@type t` is the reference). Notes for builders:
   `Result.statuses/0`, `kill_kinds/0`, `selections/0`, `controls/0`, `Summary.verdicts/0`,
   `rules/0`, `count_keys/0`, `Run.lanes/0` and `scope_kinds/0` list the enumerations.
 - `Summary.counts` keys are `Summary.count_keys/0` (statuses plus `:mutants`, `:timeout`,
-  `:reused`). `Summary.new_ignores` and `triage_claims` hold string-keyed maps, exactly
+  `:reused`, `:integration_only`). `Summary.new_ignores` and `triage_claims` hold string-keyed maps, exactly
   as the agent JSON shows them (§5.2).
 - `Result.scored?/1` is true for `killed`, `survived`, `no_coverage`.
+- `Result.test_lane` (E1) is the test lane of the run that killed (§10.6): `:integration`
+  when only an integration test did, so every unit test of the job passed first
+  (`Result.integration_only?/1`); `nil` for anything but a kill, for a `boot` kill, and in
+  a run recorded before test lanes.
 - `test/support/fixtures.ex`: `Juggernaut.Fixtures.run/1` returns a finished gate run (6
   mutants: killed by assertion on core, killed by timeout and reused, survived with a
   nearest miss, no coverage, ignored, pending; 7 phases; 2 recycles; a summary with
@@ -2128,7 +2348,7 @@ history maps for trends). E1 ships a fixture builder `Juggernaut.Fixtures.run/1`
 | Event | Measurements | Metadata |
 | --- | --- | --- |
 | `[:juggernaut, :run, :start \| :stop \| :exception]` (span) | `duration` on stop (native) | `run_id`, `lane`, `scope`; stop adds `verdict`, `exit_code`, `counts` |
-| `[:juggernaut, :phase, :start \| :stop \| :exception]` (span) | `duration` | `run_id`, `phase` (`:config`, `:plan`, `:mutate`, `:sync`, `:compile`, `:pool_boot`, `:probe`, `:mutants`, `:boot_lane`, `:cache`, `:report`) |
+| `[:juggernaut, :phase, :start \| :stop \| :exception]` (span) | `duration` | `run_id`, `phase` (`:config`, `:plan`, `:mutate`, `:sync`, `:compile`, `:pool_boot`, `:probe`, `:mutants`, `:boot_lane`, `:cache`, `:report`; the recorded `:prepare` phase has no span) |
 | `[:juggernaut, :mutant, :stop]` (execute, from the controller) | `duration` (native), `tests` | `run_id`, `mutant_id`, `operator`, `status`, `kill_kind`, `selection`, `worker`, `reused?` |
 | `[:juggernaut, :worker, :up \| :recycle \| :down]` | `duration` (boot) | `run_id`, `worker`, `reason` |
 | `[:juggernaut, :cache, :lookup]` | `hits`, `misses`, `recorded_ms` | `run_id` |
@@ -2191,6 +2411,28 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
     without coverage; `mix gates`, before a merge, runs the whole suite with coverage and
     the CRAP gate on it (from the unit lane alone, code only the `:fixture` tests run
     reads as uncovered and scores as untested: 26 functions above 12 when it was tried).
+  - Partitions (F). The integration modules run one at a time in a VM, so
+    `mix test.integration` and the gates' suite run through `mix gates.test`: the unit
+    lane in one `mix test` process and the integration modules spread over four more,
+    longest first onto the least loaded by a weight table in the task (seconds per module,
+    refreshed from the module times each partition records with
+    `Juggernaut.Gates.ModuleTimes`, which unlike `--slowest-modules` count `setup_all`).
+    The `:db` modules share one partition, so they never compete for nbdev-db's
+    connections (a loaded host once ran it out: `too_many_connections`). The split
+    depends only on the files and weights, so a module finds the copies it kept. Each
+    process has its own `MIX_TEST_PARTITION` (`<base>_u`, `<base>_p<k>`), and every
+    fixture path a module writes under the build path is per partition
+    (`FixtureProject.path/1`). With `--cover` the exports are merged into
+    `cover/default.coverdata` for the CRAP gate.
+  - Fixture copies keep their sandbox (F): `FixtureProject.copy!/3` empties the copy but
+    for its sandbox mirror, dependency mirror, manifest and store `LAYOUT`, so a run on a
+    fresh copy compiles only what changed rather than every dependency again, as a
+    user's second run does. Runs, history, caches and the lock start empty.
+  - Whole runs counted once (F): `Acceptance.scenario/3` takes `second: false`. The
+    `genserver_app` acceptance runs the counter only and no second run; the comparison
+    and the second run are covered by the `plain_lib` acceptance, and the greeter (its
+    mutants all run in the boot lane) by the boot-lane run test, which pins the outcomes
+    the acceptance pinned.
   - The tag registry (`Juggernaut.TestTags`) lists every tag a test may carry. Each
     template checks its module as it compiles: a tag outside the registry, ExUnit's
     `:tmp_dir` or an integration tag (`:fixture`, `:e2e`, `:db`) on a unit module stops

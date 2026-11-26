@@ -93,26 +93,36 @@ defmodule Juggernaut.CachePropertyTest do
   defp brought_down(:all), do: @both
 
   test "a cached result is reused exactly when no edit touched what it rests on" do
-    for seed <- @seeds do
-      :rand.seed(:exsss, {seed, seed * 7, seed * 13})
-      root = project!()
+    # The seeds are independent (each has its own project and random state): a seed per
+    # scheduler at once.
+    failures =
+      @seeds
+      |> Task.async_stream(&seed_failure/1, timeout: :infinity)
+      |> Enum.flat_map(fn {:ok, failure} -> List.wrap(failure) end)
 
-      try do
-        path = Path.join(root, "_build/juggernaut/cache/results")
-        :ok = Cache.write(path, recorded(root, globals(root, "fp0")))
+    assert failures == [], Enum.join(failures, "\n")
+  end
 
-        edits = Enum.take_random(catalogue(), :rand.uniform(3))
-        {expected, fp, invalid} = apply_edits(root, edits)
+  defp seed_failure(seed) do
+    :rand.seed(:exsss, {seed, seed * 7, seed * 13})
+    root = project!()
 
-        reused =
-          path |> Cache.load(globals(root, fp)) |> reused_keys(root, invalid) |> MapSet.new()
+    try do
+      path = Path.join(root, "_build/juggernaut/cache/results")
+      :ok = Cache.write(path, recorded(root, globals(root, "fp0")))
 
-        assert reused == expected,
-               "seed #{seed}, edits #{inspect(Enum.map(edits, &elem(&1, 0)))}: " <>
-                 "reused #{inspect(MapSet.to_list(reused))}, expected #{inspect(MapSet.to_list(expected))}"
-      after
-        File.rm_rf!(root)
-      end
+      edits = Enum.take_random(catalogue(), :rand.uniform(3))
+      {expected, fp, invalid} = apply_edits(root, edits)
+
+      reused =
+        path |> Cache.load(globals(root, fp)) |> reused_keys(root, invalid) |> MapSet.new()
+
+      if reused != expected,
+        do:
+          "seed #{seed}, edits #{inspect(Enum.map(edits, &elem(&1, 0)))}: " <>
+            "reused #{inspect(MapSet.to_list(reused))}, expected #{inspect(MapSet.to_list(expected))}"
+    after
+      File.rm_rf!(root)
     end
   end
 

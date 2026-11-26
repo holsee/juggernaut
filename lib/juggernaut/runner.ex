@@ -42,6 +42,7 @@ defmodule Juggernaut.Runner do
   alias Juggernaut.Result
   alias Juggernaut.Runner.BootLane
   alias Juggernaut.Runner.Classify
+  alias Juggernaut.Runner.Schedule
   alias Juggernaut.TestRef
   alias Juggernaut.Verdict
 
@@ -106,8 +107,10 @@ defmodule Juggernaut.Runner do
   its own database, which outlives the run, so a slot's control settles only that slot's
   kills. Passing, the slot's held kills and every later one are `control: :passed`;
   failing, each of them is a `harness_error` with `control: :failed`, while survivors
-  stand. A struck kill (its runs were its strike
-  alone, or its strike then the rest, not the suite in one run) is not held: its runs are
+  stand. The lane's control makes the suite's lane runs (its unit tests, then its
+  integration tests: `Juggernaut.Runner.BootLane.lane_runs?/2`), so it covers a kill in
+  either. A struck kill (its runs began with its strike, not with the lane runs) is not
+  held: its runs are
   made again with switch 0 on a fresh boot in the same slot (`:boot_run` given
   `:replay`), since the lane's control never makes them and a test that needs an earlier
   test's state could fail first thing on a fresh boot; that control settles it the same
@@ -205,7 +208,7 @@ defmodule Juggernaut.Runner do
   # control covers the kill (or nothing is controlled). As a warm job's control, its last
   # run is narrowed to the tests the kill's run reported (`control_runs/1`).
   defp struck_control(%{status: :killed}, {:ran, %{runs: runs} = result}, boot_opts, opts) do
-    if opts[:control?] and runs != [Keyword.fetch!(boot_opts, :tests)] do
+    if opts[:control?] and not BootLane.lane_runs?(runs, boot_opts) do
       {earlier, [last]} = Enum.split(runs, -1)
       replay = control_runs(Enum.map(earlier, &{&1, nil}) ++ [{last, result}])
       baseline(opts[:boot_run].(0, Keyword.put(boot_opts, :replay, replay)), opts)
@@ -231,8 +234,13 @@ defmodule Juggernaut.Runner do
 
   defp baseline_verdict(%{status: :survived}, _inventory), do: :passed
 
-  defp baseline_verdict(%{killed_by: {_module, _name} = test}, inventory),
-    do: {:failed, "test fails without the mutant: " <> failing_test(test, inventory)}
+  # The failure's first line goes in the reason, so a harness error says why the control
+  # failed, not only which test (E9-1).
+  defp baseline_verdict(%{killed_by: {_module, _name} = test, reason: reason}, inventory),
+    do:
+      {:failed,
+       "test fails without the mutant: " <>
+         failing_test(test, inventory) <> " (" <> first_line(reason) <> ")"}
 
   defp baseline_verdict(verdict, _inventory),
     do: {:failed, "the tests fail without the mutant: " <> verdict.reason}
@@ -447,9 +455,11 @@ defmodule Juggernaut.Runner do
     boot_opts = Keyword.put(boot_opts, :slot, slot)
     outcome = opts[:boot_run].(job.mutant.switch, boot_opts)
 
+    # The boot lane merges its runs' outcomes into one result, which lists the tests of
+    # each run it made (`:runs`): the last is the one that settled it.
     runs =
       case outcome do
-        {:ran, result} -> [{Keyword.fetch!(boot_opts, :tests), result}]
+        {:ran, result} -> [{last_boot_run(result, boot_opts), result}]
         _not_run -> []
       end
 
@@ -471,6 +481,9 @@ defmodule Juggernaut.Runner do
   catch
     {:worker, message} -> {harness(job, worker, message), false, nil}
   end
+
+  defp last_boot_run(%{runs: [_ | _] = runs}, _boot_opts), do: List.last(runs)
+  defp last_boot_run(_result, boot_opts), do: Keyword.fetch!(boot_opts, :tests)
 
   # The union of the measured runs' footprints; nil when one was not measured, or was
   # incomplete (a timeout, a dead worker, a module loaded again).
@@ -527,34 +540,61 @@ defmodule Juggernaut.Runner do
     end
   end
 
-  defp mutant_runs(job, pid, opts, nil),
-    do: [run_tests(job, pid, job.tests, job.mutant.switch, opts)]
-
+  # The job's runs (`Schedule.stages/3`): the unit lane's (its strike, then the rest), then
+  # the integration lane's, each made only when the one before passed.
   defp mutant_runs(job, pid, opts, strike) do
-    first = run_tests(job, pid, strike, job.mutant.switch, opts)
-
-    case {Classify.job(elem(first, 1)).status, job.tests -- strike} do
-      {:survived, [_ | _] = rest} -> [first, run_tests(job, pid, rest, job.mutant.switch, opts)]
-      _killed_or_done -> [first]
+    case Schedule.stages(job.tests, integration(job), strike) do
+      [] -> [run_tests(job, pid, job.tests, job.mutant.switch, opts)]
+      stages -> staged_runs(stages, job, pid, opts)
     end
   end
+
+  defp staged_runs(stages, job, pid, opts) do
+    Enum.reduce_while(stages, [], fn tests, runs ->
+      run = run_tests(job, pid, tests, job.mutant.switch, opts)
+      next = if Classify.job(elem(run, 1)).status == :survived, do: :cont, else: :halt
+      {next, runs ++ [run]}
+    end)
+  end
+
+  defp integration(job), do: Map.get(job, :integration, [])
 
   # Every run of a job, its control's included, names the modules in the order of the
   # job's tests (`module_order/1`), so a control replays the kill's modules in its order.
   defp run_tests(job, pid, tests, switch, opts) do
+    {timeout_ms, deadline_ms} = limits(job, tests)
+
     request = %{
       only_test_ids: MapSet.new(tests),
       order: module_order(job.tests),
       switch: switch,
       seed: opts[:seed],
-      timeout_ms: job.timeout_ms,
+      timeout_ms: timeout_ms,
       max_failures: 1,
       footprint: opts[:footprint?] and switch != 0
     }
 
-    case opts[:run_job].(pid, request, job.deadline_ms) do
+    case opts[:run_job].(pid, request, deadline_ms) do
       {:ok, result} -> {tests, result}
       {:error, error} -> throw({:worker, "the worker failed: " <> error.message})
+    end
+  end
+
+  @doc """
+  The per-test timeout and the deadline (ms) of a run of `tests` in `job` (E3): its
+  integration lane's (`integration_timeouts`) when every test of the run is one of the
+  job's integration tests, else the job's own (its unit lane's).
+  """
+  @spec limits(map(), [{module(), atom()}]) :: {pos_integer(), pos_integer()}
+  def limits(job, tests) do
+    case Map.get(job, :integration_timeouts) do
+      {_timeout_ms, _deadline_ms} = lane ->
+        if Schedule.integration_run?(tests, integration(job)),
+          do: lane,
+          else: {job.timeout_ms, job.deadline_ms}
+
+      nil ->
+        {job.timeout_ms, job.deadline_ms}
     end
   end
 
@@ -620,6 +660,9 @@ defmodule Juggernaut.Runner do
         reason: "test fails without the mutant: " <> failing_test(test, inventory)
     }
 
+  defp first_line(message),
+    do: message |> to_string() |> String.split("\n", parts: 2) |> hd() |> String.slice(0, 300)
+
   defp failing_test(nil, _inventory), do: "the job's tests"
   defp failing_test(test, inventory), do: test_ref(test, inventory, nil, nil).id
 
@@ -684,6 +727,7 @@ defmodule Juggernaut.Runner do
       mutant_id: job.mutant.id,
       status: verdict.status,
       kill_kind: verdict.kill_kind,
+      test_lane: test_lane(verdict, runs, job),
       selection: job.selection,
       tests: Enum.flat_map(runs, &test_refs(&1, opts[:inventory])),
       killed_by: verdict.killed_by && test_ref(verdict.killed_by, opts[:inventory], nil, nil),
@@ -693,6 +737,21 @@ defmodule Juggernaut.Runner do
       reason: reason(verdict, job)
     }
   end
+
+  @doc """
+  The test lane of a kill (`Juggernaut.TestLanes`): `:integration` when the run that
+  killed (the last of a job's runs, which stop at the first that does not pass) was its
+  integration lane's, so every unit test of the job had passed first; else `:unit`.
+  `nil` for anything but a kill, and for a kill no test made (`:boot`: the app did not
+  start). `runs` are `{tests, result}`, as the runner makes them.
+  """
+  @spec test_lane(map(), [{list(), term()}], map()) :: :unit | :integration | nil
+  def test_lane(%{status: :killed, kill_kind: kind}, [_ | _] = runs, job) when kind != :boot do
+    {tests, _result} = List.last(runs)
+    if Schedule.integration_run?(tests, integration(job)), do: :integration, else: :unit
+  end
+
+  def test_lane(_verdict, _runs, _job), do: nil
 
   defp reason(%{status: :survived}, job), do: job.reason
   defp reason(verdict, _job), do: verdict.reason

@@ -7,6 +7,109 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-11-26
+
+### Added
+
+- Spare workers (`spares: true`, the default): a worker VM parked with the project
+  loaded, which has started no app, loaded no test file and touched no database, so it
+  holds no database connection and the connection budget is unchanged. A pool worker
+  that has recycled once keeps one beside its own, and its next recycle boots from it
+  once the old VM has stopped; each boot-lane slot keeps one, so every boot-lane job
+  finds its VM started and its project loaded while the job before it runs. Nothing the
+  spare did depends on the mutant or the database, so a boot from it is the same boot a
+  fresh VM gives. `spares: false` starts every VM inline, as before.
+- Test lanes: `test_lanes: [integration: [tags: [...], paths: [...]]]` in
+  `.juggernaut.exs` names the integration tests (by default, those tagged `:integration`
+  or under `test/integration/`); every other test is a unit test. Each mutant now runs
+  its unit tests first and its integration tests only when every unit test passed, so a
+  mutant that only an integration test kills is told apart: it counts as killed for the
+  gate, and the run counts it separately (`counts.integration_only`, and `test_lane` on
+  its result). The boot lane runs its suite in the same two stages. A project without
+  integration tests runs as before.
+- Timeouts per test lane: `test_lanes: [integration: [timeout: [multiplier: M, min_ms:
+  N]]]` gives integration tests their own per-test timeout and job deadline, calibrated
+  from their own recorded durations; a key left out takes the top-level `timeout`'s
+  value. Unit tests keep the top-level `timeout`, now calibrated from the unit tests
+  alone.
+- Every output names the mutants killed only by integration tests: a `Lanes` row in the
+  human summary, `integration_only` (count and list) in `--format agent`, `test_lane`
+  on each NDJSON `mutant` event, a table in `--format markdown`, a `::notice` at each
+  one's line in `--format github`, `test_lane` in the mutation-testing-elements
+  export, and a `lane` row in `mix juggernaut.explain`.
+- `mix juggernaut.compare` counts each side's kills made only by integration tests and
+  lists the mutants killed on both sides by a different test lane (a unit test in A, only
+  an integration test in B: a unit test that no longer catches it), in every format.
+- The `mix juggernaut.report` dashboard shows the kills made only by integration tests:
+  on the Killed tile, in a card of their own on the overview (each opens the
+  inspector), and as a Test lane line in the inspector.
+- `mix juggernaut.install` (with or without `--from-mutare`) writes a `test_lanes`
+  entry: the `:integration` tag plus the conventional integration tags the project's
+  test files already set (`:external`, `:e2e`, `:db`, ...), and says which it found.
+- Warm-safe declarations: a person can declare, in the committed
+  `.juggernaut.warm_safe.json`, that a function's boot-set mutants may be judged on a
+  warm worker. The inner and gate lanes then settle those mutants with the tests that run
+  the function after boot instead of a fresh boot each; the release lane ignores every
+  declaration and boots them all fresh. A declaration rests on evidence: each run now
+  records, for every boot-set mutant tried on a warm worker, whether it was killed or
+  survived there and the hash of its function, so it pairs with the mutant's fresh-boot
+  result, and a declaration needs at least one pair at the function's current code and no
+  pair that disagrees. It lapses when the function changes, needs a person's
+  acknowledgement on core code, and is refused to an agent (`JUGGERNAUT_ACTOR`
+  starting with `agent`). Warm-settled results are never cached, so revoking a
+  declaration takes effect on the next run.
+- `mix juggernaut.advise` reads a recorded run and the coverage index and says, without
+  running anything: which mutants are `unit`, `startup` (they need a fresh boot) or
+  `integration` (whole files or the suite run for them), per module; which test files
+  behave unlike their lane (a test declared a unit test whose code runs in processes no
+  test owns, or an integration test every hit of which its own tests own), with the
+  lane read from `test_lanes` (tags and paths) and the tags from the test sources and
+  the case templates they use; the seams that would let specific tests judge the code
+  (a boot-only function, a value kept at boot and compared with a fresh call, a cast or
+  timer no test owns, `setup_all`); and, for each boot-set function, its warm/fresh
+  evidence with one piece of advice (`declared`, `unsafe`, `declare`, `verify`,
+  `boot_only`). `--verify` runs a seeded sample of boot-set mutants both warm and on a
+  fresh boot and keeps the pairs. `--warm-safe`, `--ack`, `--revoke` and
+  `--declarations` manage the declarations: declaring needs evidence that allows it and a
+  person, never an agent. Human and agent (`--format agent`) output; the agent document
+  lists the commands an agent may run (`next`) apart from those only a person may
+  (`for_a_person`).
+- `mix juggernaut.install --agents` also installs an agent skill,
+  `.claude/skills/juggernaut/SKILL.md`: when to use the inner, gate and release lanes,
+  how to read the agent output and kill a survivor, when code needs a fresh boot or the
+  integration tests (two-stage `test_lanes`: their tags, paths and timeout) and why, how
+  to use `mix juggernaut.advise`, and that an agent never declares warm-safe code or
+  acknowledges a claim. A second run changes nothing; an outdated or edited skill is
+  written again.
+
+### Changed
+
+- A harness error from a failed control now says why the test failed, not only which
+  test: the reason ends with the first line of the failure, at most 300 characters, as
+  in "test fails without the mutant: test/x_test.exs:12 (Assertion with == failed)".
+- The coverage probe recycles a worker as soon as a probe job leaves state that the
+  restore cannot put back (a project server's state, a protected table), when the worker
+  has more test files to probe. The next file then runs once on a fresh worker, where it
+  used to run, find the state and run again on a recycled one.
+- The time a run spends before its first phase (reading the checkout, hashing the files
+  cached results rest on, the checkout lock) is the new `prepare` phase, and is in the
+  recorded wall; the server's first request spent it in no phase. The `cache` phase now
+  also holds the check that the tree is still clean (`git status`), which ran before the
+  phase opened: on a large tree it was seconds in no phase between `mutants` and `cache`.
+  `mix juggernaut.profile` shows what remains of the wall outside the phases ("in no
+  phase", JSON `unphased_ms`).
+- The `AGENTS.md` section written by `mix juggernaut.install --agents` now covers the
+  three lanes, `mix juggernaut.advise`, and points to the skill.
+- The compile phase keeps one compile VM for the whole build instead of starting
+  `elixir` for every compile. A build compiles the sandbox again after each poisoned
+  mutant it takes out, and each fresh VM spent seconds starting Mix and loading the
+  dependency paths before compiling one changed file. On the `ecto_app` fixture (one
+  file with 35 mutants inside Ecto query macros, 21 compiles) the build went from
+  79.7 s to 5.5 s on a loaded host, with the same mutants switched and byte-identical
+  beams. A compile VM that exits hands its compile, and the rest, to a fresh one.
+- The compile phase classifies and renders the files' metamutants a scheduler each at
+  once; only the switch blocks are numbered in order.
+
 ## [0.1.0] - 2026-11-26
 
 ### Added
@@ -619,5 +722,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
 
-[Unreleased]: ../../compare/v0.1.0...HEAD
+[Unreleased]: ../../compare/v0.2.0...HEAD
+[0.2.0]: ../../compare/v0.1.0...v0.2.0
 [0.1.0]: ../../releases/tag/v0.1.0

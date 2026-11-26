@@ -57,7 +57,8 @@ defmodule Juggernaut.Fixtures do
   @doc """
   A later run of the same code as `run/0`, for comparisons: the core relational kill now
   survives (the blocking class; its test now passes), the backoff survivor is killed by an
-  exception in its client test (the recorded killer), the pending mutant is gone, a new mutant appears, every phase took half as long, a `sync` phase was added, and
+  exception in its client test (the recorded killer), the boolean timeout kill now comes
+  only from an integration test, the pending mutant is gone, a new mutant appears, every phase took half as long, a `sync` phase was added, and
   the wall time is 20 s.
   """
   @spec later_run() :: Run.t()
@@ -80,12 +81,14 @@ defmodule Juggernaut.Fixtures do
           &1
           | status: :survived,
             kill_kind: nil,
+            test_lane: nil,
             killed_by: nil,
             control: nil,
             tests: Enum.map(&1.tests, fn t -> %{t | outcome: :passed} end),
             duration_ms: 25
         }
       )
+      |> Map.update!(boolean.id, &%{&1 | test_lane: :integration})
       |> Map.update!(backoff.id, fn r ->
         killer = %{hd(r.tests) | outcome: :failed, duration_ms: 9}
 
@@ -93,6 +96,7 @@ defmodule Juggernaut.Fixtures do
           r
           | status: :killed,
             kill_kind: :exception,
+            test_lane: :unit,
             tests: [killer],
             killed_by: killer,
             nearest_miss: nil,
@@ -389,6 +393,7 @@ defmodule Juggernaut.Fixtures do
         mutant_id: "Grant.check/2:relational:4be1c09",
         status: :killed,
         kill_kind: :assertion,
+        test_lane: :integration,
         selection: :tests,
         tests: [%{grant | outcome: :failed}],
         killed_by: %{grant | outcome: :failed},
@@ -400,6 +405,7 @@ defmodule Juggernaut.Fixtures do
         mutant_id: "Grant.check/2:boolean:91aa0e2",
         status: :killed,
         kill_kind: :timeout,
+        test_lane: :unit,
         selection: :file,
         tests: [%{grant | outcome: :failed, duration_ms: 1000}],
         killed_by: %{grant | outcome: :failed, duration_ms: 1000},
@@ -446,7 +452,8 @@ defmodule Juggernaut.Fixtures do
         compile_error: 0,
         harness_error: 0,
         pending: 1,
-        reused: 1
+        reused: 1,
+        integration_only: 1
       },
       kill_kinds: %{assertion: 1, exception: 0, timeout: 1, crash: 0, boot: 0},
       score: %{

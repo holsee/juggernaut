@@ -10,6 +10,12 @@ defmodule Juggernaut.View.Agent do
   never hides survivors silently: `page.more` counts the rest and `page.next` is the
   command that shows them.
 
+  After `not_scored`, `integration_only` lists every mutant killed only by integration
+  tests (`Juggernaut.View.integration_only/2`), never paged: each `id`, `core`, `file`,
+  `line`, `function`, `operator`, `variant` and `killed_by` (the killing test's
+  `file:line`). They count as killed (`summary.counts.integration_only`); each is a place
+  where no unit test catches the change.
+
   Options: see `Juggernaut.View`.
   """
 
@@ -40,6 +46,7 @@ defmodule Juggernaut.View.Agent do
       {"summary", summary(run, opts)},
       {"survivors", Enum.map(shown, fn {m, r, status} -> survivor(m, r, status, opts) end)},
       {"not_scored", not_scored(run)},
+      {"integration_only", integration_only(run, opts)},
       {"page", page(run, page)}
     ])
   end
@@ -122,6 +129,7 @@ defmodule Juggernaut.View.Agent do
       {"id", mutant.id},
       {"status", result.status},
       {"kill_kind", result.kill_kind},
+      {"test_lane", result.test_lane},
       {"core", mutant.core?},
       {"file", mutant.file},
       {"line", line},
@@ -171,6 +179,21 @@ defmodule Juggernaut.View.Agent do
         {"function", Mutant.mfa(mutant)},
         {"operator", mutant.operator},
         {"reason", result.reason}
+      ])
+    end
+  end
+
+  defp integration_only(run, opts) do
+    for {mutant, result} <- View.integration_only(run, opts) do
+      JSON.object([
+        {"id", mutant.id},
+        {"core", mutant.core?},
+        {"file", mutant.file},
+        {"line", Mutant.line(mutant)},
+        {"function", Mutant.mfa(mutant)},
+        {"operator", mutant.operator},
+        {"variant", mutant.variant},
+        {"killed_by", result.killed_by && result.killed_by.id}
       ])
     end
   end

@@ -111,6 +111,13 @@ defmodule Juggernaut.Import.MTETest do
 
     assert {:ok, side} = MTE.side(json, "ours.json", allow_pending: true)
     assert length(side.entries) == 6
+
+    # A kill keeps its test lane, and is not in doubt; nothing else has a lane.
+    lanes = side.entries |> Enum.filter(& &1.test_lane) |> Enum.map(&{&1.test_lane, &1.doubt?})
+    assert Enum.sort(lanes) == [{:integration, false}, {:unit, false}]
+
+    {:ok, mutare} = MTE.read("test/fixtures/mte/notbot-mutare.json")
+    assert Enum.all?(mutare.entries, &(&1.test_lane == nil))
   end
 
   test "an unreadable or malformed report is a usage error naming it" do

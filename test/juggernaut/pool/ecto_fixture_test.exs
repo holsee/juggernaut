@@ -8,6 +8,7 @@ defmodule Juggernaut.Pool.EctoFixtureTest do
   """
   use Juggernaut.IntegrationCase, async: false
 
+  alias Juggernaut.FixtureProject
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Baseline
   alias Juggernaut.Pool.Worker
@@ -32,8 +33,8 @@ defmodule Juggernaut.Pool.EctoFixtureTest do
     cover = PoolHelpers.cover_root!("ecto_app")
     on_exit(fn -> PoolHelpers.import_cover(cover) end)
     repo = Path.expand("../../..", __DIR__)
-    root = Path.join(Mix.Project.build_path(), "fixture_ecto_root")
-    deps = Path.join(Mix.Project.build_path(), "fixture_deps/ecto_app")
+    root = FixtureProject.path("fixture_ecto_root")
+    deps = FixtureProject.path("fixture_deps/ecto_app")
     File.rm_rf!(root)
     File.cp_r!(Path.expand("../../fixtures/ecto_app", __DIR__), root)
     mix = root |> Path.join("mix.exs") |> File.read!()
@@ -48,7 +49,7 @@ defmodule Juggernaut.Pool.EctoFixtureTest do
 
     if status != 0, do: flunk("deps.get failed in the ecto_app fixture:\n#{output}")
 
-    sandbox = Path.join(Mix.Project.build_path(), "fixture_sandbox/ecto_app")
+    sandbox = FixtureProject.path("fixture_sandbox/ecto_app")
     inputs = SchemataHelpers.inputs(root, @files, @config)
     {:ok, build} = Schemata.build(root, inputs, sandbox: sandbox, deps_path: deps)
     switches = for %{switch: switch} <- build.mutants, do: switch

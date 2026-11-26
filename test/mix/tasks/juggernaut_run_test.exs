@@ -11,6 +11,7 @@ defmodule Mix.Tasks.JuggernautRunTest do
   @moduletag :e2e
 
   alias Juggernaut.CLI
+  alias Juggernaut.FixtureProject
   alias Juggernaut.PoolHelpers
   alias Juggernaut.Store
   alias Juggernaut.Store.History
@@ -22,18 +23,7 @@ defmodule Mix.Tasks.JuggernautRunTest do
   @core "lib/plain_lib/core.ex"
 
   setup_all do
-    repo = Path.expand("../../..", __DIR__)
-    fixture = Path.join(repo, "test/fixtures/plain_lib")
-    root = Path.join(Mix.Project.build_path(), "fixture_run_plain_lib")
-    File.rm_rf!(root)
-    File.mkdir_p!(root)
-
-    for name <- ~w(lib test mix.exs .juggernaut.exs),
-        do: File.cp_r!(Path.join(fixture, name), Path.join(root, name))
-
-    mix = root |> Path.join("mix.exs") |> File.read!()
-    File.write!(Path.join(root, "mix.exs"), String.replace(mix, ~s("../../.."), inspect(repo)))
-    File.cp!(Path.join(repo, "mix.lock"), Path.join(root, "mix.lock"))
+    root = FixtureProject.copy!("plain_lib", "run_plain_lib")
 
     cover = PoolHelpers.cover_root!("run_plain_lib")
     Mix.shell(Mix.Shell.Process)
@@ -146,7 +136,7 @@ defmodule Mix.Tasks.JuggernautRunTest do
     phases = ordered["summary"]["durations_ms"]["phases"].values
 
     assert Enum.map(phases, &elem(&1, 0)) ==
-             ~w(plan mutate compile pool_boot probe mutants report)
+             ~w(prepare plan mutate compile pool_boot probe mutants report)
 
     assert document["page"]["total"] == 42 and document["page"]["more"] == 22
     assert document["page"]["next"] =~ "--page 2"

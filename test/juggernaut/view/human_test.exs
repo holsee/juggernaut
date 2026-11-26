@@ -122,6 +122,7 @@ defmodule Juggernaut.View.HumanTest do
     refute output =~ "Survivors"
     refute output =~ "Kills"
     refute output =~ "Reused"
+    refute output =~ "Lanes"
     refute output =~ "commit"
     assert output =~ "inner lane (advisory)"
     assert output =~ "Ignores   new: lib/a.ex:3 juggernaut:ignore\n"

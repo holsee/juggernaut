@@ -330,4 +330,20 @@ defmodule Juggernaut.ViewTest do
     assert file =~ "every test of the test file"
     assert file =~ "tests of other files"
   end
+
+  test "integration_only/2 lists the kills only an integration test made, core first" do
+    run = Fixtures.run()
+
+    assert [{%{id: "Grant.check/2:relational:4be1c09"}, _result}] =
+             View.integration_only(run, opts())
+
+    # A timeout kill scored as survived is a survivor, not an integration-only kill.
+    boolean = "Grant.check/2:boolean:91aa0e2"
+    results = Map.update!(run.results, boolean, &%{&1 | test_lane: :integration})
+    both = %{run | results: results}
+    assert both |> View.integration_only(opts()) |> length() == 2
+    assert both |> View.integration_only(opts(timeouts: :survived)) |> length() == 1
+
+    assert View.integration_only(%{run | results: %{}}, opts()) == []
+  end
 end

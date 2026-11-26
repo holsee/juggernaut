@@ -47,9 +47,10 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     {address, token} = Server.files(ctx.root)
     assert File.exists?(address) and File.exists?(token)
 
+    # Monitored first: the server may be gone by the time --stop returns.
+    ref = Process.monitor(server)
     assert CLI.run(ServerTask, ["--stop"], ctx) == 0
     assert infos() == ["Stopping the server."]
-    ref = Process.monitor(server)
     assert_receive {:DOWN, ^ref, :process, _pid, :normal}, 5_000
     refute File.exists?(address) or File.exists?(token)
     assert Client.address(ctx.root) == :none

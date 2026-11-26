@@ -175,14 +175,50 @@ defmodule Juggernaut.Peer.BootTest do
   end
 
   @tag :jg_boot_inventory
-  test "inventory/2 lists each test with its file, line and exclusion" do
+  test "inventory/2 lists each test with its file, line, exclusion and set tags" do
     inventory = Boot.inventory([__MODULE__], Path.expand("../../..", __DIR__))
-    id = {__MODULE__, :"test inventory/2 lists each test with its file, line and exclusion"}
 
-    assert %{file: "test/juggernaut/peer/boot_test.exs", line: line, excluded?: false} =
-             inventory[id]
+    id =
+      {__MODULE__,
+       :"test inventory/2 lists each test with its file, line, exclusion and set tags"}
+
+    assert %{
+             file: "test/juggernaut/peer/boot_test.exs",
+             line: line,
+             excluded?: false,
+             tags: tags
+           } = inventory[id]
+
+    assert :jg_boot_inventory in tags and :harness in tags
+    refute :file in tags or :module in tags
 
     assert is_integer(line)
     assert map_size(inventory) == length(__MODULE__.__ex_unit__().tests)
+  end
+
+  # The fake test module is made in the test, not when the file loads: a worker of
+  # Juggernaut's own run takes every loaded module with `__ex_unit__/0` as a test module,
+  # and would try to run this one.
+  test "inventory/2 lists only the tags set to something other than false or nil" do
+    module = Module.concat(__MODULE__, "Tagged#{System.unique_integer([:positive])}")
+
+    body =
+      quote do
+        def __ex_unit__ do
+          tags = %{file: "/app/test/a_test.exs", line: 4, module: __MODULE__, test: :t}
+          tags = Map.merge(tags, %{integration: true, slow: false, db: nil, kind: :e2e})
+          %ExUnit.TestModule{name: __MODULE__, tests: [%ExUnit.Test{name: :t, tags: tags}]}
+        end
+      end
+
+    Module.create(module, body, Macro.Env.location(__ENV__))
+
+    on_exit(fn ->
+      :code.purge(module)
+      :code.delete(module)
+    end)
+
+    assert %{{^module, :t} => %{file: "test/a_test.exs", tags: [:integration, :kind]}} =
+             Boot.inventory([module], "/app")
   end
 end

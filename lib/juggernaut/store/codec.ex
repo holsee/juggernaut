@@ -85,6 +85,7 @@ defmodule Juggernaut.Store.Codec do
       "mutant_id" => r.mutant_id,
       "status" => str(r.status),
       "kill_kind" => str(r.kill_kind),
+      "test_lane" => str(r.test_lane),
       "selection" => str(r.selection),
       "tests" => Enum.map(r.tests, &encode/1),
       "killed_by" => maybe(r.killed_by, &encode/1),
@@ -200,6 +201,7 @@ defmodule Juggernaut.Store.Codec do
       mutant_id: req(m, "mutant_id", :string),
       status: atom!(fetch!(m, "status"), Result.statuses()),
       kill_kind: atom!(m["kill_kind"], Result.kill_kinds()),
+      test_lane: atom!(m["test_lane"], Result.test_lanes()),
       selection: atom!(fetch!(m, "selection"), Result.selections()),
       tests: Enum.map(list(m, "tests"), &decode!(:test_ref, &1)),
       killed_by: maybe(m["killed_by"], &decode!(:test_ref, &1)),
@@ -408,11 +410,17 @@ defmodule Juggernaut.Store.Codec do
 
   defp boot_lane(lane) do
     counts = for key <- @boot_lane_counts, into: %{}, do: {Atom.to_string(key), lane[key]}
-    Map.put(counts, "reason", lane.reason)
+
+    counts
+    |> Map.put("reason", lane.reason)
+    |> Map.put("warm", Map.new(Map.get(lane, :warm, %{}), &warm_outcome/1))
   end
 
+  defp warm_outcome({id, %{status: status, hash: hash}}),
+    do: {id, %{"status" => Atom.to_string(status), "hash" => hash}}
+
   # Runs recorded before warm kills became boot-lane strikes counted them as
-  # `warm_settled` and ran no strike.
+  # `warm_settled` and ran no strike; runs before 0.2 kept no warm outcomes.
   defp boot_lane!(m) do
     m =
       m
@@ -422,8 +430,24 @@ defmodule Juggernaut.Store.Codec do
     counts =
       for key <- @boot_lane_counts, into: %{}, do: {key, req(m, Atom.to_string(key), :count)}
 
-    Map.put(counts, :reason, req(m, "reason", :string))
+    counts
+    |> Map.put(:reason, req(m, "reason", :string))
+    |> Map.put(:warm, warm_outcomes!(m["warm"]))
   end
+
+  defp warm_outcomes!(nil), do: %{}
+
+  defp warm_outcomes!(warm) when is_map(warm) do
+    Map.new(warm, fn {id, outcome} ->
+      {id,
+       %{
+         status: atom!(fetch!(outcome, "status"), [:killed, :survived]),
+         hash: req(outcome, "hash", :string)
+       }}
+    end)
+  end
+
+  defp warm_outcomes!(other), do: raise(ArgumentError, "invalid warm outcomes: #{inspect(other)}")
 
   defp recycle!(m), do: %{worker: worker!(m["worker"]), reason: req(m, "reason", :string)}
 

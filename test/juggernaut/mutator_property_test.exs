@@ -57,27 +57,49 @@ defmodule Juggernaut.MutatorPropertyTest do
     end)
   end
 
-  # Reads the project's own sources: in a mutation worker those are metamutants.
+  # Reads the project's own sources: in a mutation worker those are metamutants. About
+  # 30,000 whole-file parses: under `mix gates.test` the unit lane shares the host with the
+  # integration partitions, where it once took over 60 s.
   @tag :source_corpus
+  @tag timeout: 300_000
   test "every mutant re-parses and differs from the original" do
-    for {file, source} <- corpus() do
-      lines = String.split(source, "\n")
-      original = source |> Code.string_to_quoted!(emit_warnings: false) |> bare()
-      mutants = mutants(file, source)
-      assert mutants != [] or not String.starts_with?(file, "generated/"), file
+    # Spread over the schedulers: the files are mutated a file each at once, then
+    # re-parsed in batches of mutants, so one large file is not one long job.
+    mutated = parallel(corpus(), fn {file, source} -> {file, source, mutants(file, source)} end)
 
-      for mutant <- mutants do
-        patched = lines |> Diff.patch(mutant.location, mutant.replacement) |> Enum.join("\n")
+    none =
+      for {"generated/" <> _ = file, _source, []} <- mutated, do: "#{file} has no mutants"
 
-        case Code.string_to_quoted(patched, emit_warnings: false) do
-          {:ok, quoted} ->
-            refute bare(quoted) == original,
-                   "#{mutant.key} does not change #{file}:\n#{mutant.diff}"
+    batches =
+      for {file, source, mutants} <- mutated,
+          batch <- Enum.chunk_every(mutants, 25),
+          do: {file, source, batch}
 
-          {:error, error} ->
-            flunk("#{mutant.key} does not parse in #{file}: #{inspect(error)}\n#{mutant.diff}")
-        end
-      end
+    failures = none ++ Enum.concat(parallel(batches, &reparse_failures/1))
+    assert failures == [], Enum.join(Enum.take(failures, 10), "\n\n")
+  end
+
+  defp parallel(items, fun) do
+    items
+    |> Task.async_stream(fun, timeout: :infinity)
+    |> Enum.map(fn {:ok, value} -> value end)
+  end
+
+  defp reparse_failures({file, source, mutants}) do
+    lines = String.split(source, "\n")
+    original = source |> Code.string_to_quoted!(emit_warnings: false) |> bare()
+    for mutant <- mutants, failure = reparse_failure(file, lines, original, mutant), do: failure
+  end
+
+  defp reparse_failure(file, lines, original, mutant) do
+    patched = lines |> Diff.patch(mutant.location, mutant.replacement) |> Enum.join("\n")
+
+    case Code.string_to_quoted(patched, emit_warnings: false) do
+      {:ok, quoted} ->
+        if bare(quoted) == original, do: "#{mutant.key} does not change #{file}:\n#{mutant.diff}"
+
+      {:error, error} ->
+        "#{mutant.key} does not parse in #{file}: #{inspect(error)}\n#{mutant.diff}"
     end
   end
 

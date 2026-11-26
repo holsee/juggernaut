@@ -17,8 +17,8 @@ defmodule Juggernaut.View.GithubTest do
     assert_golden("github.txt", Github.render(run(), ansi: true))
   end
 
-  test "one annotation line per survivor, then the verdict" do
-    [backoff, retry, verdict] = lines(run())
+  test "one annotation line per survivor, then the verdict, then each integration-only kill" do
+    [backoff, retry, verdict, integration] = lines(run())
 
     assert backoff ==
              "::error file=lib/demo/client.ex,line=106,col=5," <>
@@ -32,11 +32,17 @@ defmodule Juggernaut.View.GithubTest do
     assert verdict =~ "::error title=Juggernaut gate%3A incomplete::run 20261123T150102Z-7f3a"
     assert verdict =~ "%0AVerdict   INCOMPLETE  exit 1%0A"
     refute verdict =~ "\e"
+
+    assert integration =~
+             "::notice file=lib/demo/grant.ex,line=41,col=5," <>
+               "title=Killed only by integration Grant.check/2%3Arelational%3A4be1c09::"
+
+    assert integration =~ "every unit test passed with this mutant on; killed by "
   end
 
   test "survivors outside core and failing files are warnings; a pass is a notice" do
     pass = %Summary{verdict: :pass, exit_code: 0}
-    [backoff, _retry, verdict] = lines(run(summary: pass))
+    [backoff, _retry, verdict, _integration] = lines(run(summary: pass))
     assert backoff =~ "::warning file=lib/demo/client.ex"
     assert verdict =~ "::notice title=Juggernaut gate%3A pass::"
   end
@@ -53,9 +59,10 @@ defmodule Juggernaut.View.GithubTest do
     assert timeout =~
              "::error file=lib/demo/grant.ex,line=44,col=5,title=Timeout scored as survived Grant.check/2"
 
-    assert Enum.all?(Enum.drop(rest, -1), &String.starts_with?(&1, "::error "))
+    assert Enum.all?(Enum.drop(rest, -2), &String.starts_with?(&1, "::error "))
 
-    assert List.last(lines(run(summary: nil))) =~ "::error title=Juggernaut gate%3A no verdict::"
+    assert Enum.at(lines(run(summary: nil)), -2) =~
+             "::error title=Juggernaut gate%3A no verdict::"
   end
 
   test "escapes messages and properties as the Actions toolkit does" do

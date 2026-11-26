@@ -1,0 +1,2 @@
+8cec296 8cec296 rc=1 wall=4  
+f505781 f505781 rc=0 wall=339  Mutants   1665: 1665 killed, 0 survived

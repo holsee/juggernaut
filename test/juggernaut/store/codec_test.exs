@@ -3,6 +3,7 @@ defmodule Juggernaut.Store.CodecTest do
 
   alias Juggernaut.Error
   alias Juggernaut.Fixtures
+  alias Juggernaut.Result
   alias Juggernaut.Store.Codec
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
@@ -18,6 +19,22 @@ defmodule Juggernaut.Store.CodecTest do
 
     for mutant <- run.mutants, do: assert(round_trip(:mutant, mutant) == mutant)
     for {_id, result} <- run.results, do: assert(round_trip(:result, result) == result)
+  end
+
+  test "a kill's test lane round trips; a result recorded before test lanes has none" do
+    result = %Result{
+      mutant_id: "m",
+      status: :killed,
+      kill_kind: :assertion,
+      test_lane: :integration
+    }
+
+    assert round_trip(:result, result) == result
+
+    old =
+      result |> Codec.encode() |> Map.delete("test_lane") |> Jason.encode!() |> Jason.decode!()
+
+    assert {:ok, %Result{test_lane: nil}} = Codec.decode(:result, old)
   end
 
   test "a run survives a JSON round trip without its mutants and results" do
@@ -61,7 +78,8 @@ defmodule Juggernaut.Store.CodecTest do
       boot_lane: 9,
       strike_killed: 4,
       concurrency: 2,
-      reason: "2 at once"
+      reason: "2 at once",
+      warm: %{"Client.backoff/1:integer:0a91c3e" => %{status: :killed, hash: "h1"}}
     }
 
     run = Fixtures.run(boot_lane: lane)
@@ -72,6 +90,15 @@ defmodule Juggernaut.Store.CodecTest do
 
     broken = run |> Codec.encode() |> put_in(["boot_lane", "boot_set"], -1)
     assert {:error, _message} = Codec.decode(:run, broken)
+
+    for warm <- [
+          %{"m" => %{"status" => "pending", "hash" => "h"}},
+          %{"m" => %{"status" => "killed"}},
+          []
+        ] do
+      broken = run |> Codec.encode() |> put_in(["boot_lane", "warm"], warm)
+      assert {:error, _message} = Codec.decode(:run, broken), inspect(warm)
+    end
   end
 
   test "a boot-set record from before warm kills were strikes reads its settled count" do
@@ -88,7 +115,8 @@ defmodule Juggernaut.Store.CodecTest do
     }
 
     assert {:ok, run} = Codec.decode(:run, Map.put(encoded, "boot_lane", old))
-    assert %{warm_killed: 5, strike_killed: 0, boot_lane: 4} = run.boot_lane
+    assert %{warm_killed: 5, strike_killed: 0, boot_lane: 4, warm: warm} = run.boot_lane
+    assert warm == %{}
     refute Map.has_key?(run.boot_lane, :warm_settled)
   end
 

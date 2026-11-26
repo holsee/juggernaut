@@ -55,6 +55,21 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
     |> assert_creates(".juggernaut.exs", Install.config_file(ecto?: true))
   end
 
+  test "the integration tags the test files set join the integration lane, with a notice" do
+    files = %{
+      "test/api_test.exs" =>
+        "defmodule ApiTest do\n  use ExUnit.Case\n  @moduletag :external\nend\n",
+      "test/repo_test.exs" => "defmodule RepoTest do\n  use ExUnit.Case\n  @tag :db\nend\n"
+    }
+
+    test_project(files: files)
+    |> install()
+    |> assert_creates(".juggernaut.exs", Install.config_file(integration_tags: [:db, :external]))
+    |> assert_has_notice(
+      &(&1 =~ "test_lanes: the test files tag integration tests with :db, :external")
+    )
+  end
+
   describe "--agents" do
     test "creates AGENTS.md with the section" do
       test_project()
@@ -79,6 +94,28 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
       test_project(files: %{"AGENTS.md" => "# Rules\n"})
       |> install()
       |> assert_unchanged("AGENTS.md")
+    end
+
+    test "writes the agent skill, and an outdated one again" do
+      test_project()
+      |> install(["--agents"])
+      |> assert_creates(Install.skill_path(), Install.skill())
+
+      outdated = test_project(files: %{Install.skill_path() => "old skill
+"})
+      igniter = install(outdated, ["--agents"]) |> apply_igniter!()
+      assert igniter.assigns.test_files[Install.skill_path()] == Install.skill()
+    end
+
+    test "a current skill is left alone" do
+      test_project(files: %{Install.skill_path() => Install.skill()})
+      |> install(["--agents"])
+      |> assert_unchanged(Install.skill_path())
+    end
+
+    test "without --agents no skill is written" do
+      igniter = test_project() |> install() |> apply_igniter!()
+      refute Map.has_key?(igniter.assigns.test_files, Install.skill_path())
     end
   end
 

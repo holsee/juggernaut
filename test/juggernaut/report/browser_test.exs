@@ -80,10 +80,24 @@ defmodule Juggernaut.Report.BrowserTest do
     # A history record without a value leaves a gap, and the caption says why.
     assert overview =~ "a gap is a run that did not record the value"
 
-    survivors =
+    # The survivors, new first, then (in their own card) the integration-only kill.
+    linked =
       Regex.scan(~r{data-go="#inspector/([0-9a-f]+)"}, overview, capture: :all_but_first)
 
-    assert survivors == [["4be1c09"], ["9999999"], ["5c2d7e1"]]
+    assert linked == [["4be1c09"], ["9999999"], ["5c2d7e1"], ["91aa0e2"]]
+  end
+
+  test "the kills only an integration test made are listed, and the inspector says so", %{
+    path: path
+  } do
+    overview = path |> dom("") |> section("overview")
+    assert overview =~ "1 by timeout · 1 only by integration tests"
+    assert overview =~ "Killed only by integration tests (1)"
+    assert overview =~ "counted as killed; every unit test passed with the mutant on"
+
+    inspector = path |> dom("#inspector/91aa0e2") |> section("inspector")
+    assert inspector =~ "<dt>Test lane</dt>"
+    assert inspector =~ "integration only</span> every unit test passed with the mutant on"
   end
 
   test "a mutant opens in the inspector with its source and markers", %{path: path} do

@@ -21,7 +21,9 @@ defmodule Juggernaut.View.MTE do
   | `pending`, or no result | `Pending` |
 
   Juggernaut's own fields go in one `juggernaut` object per mutant (`key`, `kill_kind`,
-  `selection`, `reused_from`, `worker`). `thresholds` are `high` and `low`, both the
+  `test_lane`, `selection`, `reused_from`, `worker`): `test_lane` is `"integration"` for a
+  kill only an integration test made. It is not put in `statusReason`, which on a kill
+  reads as a doubt (`Juggernaut.Import.MTE`). `thresholds` are `high` and `low`, both the
   configured `changed` threshold (as Mutare writes a single minimum score); `performance`
   comes from the recorded phase clocks; optional fields without a value are left out.
   `testFiles` lists each test once by its id and name: the tests a `for` loop defines on
@@ -39,7 +41,7 @@ defmodule Juggernaut.View.MTE do
   alias Juggernaut.View
   alias Juggernaut.View.JSON
 
-  @setup_phases ~w(config plan mutate sync compile pool_boot)
+  @setup_phases ~w(prepare config plan mutate sync compile pool_boot)
   @initial_phases ~w(probe)
   @mutation_phases ~w(mutants boot_lane)
 
@@ -154,6 +156,7 @@ defmodule Juggernaut.View.MTE do
     JSON.object([
       {"key", mutant.key},
       {"kill_kind", result.kill_kind},
+      {"test_lane", result.test_lane},
       {"selection", result.selection},
       {"reused_from", result.reused_from},
       {"worker", result.worker}
