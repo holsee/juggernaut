@@ -57,8 +57,11 @@ defmodule Juggernaut.MutatorPropertyTest do
     end)
   end
 
-  # Reads the project's own sources: in a mutation worker those are metamutants.
+  # Reads the project's own sources: in a mutation worker those are metamutants. About
+  # 30,000 whole-file parses: under `mix gates.test` the unit lane shares the host with the
+  # integration partitions, where it once took over 60 s.
   @tag :source_corpus
+  @tag timeout: 300_000
   test "every mutant re-parses and differs from the original" do
     # Spread over the schedulers: the files are mutated a file each at once, then
     # re-parsed in batches of mutants, so one large file is not one long job.
