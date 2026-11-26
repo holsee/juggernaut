@@ -184,8 +184,10 @@ defmodule Juggernaut.Install do
        `nearest_miss`, `suggested_test_file`, `verify`. Its `selection` says how its tests
        were chosen: `tests` (precise), `file` or `suite` (code reached outside any single
        test), `boot` (code that runs at app start).
-    4. A kill made only by an integration test (two-stage `test_lanes`) counts as killed,
-       but no unit test catches it: for pure code, add the unit test.
+    4. `integration_only` (and `summary.counts.integration_only`): mutants killed only by
+       an integration test (two-stage `test_lanes`; `test_lane: "integration"` on the
+       mutant). They count as killed, but no unit test catches them: for pure code, add
+       the unit test.
     5. `not_scored` and `page.next`: nothing is cut silently.
 
     ## Kill a survivor

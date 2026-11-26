@@ -142,7 +142,7 @@ defmodule Juggernaut.InstallTest do
             "Exit 3 is never about the tests",
             "selection",
             "test_lanes",
-            "only by an integration test",
+            "integration_only",
             "fresh boot",
             "mix juggernaut.advise",
             "--verify",
