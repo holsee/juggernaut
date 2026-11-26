@@ -298,14 +298,13 @@ defmodule Juggernaut.Cache do
         do: {mutant.key, entry}
   end
 
-  # Every source file the footprints of `items` rest on, read and parsed once. A reused
-  # result is never recorded, so its files are not read.
+  # Every source file the footprints of `items` rest on, read and parsed once (the scan
+  # drops repeats). A reused result is never recorded, so its files are not read.
   defp scans(items, ctx) do
     files =
       for {mutant, %Result{reused_from: nil}, functions} <- items,
           is_list(functions),
           {file, _module, _fun, _arity} <- refs(mutant, functions, ctx),
-          uniq: true,
           do: file
 
     Footprint.scan(ctx.root, files)
