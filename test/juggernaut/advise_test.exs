@@ -119,16 +119,21 @@ defmodule Juggernaut.AdviseTest do
       assert client.module == "Demo.Client" and client.counts.startup == 1
       assert grant.module == "Demo.Grant" and grant.counts.integration == 1
       assert advice.run_id == run().id and advice.lane == :gate
-      assert advice.integration == @integration and advice.integration_only == 0
+      assert advice.integration == @integration and advice.integration_only == 1
     end
 
     test "counts the kills only an integration test made" do
       run = run()
 
       results =
-        Map.update!(run.results, @relational, &%{&1 | status: :killed, test_lane: :integration})
+        Map.update!(run.results, @boolean, &%{&1 | status: :killed, test_lane: :integration})
 
-      assert analyse(%{run | results: results}).integration_only == 1
+      assert analyse(%{run | results: results}).integration_only == 2
+
+      unit = Map.new(run.results, fn {id, r} -> {id, %{r | test_lane: nil}} end)
+      none = analyse(%{run | results: unit})
+      assert none.integration_only == 0
+      refute View.render(:human, none) |> IO.iodata_to_binary() =~ "Killed only by integration"
     end
 
     test "a boot-set function whose warm and fresh results agree may be declared" do
@@ -296,7 +301,7 @@ defmodule Juggernaut.AdviseTest do
       assert text =~ "Misclassified tests"
       assert text =~ "Seams"
       assert text =~ "For a person (never an agent)"
-      refute text =~ "Killed only by integration"
+      assert text =~ "Killed only by integration tests: 1"
       refute text =~ "Warm-safe declarations"
     end
 
