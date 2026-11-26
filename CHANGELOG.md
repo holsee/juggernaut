@@ -18,6 +18,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   spare did depends on the mutant or the database, so a boot from it is the same boot a
   fresh VM gives. `spares: false` starts every VM inline, as before.
 
+### Changed
+
+- The coverage probe recycles a worker as soon as a probe job leaves state that the
+  restore cannot put back (a project server's state, a protected table), when the worker
+  has more test files to probe. The next file then runs once on a fresh worker, where it
+  used to run, find the state and run again on a recycled one.
+
 ## [0.1.0] - 2026-11-26
 
 ### Added

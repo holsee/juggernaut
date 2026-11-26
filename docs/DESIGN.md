@@ -1443,6 +1443,11 @@ Baseline and probe:
   durations onto the workers, each worker running its files one after another. A failing
   test, a job that does not complete or a worker error is exit 3: coverage from a broken
   job would be wrong. A job that drifted has recycled its worker; its hits stand.
+  D4: a probe job also reports what it leaves (`left`, the residue check after the job);
+  one that leaves residue recycles its worker before the worker's next file, so that file
+  runs once on a fresh worker instead of running, finding the residue and running again
+  (notcomputer's probe recycled 58 times on `Notcomputer.Debug.Buffer` and
+  `Backend.Fake` state, each a boot plus a second run). The entry check still runs.
 - Recorder (`Juggernaut.Peer.Recorder`, E5): a public ETS set owned by a holder process
   of its own (a `:peer` call's process exits when the call returns). `Switch.site/2` in
   probe mode calls `Recorder.hit(first)`, which stores `{site, label}` once, in the

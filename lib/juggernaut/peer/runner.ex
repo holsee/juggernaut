@@ -13,7 +13,11 @@ defmodule Juggernaut.Peer.Runner do
     * `footprint` - `true` to measure which of the project's functions the tests ran
       (`Juggernaut.Peer.Footprint`), for the result cache;
     * `order` - the modules in the order to name them to ExUnit (`modules/2`); the
-      selected modules it leaves out follow, sorted.
+      selected modules it leaves out follow, sorted;
+    * `left` - `true` to report, under `left`, what the job leaves that the restore could
+      not put back (the same check as `residue`, after the job instead of before), so the
+      host can recycle the worker before the next job rather than run that job again; the
+      check costs a read of the project's servers and tables, so only the probe asks.
 
   `run_job/1`:
 
@@ -36,6 +40,7 @@ defmodule Juggernaut.Peer.Runner do
   earlier jobs left that a restore cannot put back, found before this job ran:
   `Juggernaut.Peer.Snapshot.residue/1`), `lasting` (what changed under the lasting
   supervisors since boot, before this job ran: `Juggernaut.Peer.Health.lasting_residue/2`),
+  `left` (the `residue` check again after the job, when it asked; else `[]`),
   the drift reasons,
   the job's clock in microseconds, memory and atom counts after the job, and `hits`: a
   probe job's `{site, label}` pairs (`Juggernaut.Peer.Recorder`), `[]` for any other, and
@@ -71,7 +76,8 @@ defmodule Juggernaut.Peer.Runner do
     timeout_ms: 60_000,
     max_failures: 1,
     footprint: false,
-    order: []
+    order: [],
+    left: false
   }
 
   @doc "Runs `job` (see the module doc)."
@@ -83,7 +89,8 @@ defmodule Juggernaut.Peer.Runner do
     residue = Snapshot.residue(state.snapshot)
     lasting = Map.get(state, :lasting, [])
     lasting_residue = Health.lasting_residue(Map.get(state, :lasting_counts, %{}), lasting)
-    outcome = guarded(fn -> run_selected(Map.merge(@defaults, job), state) end)
+    job = Map.merge(@defaults, job)
+    outcome = guarded(fn -> run_selected(job, state) end)
     restored = Snapshot.restore(state.snapshot)
     drift = Health.check(state.fingerprint, state.apps, lasting: lasting)
 
@@ -91,12 +98,17 @@ defmodule Juggernaut.Peer.Runner do
       restored: restored,
       residue: residue,
       lasting: lasting_residue,
+      left: left(job.left, state),
       drift: drift,
       us: System.monotonic_time(:microsecond) - started,
       memory: :erlang.memory(:total),
       atoms: :erlang.system_info(:atom_count)
     })
   end
+
+  # What the job leaves that the restore could not put back, when the job asks (`left`).
+  defp left(false, _state), do: []
+  defp left(true, state), do: Snapshot.residue(state.snapshot)
 
   defp guarded(fun) do
     fun.()

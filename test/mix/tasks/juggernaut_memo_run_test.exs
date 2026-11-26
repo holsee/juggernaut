@@ -108,11 +108,11 @@ defmodule Mix.Tasks.JuggernautMemoRunTest do
         do: assert(result.control == :recovered)
   end
 
-  test "a probe job that started holding the server's memo ran again on a fresh worker",
+  test "a probe job that left the server's memo recycled its worker before the next file",
        context do
     assert Enum.any?(
              context.recorded.recycles,
-             &(&1.reason =~ "a probe job on a worker holding earlier jobs' state")
+             &(&1.reason =~ "a probe job left state a restore cannot put back")
            )
 
     # The weak file kills only the mutants that stop giving an integer; the others need
