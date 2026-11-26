@@ -47,4 +47,55 @@ defmodule Juggernaut.Gates.LanesTest do
     assert split |> List.flatten() |> Enum.sort() == files |> Enum.map(& &1.path) |> Enum.sort()
     assert length(split) == 3 and Enum.all?(split, &(&1 != []))
   end
+
+  @tag :tmp
+  test "the integration files are the IntegrationCase modules outside the fixtures", %{
+    tmp_dir: dir
+  } do
+    write = fn path, body ->
+      File.mkdir_p!(Path.dirname(Path.join(dir, path)))
+      File.write!(Path.join(dir, path), body)
+    end
+
+    write.("test/a_test.exs", "use Juggernaut.IntegrationCase\n")
+    write.("test/b/db_test.exs", "use Juggernaut.IntegrationCase\n@moduletag :db\n")
+    write.("test/c_test.exs", "use Juggernaut.UnitCase\n@moduletag :dbx\n")
+    write.("test/fixtures/p/test/d_test.exs", "use Juggernaut.IntegrationCase\n")
+    write.("test/e_test.exs", "use Juggernaut.IntegrationCase\n@moduletag :dbx\n")
+
+    assert GatesTest.integration_files(dir) |> Enum.sort_by(& &1.path) == [
+             %{path: "test/a_test.exs", db?: false},
+             %{path: "test/b/db_test.exs", db?: true},
+             %{path: "test/e_test.exs", db?: false}
+           ]
+  end
+
+  test "the options, with their defaults" do
+    assert GatesTest.options([]) == %{partitions: 4, only_fixture?: false, cover?: false}
+
+    assert GatesTest.options(~w(--partitions 2 --only fixture --cover)) ==
+             %{partitions: 2, only_fixture?: true, cover?: true}
+
+    assert GatesTest.options(~w(--only unit)).only_fixture? == false
+  end
+
+  test "the failed partitions, in order" do
+    results = [
+      %{status: 0, job: %{name: "u"}},
+      %{status: 2, job: %{name: "p1"}},
+      %{status: 1, job: %{name: "p2"}}
+    ]
+
+    assert GatesTest.failed(results) == ["p1", "p2"]
+    assert GatesTest.failed(Enum.take(results, 1)) == []
+  end
+
+  @tag :tmp
+  test "the coverage exports of the partitions that wrote one", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "u.coverdata"), "")
+    File.write!(Path.join(dir, "p2.coverdata"), "")
+
+    assert GatesTest.coverdata(~w(u p1 p2), dir) ==
+             [Path.join(dir, "u.coverdata"), Path.join(dir, "p2.coverdata")]
+  end
 end

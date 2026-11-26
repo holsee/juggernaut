@@ -58,28 +58,40 @@ defmodule Mix.Tasks.Gates.Test do
 
   @impl Mix.Task
   def run(argv) do
-    {opts, _rest} = OptionParser.parse!(argv, strict: @switches)
-    partitions = Keyword.get(opts, :partitions, @partitions)
-    only_fixture? = Keyword.get(opts, :only) == "fixture"
-    cover? = Keyword.get(opts, :cover, false)
-
-    jobs = jobs(integration_files(), partitions, only_fixture?)
+    opts = options(argv)
+    jobs = jobs(integration_files("."), opts.partitions, opts.only_fixture?)
     dir = Path.join(Mix.Project.build_path(), "partitions")
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
 
     results =
       jobs
-      |> Task.async_stream(&run_job(&1, dir, cover?), timeout: :infinity, ordered: true)
+      |> Task.async_stream(&run_job(&1, dir, opts.cover?), timeout: :infinity, ordered: true)
       |> Enum.map(fn {:ok, result} -> result end)
 
     Enum.each(results, &report/1)
-    if cover?, do: merge_cover(Enum.map(jobs, & &1.name))
-    failed = for %{status: status, job: job} <- results, status != 0, do: job.name
-
-    if failed != [],
-      do: Mix.raise("gates.test: partitions #{Enum.join(failed, ", ")} failed")
+    merge_cover(opts.cover?, Enum.map(jobs, & &1.name))
+    fail_on(failed(results))
   end
+
+  @doc false
+  # The command line: `--partitions` (default #{@partitions}), `--only fixture`, `--cover`.
+  def options(argv) do
+    {opts, _rest} = OptionParser.parse!(argv, strict: @switches)
+
+    %{
+      partitions: Keyword.get(opts, :partitions, @partitions),
+      only_fixture?: Keyword.get(opts, :only) == "fixture",
+      cover?: Keyword.get(opts, :cover, false)
+    }
+  end
+
+  @doc false
+  # The names of the partitions that did not exit 0.
+  def failed(results), do: for(%{status: status, job: job} <- results, status != 0, do: job.name)
+
+  defp fail_on([]), do: :ok
+  defp fail_on(failed), do: Mix.raise("gates.test: partitions #{Enum.join(failed, ", ")} failed")
 
   @doc false
   # The processes to run: the unit lane unless only the integration lane is asked for,
@@ -116,13 +128,20 @@ defmodule Mix.Tasks.Gates.Test do
 
   defp weight(item), do: Enum.sum(Enum.map(item, &Map.get(@weights, &1.path, @default)))
 
-  defp integration_files do
-    for path <- Path.wildcard("test/**/*_test.exs"),
-        not String.starts_with?(path, "test/fixtures/"),
-        source = File.read!(path),
-        source =~ "use Juggernaut.IntegrationCase",
-        do: %{path: path, db?: source =~ ~r/@moduletag :db\b/}
+  @doc false
+  # The integration modules' test files under `root`, each with whether it uses the
+  # database (`@moduletag :db`).
+  def integration_files(root) do
+    root
+    |> Path.join("test/**/*_test.exs")
+    |> Path.wildcard()
+    |> Enum.map(&{Path.relative_to(&1, root), File.read!(&1)})
+    |> Enum.filter(fn {path, source} -> integration?(path, source) end)
+    |> Enum.map(fn {path, source} -> %{path: path, db?: source =~ ~r/@moduletag :db\b/} end)
   end
+
+  defp integration?("test/fixtures/" <> _, _source), do: false
+  defp integration?(_path, source), do: source =~ "use Juggernaut.IntegrationCase"
 
   defp run_job(job, dir, cover?) do
     log = Path.join(dir, job.name <> ".log")
@@ -165,15 +184,17 @@ defmodule Mix.Tasks.Gates.Test do
     end
   end
 
-  defp merge_cover(names) do
+  defp merge_cover(false, _names), do: :ok
+
+  defp merge_cover(true, names) do
     {:ok, _pid} = :cover.start()
-
-    for name <- names,
-        path = Path.join("cover", name <> ".coverdata"),
-        File.exists?(path),
-        do: :ok = :cover.import(String.to_charlist(path))
-
+    Enum.each(coverdata(names, "cover"), &(:ok = :cover.import(String.to_charlist(&1))))
     :ok = :cover.export(~c"cover/default.coverdata")
     :cover.stop()
   end
+
+  @doc false
+  # The coverage exports of the partitions `names` that wrote one.
+  def coverdata(names, dir),
+    do: names |> Enum.map(&Path.join(dir, &1 <> ".coverdata")) |> Enum.filter(&File.exists?/1)
 end
