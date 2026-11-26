@@ -93,10 +93,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   phase opened: on a large tree it was seconds in no phase between `mutants` and `cache`.
   `mix juggernaut.profile` shows what remains of the wall outside the phases ("in no
   phase", JSON `unphased_ms`).
-- A worker boots without checking the compile and the dependencies again (`app.config
-  --no-compile --no-deps-check`): the compile phase has built the sandbox before any
-  worker boots, so the check found nothing to do, yet it was about half of every boot,
-  recycle and boot-lane job (2 s of 4.4 s on a small fixture).
 - The `AGENTS.md` section written by `mix juggernaut.install --agents` now covers the
   three lanes, `mix juggernaut.advise`, and points to the skill.
 - The compile phase keeps one compile VM for the whole build instead of starting
