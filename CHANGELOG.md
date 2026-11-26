@@ -446,6 +446,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A baseline that drifts because the process count grew names the new processes, each
   with its initial call, current function and ancestors. It gave only the count, which in
   notcomputer pointed at no test.
+- `operand_swap` makes no mutant of a `<>` inside the pattern of a `match?/2`. Swapping
+  `"member:" <> _` there gave a pattern that does not compile (notbot's
+  `Compose.origin/1`), which the gate reported as inconclusive.
 - Workers drop the `ExUnit.after_suite/1` callbacks the project's test helper and test
   files register. Every job ran them as if the suite had ended, so one written for the
   end of a whole run failed the job: in notcomputer a callback reading an ETS table its

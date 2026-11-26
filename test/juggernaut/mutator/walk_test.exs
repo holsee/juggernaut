@@ -37,6 +37,13 @@ defmodule Juggernaut.Mutator.WalkTest do
   end
 
   describe "positions" do
+    test "no operand_swap of <> inside a match?/2 pattern, which would not compile" do
+      code =
+        ~S'def f(xs, s), do: {Enum.any?(xs, &match?(%{id: "m:" <> _}, &1)), match?(_, "a" <> s)}'
+
+      assert for(m <- mutants(code, [:operand_swap]), do: m.original) == [~S|"a" <> s|]
+    end
+
     test "match, for and with patterns, receive and its after clause, and generator guards" do
       code = """
       def f(xs) do

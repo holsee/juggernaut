@@ -29,6 +29,8 @@ defmodule Juggernaut.Mutator.Context do
     * `negated?` - the node is the operand of a unary minus (`-3`);
     * `key?` - the node is a keyword key (`open?:` in `%{open?: x}` or `f(x, timeout: 5)`);
       `struct?` - the node is a field of a struct literal, whose keys are never sites.
+    * `match_pattern?` - the node is inside the pattern of a `match?/2` (walked as a runtime
+      site and lifted, `Juggernaut.Schemata.Site`), where a swapped `<>` would not compile.
   """
 
   defstruct [
@@ -55,7 +57,8 @@ defmodule Juggernaut.Mutator.Context do
     capture?: false,
     negated?: false,
     key?: false,
-    struct?: false
+    struct?: false,
+    match_pattern?: false
   ]
 
   @type t :: %__MODULE__{
@@ -82,7 +85,8 @@ defmodule Juggernaut.Mutator.Context do
           capture?: boolean(),
           negated?: boolean(),
           key?: boolean(),
-          struct?: boolean()
+          struct?: boolean(),
+          match_pattern?: boolean()
         }
 
   @doc """

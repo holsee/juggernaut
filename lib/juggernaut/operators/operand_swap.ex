@@ -17,6 +17,9 @@ defmodule Juggernaut.Operators.OperandSwap do
   @temporal [Date, Time, DateTime, NaiveDateTime]
 
   @impl Juggernaut.Operator
+  # In a `match?/2` pattern, `"a" <> rest` swapped is no pattern: the mutant would not compile.
+  def mutate({:<>, _meta, [_left, _right]}, %{match_pattern?: true}), do: []
+
   def mutate({op, meta, [left, right]}, ctx) when op in @ops do
     if Helpers.kernel_op?(op, 2, ctx) and not AST.same?(left, right),
       do: [{nil, {op, meta, [right, left]}}],

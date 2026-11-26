@@ -417,6 +417,9 @@ defmodule Juggernaut.Mutator.Walk do
 
   defp arg_ctx(ctx, nil, _position, _parent), do: ctx
 
+  defp arg_ctx(ctx, %{module: Kernel, fun: :match?, arity: 2}, 0, _parent),
+    do: %{ctx | match_pattern?: true}
+
   defp arg_ctx(ctx, :in, 1, %Context{position: :guard}), do: %{ctx | in_rhs?: true}
   defp arg_ctx(ctx, :in, _position, _parent), do: ctx
 
