@@ -44,6 +44,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mix juggernaut.install` (with or without `--from-mutare`) writes a `test_lanes`
   entry: the `:integration` tag plus the conventional integration tags the project's
   test files already set (`:external`, `:e2e`, `:db`, ...), and says which it found.
+- Warm-safe declarations: a person can declare, in the committed
+  `.juggernaut.warm_safe.json`, that a function's boot-set mutants may be judged on a
+  warm worker. The inner and gate lanes then settle those mutants with the tests that run
+  the function after boot instead of a fresh boot each; the release lane ignores every
+  declaration and boots them all fresh. A declaration rests on evidence: each run now
+  records, for every boot-set mutant tried on a warm worker, whether it was killed or
+  survived there and the hash of its function, so it pairs with the mutant's fresh-boot
+  result, and a declaration needs at least one pair at the function's current code and no
+  pair that disagrees. It lapses when the function changes, needs a person's
+  acknowledgement on core code, and is refused to an agent (`JUGGERNAUT_ACTOR`
+  starting with `agent`). Warm-settled results are never cached, so revoking a
+  declaration takes effect on the next run.
+- `mix juggernaut.advise` reads a recorded run and the coverage index and says, without
+  running anything: which mutants are `unit`, `startup` (they need a fresh boot) or
+  `integration` (whole files or the suite run for them), per module; which test files
+  behave unlike their lane (a test declared a unit test whose code runs in processes no
+  test owns, or an integration test every hit of which its own tests own), with the
+  lane read from `test_lanes` (tags and paths) and the tags from the test sources and
+  the case templates they use; the seams that would let specific tests judge the code
+  (a boot-only function, a value kept at boot and compared with a fresh call, a cast or
+  timer no test owns, `setup_all`); and, for each boot-set function, its warm/fresh
+  evidence with one piece of advice (`declared`, `unsafe`, `declare`, `verify`,
+  `boot_only`). `--verify` runs a seeded sample of boot-set mutants both warm and on a
+  fresh boot and keeps the pairs. `--warm-safe`, `--ack`, `--revoke` and
+  `--declarations` manage the declarations: declaring needs evidence that allows it and a
+  person, never an agent. Human and agent (`--format agent`) output; the agent document
+  lists the commands an agent may run (`next`) apart from those only a person may
+  (`for_a_person`).
+- `mix juggernaut.install --agents` also installs an agent skill,
+  `.claude/skills/juggernaut/SKILL.md`: when to use the inner, gate and release lanes,
+  how to read the agent output and kill a survivor, when code needs a fresh boot or the
+  integration tests (two-stage `test_lanes`) and why, how to use `mix juggernaut.advise`,
+  and that an agent never declares warm-safe code or acknowledges a claim. A second run
+  changes nothing; an outdated or edited skill is written again.
 
 ### Changed
 
@@ -62,6 +96,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   --no-compile --no-deps-check`): the compile phase has built the sandbox before any
   worker boots, so the check found nothing to do, yet it was about half of every boot,
   recycle and boot-lane job (2 s of 4.4 s on a small fixture).
+- The `AGENTS.md` section written by `mix juggernaut.install --agents` now covers the
+  three lanes, `mix juggernaut.advise`, and points to the skill.
 
 ## [0.1.0] - 2026-11-26
 

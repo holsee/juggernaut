@@ -95,6 +95,28 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
       |> install()
       |> assert_unchanged("AGENTS.md")
     end
+
+    test "writes the agent skill, and an outdated one again" do
+      test_project()
+      |> install(["--agents"])
+      |> assert_creates(Install.skill_path(), Install.skill())
+
+      outdated = test_project(files: %{Install.skill_path() => "old skill
+"})
+      igniter = install(outdated, ["--agents"]) |> apply_igniter!()
+      assert igniter.assigns.test_files[Install.skill_path()] == Install.skill()
+    end
+
+    test "a current skill is left alone" do
+      test_project(files: %{Install.skill_path() => Install.skill()})
+      |> install(["--agents"])
+      |> assert_unchanged(Install.skill_path())
+    end
+
+    test "without --agents no skill is written" do
+      igniter = test_project() |> install() |> apply_igniter!()
+      refute Map.has_key?(igniter.assigns.test_files, Install.skill_path())
+    end
   end
 
   describe "--from-mutare" do

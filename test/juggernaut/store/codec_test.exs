@@ -78,7 +78,8 @@ defmodule Juggernaut.Store.CodecTest do
       boot_lane: 9,
       strike_killed: 4,
       concurrency: 2,
-      reason: "2 at once"
+      reason: "2 at once",
+      warm: %{"Client.backoff/1:integer:0a91c3e" => %{status: :killed, hash: "h1"}}
     }
 
     run = Fixtures.run(boot_lane: lane)
@@ -89,6 +90,15 @@ defmodule Juggernaut.Store.CodecTest do
 
     broken = run |> Codec.encode() |> put_in(["boot_lane", "boot_set"], -1)
     assert {:error, _message} = Codec.decode(:run, broken)
+
+    for warm <- [
+          %{"m" => %{"status" => "pending", "hash" => "h"}},
+          %{"m" => %{"status" => "killed"}},
+          []
+        ] do
+      broken = run |> Codec.encode() |> put_in(["boot_lane", "warm"], warm)
+      assert {:error, _message} = Codec.decode(:run, broken), inspect(warm)
+    end
   end
 
   test "a boot-set record from before warm kills were strikes reads its settled count" do
@@ -105,7 +115,8 @@ defmodule Juggernaut.Store.CodecTest do
     }
 
     assert {:ok, run} = Codec.decode(:run, Map.put(encoded, "boot_lane", old))
-    assert %{warm_killed: 5, strike_killed: 0, boot_lane: 4} = run.boot_lane
+    assert %{warm_killed: 5, strike_killed: 0, boot_lane: 4, warm: warm} = run.boot_lane
+    assert warm == %{}
     refute Map.has_key?(run.boot_lane, :warm_settled)
   end
 

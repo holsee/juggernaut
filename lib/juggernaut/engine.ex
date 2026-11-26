@@ -51,6 +51,7 @@ defmodule Juggernaut.Engine do
   (control on, no reconfirmation, no cache), without recording a run.
   """
 
+  alias Juggernaut.Cache.Footprint
   alias Juggernaut.CLI.ExitCode
   alias Juggernaut.Config
   alias Juggernaut.Coverage
@@ -84,6 +85,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.TestRef
   alias Juggernaut.Verdict
   alias Juggernaut.View
+  alias Juggernaut.WarmSafe
 
   @progress {__MODULE__, :progress}
   @boot_reason "it runs while the app starts or the tests load"
@@ -99,7 +101,9 @@ defmodule Juggernaut.Engine do
   `phase_finished`, `plan`, `mutant`, `run_finished`), `:record?` (write the run files, default
   true), `:reconfirm?` (reconfirm core survivors, default true), `:cache` (use the result
   cache as the lane allows, default true; `Juggernaut.Cache.mode/3`), `:inventory_filter`
-  (narrows the inventory). Validated by `Juggernaut.Engine.Request`: a missing, unknown
+  (narrows the inventory), `:warm_safe` (settle the boot-set mutants of functions declared
+  warm-safe on a warm worker, `Juggernaut.WarmSafe`; default true, never in the release
+  lane). Validated by `Juggernaut.Engine.Request`: a missing, unknown
   or mistyped key is a usage error.
   """
   @type request :: Request.t()
@@ -130,7 +134,8 @@ defmodule Juggernaut.Engine do
         dirty_hash: checkout.dirty_hash
       )
 
-    with {:ok, reuse} <- Reuse.start(request, test_paths(request.config)) do
+    with {:ok, reuse} <- Reuse.start(request, test_paths(request.config)),
+         {:ok, warm_safe} <- warm_safe(request) do
       state = %{
         run: run,
         request: request,
@@ -138,7 +143,8 @@ defmodule Juggernaut.Engine do
         phases: [],
         mutants: [],
         reuse: reuse,
-        t0: t0
+        t0: t0,
+        warm_safe: warm_safe
       }
 
       locked(store, run.id, request, fn takeover ->
@@ -146,6 +152,12 @@ defmodule Juggernaut.Engine do
       end)
     end
   end
+
+  # The warm-safe declarations a run honours: none in the release lane or when the
+  # request turns them off (`--verify`), which then reads no file.
+  defp warm_safe(%{lane: :release}), do: {:ok, %WarmSafe{}}
+  defp warm_safe(%{warm_safe: false}), do: {:ok, %WarmSafe{}}
+  defp warm_safe(request), do: WarmSafe.read(request.root)
 
   defp spanned(%{run: run} = state) do
     meta = %{run_id: run.id, lane: run.lane, scope: run.scope.kind}
@@ -211,7 +223,8 @@ defmodule Juggernaut.Engine do
         cache: true,
         inventory_filter: &{:ok, &1},
         lock?: true,
-        force_unlock: false
+        force_unlock: false,
+        warm_safe: true
       },
       request
     )
@@ -548,7 +561,8 @@ defmodule Juggernaut.Engine do
       killers: killers(state.store),
       timeout: TestLanes.timeout(request.config, :unit),
       integration: TestLanes.integration(info.tests, request.config),
-      integration_timeout: TestLanes.timeout(request.config, :integration)
+      integration_timeout: TestLanes.timeout(request.config, :integration),
+      warm_safe: WarmSafe.settled(state.warm_safe, request.lane, build.mutants, current.functions)
     ]
 
     {reused, _jobs, reuse} =
@@ -580,7 +594,8 @@ defmodule Juggernaut.Engine do
          coverage: coverage,
          schedule_opts: opts,
          reused: reused,
-         reuse: reuse
+         reuse: reuse,
+         current: current
        })}
     end
   end
@@ -776,8 +791,27 @@ defmodule Juggernaut.Engine do
       boot_lane: lane.jobs,
       strike_killed: Enum.count(strikes, &struck?(&1, state.run.results)),
       concurrency: lane.concurrency,
-      reason: lane.reason
+      reason: lane.reason,
+      warm: warm_outcomes(plan, tried)
     }
+  end
+
+  # Each warm attempt that was killed or survived, with the hash of its function as the
+  # run saw it: the evidence of `Juggernaut.WarmSafe.pairs/2`.
+  defp warm_outcomes(plan, tried) do
+    by_id = Map.new(plan.boot, &{&1.id, &1})
+
+    for %Result{status: status, mutant_id: id} <- tried,
+        status in [:killed, :survived],
+        mutant = by_id[id],
+        mutant != nil,
+        into: %{},
+        do: {id, %{status: status, hash: function_hash(plan.current, mutant)}}
+  end
+
+  defp function_hash(current, mutant) do
+    hashes = Map.get(current.functions, mutant.file) || Footprint.file("")
+    Footprint.resolve(hashes, WarmSafe.function_key(mutant))
   end
 
   # A boot-lane kill by one of the tests of its strike.
@@ -985,11 +1019,16 @@ defmodule Juggernaut.Engine do
   @doc """
   Runs the mutants named by `ids` (short ids, hash parts or unique prefixes) of the
   latest scored run again, now. Required: `:root`, `:config`, `:ids`; optional as
-  `run/1`. Returns the named mutants as they are now, in the order named, and their
-  results.
+  `run/1`. Returns the named mutants as they are now, in the order named, their results,
+  and what was done with those of the boot set (`Run.boot_lane`, `nil` without one).
   """
   @spec check(request()) ::
-          {:ok, %{mutants: [Juggernaut.Mutant.t()], results: %{String.t() => Result.t()}}}
+          {:ok,
+           %{
+             mutants: [Juggernaut.Mutant.t()],
+             results: %{String.t() => Result.t()},
+             boot_lane: Run.boot_lane() | nil
+           }}
           | {:error, Error.t()}
   def check(request) do
     with {:ok, request} <- Request.validate(request, :check), do: validated_check(request)
@@ -1019,7 +1058,13 @@ defmodule Juggernaut.Engine do
 
       with {:ok, run} <- validated_run(request) do
         by_key = Map.new(run.mutants, &{&1.key, &1})
-        {:ok, %{mutants: Enum.map(named, &by_key[&1.key]), results: run.results}}
+
+        {:ok,
+         %{
+           mutants: Enum.map(named, &by_key[&1.key]),
+           results: run.results,
+           boot_lane: run.boot_lane
+         }}
       end
     end
   end

@@ -308,6 +308,49 @@ not read, so a claim is `unacked` only by its recorded `core`), reason, `by` and
 A malformed triage file (not JSON, another format, an entry without `key`, `id`, `file`,
 `reason` or `function_hash`) is a config error, exit 2, for this task and for runs.
 
+### `mix juggernaut.advise [RUN]` (E2)
+
+Advice from the data Juggernaut already keeps: the run's results (`RUN`, default the
+latest scored run), the coverage index (§10.5) and the warm/fresh pairs (§10.8). No
+mutant runs unless `--verify` is given. `Juggernaut.Advise` (pure), `.Advise.Tags`,
+`.View.Advise`.
+
+- Mutants by category, from their selection: `unit` (`tests`, `reconfirm`), `startup`
+  (`boot`, or `warm_first` once a declaration settled it), `integration` (`suite`,
+  `file`), `uncovered` (`no_coverage`), `unscored`; and per module, the most fallbacks
+  first. `integration_only` counts the kills only an integration test made, where the
+  run has two-stage test lanes.
+- Each boot-set function: its pairs at the current code (from the run and from
+  `--verify`; `stale` counts those at another hash) and one advice: `declared` (a
+  declaration applies), `unsafe` (a pair disagrees), `boot_only` (no test runs it after
+  boot: no index label for any of its mutants), `declare` (pairs, none disagreeing),
+  `verify` (no pair at this code).
+- Each probed test file: `observed` from its index record (`integration` when a hit of
+  its job had no owner, `{:none, _}`; `startup` when it hit a boot-set site; else
+  `unit`), `declared` from the test lanes (`test_lanes.integration` tags and paths;
+  default the tag `integration` and `test/integration/**`; `--integration-tag`
+  replaces the tags). Tags are read from the source (`@moduletag`, `@describetag`,
+  `@tag`, and the `using` block of a case template under the test paths that the file
+  `use`s). Misclassified: declared unit and observed integration, or declared integration
+  with every hit owned by its own tests.
+- Seams: `startup_only` (a function only the app start runs; for a process start, let
+  tests start their own instance), `boot_state` (an unsafe function: pass the value in),
+  `unowned_process` (code reached from a process no test owns, by module, with the
+  causes: decide in the caller, or carry `$callers`), `file_level` (`setup_all`,
+  `on_exit`: set the state up per test).
+- `next` (agent document) lists the `--verify` commands an agent may run;
+  `for_a_person` the `--warm-safe` and `--ack` commands only a person may.
+- `--verify [--function F]... [--sample N] [--seed N]`: up to N (default 5) boot-set
+  mutants per function that tests reach after boot, chosen by the seed, run through
+  `Engine.check/1` with `warm_safe: false`, so each is tried warm and decided on a fresh
+  boot; the pairs are merged into `advise/verified.json` (a pair seen again is kept once;
+  two different outcomes of one mutant at one hash are both kept). Exit 3 when a mutant
+  hit a harness error, else 0.
+- `--warm-safe F --reason TEXT` (a person: refused when `JUGGERNAUT_ACTOR` starts with
+  `agent`), `--ack F --as NAME` (a person), `--revoke F`, `--declarations`. `F` is
+  `MOD.FUN/ARITY`. Declaring needs evidence at the current hash that allows it (§10.8);
+  otherwise exit 2, naming the disagreeing mutants or the `--verify` command to run.
+
 ### `mix juggernaut.server`
 
 Starts the single warm daemon for this checkout (§12): one pool, a job queue, file
@@ -324,7 +367,8 @@ Run as `mix igniter.install juggernaut` or `mix juggernaut.install`. Adds
 (skipped with a notice if present), appends `/_build/juggernaut/` to `.gitignore` unless
 `_build` is already ignored (the triage file is committed, so it is never ignored), and
 with `--agents` writes a marked `<!-- juggernaut:start -->`/`end` section
-in AGENTS.md. `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
+in AGENTS.md and the agent skill `.claude/skills/juggernaut/SKILL.md`
+(`Install.skill/0`; the file is Juggernaut's and is written again when it differs; E4). `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
 `:skip` → `skip_calls`; other treatments are a warning naming the route). When
 `ecto_sql` is a dependency the created config lists the three Ecto raw calls (§13).
 E1: the created config names the integration test lane (`test_lanes`, §10.6): the
@@ -675,6 +719,7 @@ _build/juggernaut/
   sandbox_deps.json           its manifest (§10.2)
   schemata/<Module>.etf       switch ↔ key map and span map (poison map); written from S1 (§10.4)
   coverage/index.etf          coverage index (§10.5)
+  advise/verified.json        warm/fresh pairs recorded by `mix juggernaut.advise --verify` (§10.8)
   cache/results/g-<globals>/<file>.json  per-mutant result cache, one shard per source file (§7.3)
   history/runs.ndjson         one summary line per finished run, append-only
   runs/<run_id>/run.json      the Run (§14.1) without mutants/results
@@ -911,6 +956,30 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   result before compile (it is not compiled, like an ignored one) with the reason
   `equivalent (<by>): <reason>`; `unacked` and `lapsed` claims leave it to run. A mutant
   counts as core for a claim when it is core now or was when claimed.
+
+### 7.5 Warm-safe declarations (`.juggernaut.warm_safe.json`, committed)
+
+```json
+{"format": 1, "entries": [
+  {"function": "Elixir.GenserverApp.Limits|limit/1", "name": "GenserverApp.Limits.limit/1",
+   "file": "lib/genserver_app/limits.ex", "function_hash": "…",
+   "reason": "its tests check it against constants",
+   "evidence": {"pairs": 13, "killed": 7, "survived": 6,
+                "sources": ["run 20261126T030356Z-1338"], "mutants": ["Limits.limit/1:…"]},
+   "by": "holsee", "at": "2026-11-26T03:09:00Z", "core": false, "ack": null}
+]}
+```
+
+- Entries sorted by `function` (`Juggernaut.Cache.Footprint.key/3`); keys in a fixed
+  order, 2-space indent. A malformed file (not JSON, another format, an entry without
+  `function`, `file`, `reason` or `function_hash`) is a config error, exit 2, for runs
+  and for `mix juggernaut.advise`.
+- States (`WarmSafe.state/3`): `lapsed` (the function's hash differs, or it is gone),
+  `unacked` (core now or when declared, no `ack`), `applies`. Only `applies` settles
+  mutants warm (§10.8), and never in the release lane.
+- Written only by `mix juggernaut.advise --warm-safe` (a person, on evidence that
+  allows it), `--ack` (a person) and `--revoke`. Declaring again replaces the entry and
+  drops its `ack`.
 
 ## 8. Mutation model
 
@@ -1766,7 +1835,35 @@ Baseline and probe:
   project to declare which state boot builds from which code. Measured on notbot as
   committed (warm kills as strikes; rounds 5 and 6, `docs/benchmarks.md`): 0 of 430
   settled warm, boot_lane 38 min 37 s to 19 min 34 s with 8 slots (1.97x), each boot
-  3.4x slower at p50; the decision is still open.
+  3.4x slower at p50. Decided in the plan agreed with the operator (E2, 2026-11-25): the
+  third choice, as warm-safe declarations (below); warm-first stays as strikes for
+  everything else.
+- Warm-safe declarations (E2, `Juggernaut.WarmSafe`, the committed
+  `.juggernaut.warm_safe.json`, §7.5): a person declares that a function's boot-set
+  mutants may be judged on a warm worker. In the inner and gate lanes such a mutant, when
+  tests run its code again after boot (its selection's `warm` is `tests`, `file` or
+  `suite`), is an ordinary job with those tests (`Schedule.plan/2` `:warm_safe`,
+  selection `warm_first` without the `warm_first` flag): controlled as any job's, its
+  result is the verdict, and it is not listed for the boot lane. A boot-set mutant no
+  test runs after boot still boots fresh, declared or not. The release lane ignores every
+  declaration, and so does a request with `warm_safe: false` (`mix juggernaut.advise
+  --verify`): every boot-set mutant boots fresh there. A warm-settled result is never
+  looked up in the cache nor written to it (miss `:boot`), so revoking a declaration
+  takes effect on the next run. Evidence: each run records, for every warm-first attempt
+  that was killed or survived, its outcome and the hash of the mutated function as the
+  run saw it (`Run.boot_lane.warm`); with the boot lane's result for the same mutant
+  that is a *pair* (`WarmSafe.pairs/2`). A declaration needs at least one pair at the
+  function's current hash and no pair that disagrees (warm killed and fresh survived,
+  the false kill above, or the reverse); it records the function's hash and lapses when
+  that changes, like a triage claim. On core code it changes nothing until a person
+  acknowledges it. Declaring and acknowledging are refused to an actor whose name
+  starts with `agent` (`JUGGERNAUT_ACTOR`, `--as`). Soundness: the declaration is the
+  project's claim, checked against every pair seen at that code, that nothing boot
+  builds from the function makes a warm result differ from a boot's; `genserver_app`'s
+  `Limits.limit/1` (all pairs agree) can be declared and `Limits.window/1` (warm kills,
+  fresh survivors) cannot. Limit: the pairs are a sample of the function's mutants in
+  the runs seen; a mutant never paired may still differ, which is why a person decides
+  and the release lane never relies on it.
 - Boot lane: each boot-set mutant runs on a fresh worker with the switch set before
   app start. App fails to start: killed `boot`. Otherwise the whole suite runs with
   `max_failures: 1` (its strike first, when it has one). It runs after the pool has
@@ -2080,6 +2177,8 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Engine`, `.Engine.Checkout` | One run end to end (phases, lock, pool, probe, baseline, jobs, boot lane, record) and `check`; the commit and dirty-tree facts. | E6 |
 | `Juggernaut.View.Brief` | Interim human summary and agent document of a run (and of `check`) until the V1 views are merged; then `mix juggernaut` renders through `View.Human`/`View.Agent`. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage`, `.Engine.Reuse`, `.Peer.Footprint` | Reuse and triage: the cache file and its rules, function hashes and footprints, weakening, the triage file, their use in a run, the worker-side call counting. | E7 |
+| `Juggernaut.WarmSafe` | Warm-safe declarations (§7.5): the file, their states, the functions a run settles warm, and the warm/fresh pairs and evidence they rest on. | E2 |
+| `Juggernaut.Advise`, `.Advise.Tags`, `.View.Advise` | `mix juggernaut.advise`: categories of mutants and test files from the run and the coverage index, misclassified tests, seams, advice per boot-set function; tags read from test sources; human and agent output. | E2 |
 | `Juggernaut.View` (options, survivor listing, paging, excerpts, shared text), `.View.JSON` (ordered objects, UTF-8 scrub), `.View.Human`, `.View.Live` (the live terminal view, a reducer over run events), `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
 | `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.View.Compare`, `.Compare`, `.Import.MTE`, `.CLI.Inputs` | Analysis views; `Compare` pairs and scores two sides; `Import.MTE` reads a report as a side; `CLI.Inputs` loads a run and the view options (config, sources, test files) for the tasks. | V2 |
 | `Juggernaut.Report` (reads the store, writes the page), `.Report.Data` (the embedded document), `.Report.Overview`, `.Report.CodeMap`, `.Report.Tests`, `.Report.Trends`, `.Report.Html`, `.Report.Assets` (`assets/report.css`, `report.js`, read at compile time) | Dashboard. | V3 |
@@ -2165,7 +2264,9 @@ functions that only send a message (to `Store.Writer`, or any pid through
   mutants: [Juggernaut.Mutant.t()], results: %{String.t() => Juggernaut.Result.t()},
   summary: Juggernaut.Summary.t() | nil, recycles: [%{worker: non_neg_integer() | :boot, reason: String.t()}],
   boot_lane: %{boot_set:, warm_tried:, warm_killed:, warm_ms:, boot_lane:, strike_killed:,
-               concurrency:, reason: String.t()} | nil   # B1: the boot set's record (§10.8); nil without one
+               concurrency:, reason: String.t(),
+               warm: %{mutant_id => %{status: :killed | :survived, hash: String.t()}}}
+             | nil   # B1: the boot set's record (§10.8); nil without one; E2: `warm`, the pairs' warm side
 }
 ```
 
