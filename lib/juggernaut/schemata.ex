@@ -48,16 +48,22 @@ defmodule Juggernaut.Schemata do
 
   @doc """
   The rendered units of `inputs`: each file gets a block of switches, in input order,
-  starting at 1.
+  starting at 1. Files are classified and rendered a scheduler each at once; only the
+  blocks are assigned in order.
   """
   @spec units([input()]) :: [Unit.t()]
   def units(inputs) do
     inputs
-    |> Enum.map_reduce(1, fn input, base ->
-      unit = Unit.new(input.file, input.source, input.mutants, base)
-      {Unit.render(unit), base + unit.size}
-    end)
+    |> parallel(&Unit.new(&1.file, &1.source, &1.mutants, 1))
+    |> Enum.map_reduce(1, fn unit, base -> {%{unit | base: base}, base + unit.size} end)
     |> elem(0)
+    |> parallel(&Unit.render/1)
+  end
+
+  defp parallel(items, fun) do
+    items
+    |> Task.async_stream(fun, timeout: :infinity)
+    |> Enum.map(fn {:ok, value} -> value end)
   end
 
   @doc """

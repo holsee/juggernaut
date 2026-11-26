@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file with 35 mutants inside Ecto query macros, 21 compiles) the build went from
   79.7 s to 5.5 s on a loaded host, with the same mutants switched and byte-identical
   beams. A compile VM that exits hands its compile, and the rest, to a fresh one.
+- The compile phase classifies and renders the files' metamutants a scheduler each at
+  once; only the switch blocks are numbered in order.
 
 ## [0.1.0] - 2026-11-26
 
