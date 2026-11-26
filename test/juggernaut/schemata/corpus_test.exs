@@ -30,11 +30,20 @@ defmodule Juggernaut.Schemata.CorpusTest do
   end
 
   test "every metamutant parses and defines the modules of its file", %{units: units} do
+    # A unit per scheduler at once: each metamutant is parsed twice.
     failures =
-      for unit <- units,
-          result = Code.string_to_quoted(unit.rendered, file: unit.file),
-          not match?({:ok, _}, result) or modules(unit.rendered) != modules(unit.text.source),
-          do: {unit.file, result}
+      units
+      |> Task.async_stream(
+        fn unit ->
+          result = Code.string_to_quoted(unit.rendered, file: unit.file)
+
+          if not match?({:ok, _}, result) or modules(unit.rendered) != modules(unit.text.source),
+            do: [{unit.file, result}],
+            else: []
+        end,
+        timeout: :infinity
+      )
+      |> Enum.flat_map(fn {:ok, failures} -> failures end)
 
     assert failures == []
     assert Enum.count(units, &Unit.metamutant?/1) > 50
