@@ -36,6 +36,7 @@ defmodule Juggernaut.Cache do
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Error
   alias Juggernaut.Mutant
+  alias Juggernaut.Parallel
   alias Juggernaut.Result
   alias Juggernaut.Store
   alias Juggernaut.Store.Codec
@@ -128,8 +129,8 @@ defmodule Juggernaut.Cache do
     entries =
       dir
       |> Shard.paths(files)
-      |> Task.async_stream(&Shard.read(&1, globals), ordered: false, timeout: :infinity)
-      |> Enum.reduce(%{}, fn {:ok, entries}, acc -> Map.merge(acc, entries) end)
+      |> Parallel.map(&Shard.read(&1, globals))
+      |> Enum.reduce(%{}, &Map.merge/2)
 
     %__MODULE__{globals: globals, entries: entries}
   end
@@ -142,12 +143,13 @@ defmodule Juggernaut.Cache do
   """
   @spec write(Path.t(), t(), [String.t()] | :all) :: :ok | {:error, Error.t()}
   def write(path, %__MODULE__{} = cache, files \\ :all) do
-    by_file = Enum.group_by(cache.entries, fn {_key, entry} -> Map.get(entry, "file", "") end)
-    files = if files == :all, do: Map.keys(by_file), else: Enum.uniq(files)
+    by_file = Enum.group_by(cache.entries, fn {_key, %{"file" => file}} -> file end)
+    # A file named twice is one shard; one with no entry left is written empty.
+    shards = if files == :all, do: by_file, else: Map.new(files, &{&1, by_file[&1] || []})
     dir = Shard.dir(path, cache.globals)
 
     with :ok <- mkdir(dir, path),
-         :ok <- write_shards(dir, cache.globals, files, by_file) do
+         :ok <- write_shards(dir, cache.globals, shards) do
       Shard.prune(path, dir)
     end
   end
@@ -159,25 +161,19 @@ defmodule Juggernaut.Cache do
     end
   end
 
-  defp write_shards(dir, globals, files, by_file) do
-    files
-    |> Task.async_stream(
-      fn file ->
-        path = Shard.path(dir, file)
-        entries = Map.new(Map.get(by_file, file, []))
+  # :ok, or the error of a shard that could not be written.
+  defp write_shards(dir, globals, shards) do
+    shards
+    |> Parallel.map(fn {file, entries} -> write_shard(dir, globals, file, entries) end)
+    |> Enum.find(:ok, &(&1 != :ok))
+  end
 
-        case Store.write_atomic(path, Shard.encode(globals, file, entries)) do
-          :ok -> :ok
-          {:error, reason} -> write_error(path, reason)
-        end
-      end,
-      ordered: false,
-      timeout: :infinity
-    )
-    |> Enum.find_value(:ok, fn
-      {:ok, :ok} -> nil
-      {:ok, error} -> error
-    end)
+  defp write_shard(dir, globals, file, entries) do
+    path = Shard.path(dir, file)
+
+    with {:error, reason} <-
+           Store.write_atomic(path, Shard.encode(globals, file, Map.new(entries))),
+         do: write_error(path, reason)
   end
 
   defp write_error(path, reason),
@@ -279,13 +275,10 @@ defmodule Juggernaut.Cache do
   """
   @spec entry(Mutant.t(), Result.t(), [Footprint.function_ref()] | nil, record_ctx()) ::
           {:ok, entry()} | :skip
-  def entry(mutant, %Result{reused_from: nil} = result, functions, ctx) do
-    if recordable?(result, ctx.controlled?),
-      do: build(mutant, result, functions, ctx),
-      else: :skip
+  def entry(mutant, result, functions, ctx) do
+    item = {mutant, result, functions}
+    record(item, scans([item], ctx), ctx)
   end
-
-  def entry(_mutant, _reused, _functions, _ctx), do: :skip
 
   @doc """
   The cache entries (by mutant key) of `items`, each `{mutant, result, functions}` as
@@ -297,23 +290,34 @@ defmodule Juggernaut.Cache do
   @spec entries([{Mutant.t(), Result.t(), [Footprint.function_ref()] | nil}], record_ctx()) ::
           %{String.t() => entry()}
   def entries(items, ctx) do
-    files =
-      for {mutant, result, functions} <- items,
-          is_list(functions),
-          result.reused_from == nil,
-          {file, _module, _fun, _arity} <- [
-            own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))
-          ],
-          uniq: true,
-          do: file
+    scans = scans(items, ctx)
 
-    ctx = Map.put(ctx, :scans, Footprint.scan(ctx.root, files))
-
-    for {mutant, result, functions} <- items,
-        {:ok, entry} <- [entry(mutant, result, functions, ctx)],
+    for {mutant, _result, _functions} = item <- items,
+        {:ok, entry} <- [record(item, scans, ctx)],
         into: %{},
         do: {mutant.key, entry}
   end
+
+  # Every source file the footprints of `items` rest on, read and parsed once. A reused
+  # result is never recorded, so its files are not read.
+  defp scans(items, ctx) do
+    files =
+      for {mutant, %Result{reused_from: nil}, functions} <- items,
+          is_list(functions),
+          {file, _module, _fun, _arity} <- refs(mutant, functions, ctx),
+          uniq: true,
+          do: file
+
+    Footprint.scan(ctx.root, files)
+  end
+
+  defp record({mutant, %Result{reused_from: nil} = result, functions}, scans, ctx) do
+    if recordable?(result, ctx.controlled?),
+      do: build(mutant, result, functions, scans, ctx),
+      else: :skip
+  end
+
+  defp record(_reused, _scans, _ctx), do: :skip
 
   defp recordable?(%Result{selection: selection}, _controlled?)
        when selection in [:boot, :warm_first, :none],
@@ -327,22 +331,19 @@ defmodule Juggernaut.Cache do
   defp recordable?(%Result{status: :killed}, false), do: true
   defp recordable?(_result, _controlled?), do: false
 
-  defp build(mutant, result, functions, ctx) when is_list(functions) do
-    # Duplicates are harmless: a footprint is keyed by file and function.
-    refs = [own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))]
-    finish(mutant, result, refs, result_files(result), ctx)
-  end
+  defp build(mutant, result, functions, scans, ctx) when is_list(functions),
+    do: finish(mutant, result, refs(mutant, functions, ctx), result_files(result), scans, ctx)
 
-  defp build(_mutant, _untraced, nil, _ctx), do: :skip
+  defp build(_mutant, _untraced, nil, _scans, _ctx), do: :skip
 
-  defp finish(_mutant, _result, _refs, [], _ctx), do: :skip
+  # Duplicates are harmless: a footprint is keyed by file and function.
+  defp refs(mutant, functions, ctx),
+    do: [own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))]
 
-  defp finish(mutant, result, refs, files, ctx) do
-    footprint =
-      case Map.fetch(ctx, :scans) do
-        {:ok, scans} -> Footprint.recorded(scans, refs)
-        :error -> Footprint.record(ctx.root, refs)
-      end
+  defp finish(_mutant, _result, _refs, [], _scans, _ctx), do: :skip
+
+  defp finish(mutant, result, refs, files, scans, ctx) do
+    footprint = Footprint.recorded(scans, refs)
 
     if Footprint.complete?(footprint, refs) and Enum.all?(files, &Map.has_key?(ctx.tests, &1)) do
       {:ok,
@@ -364,7 +365,8 @@ defmodule Juggernaut.Cache do
     do: {file, module, fun, arity}
 
   defp result_files(%Result{status: :killed, killed_by: %{file: file}}), do: [file]
-  defp result_files(%Result{tests: tests}), do: tests |> Enum.map(& &1.file) |> Enum.uniq()
+  # A file named twice is harmless: the entry keeps each file once.
+  defp result_files(%Result{tests: tests}), do: Enum.map(tests, & &1.file)
 
   defp under?({file, _module, _fun, _arity}, paths),
     do:
