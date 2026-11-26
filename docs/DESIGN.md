@@ -301,6 +301,49 @@ not read, so a claim is `unacked` only by its recorded `core`), reason, `by` and
 A malformed triage file (not JSON, another format, an entry without `key`, `id`, `file`,
 `reason` or `function_hash`) is a config error, exit 2, for this task and for runs.
 
+### `mix juggernaut.advise [RUN]` (E2)
+
+Advice from the data Juggernaut already keeps: the run's results (`RUN`, default the
+latest scored run), the coverage index (§10.5) and the warm/fresh pairs (§10.8). No
+mutant runs unless `--verify` is given. `Juggernaut.Advise` (pure), `.Advise.Tags`,
+`.View.Advise`.
+
+- Mutants by category, from their selection: `unit` (`tests`, `reconfirm`), `startup`
+  (`boot`, or `warm_first` once a declaration settled it), `integration` (`suite`,
+  `file`), `uncovered` (`no_coverage`), `unscored`; and per module, the most fallbacks
+  first. `integration_only` counts the kills only an integration test made, where the
+  run has two-stage test lanes.
+- Each boot-set function: its pairs at the current code (from the run and from
+  `--verify`; `stale` counts those at another hash) and one advice: `declared` (a
+  declaration applies), `unsafe` (a pair disagrees), `boot_only` (no test runs it after
+  boot: no index label for any of its mutants), `declare` (pairs, none disagreeing),
+  `verify` (no pair at this code).
+- Each probed test file: `observed` from its index record (`integration` when a hit of
+  its job had no owner, `{:none, _}`; `startup` when it hit a boot-set site; else
+  `unit`), `declared` from the test lanes (`test_lanes.integration` tags and paths;
+  default the tag `integration` and `test/integration/**`; `--integration-tag`
+  replaces the tags). Tags are read from the source (`@moduletag`, `@describetag`,
+  `@tag`, and the `using` block of a case template under the test paths that the file
+  `use`s). Misclassified: declared unit and observed integration, or declared integration
+  with every hit owned by its own tests.
+- Seams: `startup_only` (a function only the app start runs; for a process start, let
+  tests start their own instance), `boot_state` (an unsafe function: pass the value in),
+  `unowned_process` (code reached from a process no test owns, by module, with the
+  causes: decide in the caller, or carry `$callers`), `file_level` (`setup_all`,
+  `on_exit`: set the state up per test).
+- `next` (agent document) lists the `--verify` commands an agent may run;
+  `for_a_person` the `--warm-safe` and `--ack` commands only a person may.
+- `--verify [--function F]... [--sample N] [--seed N]`: up to N (default 5) boot-set
+  mutants per function that tests reach after boot, chosen by the seed, run through
+  `Engine.check/1` with `warm_safe: false`, so each is tried warm and decided on a fresh
+  boot; the pairs are merged into `advise/verified.json` (a pair seen again is kept once;
+  two different outcomes of one mutant at one hash are both kept). Exit 3 when a mutant
+  hit a harness error, else 0.
+- `--warm-safe F --reason TEXT` (a person: refused when `JUGGERNAUT_ACTOR` starts with
+  `agent`), `--ack F --as NAME` (a person), `--revoke F`, `--declarations`. `F` is
+  `MOD.FUN/ARITY`. Declaring needs evidence at the current hash that allows it (§10.8);
+  otherwise exit 2, naming the disagreeing mutants or the `--verify` command to run.
+
 ### `mix juggernaut.server`
 
 Starts the single warm daemon for this checkout (§12): one pool, a job queue, file
@@ -645,6 +688,7 @@ _build/juggernaut/
   sandbox_deps.json           its manifest (§10.2)
   schemata/<Module>.etf       switch ↔ key map and span map (poison map); written from S1 (§10.4)
   coverage/index.etf          coverage index (§10.5)
+  advise/verified.json        warm/fresh pairs recorded by `mix juggernaut.advise --verify` (§10.8)
   cache/results/g-<globals>/<file>.json  per-mutant result cache, one shard per source file (§7.3)
   history/runs.ndjson         one summary line per finished run, append-only
   runs/<run_id>/run.json      the Run (§14.1) without mutants/results
@@ -2031,6 +2075,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.View.Brief` | Interim human summary and agent document of a run (and of `check`) until the V1 views are merged; then `mix juggernaut` renders through `View.Human`/`View.Agent`. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage`, `.Engine.Reuse`, `.Peer.Footprint` | Reuse and triage: the cache file and its rules, function hashes and footprints, weakening, the triage file, their use in a run, the worker-side call counting. | E7 |
 | `Juggernaut.WarmSafe` | Warm-safe declarations (§7.5): the file, their states, the functions a run settles warm, and the warm/fresh pairs and evidence they rest on. | E2 |
+| `Juggernaut.Advise`, `.Advise.Tags`, `.View.Advise` | `mix juggernaut.advise`: categories of mutants and test files from the run and the coverage index, misclassified tests, seams, advice per boot-set function; tags read from test sources; human and agent output. | E2 |
 | `Juggernaut.View` (options, survivor listing, paging, excerpts, shared text), `.View.JSON` (ordered objects, UTF-8 scrub), `.View.Human`, `.View.Live` (the live terminal view, a reducer over run events), `.View.Agent`, `.View.Stream`, `.View.Markdown`, `.View.Github`, `.View.MTE` | Formats. | V1 |
 | `Juggernaut.View.Explain`, `.View.Survivors`, `.View.History`, `.View.Profile`, `.View.Compare`, `.Compare`, `.Import.MTE`, `.CLI.Inputs` | Analysis views; `Compare` pairs and scores two sides; `Import.MTE` reads a report as a side; `CLI.Inputs` loads a run and the view options (config, sources, test files) for the tasks. | V2 |
 | `Juggernaut.Report` (reads the store, writes the page), `.Report.Data` (the embedded document), `.Report.Overview`, `.Report.CodeMap`, `.Report.Tests`, `.Report.Trends`, `.Report.Html`, `.Report.Assets` (`assets/report.css`, `report.js`, read at compile time) | Dashboard. | V3 |

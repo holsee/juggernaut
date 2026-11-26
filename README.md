@@ -131,6 +131,7 @@ line is the agent document). Machine formats write only their document to stdout
 | `mix juggernaut.compare A B` | two runs mutant by mutant; `--mutare REPORT.json` compares with a Mutare or Stryker report |
 | `mix juggernaut.report` | writes the HTML dashboard (below) |
 | `mix juggernaut.triage ID --equivalent --reason TEXT` | records that a survivor is equivalent; `--list`, `--revoke ID`, `--ack ID --as NAME` |
+| `mix juggernaut.advise [RUN]` | which mutants need a fresh boot or the integration tests, test files that behave unlike their lane, the code seams that would make them cheaper; `--verify` runs boot-set mutants warm and fresh; `--warm-safe`, `--ack`, `--revoke`, `--declarations` manage warm-safe declarations |
 | `mix juggernaut.server` | the warm server (below); `--status`, `--stop` |
 | `mix juggernaut.install` | the Igniter installer (above) |
 
@@ -141,6 +142,26 @@ id, `latest` (the default) or `latest~N`.
 Triage claims live in `.juggernaut.triage.json`, which you commit. A claim lapses when the
 function it is about changes. A claim on core code needs a human's `--ack`; an
 acknowledgement from an actor whose name starts with `agent` is refused.
+
+### Boot set, seams and warm-safe declarations
+
+Code that runs while the app starts (the boot set) is judged on a fresh boot per
+mutant, since a warm worker booted with every mutant off. `mix juggernaut.advise` says
+where that and other fallbacks come from: each mutant's category (`unit`, `startup`,
+`integration`), test files that behave unlike their lane (`test_lanes`), and seams, the
+code changes that would let specific tests judge the code on a warm worker. For each
+boot-set function it compares the warm and fresh results the runs recorded (a gate
+run records both for every boot-set mutant; `--verify` samples more). When every pair
+agrees a person may declare the function warm-safe:
+
+```sh
+mix juggernaut.advise --warm-safe MyApp.Limits.limit/1 --reason "checked against constants"
+```
+
+The declaration goes in `.juggernaut.warm_safe.json` (commit it). The inner and gate
+lanes then settle that function's boot-set mutants warm; the release lane always boots
+them fresh. It lapses when the function changes, waits for `--ack` on core code, and is
+refused, like an ack, to an actor whose name starts with `agent`.
 
 ## The warm server and `--watch`
 
@@ -179,6 +200,9 @@ run). The loop:
 5. If `page.more` is not 0, `page.next` is the command for the next page: nothing is cut
    silently. `not_scored` lists the mutants that could not be judged (compile or harness
    errors, mutants left unrun) with the reason.
+6. `mix juggernaut.advise --format agent` when runs are slow or survivors sit behind
+   `suite`, `file` or `boot` selections: its `seams` and `misclassified` say what to
+   change; `next` holds the commands an agent may run, `for_a_person` those it must not.
 
 Exit 3 is never a verdict about your tests: report it rather than change tests for it.
 Do not add ignore comments or triage claims to make a gate pass without saying so; both

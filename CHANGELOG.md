@@ -21,6 +21,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   acknowledgement on core code, and is refused to an agent (`JUGGERNAUT_ACTOR`
   starting with `agent`). Warm-settled results are never cached, so revoking a
   declaration takes effect on the next run.
+- `mix juggernaut.advise` reads a recorded run and the coverage index and says, without
+  running anything: which mutants are `unit`, `startup` (they need a fresh boot) or
+  `integration` (whole files or the suite run for them), per module; which test files
+  behave unlike their lane (a test declared a unit test whose code runs in processes no
+  test owns, or an integration test every hit of which its own tests own), with the
+  lane read from `test_lanes` (tags and paths) and the tags from the test sources and
+  the case templates they use; the seams that would let specific tests judge the code
+  (a boot-only function, a value kept at boot and compared with a fresh call, a cast or
+  timer no test owns, `setup_all`); and, for each boot-set function, its warm/fresh
+  evidence with one piece of advice (`declared`, `unsafe`, `declare`, `verify`,
+  `boot_only`). `--verify` runs a seeded sample of boot-set mutants both warm and on a
+  fresh boot and keeps the pairs. `--warm-safe`, `--ack`, `--revoke` and
+  `--declarations` manage the declarations: declaring needs evidence that allows it and a
+  person, never an agent. Human and agent (`--format agent`) output; the agent document
+  lists the commands an agent may run (`next`) apart from those only a person may
+  (`for_a_person`).
 
 ## [0.1.0] - 2026-11-26
 
