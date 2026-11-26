@@ -27,7 +27,7 @@
       "harness_error": 0,
       "pending": 1,
       "reused": 1,
-      "integration_only": 0
+      "integration_only": 1
     },
     "kill_kinds": {
       "assertion": 1,
@@ -176,6 +176,18 @@
       "function": "Demo.Client.retry/2",
       "operator": "integer",
       "reason": null
+    }
+  ],
+  "integration_only": [
+    {
+      "id": "Grant.check/2:relational:4be1c09",
+      "core": true,
+      "file": "lib/demo/grant.ex",
+      "line": 41,
+      "function": "Demo.Grant.check/2",
+      "operator": "relational",
+      "variant": ">=",
+      "killed_by": "test/demo/grant_test.exs:12"
     }
   ],
   "page": {

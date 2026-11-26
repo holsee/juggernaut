@@ -19,6 +19,7 @@ NO COVERAGE  Client.retry/2:return_value:5c2d7e1
 run 20261123T150102Z-7f3a · gate lane · changed vs main (2 files) · commit 84d4297 (dirty) · by agent:builder-3
 Mutants   6: 2 killed, 1 survived, 1 no coverage, 1 ignored, 1 pending
 Kills     1 assertion, 1 timeout
+Lanes     1 mutant killed only by integration tests (every unit test passed): Grant.check/2:relational:4be1c09
 Score     run 50.0% · core 100.0% (threshold 100) · changed threshold 80 per file
             lib/demo/client.ex    0.0%
             lib/demo/grant.ex   100.0%  core

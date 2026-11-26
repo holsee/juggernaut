@@ -10,6 +10,10 @@ defmodule Juggernaut.View.Stream do
   a `survivor` line carrying the full agent survivor object; `run_finished` is followed by
   a `report` line holding the agent document when the `report` option is set
   (`--stream --format agent`).
+
+  A `mutant` line's `test_lane` is the test lane of a kill (`unit`, or `integration`
+  when only an integration test killed it), `null` otherwise; `run_finished` counts
+  those in `counts.integration_only`.
   """
 
   alias Juggernaut.Mutant
@@ -173,6 +177,7 @@ defmodule Juggernaut.View.Stream do
       {"operator", mutant.operator},
       {"status", result.status},
       {"kill_kind", result.kill_kind},
+      {"test_lane", result.test_lane},
       {"selection", result.selection},
       {"tests", length(result.tests)},
       {"duration_ms", result.duration_ms},

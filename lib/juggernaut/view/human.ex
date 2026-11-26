@@ -3,7 +3,9 @@ defmodule Juggernaut.View.Human do
   The human format (`DESIGN.md` §5.1): survivors, each with its diff, the tests that ran
   and how to re-check it, then a summary with the counts, scores against the thresholds,
   the measured phase times, the recorded time of reused results, new ignores, triage
-  claims and the gate verdict with the rules that failed.
+  claims and the gate verdict with the rules that failed. A `Lanes` row names the mutants
+  killed only by integration tests (`Juggernaut.View.integration_only/2`), when there are
+  any.
 
   `render/2` shows a finished run; `Juggernaut.View.Live` shows a run as it goes and uses
   `survivor/4` and `summary/2` from here. Colour is used only with the `ansi` option, so
@@ -142,6 +144,7 @@ defmodule Juggernaut.View.Human do
         header(run, summary),
         row("Mutants", counts(summary.counts)),
         row("Kills", kills(summary.kill_kinds)),
+        row("Lanes", integration_only(View.integration_only(run, opts))),
         row("Score", score(summary.score, opts.thresholds)),
         files(run, summary.score),
         row("Timings", timings(run, summary)),
@@ -207,6 +210,15 @@ defmodule Juggernaut.View.Human do
       [] -> nil
       listed -> Enum.join(listed, ", ")
     end
+  end
+
+  # The kills only an integration test made (every unit test passed first): killed for the
+  # gate, named here so the unit tests they slipped past can be strengthened.
+  defp integration_only([]), do: nil
+
+  defp integration_only(listed) do
+    "#{View.count(length(listed), "mutant", "mutants")} killed only by integration tests " <>
+      "(every unit test passed): " <> Enum.map_join(listed, ", ", fn {mutant, _} -> mutant.id end)
   end
 
   defp score(score, thresholds) do

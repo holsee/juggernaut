@@ -8,7 +8,7 @@ defmodule Juggernaut.View.Explain do
 
   The agent document is `{"format": 1, "kind": "explain", "run_id": ..., "mutant": ...}`
   where `mutant` is the agent survivor object (`Juggernaut.View.Agent.survivor/4`)
-  followed by the keys only an explanation has: `key`, `kill_kind`, `killed_by`,
+  followed by the keys only an explanation has: `key`, `kill_kind`, `test_lane`, `killed_by`,
   `duration_ms`, `reused_from`, `control`, `reason`, `ignore` and `triage`.
 
   Options: see `Juggernaut.View`.
@@ -38,6 +38,7 @@ defmodule Juggernaut.View.Explain do
     extra = [
       {"key", mutant.key},
       {"kill_kind", result.kill_kind},
+      {"test_lane", result.test_lane},
       {"killed_by", killed_by(result.killed_by)},
       {"duration_ms", result.duration_ms},
       {"reused_from", result.reused_from},
@@ -145,7 +146,11 @@ defmodule Juggernaut.View.Explain do
   end
 
   defp outcome(%Result{killed_by: %TestRef{} = test} = result) do
-    [row("killed by", "#{test.id}  #{test.name}"), row("duration", duration(result))]
+    [
+      row("killed by", "#{test.id}  #{test.name}"),
+      lane(result),
+      row("duration", duration(result))
+    ]
   end
 
   defp outcome(%Result{tests: []} = result),
@@ -157,6 +162,13 @@ defmodule Juggernaut.View.Explain do
     lines = Enum.map(tests, &"#{&1.id}  #{&1.name}#{ms(&1.duration_ms)}")
     [row("tests ran", heading), indent(lines), row("duration", duration(result))]
   end
+
+  # The test lane of a kill (`Juggernaut.TestLanes`).
+  defp lane(%Result{test_lane: :integration}),
+    do: row("lane", "integration only: every unit test passed with the mutant on")
+
+  defp lane(%Result{test_lane: :unit}), do: row("lane", "unit")
+  defp lane(_result), do: []
 
   defp ms(nil), do: ""
   defp ms(ms), do: "  " <> View.duration(ms)

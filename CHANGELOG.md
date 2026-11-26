@@ -22,6 +22,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from their own recorded durations; a key left out takes the top-level `timeout`'s
   value. Unit tests keep the top-level `timeout`, now calibrated from the unit tests
   alone.
+- Every output names the mutants killed only by integration tests: a `Lanes` row in the
+  human summary, `integration_only` (count and list) in `--format agent`, `test_lane`
+  on each NDJSON `mutant` event, a table in `--format markdown`, a `::notice` at each
+  one's line in `--format github`, `test_lane` in the mutation-testing-elements
+  export, and a `lane` row in `mix juggernaut.explain`.
 
 ## [0.1.0] - 2026-11-26
 

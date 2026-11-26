@@ -527,6 +527,14 @@ removed within format 1; new keys may be added.
 - I1 (the V1 view now renders runs): `summary` also holds `seed` after `dirty` and
   `recycles` (the number of worker recycles) after `reused`; the human summary prints the
   triage claims on one `Triage` row and the weakening findings on a `Weakened` row.
+- E1 (test lanes, §10.6): `summary.counts` also holds `integration_only` (after
+  `reused`), the kills only an integration test made; they count in `killed` too. After
+  `not_scored`, `integration_only` lists each of them, never paged (`id`, `core`, `file`,
+  `line`, `function`, `operator`, `variant`, `killed_by`), each a change no unit test
+  catches (`View.integration_only/2`: a timeout scored as survived is a survivor
+  instead). The `check` mutant object and the `explain` document add `test_lane` after
+  `kill_kind`. The human summary has a `Lanes` row naming them, when there are any, and
+  `explain` a `lane` row under the killing test.
 
 ### 5.3 NDJSON stream (`--stream`), format 1
 
@@ -539,7 +547,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `phase_started` / `phase_finished` | `phase`, (`duration_ms` on finished) |
 | `plan` | `mutants`, `by_file` (`{path: n}`), `ignored`, `reused` |
 | `worker` | `worker`, `state` (`up`, `recycled`, `down`), `reason`, `duration_ms` |
-| `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `selection`, `tests`, `duration_ms`, `worker`, `reused` |
+| `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `test_lane` (E1: `unit`, `integration`, or `null` but for a kill), `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
 | `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1) |
@@ -563,6 +571,9 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
   `markdown` (V1): headline, counts table, failed rules, a files table (score and the
   threshold that applies), the survivors page grouped by file with `diff` fences longer than
   any backtick run in the diff, then the measured phase table and the labelled reuse line.
+  E1: after the survivors, markdown has a `Killed only by integration tests (N)` table
+  (mutant, location, killing test) when there are any, and github a `::notice` at each
+  one's line, after the summary annotation (so a passing summary is never crowded out).
 - `json`: mutation-testing-elements, `schemaVersion: "2"`, written for every run to
   `runs/<id>/mutation.json`. Mapping (deps:mutation-testing-elements, decision taken here):
 
@@ -578,8 +589,9 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `harness_error` | `RuntimeError` | `statusReason`: the diagnostic |
 | `pending` | `Pending` | partial/streaming export, budget |
 
-Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `selection`,
-`reused_from`, `worker`. `mutatorName` is the family name; `description` is
+Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `test_lane`
+(E1), `selection`, `reused_from`, `worker`. Decision: an integration-only kill is told by
+`test_lane` alone, not by `statusReason`, which `Import.MTE` reads as a kill in doubt. `mutatorName` is the family name; `description` is
 `family:variant`. Ids in the export are short ids (unique per run by §6).
 
 V1 decisions (`Juggernaut.View.MTE`): a crash kill is `Killed` (not `Timeout`), with
