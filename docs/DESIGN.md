@@ -1006,12 +1006,27 @@ Only in the inner lane, never on core files:
    write it is an infrastructure error, recorded with the phases so far. The phase runs
    only when the write will happen (`Engine.Reuse.recordable?/2`: a writing lane and the
    tree still clean at the start commit), so a run whose tree changed meanwhile shows no
-   empty `cache` phase.
+   empty `cache` phase. D5 fix (E6-3: 9.5 s and 26.3 s fell between `mutants` and `cache`
+   in notbot's pre-warm runs): that check is itself `git status` over the project, twice,
+   which takes seconds on a large tree; it ran before the phase opened. The phase now
+   opens whenever the run may write (`Engine.Reuse.writable?/1`: a writing lane, the tree
+   clean at the start and the cache loaded) and holds the check, so a run whose tree
+   changed shows the check's time as a `cache` phase that wrote nothing.
 10. **Verdict** (`Juggernaut.Verdict`): merge reused and fresh results, apply thresholds
    (the `report` phase); then **record**: run files, history line, MTE export, views.
 
 Telemetry spans wrap the run and each phase; the NDJSON stream is fed from the same
 events (§15).
+
+D5 (the server's first request reached `run_started` after 15.2 s on notbot): the work
+before the run's span (the checkout read, `Engine.Reuse.start/2`: the triage file, the
+clean-tree check and the digest of `cache_inputs`, which with `:tracked` reads and hashes
+every tracked file outside the code and the tests; and the checkout lock) is the
+`prepare` phase, timed from the request (`started_ms` 0), so it is in the recorded wall;
+it has no telemetry span (it ends before the run's span starts) and its two phase events
+follow `run_started`. `mix juggernaut.profile` shows what is left of the wall after the
+phases as "in no phase" (JSON `unphased_ms`); the run files and the history line are
+written after the clock stops, so they are in neither.
 
 ### 10.2 Sandbox mirror (I8)
 
@@ -2155,7 +2170,7 @@ history maps for trends). E1 ships a fixture builder `Juggernaut.Fixtures.run/1`
 | Event | Measurements | Metadata |
 | --- | --- | --- |
 | `[:juggernaut, :run, :start \| :stop \| :exception]` (span) | `duration` on stop (native) | `run_id`, `lane`, `scope`; stop adds `verdict`, `exit_code`, `counts` |
-| `[:juggernaut, :phase, :start \| :stop \| :exception]` (span) | `duration` | `run_id`, `phase` (`:config`, `:plan`, `:mutate`, `:sync`, `:compile`, `:pool_boot`, `:probe`, `:mutants`, `:boot_lane`, `:cache`, `:report`) |
+| `[:juggernaut, :phase, :start \| :stop \| :exception]` (span) | `duration` | `run_id`, `phase` (`:config`, `:plan`, `:mutate`, `:sync`, `:compile`, `:pool_boot`, `:probe`, `:mutants`, `:boot_lane`, `:cache`, `:report`; the recorded `:prepare` phase has no span) |
 | `[:juggernaut, :mutant, :stop]` (execute, from the controller) | `duration` (native), `tests` | `run_id`, `mutant_id`, `operator`, `status`, `kill_kind`, `selection`, `worker`, `reused?` |
 | `[:juggernaut, :worker, :up \| :recycle \| :down]` | `duration` (boot) | `run_id`, `worker`, `reason` |
 | `[:juggernaut, :cache, :lookup]` | `hits`, `misses`, `recorded_ms` | `run_id` |

@@ -146,7 +146,7 @@ defmodule Mix.Tasks.JuggernautRunTest do
     phases = ordered["summary"]["durations_ms"]["phases"].values
 
     assert Enum.map(phases, &elem(&1, 0)) ==
-             ~w(plan mutate compile pool_boot probe mutants report)
+             ~w(prepare plan mutate compile pool_boot probe mutants report)
 
     assert document["page"]["total"] == 42 and document["page"]["more"] == 22
     assert document["page"]["next"] =~ "--page 2"

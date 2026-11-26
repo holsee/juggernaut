@@ -24,6 +24,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   restore cannot put back (a project server's state, a protected table), when the worker
   has more test files to probe. The next file then runs once on a fresh worker, where it
   used to run, find the state and run again on a recycled one.
+- The time a run spends before its first phase (reading the checkout, hashing the files
+  cached results rest on, the checkout lock) is the new `prepare` phase, and is in the
+  recorded wall; the server's first request spent it in no phase. The `cache` phase now
+  also holds the check that the tree is still clean (`git status`), which ran before the
+  phase opened: on a large tree it was seconds in no phase between `mutants` and `cache`.
+  `mix juggernaut.profile` shows what remains of the wall outside the phases ("in no
+  phase", JSON `unphased_ms`).
 
 ## [0.1.0] - 2026-11-26
 

@@ -8,6 +8,7 @@ defmodule Juggernaut.Phase do
   defstruct [:name, :started_ms, :duration_ms]
 
   @names [
+    :prepare,
     :config,
     :plan,
     :mutate,
@@ -22,7 +23,8 @@ defmodule Juggernaut.Phase do
   ]
 
   @type name ::
-          :config
+          :prepare
+          | :config
           | :plan
           | :mutate
           | :sync

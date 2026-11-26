@@ -50,7 +50,7 @@ defmodule Juggernaut.Acceptance.FailedRunTest do
     assert record["error"] =~ "the coverage probe failed"
 
     names = Enum.map(record["phases"], & &1["name"])
-    assert Enum.take(names, 5) == ["plan", "mutate", "compile", "pool_boot", "probe"]
+    assert Enum.take(names, 6) == ["prepare", "plan", "mutate", "compile", "pool_boot", "probe"]
   end
 
   test "profile reads the failed run's phases", context do
