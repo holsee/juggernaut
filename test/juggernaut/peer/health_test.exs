@@ -83,6 +83,21 @@ defmodule Juggernaut.Peer.HealthTest do
       assert Health.check(boot, [], attempts: 5, pause_ms: 5) == []
     end
 
+    test "a process count that grew names the new processes and how they started" do
+      boot = Health.fingerprint([])
+      pid = :proc_lib.spawn(fn -> receive do: (:stop -> :ok) end)
+      ref = Process.monitor(pid)
+
+      reasons = Health.check(boot, [], attempts: 1)
+      assert Enum.any?(reasons, &(&1 =~ "processes grew"))
+      assert [named] = Enum.filter(reasons, &String.starts_with?(&1, "new processes ("))
+      assert named =~ inspect(pid) <> " started as {Juggernaut.Peer.HealthTest"
+      assert named =~ "ancestors [#{inspect(self())}"
+
+      send(pid, :stop)
+      assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
+    end
+
     test "state a lasting supervisor's subtree gains is not drift; anything else still is" do
       lasting =
         start_supervised!({DynamicSupervisor, strategy: :one_for_one, name: :jg_health_lasting})

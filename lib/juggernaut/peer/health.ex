@@ -42,6 +42,7 @@ defmodule Juggernaut.Peer.Health do
           logger: {atom(), [atom()]},
           sandbox_owners: non_neg_integer(),
           processes: non_neg_integer(),
+          pids: MapSet.t(pid()),
           ports: non_neg_integer(),
           memory_modules: MapSet.t(module()),
           supervisors: %{[term()] => pid() | {:children, non_neg_integer()}}
@@ -66,6 +67,7 @@ defmodule Juggernaut.Peer.Health do
       logger: {Logger.level(), Enum.sort(:logger.get_handler_ids())},
       sandbox_owners: Enum.count(processes, &sandbox_owner?/1),
       processes: length(processes),
+      pids: MapSet.new(processes),
       ports: Enum.count(Port.list(), &(not MapSet.member?(spared, port_owner(&1)))),
       memory_modules: memory_modules(),
       supervisors: Map.new(Enum.flat_map(apps, &app_tree(&1, roots)))
@@ -184,15 +186,60 @@ defmodule Juggernaut.Peer.Health do
           origin != nil,
           do: origin
 
-    case Enum.uniq(Enum.sort(from_names ++ from_tree)) do
+    under =
+      case Enum.uniq(Enum.sort(from_names ++ from_tree)) do
+        [] ->
+          []
+
+        origins ->
+          [
+            "the new state is under #{inspect(origins)}: if tests are meant to leave it " <>
+              "there, list them in :lasting_supervisors (.juggernaut.exs)"
+          ]
+      end
+
+    new_processes(boot, now) ++ under
+  end
+
+  @new_shown 5
+
+  # The processes alive now that were not at boot, each with how it started, so that a
+  # growth in the count names what grew.
+  defp new_processes(%{pids: %MapSet{} = at_boot}, now) do
+    case now.pids |> MapSet.difference(at_boot) |> Enum.filter(&Process.alive?/1) do
       [] ->
         []
 
-      origins ->
-        [
-          "the new state is under #{inspect(origins)}: if tests are meant to leave it " <>
-            "there, list them in :lasting_supervisors (.juggernaut.exs)"
-        ]
+      pids ->
+        shown = pids |> Enum.take(@new_shown) |> Enum.map(&describe/1)
+        ["new processes (#{length(pids)}): " <> Enum.join(shown, "; ")]
+    end
+  end
+
+  defp new_processes(_boot, _now), do: []
+
+  @doc """
+  How the process `pid` started: its registered name, initial call (the one `proc_lib`
+  records, when there is one), current function and ancestors.
+  """
+  @spec describe(pid()) :: String.t()
+  def describe(pid) do
+    case Process.info(pid, [:registered_name, :initial_call, :current_function, :dictionary]) do
+      nil ->
+        "#{inspect(pid)} (exited)"
+
+      info ->
+        dictionary = info[:dictionary]
+        initial = Keyword.get(dictionary, :"$initial_call", info[:initial_call])
+
+        name =
+          if info[:registered_name] in [nil, []],
+            do: "",
+            else: " #{inspect(info[:registered_name])}"
+
+        "#{inspect(pid)}#{name} started as #{inspect(initial)}, now in " <>
+          "#{inspect(info[:current_function])}, ancestors " <>
+          inspect(Keyword.get(dictionary, :"$ancestors", []))
     end
   end
 

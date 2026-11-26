@@ -443,6 +443,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   what a helper owned (a named ETS table, a linked process) was gone by the first job,
   while under `mix test` the helper's process lasts the whole run. In notcomputer the
   baseline then read the loss of a helper's two tables as drift and stopped with exit 3.
+- A baseline that drifts because the process count grew names the new processes, each
+  with its initial call, current function and ancestors. It gave only the count, which in
+  notcomputer pointed at no test.
 - Workers drop the `ExUnit.after_suite/1` callbacks the project's test helper and test
   files register. Every job ran them as if the suite had ended, so one written for the
   end of a whole run failed the job: in notcomputer a callback reading an ETS table its
