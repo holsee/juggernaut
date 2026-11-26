@@ -32,6 +32,12 @@ defmodule Juggernaut.View.GithubTest do
     assert verdict =~ "::error title=Juggernaut gate%3A incomplete::run 20261123T150102Z-7f3a"
     assert verdict =~ "%0AVerdict   INCOMPLETE  exit 1%0A"
     refute verdict =~ "\e"
+
+    assert integration =~
+             "::notice file=lib/demo/grant.ex,line=41,col=5," <>
+               "title=Killed only by integration Grant.check/2%3Arelational%3A4be1c09::"
+
+    assert integration =~ "every unit test passed with this mutant on; killed by "
   end
 
   test "survivors outside core and failing files are warnings; a pass is a notice" do
