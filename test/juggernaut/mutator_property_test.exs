@@ -57,8 +57,10 @@ defmodule Juggernaut.MutatorPropertyTest do
     end)
   end
 
-  # Reads the project's own sources: in a mutation worker those are metamutants.
+  # Reads the project's own sources: in a mutation worker those are metamutants. The
+  # corpus grows with lib/; on a loaded host one pass took over the default 60 s.
   @tag :source_corpus
+  @tag timeout: 180_000
   test "every mutant re-parses and differs from the original" do
     for {file, source} <- corpus() do
       lines = String.split(source, "\n")
