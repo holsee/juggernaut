@@ -2208,6 +2208,28 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
     without coverage; `mix gates`, before a merge, runs the whole suite with coverage and
     the CRAP gate on it (from the unit lane alone, code only the `:fixture` tests run
     reads as uncovered and scores as untested: 26 functions above 12 when it was tried).
+  - Partitions (F). The integration modules run one at a time in a VM, so
+    `mix test.integration` and the gates' suite run through `mix gates.test`: the unit
+    lane in one `mix test` process and the integration modules spread over four more,
+    longest first onto the least loaded by a weight table in the task (seconds per module,
+    refreshed from the module times each partition records with
+    `Juggernaut.Gates.ModuleTimes`, which unlike `--slowest-modules` count `setup_all`).
+    The `:db` modules share one partition, so they never compete for nbdev-db's
+    connections (a loaded host once ran it out: `too_many_connections`). The split
+    depends only on the files and weights, so a module finds the copies it kept. Each
+    process has its own `MIX_TEST_PARTITION` (`<base>_u`, `<base>_p<k>`), and every
+    fixture path a module writes under the build path is per partition
+    (`FixtureProject.path/1`). With `--cover` the exports are merged into
+    `cover/default.coverdata` for the CRAP gate.
+  - Fixture copies keep their sandbox (F): `FixtureProject.copy!/3` empties the copy but
+    for its sandbox mirror, dependency mirror, manifest and store `LAYOUT`, so a run on a
+    fresh copy compiles only what changed rather than every dependency again, as a
+    user's second run does. Runs, history, caches and the lock start empty.
+  - Whole runs counted once (F): `Acceptance.scenario/3` takes `second: false`. The
+    `genserver_app` acceptance runs the counter only and no second run; the comparison
+    and the second run are covered by the `plain_lib` acceptance, and the greeter (its
+    mutants all run in the boot lane) by the boot-lane run test, which pins the outcomes
+    the acceptance pinned.
   - The tag registry (`Juggernaut.TestTags`) lists every tag a test may carry. Each
     template checks its module as it compiles: a tag outside the registry, ExUnit's
     `:tmp_dir` or an integration tag (`:fixture`, `:e2e`, `:db`) on a unit module stops
