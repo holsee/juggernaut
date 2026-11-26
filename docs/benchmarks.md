@@ -190,12 +190,23 @@ The failure was narrowed down one run per ref, on a scratch clone of the Juggern
 | `feat/jg-workers` `c91c179` (head) | **exit 3, the same probe failure on `usage_live_test.exs`**, pool_boot 21.8 s |
 | `feat/jg-workers` `8cec296`, `feat/jg-lanes` `0e5837f` | not measured: the read-only mount made the dependency's compile fail (`could not touch ...: read-only file system`) |
 
-**Regression R-0.2-1 (open, blocking for notcomputer):** the probe failure starts at
+**Regression R-0.2-1 (found on `d55d3b8`, resolved below):** the probe failure starts at
 `c91c179` ("boot a worker without checking the compile and deps again", `app.config
 --no-compile --no-deps-check`). Every run of a tree that contains it failed the same way: 5
 runs (`c91c179` once, the workers head once, `d55d3b8` three times). Every run of a tree
 without it got past the file. The same commit takes pool_boot from about 36 s to about 21 s.
 The mechanism has not been found; the engine code was not changed.
+
+**Resolved for 0.2.0 by reverting `c91c179` (`d9d6ca8`).** With the revert, the same gate
+command (`captures/notcomputer-0.2/r10/`, Juggernaut `d9d6ca8`) exited 0: PASS, 1665 killed,
+0 survived, 59 recycles, wall 332 s; prepare 9.5 s, compile 35.3 s, pool_boot 36.5 s, probe
+3 min 49 s, mutants 12.4 s. That is v0.1.0's result (1665 killed, 332 s, probe 3 min 55 s):
+every mutant killed in both, so 0 blocking. The probe is still 69% of the wall, as on 0.1.0.
+The mechanism behind the probe failure stays unknown; a cheaper boot needs a new attempt
+that keeps whatever `app.config`'s compile step sets up.
+On notbot the revert costs round 9's gain: round 10 (trial `jugg-verify/RESULTS.md`) ran
+the cold core gate in 1386 s with `spares: false` and 1398 s with spares on (round 8: 1397 s,
+round 9: 1018 s), both PASS with 2052 killed and 0 harness errors.
 
 ## notbot verification
 
