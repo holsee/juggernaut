@@ -102,21 +102,12 @@ defmodule Juggernaut.Advise do
       misclassified: Enum.filter(tests, & &1.misclassified),
       seams: seams(startup, categorised, run, labels),
       declarations: declarations(opts[:declarations], run.mutants, opts[:hashes] || %{}),
-      integration_only: Enum.count(run.results, fn {_id, r} -> integration_only?(r) end),
+      integration_only: Enum.count(run.results, fn {_id, r} -> Result.integration_only?(r) end),
       integration: integration(opts)
     }
   end
 
   defp integration(opts), do: Map.merge(%{tags: [], paths: []}, opts[:integration] || %{})
-
-  # A kill only an integration test made (`Juggernaut.Result.integration_only?/1`, where
-  # two-stage test lanes are built in; none before).
-  @integration_only :integration_only?
-
-  defp integration_only?(result),
-    do:
-      function_exported?(Result, @integration_only, 1) and
-        apply(Result, @integration_only, [result])
 
   defp counts(categorised) do
     base = Map.new(@categories, &{&1, 0})

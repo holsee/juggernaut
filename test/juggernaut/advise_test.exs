@@ -122,6 +122,15 @@ defmodule Juggernaut.AdviseTest do
       assert advice.integration == @integration and advice.integration_only == 0
     end
 
+    test "counts the kills only an integration test made" do
+      run = run()
+
+      results =
+        Map.update!(run.results, @relational, &%{&1 | status: :killed, test_lane: :integration})
+
+      assert analyse(%{run | results: results}).integration_only == 1
+    end
+
     test "a boot-set function whose warm and fresh results agree may be declared" do
       [backoff] = analyse(run()).startup
 
