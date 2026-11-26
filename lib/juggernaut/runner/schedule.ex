@@ -32,11 +32,15 @@ defmodule Juggernaut.Runner.Schedule do
 
   A boot-set mutant (`:boot`) is listed for the boot lane, and when tests run its code
   again after boot (its selection's `warm` is `:tests`, `:file` or `:suite`) it also gets
-  a warm-first job (`warm_first: true`, selection `:warm_first`) with those tests: a
-  kill there settles it without a fresh worker (`Juggernaut.Runner.settled?/1`).
+  a warm-first job (`warm_first: true`, selection `:warm_first`) with those tests, whose
+  result only gives the boot-lane job a strike (`Juggernaut.Runner.strikes?/1`). When its
+  function is in `:warm_safe` (a declaration that applies, `Juggernaut.WarmSafe`), that
+  warm job is an ordinary one instead (selection `:warm_first`, no `warm_first` flag): its
+  result is the verdict, and the mutant is not listed for the boot lane.
   """
 
   alias Juggernaut.Mutant
+  alias Juggernaut.WarmSafe
 
   @strike_min 3
 
@@ -63,6 +67,9 @@ defmodule Juggernaut.Runner.Schedule do
     * `:durations` - µs by test id (the baseline);
     * `:killers` - the previous killer by mutant key;
     * `:timeout` - `[multiplier:, min_ms:]` from the config.
+
+  Optional: `:warm_safe`, the functions (`Juggernaut.WarmSafe.function_key/1`) whose
+  boot-set mutants are settled on a warm worker (none by default).
   """
   @spec plan([Mutant.t()], keyword()) :: %{
           jobs: [job()],
@@ -71,12 +78,14 @@ defmodule Juggernaut.Runner.Schedule do
         }
   def plan(mutants, opts) do
     selections = Keyword.fetch!(opts, :selections)
+    warm_safe = Keyword.get(opts, :warm_safe, MapSet.new())
 
     {jobs, boot, none} =
       Enum.reduce(mutants, {[], [], []}, fn mutant, {jobs, boot, none} ->
         case Map.fetch!(selections, mutant.id) do
           %{selection: :boot} = chosen ->
-            {warm_first(mutant, chosen, opts) ++ jobs, [mutant | boot], none}
+            {settled, lane} = boot_jobs(mutant, chosen, warm_safe, opts)
+            {settled ++ jobs, lane ++ boot, none}
 
           %{selection: :none, reason: reason} ->
             {jobs, boot, [{mutant, reason} | none]}
@@ -92,13 +101,28 @@ defmodule Juggernaut.Runner.Schedule do
   @warm_reason "it runs while the app starts or the tests load: tried first on a warm " <>
                  "worker with the tests that run it again"
 
-  defp warm_first(mutant, %{warm: %{selection: selection} = warm}, opts)
+  @warm_safe_reason "it runs while the app starts or the tests load, and its function is " <>
+                      "declared warm-safe: settled on a warm worker with the tests that run " <>
+                      "it again (the release lane boots it fresh)"
+
+  # A boot-set mutant's jobs and whether it goes to the boot lane: one of a warm-safe
+  # function that tests run again after boot is an ordinary job and skips the lane; any
+  # other gets its warm-first job, when tests run it again, and the lane.
+  defp boot_jobs(mutant, %{warm: %{selection: selection} = warm}, warm_safe, opts)
        when selection in [:tests, :file, :suite] do
     job = job(mutant, warm, opts)
-    [%{job | selection: :warm_first, reason: @warm_reason} |> Map.put(:warm_first, true)]
+
+    if warm_safe?(warm_safe, mutant),
+      do: {[%{job | selection: :warm_first, reason: @warm_safe_reason}], []},
+      else:
+        {[Map.put(%{job | selection: :warm_first, reason: @warm_reason}, :warm_first, true)],
+         [mutant]}
   end
 
-  defp warm_first(_mutant, _boot, _opts), do: []
+  defp boot_jobs(mutant, _boot, _warm_safe, _opts), do: {[], [mutant]}
+
+  defp warm_safe?(warm_safe, mutant),
+    do: MapSet.size(warm_safe) > 0 and MapSet.member?(warm_safe, WarmSafe.function_key(mutant))
 
   @doc "One mutant's job from its selection (see `plan/2` for the options)."
   @spec job(Mutant.t(), map(), keyword()) :: job()

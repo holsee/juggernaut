@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Warm-safe declarations: a person can declare, in the committed
+  `.juggernaut.warm_safe.json`, that a function's boot-set mutants may be judged on a
+  warm worker. The inner and gate lanes then settle those mutants with the tests that run
+  the function after boot instead of a fresh boot each; the release lane ignores every
+  declaration and boots them all fresh. A declaration rests on evidence: each run now
+  records, for every boot-set mutant tried on a warm worker, whether it was killed or
+  survived there and the hash of its function, so it pairs with the mutant's fresh-boot
+  result, and a declaration needs at least one pair at the function's current code and no
+  pair that disagrees. It lapses when the function changes, needs a person's
+  acknowledgement on core code, and is refused to an agent (`JUGGERNAUT_ACTOR`
+  starting with `agent`). Warm-settled results are never cached, so revoking a
+  declaration takes effect on the next run.
+
 ## [0.1.0] - 2026-11-26
 
 ### Added

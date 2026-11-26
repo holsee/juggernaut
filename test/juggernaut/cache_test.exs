@@ -70,6 +70,9 @@ defmodule Juggernaut.CacheTest do
       assert Cache.entry(m.killed, struct!(r.killed, reused_from: "earlier"), foot, ctx) == :skip
       assert Cache.entry(m.killed, struct!(r.killed, selection: :boot), foot, ctx) == :skip
 
+      # A boot-set mutant settled on a warm worker (a warm-safe declaration): decided afresh.
+      assert Cache.entry(m.killed, struct!(r.killed, selection: :warm_first), foot, ctx) == :skip
+
       for status <- [
             :no_coverage,
             :pending,
@@ -235,6 +238,12 @@ defmodule Juggernaut.CacheTest do
       assert outcome.reused == []
       assert outcome.stats.reasons == %{boot: 2}
       assert outcome.misses == jobs
+    end
+
+    test "a warm-safe job is never reused either: it is decided afresh", %{root: root} do
+      jobs = Enum.map(jobs(), &Map.put(&1, :selection, :warm_first))
+      outcome = Cache.lookup(recorded(root), jobs, lookup_ctx(root))
+      assert outcome.reused == [] and outcome.stats.reasons == %{boot: 2}
     end
 
     test "a mutant with no entry is a miss of reason :new", %{root: root} do

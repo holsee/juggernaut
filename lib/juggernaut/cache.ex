@@ -23,8 +23,9 @@ defmodule Juggernaut.Cache do
   (`Juggernaut.Cache.Weakening`) or git cannot diff against it.
 
   Only `killed` (controlled, or the lane does not control) and `survived` results of
-  jobs on the warm pool are recorded: boot-lane, reused, pending, harness, compile-error
-  and ignored results never are, nor a kill or survivor whose footprint is not complete. A
+  jobs on the warm pool are recorded: boot-lane, warm-first (a boot-set mutant's, even
+  one a warm-safe declaration settles), reused, pending, harness, compile-error and
+  ignored results never are, nor a kill or survivor whose footprint is not complete. A
   no-coverage mutant costs no job, so it is decided by the probe on every run.
 
   `mode/3`: the gate lane reads and writes, the inner lane only reads, the release lane,
@@ -58,8 +59,9 @@ defmodule Juggernaut.Cache do
         }
 
   @typedoc """
-  Why an entry did not stand: `:boot` for a warm-first job, whose boot-set mutant only
-  the boot lane decides (`DESIGN.md` §10.8), whatever an entry says.
+  Why an entry did not stand: `:boot` for a warm-first job (selection `:warm_first`),
+  whose boot-set mutant the boot lane or a warm-safe declaration decides afresh
+  (`DESIGN.md` §10.8), whatever an entry says.
   """
   @type miss :: :new | :boot | :weakened | :code | :tests | :coverage
 
@@ -225,6 +227,7 @@ defmodule Juggernaut.Cache do
   end
 
   defp verdict(_entry, %{warm_first: true}, _current, _ctx), do: {:miss, :boot}
+  defp verdict(_entry, %{selection: :warm_first}, _current, _ctx), do: {:miss, :boot}
   defp verdict(nil, _job, _current, _ctx), do: {:miss, :new}
 
   defp verdict(entry, job, current, ctx) do
@@ -313,7 +316,7 @@ defmodule Juggernaut.Cache do
   end
 
   defp recordable?(%Result{selection: selection}, _controlled?)
-       when selection in [:boot, :none],
+       when selection in [:boot, :warm_first, :none],
        do: false
 
   defp recordable?(%Result{status: :survived}, _controlled?), do: true
