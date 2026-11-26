@@ -13,6 +13,7 @@ defmodule Mix.Tasks.JuggernautBootLaneRunTest do
 
   @moduletag :e2e
 
+  alias Juggernaut.Acceptance
   alias Juggernaut.CLI
   alias Juggernaut.FixtureProject
   alias Juggernaut.PoolHelpers
@@ -49,6 +50,16 @@ defmodule Mix.Tasks.JuggernautBootLaneRunTest do
     {:ok, run} = Runs.load(Store.root(root), {:latest, 0})
     %{code: code, run: run}
   end
+
+  # Pinned from a recorded run (ids are stable: DESIGN.md §6), as
+  # `Juggernaut.Acceptance.GenserverAppTest` pinned them when it ran the greeter too.
+  @greeter_known %{
+    "Greeter.init/1:return_value:0148345" => {:killed, :boot},
+    "Greeter.init/1:string:7866276" => {:killed, :assertion},
+    "Greeter.init/1:atom:c1c7476" => {:survived, nil},
+    "Greeter.build/1:guard_drop:8c15d6f" => {:survived, nil},
+    "Greeter.build/1:string:8afb3ca" => {:killed, :assertion}
+  }
 
   defp result(run, function, original) do
     mutant =
@@ -120,6 +131,11 @@ defmodule Mix.Tasks.JuggernautBootLaneRunTest do
     assert :boot_lane in Enum.map(run.phases, & &1.name)
     assert run.summary.counts.harness_error == 0 and run.summary.counts.pending == 0
     assert Enum.count(run.results, fn {_id, r} -> r.selection == :boot end) > 2
+  end
+
+  test "the greeter's mutants keep their status", %{run: run} do
+    recorded = Map.new(run.results, fn {id, r} -> {id, {r.status, r.kill_kind}} end)
+    Acceptance.assert_known(%{recorded: recorded}, @greeter_known)
   end
 
   test "the exit code follows the verdict", %{code: code, run: run} do
