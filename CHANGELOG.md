@@ -82,6 +82,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- A harness error from a failed control now says why the test failed, not only which
+  test: the reason ends with the first line of the failure, at most 300 characters, as
+  in "test fails without the mutant: test/x_test.exs:12 (Assertion with == failed)".
 - The coverage probe recycles a worker as soon as a probe job leaves state that the
   restore cannot put back (a project server's state, a protected table), when the worker
   has more test files to probe. The next file then runs once on a fresh worker, where it

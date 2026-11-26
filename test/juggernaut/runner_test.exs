@@ -642,9 +642,13 @@ defmodule Juggernaut.RunnerTest do
     failing = {:ran, ran([outcome(@a, :passed), outcome(@b, :failed)])}
     down = {:error, Error.infrastructure("worker boot failed to boot (setup): no db")}
     no_app = {:killed, :boot, "worker boot failed to boot (start): no"}
+    long = String.duplicate("x", 400)
+    failure = %{kind: :error, exception: ExUnit.AssertionError, message: long <> "\nsecond"}
+    long_failing = {:ran, ran([outcome(@a, :passed), %{outcome(@b, :failed) | failure: failure}])}
 
     for {control, reason} <- [
-          {failing, "test fails without the mutant: test/t_test.exs:7"},
+          {failing, "test fails without the mutant: test/t_test.exs:7 (failed)"},
+          {long_failing, "test/t_test.exs:7 (" <> String.duplicate("x", 300) <> ")"},
           {down, "worker boot failed to boot (setup): no db"},
           {no_app, "the app does not start without the mutant: worker boot failed"}
         ] do
@@ -905,7 +909,7 @@ defmodule Juggernaut.RunnerTest do
                results["strike"]
 
       assert results["strike"].reason ==
-               "the kill's own control failed: test fails without the mutant: test/t_test.exs:7"
+               "the kill's own control failed: test fails without the mutant: test/t_test.exs:7 (failed)"
     end
 
     test "a replay that does not boot, or gives no verdict, fails the kill's control" do

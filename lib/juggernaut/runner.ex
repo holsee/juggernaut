@@ -234,8 +234,13 @@ defmodule Juggernaut.Runner do
 
   defp baseline_verdict(%{status: :survived}, _inventory), do: :passed
 
-  defp baseline_verdict(%{killed_by: {_module, _name} = test}, inventory),
-    do: {:failed, "test fails without the mutant: " <> failing_test(test, inventory)}
+  # The failure's first line goes in the reason, so a harness error says why the control
+  # failed, not only which test (E9-1).
+  defp baseline_verdict(%{killed_by: {_module, _name} = test, reason: reason}, inventory),
+    do:
+      {:failed,
+       "test fails without the mutant: " <>
+         failing_test(test, inventory) <> " (" <> first_line(reason) <> ")"}
 
   defp baseline_verdict(verdict, _inventory),
     do: {:failed, "the tests fail without the mutant: " <> verdict.reason}
@@ -654,6 +659,9 @@ defmodule Juggernaut.Runner do
         kill_kind: nil,
         reason: "test fails without the mutant: " <> failing_test(test, inventory)
     }
+
+  defp first_line(message),
+    do: message |> to_string() |> String.split("\n", parts: 2) |> hd() |> String.slice(0, 300)
 
   defp failing_test(nil, _inventory), do: "the job's tests"
   defp failing_test(test, inventory), do: test_ref(test, inventory, nil, nil).id
