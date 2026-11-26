@@ -121,6 +121,82 @@ compile).
 The earlier gate run at `ec27357` measured 890 tests, 159 files and 1,458 functions
 (256 above 4, highest 11.0) in 300 s.
 
+## 0.2 on notbot and notcomputer (`feat/juggernaut-0.2` at `d55d3b8`)
+
+This branch was mounted at `/juggernaut` in each project, by a temporary `JUGG_DIR` edit to
+its `bin/dev` that is not committed. For the headline runs the host was quiet: before each
+start, no other dev container ran for 60 s and host CPU was 1 to 6%. Every number below was
+measured.
+
+### notbot: round 9 (`jugg-verify/RESULTS.md`, trial commit `8fcb87d`)
+
+| | Mutare 0.5.1 | round 8 (`4d83e26`) | **0.2 (`d55d3b8`)** |
+| --- | ---: | ---: | ---: |
+| cold gate, 10 core files: result | exit 0 | exit 0, PASS | **exit 0, PASS** (2052 killed, 0 survived, 15 ignored) |
+| cold gate wall | 3898.61 s | 1397 s | **1018 s**: 3.83x Mutare, 1.37x round 8 |
+| pool_boot / probe / boot_lane | - | 26.4 s / 52.7 s / 20 min 18 s | 12.6 s / 48.2 s / 14 min 37 s |
+| boot-lane kills where the app fails to start, p50 | - | 5.9 s | **1.25 s** (spare workers) |
+| parity against Mutare | - | 0 blocking | **2002 paired, 0 blocking, 0 other status changes** |
+| against round 8, mutant by mutant | - | - | same 2067 ids, 0 status changes, 0 control changes |
+| one-line change, first / full verdict | 177.32 / 201.92 s | 30.98 / 39.84 s | **27.59 / 36.60 s**: 6.43x / 5.52x |
+
+The first cold run on this branch exited 3: one boot-lane slot's control failed on notbot's
+`session_test.exs:593`, and the 20 `Bots.Config` kills that slot held became harness errors.
+The control records no failure message. The second run, on a quiet host, passed. This is open
+as E9-1 in the trial's record.
+
+In the same round:
+- Two-stage test lanes counted 51 kills made only by integration tests when `status_test.exs`
+  was declared an integration test, and 0 when every killer stayed a unit test.
+- `mix juggernaut.advise` gave its seams. It named `Engine.ClaudeCode.Run.init/1` as the
+  unowned process behind 382 `integration` mutants in `Args`, `Env` and `InitGate`, which is
+  notbot's seam B. It also found 430 warm/fresh pairs, none disagreeing, for the 29
+  `Bots.Config` boot-set functions.
+- `install --agents` wrote its `AGENTS.md` section and its skill. A second run changed nothing,
+  and a later run put an edited skill back.
+
+### notcomputer v0.6.1 (`5f1cb61`): the cold core gate fails at the probe
+
+The command was the 0.6.1 recheck's (`bin/dev mix gates.mutation <the 10 core files>`, with
+`_build/juggernaut` removed first; `captures/notcomputer-0.2/gate-run.sh`), run in the detached
+worktree `notcomputer-prove`. The reference is Mutare 0.5.1 on v0.6.0
+(`notcomputer-ref/jugg-ref/`: exit 0, 1763 killed, 1 ignored, wall 1062 s).
+
+| run | Juggernaut | result | wall | pool_boot | probe |
+| --- | --- | --- | ---: | ---: | ---: |
+| 0.1.0 recheck (`jugg-proof/recheck/`) | `fefd60a` | exit 0, 1665 killed | 338 s | 35.9 s | 3 min 46 s |
+| gate, this branch | `d55d3b8` | **exit 3** | 266 s | 21.5 s | 3 min 07 s, then fails |
+| direct `mix juggernaut --lane gate --strict-ignores` | `d55d3b8` | **exit 3** | 254 s | 20.8 s | 3 min 05 s, then fails |
+| the same with `spares: false` | `d55d3b8` | **exit 3** | 257 s | 21.6 s | 3 min 06 s, then fails |
+| the same | v0.1.0 `5600863` | exit 0, PASS, 1665 killed, 0 survived, 58 recycles | 332 s | 35.7 s | 3 min 55 s |
+
+Every failure says "the coverage probe failed on
+test/notcomputer_web/live/usage_live_test.exs (worker 4): tests fail during the probe". The
+failing tests are `UsageLiveTest`'s "selects a metric and a range by patch" and "the Usage
+page allocates ended hours by computer, person, agent and label". The same file passes 3 of 3
+times under `mix test`. With no completed run there is no parity comparison and no speed
+multiple for 0.2 on notcomputer. The probe's share of the 0.1.0 wall (70%) stays unmeasured
+on 0.2.
+
+The failure was narrowed down one run per ref, on a scratch clone of the Juggernaut repo
+(`captures/notcomputer-0.2/bisect*.txt`):
+
+| ref | result |
+| --- | --- |
+| `feat/jg-advise` `b57b0d9` | exit 0, 1665 killed, 346 s, probe 4 min 04 s |
+| `feat/jg-speed` `b2abea1` | exit 0, 1665 killed, 343 s, probe 3 min 56 s |
+| `feat/jg-workers` `f505781` (probe recycles early) | exit 0, 1665 killed, 339 s, probe 3 min 59 s |
+| `feat/jg-workers` `a9e28ef` | exit 3 after the probe (3 min 51 s) passed `usage_live_test.exs`: notcomputer's own flaky baseline, `RunnerTest` "run_bounded/3 kills the program it gave up on" failed and then passed |
+| `feat/jg-workers` `c91c179` (head) | **exit 3, the same probe failure on `usage_live_test.exs`**, pool_boot 21.8 s |
+| `feat/jg-workers` `8cec296`, `feat/jg-lanes` `0e5837f` | not measured: the read-only mount made the dependency's compile fail (`could not touch ...: read-only file system`) |
+
+**Regression R-0.2-1 (open, blocking for notcomputer):** the probe failure starts at
+`c91c179` ("boot a worker without checking the compile and deps again", `app.config
+--no-compile --no-deps-check`). Every run of a tree that contains it failed the same way: 5
+runs (`c91c179` once, the workers head once, `d55d3b8` three times). Every run of a tree
+without it got past the file. The same commit takes pool_boot from about 36 s to about 21 s.
+The mechanism has not been found; the engine code was not changed.
+
 ## notbot verification
 
 Recorded in the notbot trial worktree (`notbot-jugg-trial`, branch `trial/juggernaut`),

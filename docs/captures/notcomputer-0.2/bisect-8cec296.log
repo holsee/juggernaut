@@ -1,0 +1,12 @@
+==> juggernaut
+Compiling 12 files (.ex)
+could not compile dependency :juggernaut, "mix compile" failed. Errors may have been logged above. You can recompile this dependency with "mix deps.compile juggernaut --force", update it with "mix deps.update juggernaut" or clean it with "mix deps.clean juggernaut"
+** (File.Error) could not touch "lib/juggernaut/plan.ex": read-only file system
+    (elixir 1.20.5) lib/file.ex:762: File.touch!/2
+    (mix 1.20.5) lib/mix/compilers/elixir.ex:1197: anonymous fn/3 in Mix.Compilers.Elixir.each_cycle/5
+    (elixir 1.20.5) lib/enum.ex:2622: Enum."-reduce/3-lists^foldl/2-0-"/3
+    (mix 1.20.5) lib/mix/compilers/elixir.ex:1196: Mix.Compilers.Elixir.each_cycle/5
+    (mix 1.20.5) lib/mix/compilers/elixir.ex:1125: Mix.Compilers.Elixir.compiler_loop/4
+    (mix 1.20.5) lib/mix/compilers/elixir.ex:214: Mix.Compilers.Elixir.compile/7
+    (mix 1.20.5) lib/mix/tasks/compile.elixir.ex:231: Mix.Tasks.Compile.Elixir.with_logger_app/2
+    (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5

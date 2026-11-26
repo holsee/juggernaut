@@ -1,0 +1,87 @@
+==> juggernaut
+Compiling 48 files (.ex)
+Generated juggernaut app
+juggernaut: run 20261126T140414Z-6d9b · gate lane · files (10 files)
+phase plan 80 ms
+phase mutate 186 ms
+plan: 1665 mutants in 10 files, 0 ignored, 0 reused
+phase compile 35.8 s
+phase pool_boot 35.7 s
+phase probe 3 min 55 s
+phase mutants 11.8 s
+worker 1 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 1 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 1 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Guest.Fake differs from boot
+worker 1 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 1 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 1 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 2 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 2 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 2 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 2 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 2 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 2 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 3 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 3 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 3 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 3 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Evals.SampleCache differs from boot
+worker 3 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 3 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 3 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 3 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Viewer.Thumbnails differs from boot
+worker 3 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Evals.SampleCache differs from boot
+worker 4 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 5 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 5 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 5 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 5 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 5 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 5 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 5 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 5 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Viewer.Thumbnails differs from boot
+worker 5 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 6 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 6 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 6 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 6 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 7 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 7 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 7 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 7 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 7 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 7 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 7 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 7 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 7 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 8 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+worker 8 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 8 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Computers.Backend.Fake differs from boot
+worker 8 recycled: a probe job on a worker holding earlier jobs' state: the state of Notcomputer.Debug.Buffer differs from boot
+phase report 58 ms
+==> notcomputer
+run 20261126T140414Z-6d9b · gate lane · files (10 files) · commit 5f1cb61
+Mutants   1665: 1665 killed, 0 survived
+Kills     1144 assertion, 521 exception
+Score     run 100.0% · core 100.0% (threshold 100) · changed threshold 80 per file
+            lib/notcomputer/accounts/policy.ex      100.0%  core
+            lib/notcomputer/agents/browser_url.ex   100.0%  core
+            lib/notcomputer/audit/chain.ex          100.0%  core
+            lib/notcomputer/computers/lifecycle.ex  100.0%  core
+            lib/notcomputer/control/arbiter.ex      100.0%  core
+            lib/notcomputer/files/path_policy.ex    100.0%  core
+            lib/notcomputer/network/rules.ex        100.0%  core
+            lib/notcomputer/usage/ledger.ex         100.0%  core
+            lib/notcomputer/usage/meter.ex          100.0%  core
+            lib/notcomputer/viewer/rfb_filter.ex    100.0%  core
+Timings   wall 5 min 20 s (measured): plan 80 ms · mutate 186 ms · compile 35.8 s · pool_boot 35.7 s · probe 3 min 55 s · mutants 11.8 s · report 58 ms
+Verdict   PASS  exit 0

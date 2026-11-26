@@ -1,0 +1,12 @@
+==> juggernaut
+Compiling 9 files (.ex)
+juggernaut: run 20261126T144034Z-33fa · gate lane · files (10 files)
+phase prepare 9.4 s
+phase plan 77 ms
+phase mutate 186 ms
+plan: 1665 mutants in 10 files, 0 ignored, 0 reused
+phase compile 35.8 s
+phase pool_boot 36.0 s
+phase probe 3 min 51 s
+==> notcomputer
+error: flaky baseline: tests failed, then passed: [{6, {Notcomputer.RunnerTest, :"test run_bounded/3 kills the program it gave up on"}}]

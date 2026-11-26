@@ -1,0 +1,12 @@
+==> juggernaut
+Compiling 4 files (.ex)
+juggernaut: run 20261126T144557Z-b335 · gate lane · files (10 files)
+phase prepare 9.5 s
+phase plan 88 ms
+phase mutate 185 ms
+plan: 1665 mutants in 10 files, 0 ignored, 0 reused
+phase compile 36.2 s
+phase pool_boot 21.8 s
+phase probe 3 min 08 s
+==> notcomputer
+error: the coverage probe failed on test/notcomputer_web/live/usage_live_test.exs (worker 4): tests fail during the probe: [{NotcomputerWeb.UsageLiveTest, :"test the Usage page selects a metric and a range by patch"}, {NotcomputerWeb.UsageLiveTest, :"test allocation the Usage page allocates ended hours by computer, person, agent and label"}]
