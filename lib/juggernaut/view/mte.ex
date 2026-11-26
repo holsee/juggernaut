@@ -39,7 +39,7 @@ defmodule Juggernaut.View.MTE do
   alias Juggernaut.View
   alias Juggernaut.View.JSON
 
-  @setup_phases ~w(config plan mutate sync compile pool_boot)
+  @setup_phases ~w(prepare config plan mutate sync compile pool_boot)
   @initial_phases ~w(probe)
   @mutation_phases ~w(mutants boot_lane)
 

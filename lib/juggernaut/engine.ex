@@ -5,6 +5,11 @@ defmodule Juggernaut.Engine do
   `run/1`, in timed phases (`Juggernaut.Telemetry.span_phase/3`, recorded as
   `Juggernaut.Phase`s):
 
+    0. `:prepare` - what comes before the run's span: the checkout read (commit and
+       dirty hash), the cache's start (the triage file, the clean-tree check and the
+       digest of the files cached results rest on, which reads every tracked file outside
+       the code and tests) and the checkout lock. It is timed from the request, so it has
+       no telemetry span; its events follow `run_started`;
     1. `:plan` and `:mutate` - the scope's files and their mutants
        (`Juggernaut.Plan`); ignore errors (and, under `strict_ignores`, warnings) stop
        the run with exit 2; ignored mutants are results already, and so are those
@@ -27,10 +32,13 @@ defmodule Juggernaut.Engine do
     6. `:boot_lane` - after the pool stops, each boot-set mutant on a fresh worker of its
        own (its strike's tests first), as many at once as
        `Juggernaut.Runner.BootLane.concurrency/2` allows, each slot with its own
-       partition; the run records its boot set (`Run.boot_lane`);
-    7. `:report` - the verdict (`Juggernaut.Verdict`); then the run files and the history
-       line are written (`Juggernaut.Store`), then the cache entries of the jobs that ran
-       (gate lane, clean tree).
+       partition (with `spares`, a held worker per slot boots each job from a VM parked
+       while the job before ran); the run records its boot set (`Run.boot_lane`);
+    7. `:cache` - in a run that may write the result cache, the check that the tree is
+       still clean at the commit the run started on (`git status`), then the entries of
+       the jobs that ran;
+    8. `:report` - the verdict (`Juggernaut.Verdict`); then the run files and the history
+       line are written (`Juggernaut.Store`), after the run's clock stops.
 
   The checkout lock is held for the whole run and refreshed every minute. A phase that
   fails with an infrastructure error ends the run (exit 3); the run is still recorded,
@@ -102,6 +110,7 @@ defmodule Juggernaut.Engine do
   end
 
   defp validated_run(request) do
+    t0 = now()
     request = defaults(request)
     store = Store.root(request.root)
     specs = Reuse.checkout_inputs(request.config.paths, test_paths(request.config))
@@ -121,7 +130,15 @@ defmodule Juggernaut.Engine do
       )
 
     with {:ok, reuse} <- Reuse.start(request, test_paths(request.config)) do
-      state = %{run: run, request: request, store: store, phases: [], mutants: [], reuse: reuse}
+      state = %{
+        run: run,
+        request: request,
+        store: store,
+        phases: [],
+        mutants: [],
+        reuse: reuse,
+        t0: t0
+      }
 
       locked(store, run.id, request, fn takeover ->
         spanned(Map.put(state, :takeover, takeover))
@@ -133,7 +150,7 @@ defmodule Juggernaut.Engine do
     meta = %{run_id: run.id, lane: run.lane, scope: run.scope.kind}
 
     Telemetry.span_run(meta, fn ->
-      state = Map.put(state, :t0, now())
+      state = %{state | phases: [prepared(state)]}
       Process.put(@progress, state)
 
       result =
@@ -146,6 +163,9 @@ defmodule Juggernaut.Engine do
       {result, stop_meta(result)}
     end)
   end
+
+  # The `:prepare` phase: from the request to the run's span (`DESIGN.md` §15).
+  defp prepared(state), do: %Phase{name: :prepare, started_ms: 0, duration_ms: now() - state.t0}
 
   # A run ended by an infrastructure error (exit 3) is recorded with the phases it got
   # through, the results it had and the error, so `profile` and `report` can show where
@@ -221,6 +241,12 @@ defmodule Juggernaut.Engine do
 
   defp pipeline(state) do
     state.request.on_event.({:run_started, state.run})
+
+    for phase <- Enum.reverse(state.phases) do
+      state.request.on_event.({:phase_started, phase.name})
+      state.request.on_event.({:phase_finished, phase})
+    end
+
     takeover_warning(state)
 
     with {:ok, state} <- plan(state),
@@ -672,14 +698,16 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  # Only a run that writes the cache has the phase.
+  # Only a run that may write the cache has the phase. It holds the clean-tree check (git
+  # status over the project, seconds on a large tree: E6-3 found it in no phase) and the
+  # write, when the check passes.
   defp cache_phase(state, outcome) do
     case cache_ctx(state, outcome) do
       nil ->
         {:ok, state}
 
       ctx ->
-        write = fn -> Reuse.write(state.reuse, state.run, outcome.plan.jobs, ctx) end
+        write = fn -> Reuse.record(state.reuse, state.run, outcome.plan.jobs, ctx) end
         cached(phase(state, :cache, write))
     end
   end
@@ -687,9 +715,10 @@ defmodule Juggernaut.Engine do
   defp cached({:ok, state}), do: {:ok, state}
   defp cached({{:error, _error} = error, _state}), do: error
 
-  # What the cache is written with, or nil when this run writes nothing: it records
-  # nothing, ran no plan, or `Reuse.recordable?/2` fails (not a lane that writes, or the
-  # tree is no longer clean at the commit the run started on).
+  # What the cache is written with, or nil when this run cannot write: it records
+  # nothing, ran no plan, or the cache is not writable (not a lane that writes, or the
+  # tree was not clean when the run started). Whether the tree is still clean is checked
+  # in the phase (`Reuse.recordable?/2`).
   defp cache_ctx(%{request: %{record?: false}}, _outcome), do: nil
   defp cache_ctx(_state, %{plan: nil}), do: nil
 
@@ -705,7 +734,7 @@ defmodule Juggernaut.Engine do
       footprints: main.footprints
     }
 
-    if Reuse.recordable?(state.reuse, ctx), do: ctx
+    if Reuse.writable?(state.reuse), do: ctx
   end
 
   # Every boot-set mutant is decided in the boot lane, run on as many fresh workers at once
@@ -776,18 +805,35 @@ defmodule Juggernaut.Engine do
     lane = %{jobs: length(jobs), concurrency: concurrency, reason: reason}
     request.on_event.({:boot_lane, lane})
     opts = state |> runner_opts(plan, control?, false) |> Keyword.put(:max_mutants, nil)
-    results = boot_results(jobs, concurrency, reason, opts)
+    results = boot_results(jobs, concurrency, reason, opts, request.config.spares)
     {put_results(state, results ++ cut, false), lane}
   end
 
   # With no room in the connection budget for a boot worker the lane does not run: its
   # mutants are pending, with the reason.
-  defp boot_results(jobs, 0, reason, _opts),
+  defp boot_results(jobs, 0, reason, _opts, _spares?),
     do: boot_pending(Enum.map(jobs, & &1.mutant), "not run: " <> reason)
 
-  defp boot_results(jobs, concurrency, _reason, opts) do
+  defp boot_results(jobs, concurrency, _reason, opts, spares?)
+       when jobs == [] or not spares? do
     slots = for slot <- 1..concurrency, do: {:boot, slot}
     Map.values(Runner.run(jobs, slots, opts).results)
+  end
+
+  # With spares, each slot has a held worker that parks the next job's VM while the
+  # current job runs (`BootLane.start_held/2`). A parked VM holds no connection, so the
+  # lane's budget is the same.
+  defp boot_results([job | _] = jobs, concurrency, reason, opts, true) do
+    # Every job carries the same lane options; the held workers take theirs from the first.
+    held = BootLane.start_held(Enum.to_list(1..concurrency), job.boot)
+
+    try do
+      jobs
+      |> Enum.map(&%{&1 | boot: Keyword.put(&1.boot, :held, held)})
+      |> boot_results(concurrency, reason, opts, false)
+    after
+      BootLane.stop_held(held)
+    end
   end
 
   defp boot_pending(mutants, reason) do

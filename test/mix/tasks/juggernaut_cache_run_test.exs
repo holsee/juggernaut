@@ -284,7 +284,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
         do: refute(Map.has_key?(run.summary["durations_ms"]["phases"], "cache"))
   end
 
-  test "a gate run whose tree is dirty by the end writes no cache and has no cache phase",
+  test "a gate run whose tree is dirty by the end writes no cache; its cache phase only checks",
        context do
     # The same run left clean writes the cache, in its phase.
     assert context.clean_cache?
@@ -294,7 +294,8 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert dirtied.code in [0, 1]
     assert dirtied.summary["counts"]["reused"] == 0
     assert Map.has_key?(dirtied.summary["durations_ms"]["phases"], "mutants")
-    refute Map.has_key?(dirtied.summary["durations_ms"]["phases"], "cache")
+    # The phase holds the clean-tree check, which finds the tree dirty and writes nothing.
+    assert Map.has_key?(dirtied.summary["durations_ms"]["phases"], "cache")
     refute context.dirtied_cache?
   end
 

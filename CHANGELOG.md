@@ -7,6 +7,35 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Spare workers (`spares: true`, the default): a worker VM parked with the project
+  loaded, which has started no app, loaded no test file and touched no database, so it
+  holds no database connection and the connection budget is unchanged. A pool worker
+  that has recycled once keeps one beside its own, and its next recycle boots from it
+  once the old VM has stopped; each boot-lane slot keeps one, so every boot-lane job
+  finds its VM started and its project loaded while the job before it runs. Nothing the
+  spare did depends on the mutant or the database, so a boot from it is the same boot a
+  fresh VM gives. `spares: false` starts every VM inline, as before.
+
+### Changed
+
+- The coverage probe recycles a worker as soon as a probe job leaves state that the
+  restore cannot put back (a project server's state, a protected table), when the worker
+  has more test files to probe. The next file then runs once on a fresh worker, where it
+  used to run, find the state and run again on a recycled one.
+- The time a run spends before its first phase (reading the checkout, hashing the files
+  cached results rest on, the checkout lock) is the new `prepare` phase, and is in the
+  recorded wall; the server's first request spent it in no phase. The `cache` phase now
+  also holds the check that the tree is still clean (`git status`), which ran before the
+  phase opened: on a large tree it was seconds in no phase between `mutants` and `cache`.
+  `mix juggernaut.profile` shows what remains of the wall outside the phases ("in no
+  phase", JSON `unphased_ms`).
+- A worker boots without checking the compile and the dependencies again (`app.config
+  --no-compile --no-deps-check`): the compile phase has built the sandbox before any
+  worker boots, so the check found nothing to do, yet it was about half of every boot,
+  recycle and boot-lane job (2 s of 4.4 s on a small fixture).
+
 ## [0.1.0] - 2026-11-26
 
 ### Added

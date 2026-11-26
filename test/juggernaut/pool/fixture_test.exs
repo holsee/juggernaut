@@ -449,4 +449,102 @@ defmodule Juggernaut.Pool.FixtureTest do
     refute File.exists?(Path.join(context.root, written))
     refute File.exists?(Path.join(File.cwd!(), written))
   end
+
+  describe "spares" do
+    test "a worker that recycled boots its next recycles from a parked spare", context do
+      {pool, {:ok, _infos}} = pool(context, size: 1, spare: :after_recycle)
+      [{_, worker}] = Pool.workers(pool)
+      assert Worker.stats(worker).spare == nil
+
+      # The first recycle boots inline, then a spare parks; the second boots from it.
+      for _n <- 1..2 do
+        leaked = run!(worker, job([@leak]))
+        assert Enum.any?(leaked.drift, &(&1 =~ "registered names drifted"))
+      end
+
+      stats = Worker.stats(worker)
+      assert length(stats.recycles) == 2
+      assert stats.boots == 3
+      assert stats.spare_boots == 1
+      assert stats.spare in [:parking, :parked]
+
+      assert Map.keys(stats.info.clocks) |> Enum.sort() == [
+               :project,
+               :ready,
+               :setup,
+               :start,
+               :tests
+             ]
+
+      # A peer booted from the spare is as fresh as any: the name is free, the state is boot's.
+      assert run!(worker, job([@leak])).counts.failed == 0
+      assert run!(worker, job([@changes])).counts.failed == 0
+      assert run!(worker, job([@pristine])).counts.failed == 0
+    end
+
+    test "a reload replaces the spare, which loaded the project before the beams changed",
+         context do
+      {pool, {:ok, _infos}} = pool(context, size: 1, spare: :always)
+      [{_, worker}] = Pool.workers(pool)
+      assert Worker.stats(worker).spare in [:parking, :parked]
+      assert Worker.reload(worker) == :ok
+      assert Worker.stats(worker).spare in [:parking, :parked]
+      assert Worker.recycle(worker, "test") == :ok
+      assert %{boots: 2, spare_boots: 1} = Worker.stats(worker)
+      assert run!(worker, job(@core)).counts.failed == 0
+    end
+  end
+
+  describe "held workers" do
+    defp held(context, opts) do
+      opts =
+        [index: :boot, sandbox: context.sandbox, hold: true, spare: :always] ++
+          PoolHelpers.cover_opts(context.cover) ++ opts
+
+      start_supervised!({Worker, opts}, id: make_ref())
+    end
+
+    test "park nothing past the project until a reboot, then boot from the spare each time",
+         %{tmp_dir: dir} = context do
+      attempts = Path.join(dir, "attempts")
+
+      worker =
+        held(context,
+          env: [{"JG_ATTEMPTS_FILE", attempts}],
+          boot: %{setup: ["jg.attempt"], retries: 0, backoff_ms: 1}
+        )
+
+      assert %{info: nil, boots: 0, spare: spare} = Worker.stats(worker)
+      assert spare in [:parking, :parked]
+
+      # The spare parks without its setup step; each reboot runs it (and fails it), and the
+      # worker stays held for the next.
+      for n <- 1..2 do
+        assert {:error, %Juggernaut.Error{details: %{stage: :setup}}} =
+                 Worker.reboot(worker, %{switch: 0})
+
+        assert attempts |> File.read!() |> String.split("\n", trim: true) |> length() == n
+      end
+
+      assert %{spare_boots: 2, info: nil} = Worker.stats(worker)
+    end
+
+    test "a reboot turns its switch on before the app starts and marks the progress file",
+         %{tmp_dir: dir} = context do
+      worker = held(context, [])
+      [switch | _] = context.core_switches
+      progress = Path.join(dir, "progress")
+
+      assert {:ok, info} = Worker.reboot(worker, %{switch: switch, progress: progress})
+      assert File.read!(progress) == "switched"
+      assert info.boot_sites == []
+      assert Map.keys(info.clocks) |> Enum.sort() == [:project, :ready, :setup, :start, :tests]
+      assert run!(worker, job(@core, switch: switch)).status == :ok
+
+      assert Worker.retire(worker) == :ok
+      assert {:ok, _info} = Worker.reboot(worker, %{switch: 0})
+      assert %{failed: 0} = run!(worker, job(@core)).counts
+      assert %{boots: 2, spare_boots: 2} = Worker.stats(worker)
+    end
+  end
 end

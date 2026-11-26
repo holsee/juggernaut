@@ -345,6 +345,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   base: "main",
   workers: :auto,
   worker_schedulers: 2,
+  spares: true,
   operators: :default,
   ignore_prefixes: ["juggernaut:ignore", "mutare:ignore"],
   strict_ignores: false,
@@ -373,6 +374,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
 | `worker_schedulers` | pos int | `+S` per worker. Also caps pools sized from `schedulers_online` (notbot: pool 4). |
+| `spares` | boolean | Parked spare VMs (D4, §10.5): a pool worker that has recycled keeps one, and each boot-lane slot keeps one, so a recycle or a boot-lane job skips the VM start and the project load. A parked VM holds no database connection. `false`: every boot starts a VM. |
 | `operators` | `:default`, `:all` or list | `:default` = all 47 families. A non-empty list (an empty one is an error) holds family atoms or categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). Unknown name: error listing valid names. |
 | `ignore_prefixes` | list of strings | Comment prefixes recognised (§8.3). |
 | `strict_ignores` | boolean | Ignore warnings are exit 2. |
@@ -1004,12 +1006,27 @@ Only in the inner lane, never on core files:
    write it is an infrastructure error, recorded with the phases so far. The phase runs
    only when the write will happen (`Engine.Reuse.recordable?/2`: a writing lane and the
    tree still clean at the start commit), so a run whose tree changed meanwhile shows no
-   empty `cache` phase.
+   empty `cache` phase. D5 fix (E6-3: 9.5 s and 26.3 s fell between `mutants` and `cache`
+   in notbot's pre-warm runs): that check is itself `git status` over the project, twice,
+   which takes seconds on a large tree; it ran before the phase opened. The phase now
+   opens whenever the run may write (`Engine.Reuse.writable?/1`: a writing lane, the tree
+   clean at the start and the cache loaded) and holds the check, so a run whose tree
+   changed shows the check's time as a `cache` phase that wrote nothing.
 10. **Verdict** (`Juggernaut.Verdict`): merge reused and fresh results, apply thresholds
    (the `report` phase); then **record**: run files, history line, MTE export, views.
 
 Telemetry spans wrap the run and each phase; the NDJSON stream is fed from the same
 events (§15).
+
+D5 (the server's first request reached `run_started` after 15.2 s on notbot): the work
+before the run's span (the checkout read, `Engine.Reuse.start/2`: the triage file, the
+clean-tree check and the digest of `cache_inputs`, which with `:tracked` reads and hashes
+every tracked file outside the code and the tests; and the checkout lock) is the
+`prepare` phase, timed from the request (`started_ms` 0), so it is in the recorded wall;
+it has no telemetry span (it ends before the run's span starts) and its two phase events
+follow `run_started`. `mix juggernaut.profile` shows what is left of the wall after the
+phases as "in no phase" (JSON `unphased_ms`); the run files and the history line are
+written after the clock stops, so they are in neither.
 
 ### 10.2 Sandbox mirror (I8)
 
@@ -1272,7 +1289,12 @@ them):
     project's `elixirc_options` as `Schemata.Compile` does, so Mix sees the same options
     and its compile is a no-op (beam mtimes unchanged, asserted); `loadconfig`, which the
     `mix` command line runs before any task and a peer must run itself (E4: the
-    `ecto_app` repo had no config without it); `app.config`.
+    `ecto_app` repo had no config without it); `app.config --no-compile
+    --no-deps-check`. D4 measurement (a fresh peer on a 4-module fixture, 3 boots, host
+    under load): `app.config` 1.7-2.2 s with its checks, 0.17-0.26 s without, of a
+    4.1-4.7 s boot. The compile phase builds the sandbox and its dependencies before any
+    worker boots, and the boot was already asserted to compile nothing, so the checks
+    found nothing to do on every boot, recycle and boot-lane job.
   - `setup`: the `worker_setup` steps, each run with `Mix.Task.rerun/2` and retried 4
     times, 500 ms apart and doubling, then exit 3; never a kill.
   - `start`: set the switch when this is a boot-lane worker; `app.start`.
@@ -1306,6 +1328,21 @@ them):
   the peer died, when a canary fails, or on request; each recycle is recorded with its
   reason and the job count. A boot that fails leaves the worker failed: every later call
   returns the boot's exit-3 error (no retry loop).
+- Spares (D4): each peer is started by a holder process linked to the worker (the
+  `:peer` process's parent), which parks it (`Boot.park/1`: the `project` stage only, in
+  the keeper that later runs the other stages) and lives as long as it, so a peer's death
+  is its holder's exit. With `spare: :after_recycle` (pool workers, `spares: true`, §4)
+  a worker that has recycled once parks a second peer beside its own in the background;
+  a recycle stops the old peer, then boots the spare the rest of the way
+  (`Boot.resume/1`: `setup`, `start`, `tests`, `ready`) and parks the next. Soundness: a
+  parked peer has run only what does not read the switch or touch the database (Mix
+  started, `mix.exs`, `loadconfig`, `app.config`), so it can wait beside
+  a peer on the same partition, holds no connection (the budget is unchanged) and boots
+  exactly as a fresh peer would; the database is touched only after the old peer has
+  stopped (`:peer.stop/1` returns once it has). `test files loaded` stays out of the
+  spare: loading them runs code of the boot set after `app.start`, so it cannot come
+  first. A reload replaces the spare, which loaded the project before the beams
+  changed. `Worker.stats/1` counts `boots` and `spare_boots`.
 - Coverage of the worker modules (E4): they run in peers, not in the test VM. A worker
   started with `cover: dir` cover-compiles them in its peer and exports there after the
   boot and after each job; Juggernaut's fixture tests import the exports into the test
@@ -1426,6 +1463,11 @@ Baseline and probe:
   durations onto the workers, each worker running its files one after another. A failing
   test, a job that does not complete or a worker error is exit 3: coverage from a broken
   job would be wrong. A job that drifted has recycled its worker; its hits stand.
+  D4: a probe job also reports what it leaves (`left`, the residue check after the job);
+  one that leaves residue recycles its worker before the worker's next file, so that file
+  runs once on a fresh worker instead of running, finding the residue and running again
+  (notcomputer's probe recycled 58 times on `Notcomputer.Debug.Buffer` and
+  `Backend.Fake` state, each a boot plus a second run). The entry check still runs.
 - Recorder (`Juggernaut.Peer.Recorder`, E5): a public ETS set owned by a holder process
   of its own (a `:peer` call's process exits when the call returns). `Switch.site/2` in
   probe mode calls `Recorder.hit(first)`, which stores `{site, label}` once, in the
@@ -1680,7 +1722,12 @@ Baseline and probe:
 - Boot lane: each boot-set mutant runs on a fresh worker with the switch set before
   app start. App fails to start: killed `boot`. Otherwise the whole suite runs with
   `max_failures: 1` (its strike first, when it has one). It runs after the pool has
-  stopped. B1 decision (replaces E6's one at a time): up to `BootLane.concurrency/2`
+  stopped. D4: with `spares: true` (§4) each slot has a held worker
+  (`BootLane.start_held/2`) whose parked spare is the slot's next VM: a job reboots it
+  with the mutant's switch, from the spare, and the next spare parks while the job runs.
+  A parked VM holds no connection, so the slots and the budget are as below; a held
+  worker's recycle mid-job reboots with the same switch, as a fresh worker per job did.
+  B1 decision (replaces E6's one at a time): up to `BootLane.concurrency/2`
   boot workers run at once, one per slot
   (`{:boot, slot}` in the runner), each with its own partition (`{worker}` = `boot<slot>`,
   so its own database, created and migrated by its `worker_setup` once and reused by the
@@ -2128,7 +2175,7 @@ history maps for trends). E1 ships a fixture builder `Juggernaut.Fixtures.run/1`
 | Event | Measurements | Metadata |
 | --- | --- | --- |
 | `[:juggernaut, :run, :start \| :stop \| :exception]` (span) | `duration` on stop (native) | `run_id`, `lane`, `scope`; stop adds `verdict`, `exit_code`, `counts` |
-| `[:juggernaut, :phase, :start \| :stop \| :exception]` (span) | `duration` | `run_id`, `phase` (`:config`, `:plan`, `:mutate`, `:sync`, `:compile`, `:pool_boot`, `:probe`, `:mutants`, `:boot_lane`, `:cache`, `:report`) |
+| `[:juggernaut, :phase, :start \| :stop \| :exception]` (span) | `duration` | `run_id`, `phase` (`:config`, `:plan`, `:mutate`, `:sync`, `:compile`, `:pool_boot`, `:probe`, `:mutants`, `:boot_lane`, `:cache`, `:report`; the recorded `:prepare` phase has no span) |
 | `[:juggernaut, :mutant, :stop]` (execute, from the controller) | `duration` (native), `tests` | `run_id`, `mutant_id`, `operator`, `status`, `kill_kind`, `selection`, `worker`, `reused?` |
 | `[:juggernaut, :worker, :up \| :recycle \| :down]` | `duration` (boot) | `run_id`, `worker`, `reason` |
 | `[:juggernaut, :cache, :lookup]` | `hits`, `misses`, `recorded_ms` | `run_id` |

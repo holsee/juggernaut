@@ -208,6 +208,15 @@ defmodule Juggernaut.Engine.Reuse do
   end
 
   @doc """
+  Whether this run may write the cache when it ends: the lane writes, the tree was clean
+  when it started and the cache was loaded. `recordable?/2` adds that the tree is still
+  clean.
+  """
+  @spec writable?(t()) :: boolean()
+  def writable?(%{writable?: true, cache: %Cache{}}), do: true
+  def writable?(_reuse), do: false
+
+  @doc """
   Whether this run writes the cache when it ends: it may write (`writable?`) and the tree
   is still clean at the commit it started on. `ctx` is as for `record/4`.
   """

@@ -52,11 +52,32 @@ defmodule Juggernaut.Runner.BootLane do
     * `:slot` (1) and `:slot_env` - the runner's slot this boot takes, and a function of
       the slot giving the worker's `:env` (`Juggernaut.Pool.Env.render/3` with
       `{:boot, slot}`), so boots running at once in different slots each have their own
-      test partition and database.
+      test partition and database;
+    * `:held` - `%{slot => pid}` from `start_held/2`: the slot's held worker boots the
+      mutant from its parked spare (`Juggernaut.Pool.Worker.reboot/2`) in place of a new
+      worker, and its peer is stopped after the job (`retire/1`). A slot with none gets a
+      new worker, as with no `:held`.
   """
-  @spec run(pos_integer(), keyword()) :: outcome()
+  @spec run(non_neg_integer(), keyword()) :: outcome()
   def run(switch, opts) do
     progress = progress_path()
+
+    case Map.fetch(Keyword.get(opts, :held, %{}), Keyword.get(opts, :slot, 1)) do
+      {:ok, held} -> held_run(held, switch, opts, progress)
+      :error -> fresh_run(switch, opts, progress)
+    end
+  end
+
+  defp held_run(worker, switch, opts, progress) do
+    worker
+    |> Worker.reboot(%{switch: switch, progress: progress})
+    |> outcome(worker, switch, opts, progress)
+  after
+    Worker.retire(worker)
+    File.rm(progress)
+  end
+
+  defp fresh_run(switch, opts, progress) do
     worker_opts = opts |> Keyword.fetch!(:worker) |> slot_env(opts)
 
     boot =
@@ -74,6 +95,35 @@ defmodule Juggernaut.Runner.BootLane do
       GenServer.stop(worker, :shutdown)
       File.rm(progress)
     end
+  end
+
+  @doc """
+  Starts a held worker (`Juggernaut.Pool.Worker` with `hold: true` and `spare: :always`)
+  for each of `slots`, linked to the caller, from the lane options `opts` (`:worker` and
+  `:slot_env`, as `run/2` takes them): `%{slot => pid}`, for `run/2`'s `:held`. Each parks
+  a spare at once, which holds no database connection, so every job of the slot finds a
+  VM started and the project loaded. Stop them with `stop_held/1`.
+  """
+  @spec start_held([pos_integer()], keyword()) :: %{pos_integer() => pid()}
+  def start_held(slots, opts) do
+    Map.new(slots, fn slot ->
+      worker_opts = opts |> Keyword.fetch!(:worker) |> slot_env(Keyword.put(opts, :slot, slot))
+
+      {:ok, pid} =
+        Worker.start_link(Keyword.merge(worker_opts, index: :boot, hold: true, spare: :always))
+
+      {slot, pid}
+    end)
+  end
+
+  @doc "Stops the held workers of `start_held/2`. `:ok`."
+  @spec stop_held(%{pos_integer() => pid()}) :: :ok
+  def stop_held(held) do
+    Enum.each(held, fn {_slot, pid} ->
+      # Unlinked first: the caller must not take the shutdown exit.
+      Process.unlink(pid)
+      GenServer.stop(pid, :shutdown)
+    end)
   end
 
   defp slot_env(worker_opts, opts) do

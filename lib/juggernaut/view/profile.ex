@@ -37,6 +37,7 @@ defmodule Juggernaut.View.Profile do
           run_id: String.t(),
           wall_ms: non_neg_integer() | nil,
           phases: [{String.t(), non_neg_integer()}],
+          unphased_ms: non_neg_integer() | nil,
           selection: [map()],
           fallbacks: [map()],
           tests: %{top: [map()], total: non_neg_integer()},
@@ -57,6 +58,7 @@ defmodule Juggernaut.View.Profile do
       run_id: run.id,
       wall_ms: run.summary && run.summary.wall_ms,
       phases: View.phases(run),
+      unphased_ms: unphased(run),
       selection: selection(jobs),
       fallbacks: fallbacks(jobs),
       tests: tests(jobs),
@@ -197,6 +199,13 @@ defmodule Juggernaut.View.Profile do
   defp reused(%Run{summary: nil}), do: %{results: 0, recorded_ms: 0}
   defp reused(%Run{summary: summary}), do: summary.reused
 
+  # The run's wall less its phases (the phases run one after another): time between them
+  # and around them that no phase names; nil without a wall.
+  defp unphased(%Run{summary: %{wall_ms: wall}, phases: phases}) when is_integer(wall),
+    do: max(wall - (phases |> Enum.map(& &1.duration_ms) |> Enum.sum()), 0)
+
+  defp unphased(_run), do: nil
+
   @doc "The profile of `run` in `format` (`:human` or `:json`)."
   @spec render(:human | :json, Run.t()) :: iodata()
   def render(:json, %Run{} = run), do: [JSON.encode!(document(profile(run))), ?\n]
@@ -211,6 +220,7 @@ defmodule Juggernaut.View.Profile do
       {"wall_ms", profile.wall_ms},
       {"phases",
        Enum.map(profile.phases, fn {name, ms} -> JSON.object([{"name", name}, {"ms", ms}]) end)},
+      {"unphased_ms", profile.unphased_ms},
       {"selection",
        Enum.map(
          profile.selection,
@@ -309,7 +319,21 @@ defmodule Juggernaut.View.Profile do
 
   defp phase_rows(%{phases: []}), do: ["none recorded"]
 
-  defp phase_rows(%{phases: phases, wall_ms: wall}) do
+  defp phase_rows(%{unphased_ms: unphased} = profile) when is_integer(unphased),
+    do: phase_table(profile) ++ [unphased_row(unphased, profile.wall_ms)]
+
+  defp phase_rows(profile), do: phase_table(profile)
+
+  defp unphased_row(ms, wall) do
+    "in no phase: #{View.duration(ms)}#{wall_share(ms, wall)} (the wall less the phases)"
+  end
+
+  defp wall_share(ms, wall) when is_integer(wall) and wall > 0,
+    do: ", " <> :erlang.float_to_binary(ms * 100 / wall, decimals: 1) <> "%"
+
+  defp wall_share(_ms, _wall), do: ""
+
+  defp phase_table(%{phases: phases, wall_ms: wall}) do
     View.columns(
       for {name, ms} <- phases do
         share =

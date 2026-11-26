@@ -190,6 +190,7 @@ defmodule Juggernaut.View.ProfileTest do
       assert output =~ "Profile of run 20261123T150102Z-7f3a: wall 41.2 s (measured)\n"
       assert output =~ "\nPhases (measured)\n  config     12 ms   0.0%\n"
       assert output =~ "  mutants    24.9 s  60.4%\n"
+      assert output =~ "  in no phase: 528 ms, 1.3% (the wall less the phases)\n"
 
       assert output =~
                "  selection  jobs  p50    p90    p99    max    total\n  tests      2     18 ms  31 ms  31 ms  31 ms  49 ms\n"
@@ -240,7 +241,7 @@ defmodule Juggernaut.View.ProfileTest do
 
     assert Map.keys(doc) |> Enum.sort() ==
              Enum.sort(
-               ~w(format kind run_id basis wall_ms phases selection fallbacks tests workers recycles reused selection_misses boot_set)
+               ~w(format kind run_id basis wall_ms phases unphased_ms selection fallbacks tests workers recycles reused selection_misses boot_set)
              )
 
     assert doc["kind"] == "profile"
