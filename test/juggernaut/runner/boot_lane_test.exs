@@ -5,6 +5,7 @@ defmodule Juggernaut.Runner.BootLaneTest do
   alias Juggernaut.Error
   alias Juggernaut.Pool.Worker
   alias Juggernaut.Runner.BootLane
+  alias Juggernaut.Runner.Schedule
 
   defp lost(reason), do: Worker.boot_error(:boot, {:call, reason}, "")
 
@@ -79,7 +80,7 @@ defmodule Juggernaut.Runner.BootLaneTest do
     end
   end
 
-  describe "strike_then_rest/4" do
+  describe "staged/3" do
     @a {T, :"test a"}
     @b {T, :"test b"}
     @c {T, :"test c"}
@@ -111,6 +112,8 @@ defmodule Juggernaut.Runner.BootLaneTest do
       end
     end
 
+    defp passing(ids), do: {:ok, result(Enum.map(ids, &outcome(&1, :passed)))}
+
     defp calls do
       receive do
         {:ran, tests, _switch} -> [tests | calls()]
@@ -121,15 +124,19 @@ defmodule Juggernaut.Runner.BootLaneTest do
 
     @job %{switch: 7, seed: 0, timeout_ms: 100, max_failures: 1}
 
+    # The runs of a suite with no integration test: a strike, then the rest.
+    defp strike_then_rest(run, job, tests, strike),
+      do: BootLane.staged(run, job, Schedule.stages(tests, [], strike))
+
     test "no strike, or a strike that is the whole suite, runs the suite once" do
       whole = {:ok, result([outcome(@a, :passed), outcome(@b, :passed)])}
       run = runs(%{[@a, @b] => whole})
 
       assert {:ran, %{counts: %{run: 2}, runs: [[@a, @b]]}} =
-               BootLane.strike_then_rest(run, @job, [@a, @b], [])
+               strike_then_rest(run, @job, [@a, @b], [])
 
       assert {:ran, %{runs: [[@a, @b]]}} =
-               BootLane.strike_then_rest(run, @job, [@a, @b], [@b, @a, @c])
+               strike_then_rest(run, @job, [@a, @b], [@b, @a, @c])
 
       assert calls() == [[@a, @b], [@a, @b]]
     end
@@ -139,7 +146,7 @@ defmodule Juggernaut.Runner.BootLaneTest do
       run = runs(%{[@b] => killed})
 
       assert {:ran, %{outcomes: [%{id: @b, state: :failed}], runs: [[@b]]}} =
-               BootLane.strike_then_rest(run, @job, [@a, @b, @c], [@b])
+               strike_then_rest(run, @job, [@a, @b, @c], [@b])
 
       assert calls() == [[@b]]
     end
@@ -148,7 +155,7 @@ defmodule Juggernaut.Runner.BootLaneTest do
       rest = {:ok, result([outcome(@a, :passed), outcome(@c, :failed)])}
       run = runs(%{[@b] => {:ok, result([outcome(@b, :passed)])}, [@a, @c] => rest})
 
-      assert {:ran, joined} = BootLane.strike_then_rest(run, @job, [@a, @b, @c], [@b])
+      assert {:ran, joined} = strike_then_rest(run, @job, [@a, @b, @c], [@b])
       assert Enum.map(joined.outcomes, & &1.id) == [@b, @a, @c]
       assert joined.counts == %{run: 3, failed: 1, excluded: 0, skipped: 0}
       assert joined.runs == [[@b], [@a, @c]]
@@ -161,26 +168,40 @@ defmodule Juggernaut.Runner.BootLaneTest do
       passed = {:ok, result([outcome(@b, :passed)])}
 
       run = runs(%{[@b] => {:ok, lost}})
-      assert {:ran, strike_lost} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+      assert {:ran, strike_lost} = strike_then_rest(run, @job, [@a, @b], [@b])
       assert strike_lost == Map.put(lost, :runs, [[@b]])
       assert calls() == [[@b]]
 
       run = runs(%{[@b] => error})
-      assert ^error = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+      assert ^error = strike_then_rest(run, @job, [@a, @b], [@b])
 
       run = runs(%{[@b] => passed, [@a] => {:ok, lost}})
-      assert {:ran, rest_lost} = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+      assert {:ran, rest_lost} = strike_then_rest(run, @job, [@a, @b], [@b])
       assert rest_lost == Map.put(lost, :runs, [[@b], [@a]])
 
       run = runs(%{[@b] => passed, [@a] => error})
-      assert ^error = BootLane.strike_then_rest(run, @job, [@a, @b], [@b])
+      assert ^error = strike_then_rest(run, @job, [@a, @b], [@b])
+    end
+
+    test "integration tests run only once the unit tests have all passed, each lane struck apart" do
+      # @a is a unit test, @b and @c integration tests; the strike holds one of each lane.
+      stages = Schedule.stages([@a, @b, @c], [@b, @c], [@a, @c])
+      assert stages == [[@a], [@c], [@b]]
+
+      run = runs(%{[@a] => passing([@a]), [@c] => passing([@c]), [@b] => passing([@b])})
+      assert {:ran, all} = BootLane.staged(run, @job, stages)
+      assert Enum.map(all.outcomes, & &1.id) == [@a, @c, @b]
+      assert all.counts.run == 3 and all.runs == stages
+      assert calls() == [[@a], [@c], [@b]]
+
+      killed = {:ok, result([outcome(@a, :failed)])}
+      assert {:ran, %{runs: [[@a]]}} = BootLane.staged(runs(%{[@a] => killed}), @job, stages)
+      assert calls() == [[@a]]
     end
   end
 
   describe "replay/3" do
     @control %{switch: 0, seed: 7, timeout_ms: 100, max_failures: 1}
-
-    defp passing(ids), do: {:ok, result(Enum.map(ids, &outcome(&1, :passed)))}
 
     test "makes the runs again in order, with the job's switch and seed, and passes when all do" do
       test = self()
@@ -217,6 +238,33 @@ defmodule Juggernaut.Runner.BootLaneTest do
                  [@b],
                  [@a]
                ])
+    end
+  end
+
+  describe "lane_runs?/2" do
+    test "a kill in the suite's unit or integration lane is covered by the lane's control" do
+      opts = [tests: [@a, @b, @c], integration: [@c], strike: [@b]]
+      assert BootLane.lane_runs?([[@a, @b]], opts)
+      assert BootLane.lane_runs?([[@a, @b], [@c]], opts)
+      refute BootLane.lane_runs?([[@b]], opts)
+      refute BootLane.lane_runs?([[@b], [@a]], opts)
+      refute BootLane.lane_runs?([[@c]], opts)
+
+      assert BootLane.lane_runs?([[@a, @b, @c]], tests: [@a, @b, @c])
+      refute BootLane.lane_runs?([[@a, @b]], tests: [@a, @b, @c])
+    end
+  end
+
+  describe "limits/2" do
+    test "a run of integration tests only has the integration lane's timeouts" do
+      opts = [tests: [@a, @b, @c], integration: [@c], timeout_ms: 10, deadline_ms: 30]
+      lanes = Keyword.put(opts, :integration_timeouts, {50, 90})
+
+      assert BootLane.limits(lanes, MapSet.new([@c])) == {50, 90}
+      assert BootLane.limits(lanes, MapSet.new([@a, @c])) == {10, 30}
+      assert BootLane.limits(lanes, [@a]) == {10, 30}
+      assert BootLane.limits(opts, [@c]) == {10, 30}
+      assert BootLane.limits([tests: [@a, @b]], [@a]) == {60_000, 120_000}
     end
   end
 

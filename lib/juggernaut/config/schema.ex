@@ -104,6 +104,49 @@ defmodule Juggernaut.Config.Schema do
                 min_ms: [type: :pos_integer, default: 1_000, doc: "Lower bound in milliseconds."]
               ]
             ],
+            test_lanes: [
+              type: :keyword_list,
+              default: [],
+              doc:
+                "Which tests are integration tests. A mutant runs its unit tests first and " <>
+                  "its integration tests only when they all pass, so a mutant that only an " <>
+                  "integration test kills is reported apart (it still counts as killed).",
+              keys: [
+                integration: [
+                  type: :keyword_list,
+                  default: [],
+                  doc: "The integration lane; every other test is a unit test.",
+                  keys: [
+                    tags: [
+                      type: {:list, :atom},
+                      default: [:integration],
+                      doc:
+                        "A test with any of these tags set (`@tag`, `@describetag` or " <>
+                          "`@moduletag`, to anything but `false` or `nil`)."
+                    ],
+                    paths: [
+                      type: {:list, :string},
+                      default: ["test/integration/**"],
+                      doc: "A test in a file matching any of these globs."
+                    ],
+                    timeout: [
+                      type: :keyword_list,
+                      default: [],
+                      doc:
+                        "The integration tests' deadlines; a key left out takes the " <>
+                          "top-level `timeout`'s value.",
+                      keys: [
+                        multiplier: [
+                          type: {:custom, __MODULE__, :multiplier, []},
+                          doc: "Times the recorded duration (greater than 1.0)."
+                        ],
+                        min_ms: [type: :pos_integer, doc: "Lower bound in milliseconds."]
+                      ]
+                    ]
+                  ]
+                ]
+              ]
+            ],
             env: [
               type: {:custom, __MODULE__, :env, []},
               default: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],

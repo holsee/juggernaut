@@ -34,6 +34,7 @@ defmodule Juggernaut.Config do
     :skip_calls,
     :arid_calls,
     :timeout,
+    :test_lanes,
     :env,
     :worker_setup,
     :lasting_supervisors,
@@ -72,6 +73,13 @@ defmodule Juggernaut.Config do
           skip_calls: [call()],
           arid_calls: [call()],
           timeout: [multiplier: number(), min_ms: pos_integer()],
+          test_lanes: [
+            integration: [
+              tags: [atom()],
+              paths: [String.t()],
+              timeout: [multiplier: number(), min_ms: pos_integer()]
+            ]
+          ],
           env: [{String.t(), String.t()}],
           worker_setup: :test_alias | [String.t()],
           lasting_supervisors: [atom()],

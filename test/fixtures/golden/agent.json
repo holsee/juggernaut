@@ -26,7 +26,8 @@
       "compile_error": 0,
       "harness_error": 0,
       "pending": 1,
-      "reused": 1
+      "reused": 1,
+      "integration_only": 0
     },
     "kill_kinds": {
       "assertion": 1,

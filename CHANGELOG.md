@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Test lanes: `test_lanes: [integration: [tags: [...], paths: [...]]]` in
+  `.juggernaut.exs` names the integration tests (by default, those tagged `:integration`
+  or under `test/integration/`); every other test is a unit test. Each mutant now runs
+  its unit tests first and its integration tests only when every unit test passed, so a
+  mutant that only an integration test kills is told apart: it counts as killed for the
+  gate, and the run counts it separately (`counts.integration_only`, and `test_lane` on
+  its result). The boot lane runs its suite in the same two stages. A project without
+  integration tests runs as before.
+- Timeouts per test lane: `test_lanes: [integration: [timeout: [multiplier: M, min_ms:
+  N]]]` gives integration tests their own per-test timeout and job deadline, calibrated
+  from their own recorded durations; a key left out takes the top-level `timeout`'s
+  value. Unit tests keep the top-level `timeout`, now calibrated from the unit tests
+  alone.
+
 ## [0.1.0] - 2026-11-26
 
 ### Added

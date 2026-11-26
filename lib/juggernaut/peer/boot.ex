@@ -48,6 +48,10 @@ defmodule Juggernaut.Peer.Boot do
   @state_key {__MODULE__, :state}
   @peer_modules [Footprint, Formatter, Health, Recorder, Reload, Runner, Snapshot, Switch]
 
+  # The tags ExUnit sets on every test (and on doctests), which say nothing of its lane.
+  @exunit_tags [:file, :line, :module, :test, :async, :registered, :describe, :describe_line] ++
+                 [:test_type, :doctest, :doctest_line, :doctest_data, :test_pid]
+
   @type opts :: %{
           required(:sandbox) => Path.t(),
           optional(:setup) => :test_alias | [String.t()],
@@ -59,7 +63,12 @@ defmodule Juggernaut.Peer.Boot do
           optional(:env_names) => [String.t()]
         }
 
-  @type test_info :: %{file: String.t(), line: pos_integer(), excluded?: boolean()}
+  @type test_info :: %{
+          file: String.t(),
+          line: pos_integer(),
+          excluded?: boolean(),
+          tags: [atom()]
+        }
 
   @type info :: %{
           tests: %{{module(), atom()} => test_info()},
@@ -382,7 +391,11 @@ defmodule Juggernaut.Peer.Boot do
   @spec state() :: map()
   def state, do: :persistent_term.get(@state_key)
 
-  @doc "Each test of `modules` by id: its file (relative to `root`), line and exclusion."
+  @doc """
+  Each test of `modules` by id: its file (relative to `root`), line, exclusion, and the
+  tags it has set (to anything but `false` or `nil`) besides those ExUnit sets on every
+  test, sorted: what the test lanes are told by (`Juggernaut.TestLanes`).
+  """
   @spec inventory([module()], Path.t()) :: %{{module(), atom()} => test_info()}
   def inventory(modules, root) do
     config = ExUnit.configuration()
@@ -392,9 +405,17 @@ defmodule Juggernaut.Peer.Boot do
        %{
          file: Path.relative_to(test.tags.file, root),
          line: test.tags.line,
-         excluded?: excluded?(test.tags, config)
+         excluded?: excluded?(test.tags, config),
+         tags: set_tags(test.tags)
        }}
     end
+  end
+
+  defp set_tags(tags) do
+    tags
+    |> Enum.filter(fn {key, value} -> key not in @exunit_tags and value not in [nil, false] end)
+    |> Enum.map(&elem(&1, 0))
+    |> Enum.sort()
   end
 
   defp excluded?(tags, config) do
