@@ -32,6 +32,39 @@ defmodule Juggernaut.View.CompareTest do
       assert output =~ "Only in B (1)\n  Client.backoff/1:integer:9999999"
     end
 
+    test "kills whose test lane changed, and the integration-only kills of each side" do
+      output = text(:human, comparison())
+
+      assert output =~
+               "Test lane changes: killed on both sides, by a different lane (1)\n" <>
+                 "  Grant.check/2:boolean:91aa0e2  lib/demo/grant.ex:44  killed by a unit test " <>
+                 "→ killed only by integration tests  core\n"
+
+      assert output =~ ~r/  killed only by integration\s+1\s+1\s+0\n/
+
+      markdown = text(:markdown, comparison())
+
+      assert markdown =~
+               "| `Grant.check/2:boolean:91aa0e2` | `lib/demo/grant.ex:44` | killed by a unit test " <>
+                 "| killed only by integration tests |\n"
+
+      json = Jason.decode!(text(:json, comparison()))
+      assert json["a"]["integration_only"] == 1 and json["b"]["integration_only"] == 1
+      assert [%{"to" => "integration", "core" => true, "a" => a, "b" => b}] = json["lane_changes"]
+      assert {a["test_lane"], b["test_lane"]} == {"unit", "integration"}
+
+      # With no lane change and no integration-only kill, neither is shown.
+      plain =
+        Compare.compare(
+          Compare.side(Fixtures.run(results: %{})),
+          Compare.side(Fixtures.run(results: %{}))
+        )
+
+      refute text(:human, plain) =~ "Test lane changes"
+      refute text(:human, plain) =~ "killed only by integration"
+      refute text(:markdown, plain) =~ "Test lane changes"
+    end
+
     test "counts, both score formulas and the time each side took" do
       output = text(:human, comparison())
       assert output =~ ~r/  mutants\s+6\s+6\s+0\n/

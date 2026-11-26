@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on each NDJSON `mutant` event, a table in `--format markdown`, a `::notice` at each
   one's line in `--format github`, `test_lane` in the mutation-testing-elements
   export, and a `lane` row in `mix juggernaut.explain`.
+- `mix juggernaut.compare` counts each side's kills made only by integration tests and
+  lists the mutants killed on both sides by a different test lane (a unit test in A, only
+  an integration test in B: a unit test that no longer catches it), in every format.
 
 ## [0.1.0] - 2026-11-26
 

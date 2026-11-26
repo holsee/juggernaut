@@ -46,6 +46,11 @@ defmodule Mix.Tasks.Juggernaut.Compare do
   `:survived`, a mutant A killed and B only timed out is a status change, and on core it
   is blocking.
 
+  Kills that only an integration test made (`test_lanes`) are counted on each side, and
+  a mutant killed on both sides by a different test lane (a unit test in A, only an
+  integration test in B, or the other way) is listed as a test lane change: not
+  blocking, but a unit test that stopped catching it.
+
   ## Options
 
   #{Juggernaut.CLI.Options.docs(@cli)}

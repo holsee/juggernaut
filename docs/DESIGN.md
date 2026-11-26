@@ -273,6 +273,13 @@ V2 decisions (`Juggernaut.Compare`, `Juggernaut.Import.MTE`, `Juggernaut.View.Co
   change and unpaired mutant is listed.
 - Report ids are shown as `#<id>` (run-local). A report entry with an unknown status,
   no `mutatorName` or no location is exit 2 naming the file.
+- E1 (test lanes, §10.6): each entry keeps its kill's `test_lane` (read from our own
+  export's `juggernaut.test_lane`; `nil` from any other tool), each side counts its kills,
+  as scored, that only an integration test made (`integration_only`), and `lane_changes`
+  lists the pairs killed on both sides by a different known lane. A kill that moved from
+  a unit test in A to only an integration test in B is not blocking (the gate counts it
+  killed), but it names a unit test that stopped catching the change. Human and Markdown
+  show the row and the section only when there are some.
 
 ### `mix juggernaut.report`
 

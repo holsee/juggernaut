@@ -14,8 +14,12 @@ defmodule Juggernaut.View.Compare do
   scored.
 
   The JSON document is `{"format": 1, "kind": "compare", "timeouts", "a", "b", "pairing",
-  "paired", "near", "blocking", "changes", "only_a", "only_b", "doubtful", "phases",
-  "durations"}`; `near` counts the pairs made at a nearby place (`Juggernaut.Compare`).
+  "paired", "near", "blocking", "changes", "lane_changes", "only_a", "only_b", "doubtful",
+  "phases", "durations"}`; `near` counts the pairs made at a nearby place
+  (`Juggernaut.Compare`). Each side has `integration_only` (its kills only an integration
+  test made) after `timeouts`, each entry `test_lane` after `kill_kind`, and
+  `lane_changes` lists the pairs killed on both sides by a different test lane (`to`:
+  B's lane), which the human and Markdown output show only when there are some.
   """
 
   alias Juggernaut.Compare
@@ -44,6 +48,7 @@ defmodule Juggernaut.View.Compare do
       {"near", c.near},
       {"blocking", c.blocking},
       {"changes", Enum.map(c.changes, &change_object/1)},
+      {"lane_changes", Enum.map(c.lane_changes, &lane_change_object/1)},
       {"only_a", Enum.map(c.only_a, &entry_object/1)},
       {"only_b", Enum.map(c.only_b, &entry_object/1)},
       {"doubtful", c.doubtful},
@@ -63,6 +68,7 @@ defmodule Juggernaut.View.Compare do
       {"mutants", s.mutants},
       {"counts", JSON.object(Enum.map(Result.statuses(), &{Atom.to_string(&1), s.counts[&1]}))},
       {"timeouts", s.timeouts},
+      {"integration_only", s.integration_only},
       {"score", JSON.object([{"stryker", s.stryker}, {"mutare", s.mutare}])},
       {"wall_ms", s.wall_ms}
     ])
@@ -71,6 +77,15 @@ defmodule Juggernaut.View.Compare do
   defp change_object(change) do
     JSON.object([
       {"blocking", change.blocking},
+      {"core", change.core},
+      {"a", entry_object(change.a)},
+      {"b", entry_object(change.b)}
+    ])
+  end
+
+  defp lane_change_object(change) do
+    JSON.object([
+      {"to", change.to},
       {"core", change.core},
       {"a", entry_object(change.a)},
       {"b", entry_object(change.b)}
@@ -89,6 +104,7 @@ defmodule Juggernaut.View.Compare do
       {"status", e.status},
       {"scored", e.scored},
       {"kill_kind", e.kill_kind},
+      {"test_lane", e.test_lane},
       {"duration_ms", e.duration_ms},
       {"in_doubt", e.doubt?}
     ])
@@ -133,6 +149,7 @@ defmodule Juggernaut.View.Compare do
         c.changes |> Enum.reject(& &1.blocking) |> Enum.map(&change_line/1),
         "none"
       ),
+      lane_section(c.lane_changes),
       section("Counts", View.columns(count_cells(c)), nil),
       section("Score", View.columns(score_cells(c)), nil),
       section("Time", View.columns(time_cells(c)) ++ per_mutant(c.durations), nil),
@@ -180,6 +197,28 @@ defmodule Juggernaut.View.Compare do
     "#{ids(change.a, change.b)}  #{change.a.file}:#{change.a.line}  #{status(change.a)} → #{status(change.b)}#{core}#{doubt}"
   end
 
+  # Kills on both sides whose test lane changed (`Juggernaut.Compare`): shown only when
+  # there are some, since a project without integration tests has none.
+  defp lane_section([]), do: []
+
+  defp lane_section(changes) do
+    section(
+      "Test lane changes: killed on both sides, by a different lane (#{length(changes)})",
+      Enum.map(changes, &lane_line/1),
+      nil
+    )
+  end
+
+  defp lane_line(change) do
+    core = if change.core, do: "  core", else: ""
+
+    "#{ids(change.a, change.b)}  #{change.a.file}:#{change.a.line}  " <>
+      "#{lane(change.a.test_lane)} → #{lane(change.b.test_lane)}#{core}"
+  end
+
+  defp lane(:unit), do: "killed by a unit test"
+  defp lane(:integration), do: "killed only by integration tests"
+
   defp ids(%{id: same}, %{id: same}), do: same
   defp ids(a, b), do: "#{a.id} / #{b.id}"
 
@@ -210,9 +249,15 @@ defmodule Juggernaut.View.Compare do
         to_string(c.b.mutants),
         signed(c.b.mutants - c.a.mutants)
       ]
-      | rows
+      | rows ++ integration_cells(c.a.integration_only, c.b.integration_only)
     ]
   end
+
+  # Of the kills, those only an integration test made; a row only when a side has some.
+  defp integration_cells(0, 0), do: []
+
+  defp integration_cells(a, b),
+    do: [["killed only by integration", to_string(a), to_string(b), signed(b - a)]]
 
   defp score_cells(c) do
     [
@@ -294,6 +339,7 @@ defmodule Juggernaut.View.Compare do
       md_note(doubtful(c.doubtful)),
       md_changes("Blocking: killed in A, not killed in B, on core", blocking),
       md_changes("Other status changes", other),
+      md_lanes(c.lane_changes),
       "### Counts\n\n",
       md_table(count_cells(c)),
       "\n### Score\n\n",
@@ -306,6 +352,23 @@ defmodule Juggernaut.View.Compare do
       md_largest(c.durations),
       md_unpaired("Only in A", c.only_a),
       md_unpaired("Only in B", c.only_b)
+    ]
+  end
+
+  defp md_lanes([]), do: []
+
+  defp md_lanes(changes) do
+    rows =
+      Enum.map(
+        changes,
+        &"| `#{ids(&1.a, &1.b)}` | `#{&1.a.file}:#{&1.a.line}` | #{lane(&1.a.test_lane)} | #{lane(&1.b.test_lane)} |\n"
+      )
+
+    [
+      "### Test lane changes: killed on both sides, by a different lane (#{length(changes)})\n\n",
+      "| Mutant | Where | A | B |\n| --- | --- | --- | --- |\n",
+      rows,
+      ?\n
     ]
   end
 
