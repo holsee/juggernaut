@@ -23,10 +23,14 @@ defmodule Juggernaut.Install do
 
   @doc """
   The contents of a new `.juggernaut.exs`. Options: `:ecto?` adds the Ecto compile-time
-  macros to `raw_calls`; `:raw_calls` and `:skip_calls` add converted routes.
+  macros to `raw_calls`; `:raw_calls` and `:skip_calls` add converted routes;
+  `:integration_tags` (found by `integration_tags/1`) join `:integration` as the tags of
+  the integration test lane (`test_lanes`).
   """
   @spec config_file(keyword()) :: String.t()
   def config_file(opts \\ []) do
+    tags = Enum.uniq([:integration | Keyword.get(opts, :integration_tags, [])])
+
     """
     # Juggernaut mutation testing. Every key is optional; see `mix help juggernaut`.
     [
@@ -35,12 +39,41 @@ defmodule Juggernaut.Install do
       # Files or modules held to the core threshold, e.g. "lib/my_app/billing.ex".
       core: [],
       # core: minimum score of core mutants; changed: minimum score of each other file.
-      thresholds: [core: 100, changed: 80]#{calls(opts)}
+      thresholds: [core: 100, changed: 80],
+      # Integration tests (these tags, or files under test/integration/) run only for the
+      # mutants the unit tests leave alive; a mutant only they kill is reported apart.
+      test_lanes: [integration: [tags: #{inspect(tags)}]]#{calls(opts)}
     ]
     """
     |> Code.format_string!()
     |> IO.iodata_to_binary()
     |> Kernel.<>("\n")
+  end
+
+  # Tag names that mark a test as an integration test by convention. Only these are
+  # recognised (each is an atom here already), so nothing read from a test file becomes
+  # an atom.
+  @integration_tags ~w(integration external e2e end_to_end acceptance feature browser db
+                       database network system)a
+  @tag_names Map.new(@integration_tags, &{Atom.to_string(&1), &1})
+  @tag_pattern ~r/@(?:module|describe)?tag\s+(?::(\w+)\b|(\w+):\s*true\b)/
+
+  @doc """
+  The conventional integration tags (`integration`, `external`, `e2e`, `end_to_end`,
+  `acceptance`, `feature`, `browser`, `db`, `database`, `network`, `system`) that the test
+  files `sources` (their contents) set with `@tag`, `@describetag` or `@moduletag`, as
+  `:name` or `name: true`; sorted. Other tags are left out.
+  """
+  @spec integration_tags([String.t()]) :: [atom()]
+  def integration_tags(sources) do
+    for source <- sources,
+        [_ | names] <- Regex.scan(@tag_pattern, source),
+        name <- names,
+        tag = Map.get(@tag_names, name),
+        uniq: true do
+      tag
+    end
+    |> Enum.sort()
   end
 
   defp calls(opts) do

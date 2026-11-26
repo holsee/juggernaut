@@ -33,6 +33,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `mix juggernaut.report` dashboard shows the kills made only by integration tests:
   on the Killed tile, in a card of their own on the overview (each opens the
   inspector), and as a Test lane line in the inspector.
+- `mix juggernaut.install` (with or without `--from-mutare`) writes a `test_lanes`
+  entry: the `:integration` tag plus the conventional integration tags the project's
+  test files already set (`:external`, `:e2e`, `:db`, ...), and says which it found.
 
 ## [0.1.0] - 2026-11-26
 

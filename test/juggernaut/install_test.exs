@@ -38,6 +38,38 @@ defmodule Juggernaut.InstallTest do
       assert opts[:raw_calls] == Install.ecto_raw_calls() ++ [{Repo, :query, 2}]
       assert opts[:skip_calls] == [{Mixpanel, :track, 3}]
     end
+
+    test "names the integration test lane: :integration, plus the tags found" do
+      assert evaluate(Install.config_file())[:test_lanes][:integration][:tags] == [:integration]
+
+      opts = evaluate(Install.config_file(integration_tags: [:db, :external, :integration]))
+      assert opts[:test_lanes][:integration][:tags] == [:integration, :db, :external]
+      assert opts[:test_lanes][:integration][:paths] == ["test/integration/**"]
+    end
+  end
+
+  describe "integration_tags/1" do
+    test "finds the conventional integration tags a test file sets, in every form" do
+      sources = [
+        """
+        defmodule ATest do
+          use ExUnit.Case
+          @moduletag :external
+          @describetag e2e: true
+          @tag :db
+          @tag integration: true
+        end
+        """,
+        "@moduletag :db\n@tag :slowish\n@tag capture_log: true\n@tag network: false\n"
+      ]
+
+      assert Install.integration_tags(sources) == [:db, :e2e, :external, :integration]
+    end
+
+    test "nothing found in tests that set no conventional tag" do
+      assert Install.integration_tags([]) == []
+      assert Install.integration_tags(["@tag :capture_log\n@moduletag timeout: 1_000\n"]) == []
+    end
   end
 
   describe "gitignore/1" do

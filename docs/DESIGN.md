@@ -327,6 +327,13 @@ with `--agents` writes a marked `<!-- juggernaut:start -->`/`end` section
 in AGENTS.md. `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
 `:skip` → `skip_calls`; other treatments are a warning naming the route). When
 `ecto_sql` is a dependency the created config lists the three Ecto raw calls (§13).
+E1: the created config names the integration test lane (`test_lanes`, §10.6): the
+`:integration` tag plus the conventional integration tags its test files set
+(`Install.integration_tags/1`: `@tag`, `@describetag` or `@moduletag` as `:name` or
+`name: true`, for `integration`, `external`, `e2e`, `end_to_end`, `acceptance`, `feature`,
+`browser`, `db`, `database`, `network`, `system`; only those names, so nothing read
+becomes an atom), with a notice naming the ones found. Mutare has no test lanes, so
+`--from-mutare` writes the same entry.
 No test helper hook is needed: workers load `test/test_helper.exs` themselves. Idempotent:
 a second run makes no change (`--check` exits 0). Without Igniter the task prints how to
 add it and exits 2. Igniter's own `--check` codes are Igniter's (deps:igniter).
