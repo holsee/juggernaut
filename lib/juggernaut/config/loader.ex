@@ -18,7 +18,14 @@ defmodule Juggernaut.Config.Loader do
 
   @file_name ".juggernaut.exs"
 
-  @nested [:thresholds, :timeout, :connections]
+  @nested [
+    [:thresholds],
+    [:timeout],
+    [:connections],
+    [:test_lanes],
+    [:test_lanes, :integration],
+    [:test_lanes, :integration, :timeout]
+  ]
 
   @doc "The config file name, relative to the project root."
   @spec file_name() :: String.t()
@@ -70,22 +77,26 @@ defmodule Juggernaut.Config.Loader do
   end
 
   defp nested_no_duplicates(opts) do
-    Enum.find_value(@nested, :ok, fn key ->
-      case Keyword.get(opts, key) do
-        [_ | _] = value -> nested_check(value, key)
-        _other -> nil
-      end
-    end)
+    Enum.find_value(@nested, :ok, fn path -> nested_check(dig(opts, path), path) end)
   end
 
-  defp nested_check(value, key) do
+  # The value at `path` through nested keyword lists, or nil where one is not.
+  defp dig(value, []), do: value
+
+  defp dig(opts, [key | rest]) do
+    if is_list(opts) and Keyword.keyword?(opts), do: dig(Keyword.get(opts, key), rest)
+  end
+
+  defp nested_check([_ | _] = value, path) do
     with true <- Keyword.keyword?(value),
-         {:error, _} = error <- no_duplicates(value, [key]) do
+         {:error, _} = error <- no_duplicates(value, path) do
       error
     else
       _ -> nil
     end
   end
+
+  defp nested_check(_value, _path), do: nil
 
   defp no_duplicates(opts, path) do
     case opts |> Keyword.keys() |> first_duplicate(MapSet.new()) do
@@ -116,6 +127,25 @@ defmodule Juggernaut.Config.Loader do
 
   defp ordered({:connections, value}),
     do: {:connections, in_order(value, [:budget, :per_worker])}
+
+  defp ordered({:test_lanes, value}) do
+    integration = Keyword.fetch!(value, :integration)
+    timeout = Keyword.fetch!(integration, :timeout)
+
+    {:test_lanes,
+     [
+       integration: [
+         tags: Keyword.fetch!(integration, :tags),
+         paths: Keyword.fetch!(integration, :paths),
+         timeout:
+           for(
+             key <- [:multiplier, :min_ms],
+             Keyword.has_key?(timeout, key),
+             do: {key, timeout[key]}
+           )
+       ]
+     ]}
+  end
 
   defp ordered(pair), do: pair
 

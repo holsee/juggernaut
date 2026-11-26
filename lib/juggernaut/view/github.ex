@@ -7,7 +7,9 @@ defmodule Juggernaut.View.Github do
 
   A survivor on core, or in a file that failed its threshold (or in any file when the run
   as a whole failed `per: :run`), is an `::error`; others are `::warning`. The summary is an
-  `::error` unless the gate passed (`::notice`). Values are escaped as the Actions toolkit
+  `::error` unless the gate passed (`::notice`). After it, each mutant killed only by
+  integration tests (it counts as killed) is a `::notice` at its line, so a reviewer sees
+  where no unit test catches the change. Values are escaped as the Actions toolkit
   does: `%`, CR and LF in messages, and also `:` and `,` in properties. Every survivor is
   printed; GitHub itself shows only a limited number of annotations per step, so the
   summary repeats the counts.
@@ -30,7 +32,8 @@ defmodule Juggernaut.View.Github do
 
     [
       Enum.map(View.survivors(run, opts), &annotation(&1, failing)),
-      verdict(run, summary, opts)
+      verdict(run, summary, opts),
+      Enum.map(View.integration_only(run, opts), &integration_notice/1)
     ]
   end
 
@@ -55,6 +58,27 @@ defmodule Juggernaut.View.Github do
     command(
       level,
       [file: mutant.file, line: line, col: column, title: "#{title(status)} #{mutant.id}"],
+      message
+    )
+  end
+
+  # A kill only an integration test made: no unit test catches this change.
+  defp integration_notice({%Mutant{} = mutant, result}) do
+    {line, column} = mutant.location.start
+    killer = if result.killed_by, do: result.killed_by.id, else: "an integration test"
+
+    message =
+      "#{family(mutant)}: #{String.trim_trailing(mutant.diff)}\n" <>
+        "every unit test passed with this mutant on; killed by #{killer}"
+
+    command(
+      "notice",
+      [
+        file: mutant.file,
+        line: line,
+        col: column,
+        title: "Killed only by integration #{mutant.id}"
+      ],
       message
     )
   end

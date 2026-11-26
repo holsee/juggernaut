@@ -122,6 +122,28 @@ defmodule Juggernaut.VerdictTest do
     assert summary.counts.timeout == 1 and summary.kill_kinds.timeout == 1
   end
 
+  test "a kill only an integration test made counts as killed, and apart", %{tmp_dir: dir} do
+    mutants = [
+      mutant("u", "lib/a.ex", true),
+      mutant("i", "lib/a.ex", true),
+      mutant("t", "lib/a.ex")
+    ]
+
+    results = [
+      result("u", :killed, kill_kind: :assertion, test_lane: :unit),
+      result("i", :killed, kill_kind: :assertion, test_lane: :integration),
+      result("t", :killed, kill_kind: :timeout, test_lane: :integration)
+    ]
+
+    summary = summarize(mutants, results, config(dir))
+    assert summary.verdict == :pass and summary.score.core == 100.0
+    assert summary.counts.killed == 3 and summary.counts.integration_only == 2
+
+    # A timeout scored as survived is no kill, so not an integration-only one either.
+    survived = summarize(mutants, results, config(dir, timeouts: :survived))
+    assert survived.counts.integration_only == 1
+  end
+
   test "pending mutants make the run incomplete; a missing result is pending",
        %{tmp_dir: dir} do
     mutants = [mutant("a", "lib/a.ex"), mutant("b", "lib/a.ex")]

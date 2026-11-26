@@ -8,7 +8,8 @@ defmodule Juggernaut.Import.MTE do
   `Survived`, `NoCoverage`, `Ignored`, `CompileError` → `compile_error`, `RuntimeError` →
   `harness_error`, `Pending` → `pending`. A `Killed` mutant with a `statusReason` is
   imported as killed but flagged in doubt: Mutare writes one when the partition the mutant
-  ran on failed with no mutant active.
+  ran on failed with no mutant active. A kill in our own export keeps its test lane
+  (`juggernaut.test_lane`); a kill from any other tool has none.
 
   A report holding `Pending` mutants was written before its run finished, so it is
   refused unless `allow_pending: true`. Mutant ids in such reports are run-local, so
@@ -107,6 +108,7 @@ defmodule Juggernaut.Import.MTE do
          replacement: replacement,
          status: status,
          kill_kind: kill_kind,
+         test_lane: test_lane(status, mutant["juggernaut"]),
          duration_ms: duration(mutant["duration"]),
          reused?: false,
          core?: false,
@@ -117,6 +119,11 @@ defmodule Juggernaut.Import.MTE do
 
   defp known(_file, id, _mutant),
     do: {:error, "mutant #{inspect(id)} lacks mutatorName or a known status"}
+
+  # Our own export carries a kill's test lane in its `juggernaut` object; nothing else does.
+  defp test_lane(:killed, %{"test_lane" => "integration"}), do: :integration
+  defp test_lane(:killed, %{"test_lane" => "unit"}), do: :unit
+  defp test_lane(_status, _extension), do: nil
 
   defp replacement(nil), do: {:ok, ""}
   defp replacement(text) when is_binary(text), do: {:ok, text}

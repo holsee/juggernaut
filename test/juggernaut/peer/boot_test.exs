@@ -175,14 +175,38 @@ defmodule Juggernaut.Peer.BootTest do
   end
 
   @tag :jg_boot_inventory
-  test "inventory/2 lists each test with its file, line and exclusion" do
+  test "inventory/2 lists each test with its file, line, exclusion and set tags" do
     inventory = Boot.inventory([__MODULE__], Path.expand("../../..", __DIR__))
-    id = {__MODULE__, :"test inventory/2 lists each test with its file, line and exclusion"}
 
-    assert %{file: "test/juggernaut/peer/boot_test.exs", line: line, excluded?: false} =
-             inventory[id]
+    id =
+      {__MODULE__,
+       :"test inventory/2 lists each test with its file, line, exclusion and set tags"}
+
+    assert %{
+             file: "test/juggernaut/peer/boot_test.exs",
+             line: line,
+             excluded?: false,
+             tags: tags
+           } = inventory[id]
+
+    assert :jg_boot_inventory in tags and :harness in tags
+    refute :file in tags or :module in tags
 
     assert is_integer(line)
     assert map_size(inventory) == length(__MODULE__.__ex_unit__().tests)
+  end
+
+  defmodule TaggedModule do
+    @moduledoc false
+    def __ex_unit__ do
+      tags = %{file: "/app/test/a_test.exs", line: 4, module: __MODULE__, test: :t}
+      tags = Map.merge(tags, %{integration: true, slow: false, db: nil, kind: :e2e})
+      %ExUnit.TestModule{name: __MODULE__, tests: [%ExUnit.Test{name: :t, tags: tags}]}
+    end
+  end
+
+  test "inventory/2 lists only the tags set to something other than false or nil" do
+    assert %{{TaggedModule, :t} => %{file: "test/a_test.exs", tags: [:integration, :kind]}} =
+             Boot.inventory([TaggedModule], "/app")
   end
 end

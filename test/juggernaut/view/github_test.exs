@@ -17,8 +17,8 @@ defmodule Juggernaut.View.GithubTest do
     assert_golden("github.txt", Github.render(run(), ansi: true))
   end
 
-  test "one annotation line per survivor, then the verdict" do
-    [backoff, retry, verdict] = lines(run())
+  test "one annotation line per survivor, then the verdict, then each integration-only kill" do
+    [backoff, retry, verdict, integration] = lines(run())
 
     assert backoff ==
              "::error file=lib/demo/client.ex,line=106,col=5," <>
@@ -36,7 +36,7 @@ defmodule Juggernaut.View.GithubTest do
 
   test "survivors outside core and failing files are warnings; a pass is a notice" do
     pass = %Summary{verdict: :pass, exit_code: 0}
-    [backoff, _retry, verdict] = lines(run(summary: pass))
+    [backoff, _retry, verdict, _integration] = lines(run(summary: pass))
     assert backoff =~ "::warning file=lib/demo/client.ex"
     assert verdict =~ "::notice title=Juggernaut gate%3A pass::"
   end
@@ -53,9 +53,10 @@ defmodule Juggernaut.View.GithubTest do
     assert timeout =~
              "::error file=lib/demo/grant.ex,line=44,col=5,title=Timeout scored as survived Grant.check/2"
 
-    assert Enum.all?(Enum.drop(rest, -1), &String.starts_with?(&1, "::error "))
+    assert Enum.all?(Enum.drop(rest, -2), &String.starts_with?(&1, "::error "))
 
-    assert List.last(lines(run(summary: nil))) =~ "::error title=Juggernaut gate%3A no verdict::"
+    assert Enum.at(lines(run(summary: nil)), -2) =~
+             "::error title=Juggernaut gate%3A no verdict::"
   end
 
   test "escapes messages and properties as the Actions toolkit does" do

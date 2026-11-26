@@ -57,6 +57,23 @@ defmodule Juggernaut.CompareTest do
       assert {c.durations.a_ms, c.durations.b_ms} == {49, 37}
       assert Enum.map(c.durations.largest, & &1.delta) == [-6, -6]
     end
+
+    test "kills only an integration test made, and kills whose test lane changed", %{c: c} do
+      # A: the relational kill is integration-only; B: it survives, and the boolean timeout
+      # kill, a unit kill in A, comes only from an integration test.
+      assert {c.a.integration_only, c.b.integration_only} == {1, 1}
+      assert [%{to: :integration, core: true} = change] = c.lane_changes
+      assert change.a.id == "Grant.check/2:boolean:91aa0e2"
+      assert {change.a.test_lane, change.b.test_lane} == {:unit, :integration}
+    end
+
+    test "a kill scored as survived has no test lane change" do
+      c =
+        Compare.compare(Compare.side(Fixtures.run()), Compare.side(run_b()), timeouts: :survived)
+
+      assert c.lane_changes == []
+      assert {c.a.integration_only, c.b.integration_only} == {1, 0}
+    end
   end
 
   describe "timeouts as the configuration scores them" do
@@ -154,6 +171,7 @@ defmodule Juggernaut.CompareTest do
         replacement: replacement,
         status: status,
         kill_kind: if(status == :killed, do: :assertion),
+        test_lane: nil,
         duration_ms: 1,
         reused?: false,
         core?: true,

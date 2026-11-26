@@ -30,6 +30,13 @@ defmodule Juggernaut.Compare do
   (killed + survived + no coverage), which Juggernaut uses) and Mutare's (no coverage left
   out). Times: the wall and phase clocks each run measured, and the per-mutant durations
   of the pairs both sides ran (not reused), as recorded.
+
+  Test lanes (E1): each entry keeps its kill's `test_lane` (`nil` for an imported report
+  but one Juggernaut exported, whose `juggernaut.test_lane` is read). Each side counts its
+  kills, as scored, that only an integration test made (`integration_only`), and
+  `lane_changes` lists the pairs killed on both sides whose lanes differ, both known: a
+  mutant a unit test killed in A and only an integration test in B (`to: :integration`)
+  is a unit test that no longer catches it, though the gate still counts it killed.
   """
 
   alias Juggernaut.Result
@@ -49,6 +56,7 @@ defmodule Juggernaut.Compare do
           replacement: String.t(),
           status: Result.status(),
           kill_kind: Result.kill_kind() | nil,
+          test_lane: Result.test_lane() | nil,
           duration_ms: non_neg_integer(),
           reused?: boolean(),
           core?: boolean(),
@@ -97,6 +105,7 @@ defmodule Juggernaut.Compare do
       replacement: mutant.replacement,
       status: result.status,
       kill_kind: result.kill_kind,
+      test_lane: result.test_lane,
       duration_ms: result.duration_ms,
       reused?: not is_nil(result.reused_from),
       core?: mutant.core?,
@@ -126,6 +135,7 @@ defmodule Juggernaut.Compare do
       near: near,
       changes: Enum.sort_by(changes, &{not &1.blocking, &1.a.file, &1.a.line, &1.a.id}),
       blocking: Enum.count(changes, & &1.blocking),
+      lane_changes: lane_changes(pairs),
       only_a: only_a,
       only_b: only_b,
       doubtful: Enum.count(pairs, fn {x, _} -> x.doubt? end),
@@ -247,6 +257,17 @@ defmodule Juggernaut.Compare do
     %{a: x, b: y, blocking: blocking, core: x.core? or y.core?}
   end
 
+  # Pairs killed (as scored) on both sides whose known test lanes differ: `to` is B's lane.
+  defp lane_changes(pairs) do
+    for {x, y} <- pairs,
+        x.scored == :killed and y.scored == :killed,
+        x.test_lane != nil and y.test_lane != nil and x.test_lane != y.test_lane,
+        do: %{a: x, b: y, to: y.test_lane, core: x.core? or y.core?}
+  end
+
+  defp integration_only(entries),
+    do: Enum.count(entries, &(&1.scored == :killed and &1.test_lane == :integration))
+
   defp summary(side) do
     counts = Enum.frequencies_by(side.entries, & &1.status)
     scored = Enum.frequencies_by(side.entries, & &1.scored)
@@ -260,6 +281,7 @@ defmodule Juggernaut.Compare do
       mutants: length(side.entries),
       counts: Map.new(Result.statuses(), &{&1, Map.get(counts, &1, 0)}),
       timeouts: Enum.count(side.entries, &(&1.kill_kind == :timeout)),
+      integration_only: integration_only(side.entries),
       stryker: score(killed, killed + survived + no_coverage),
       mutare: score(killed, killed + survived),
       wall_ms: side.wall_ms

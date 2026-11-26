@@ -273,6 +273,13 @@ V2 decisions (`Juggernaut.Compare`, `Juggernaut.Import.MTE`, `Juggernaut.View.Co
   change and unpaired mutant is listed.
 - Report ids are shown as `#<id>` (run-local). A report entry with an unknown status,
   no `mutatorName` or no location is exit 2 naming the file.
+- E1 (test lanes, §10.6): each entry keeps its kill's `test_lane` (read from our own
+  export's `juggernaut.test_lane`; `nil` from any other tool), each side counts its kills,
+  as scored, that only an integration test made (`integration_only`), and `lane_changes`
+  lists the pairs killed on both sides by a different known lane. A kill that moved from
+  a unit test in A to only an integration test in B is not blocking (the gate counts it
+  killed), but it names a unit test that stopped catching the change. Human and Markdown
+  show the row and the section only when there are some.
 
 ### `mix juggernaut.report`
 
@@ -320,6 +327,13 @@ with `--agents` writes a marked `<!-- juggernaut:start -->`/`end` section
 in AGENTS.md. `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
 `:skip` → `skip_calls`; other treatments are a warning naming the route). When
 `ecto_sql` is a dependency the created config lists the three Ecto raw calls (§13).
+E1: the created config names the integration test lane (`test_lanes`, §10.6): the
+`:integration` tag plus the conventional integration tags its test files set
+(`Install.integration_tags/1`: `@tag`, `@describetag` or `@moduletag` as `:name` or
+`name: true`, for `integration`, `external`, `e2e`, `end_to_end`, `acceptance`, `feature`,
+`browser`, `db`, `database`, `network`, `system`; only those names, so nothing read
+becomes an atom), with a notice naming the ones found. Mutare has no test lanes, so
+`--from-mutare` writes the same entry.
 No test helper hook is needed: workers load `test/test_helper.exs` themselves. Idempotent:
 a second run makes no change (`--check` exits 0). Without Igniter the task prints how to
 add it and exits 2. Igniter's own `--check` codes are Igniter's (deps:igniter).
@@ -353,6 +367,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   skip_calls: [],
   arid_calls: [],
   timeout: [multiplier: 3.0, min_ms: 1_000],
+  test_lanes: [integration: [tags: [:integration], paths: ["test/integration/**"], timeout: []]],
   env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],
   worker_setup: :test_alias,
   lasting_supervisors: [],
@@ -382,6 +397,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `skip_calls` | list | Same shapes without positions: the call, its arguments and its piped upstream are never mutated (Mutare `:skip`). |
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
+| `test_lanes` | keyword | E1, E3: `integration`: `tags` (atoms; a test with one set, by `@tag`, `@describetag` or `@moduletag`, to anything but `false` or `nil`), `paths` (globs of test files) and `timeout` (`multiplier`, `min_ms`; a key left out is the top-level `timeout`'s). Every other test is a unit test. A mutant runs its unit tests first and its integration tests only when they all pass (§10.6). `tags: [], paths: []` turns the lane off. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
 | `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start, each retried 4 times before exit 3. `:test_alias` = the string steps of the project's `test` alias other than `test` (a Phoenix project: `ecto.create --quiet`, `ecto.migrate --quiet`); a function alias gives none (E4: notbot's is `&test/1`, so notbot lists its steps). |
 | `lasting_supervisors` | list of atoms | F0 (B1). Registered supervisors under which tests may leave state that is meant to last: a pool started on first use (`Req.FinchSupervisor`), sessions or watchers the app keeps (notbot: `Notbot.Sessions.Supervisor`, `Notbot.Computers.WatcherSupervisor`). Their subtrees are not drift (§10.5); a supervisor not running is ignored. |
@@ -527,6 +543,14 @@ removed within format 1; new keys may be added.
 - I1 (the V1 view now renders runs): `summary` also holds `seed` after `dirty` and
   `recycles` (the number of worker recycles) after `reused`; the human summary prints the
   triage claims on one `Triage` row and the weakening findings on a `Weakened` row.
+- E1 (test lanes, §10.6): `summary.counts` also holds `integration_only` (after
+  `reused`), the kills only an integration test made; they count in `killed` too. After
+  `not_scored`, `integration_only` lists each of them, never paged (`id`, `core`, `file`,
+  `line`, `function`, `operator`, `variant`, `killed_by`), each a change no unit test
+  catches (`View.integration_only/2`: a timeout scored as survived is a survivor
+  instead). The `check` mutant object and the `explain` document add `test_lane` after
+  `kill_kind`. The human summary has a `Lanes` row naming them, when there are any, and
+  `explain` a `lane` row under the killing test.
 
 ### 5.3 NDJSON stream (`--stream`), format 1
 
@@ -539,7 +563,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `phase_started` / `phase_finished` | `phase`, (`duration_ms` on finished) |
 | `plan` | `mutants`, `by_file` (`{path: n}`), `ignored`, `reused` |
 | `worker` | `worker`, `state` (`up`, `recycled`, `down`), `reason`, `duration_ms` |
-| `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `selection`, `tests`, `duration_ms`, `worker`, `reused` |
+| `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `test_lane` (E1: `unit`, `integration`, or `null` but for a kill), `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
 | `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1) |
@@ -563,6 +587,9 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
   `markdown` (V1): headline, counts table, failed rules, a files table (score and the
   threshold that applies), the survivors page grouped by file with `diff` fences longer than
   any backtick run in the diff, then the measured phase table and the labelled reuse line.
+  E1: after the survivors, markdown has a `Killed only by integration tests (N)` table
+  (mutant, location, killing test) when there are any, and github a `::notice` at each
+  one's line, after the summary annotation (so a passing summary is never crowded out).
 - `json`: mutation-testing-elements, `schemaVersion: "2"`, written for every run to
   `runs/<id>/mutation.json`. Mapping (deps:mutation-testing-elements, decision taken here):
 
@@ -578,8 +605,9 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `harness_error` | `RuntimeError` | `statusReason`: the diagnostic |
 | `pending` | `Pending` | partial/streaming export, budget |
 
-Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `selection`,
-`reused_from`, `worker`. `mutatorName` is the family name; `description` is
+Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `test_lane`
+(E1), `selection`, `reused_from`, `worker`. Decision: an integration-only kill is told by
+`test_lane` alone, not by `statusReason`, which `Import.MTE` reads as a kill in doubt. `mutatorName` is the family name; `description` is
 `family:variant`. Ids in the export are short ids (unique per run by §6).
 
 V1 decisions (`Juggernaut.View.MTE`): a crash kill is `Killed` (not `Timeout`), with
@@ -1574,6 +1602,22 @@ Baseline and probe:
   sorted before the killer's (notbot: suite-job p50 151 ms to 6.1 s). The boot lane
   keeps sorted modules: its slot control is one suite run shared by every kill of the
   slot, so a per-mutant order could not be replayed by it.
+- Test lanes (E1, `Juggernaut.TestLanes`): the boot inventory lists each test's set tags
+  (`Peer.Boot.inventory/2`), and `test_lanes.integration` (tags and file globs; default
+  the tag `:integration` and `test/integration/`) makes a test an integration test; every
+  other is a unit test. A job's unit tests come first and its integration tests after,
+  each lane ordered as above with a strike of its own, and its runs are staged
+  (`Schedule.stages/3`): the unit lane's strike, the rest of the unit lane, then, only
+  when all of them passed, the integration lane's strike and the rest. The boot lane runs
+  its suite the same way (`BootLane.staged/3`), and its control makes the suite's lane
+  runs, so it covers a kill in either lane (`BootLane.lane_runs?/2`). A kill made by an
+  integration-lane run is `test_lane: :integration`: killed only by integration, since
+  every unit test of its selection passed first. It counts as killed for the gate and
+  is reported apart in every view (`counts.integration_only`). Decision: lanes are
+  staged per job, on the same worker, rather than in two passes over the pool: it needs
+  no second dispatch, the control replays the kill's runs as before, and a mutant's
+  integration tests run only when its unit tests have all passed, which is what "killed
+  only by integration" means.
 - Jobs: estimated cost = sum of selected tests' recorded durations; dispatched longest
   first (LPT, ties by mutant id) to the first idle worker. Each job runs in its own
   process, so a crash on the controller's side is that mutant's `harness_error`. A worker
@@ -1590,6 +1634,10 @@ Baseline and probe:
 
 ### 10.7 Statuses, kill kinds, timeouts
 
+- Timeouts are per test lane (E3): each run is one lane's (§10.6), and has that lane's
+  timeout and deadline, the unit lane from `timeout`, the integration lane from
+  `test_lanes.integration.timeout` (each key defaulting to `timeout`'s), calibrated from
+  that lane's tests only.
 - Per-test ExUnit `timeout` = `max(min_ms, multiplier × the slowest selected test's
   recorded time)` (ExUnit has one timeout per run). Job deadline = `max(that timeout,
   multiplier × estimated cost)`, plus the worker's 2 s slack; past it the controller
@@ -1887,6 +1935,12 @@ internals.
   on that line: the schema does not require test ids to be unique, and a separate id per
   name would no longer be the `file:line` id the other formats print.
 
+  E1 decisions (test lanes, §10.6): the overview's Killed tile adds how many kills only
+  an integration test made, and a `Killed only by integration tests (N)` card after the
+  survivors lists them (`Report.Overview.integration_only/2`: mutant, where, killing test;
+  a row opens the inspector), shown only when there are some; the inspector has a `Test
+  lane` line for a kill (each mutant carries `test_lane`).
+
 ## 12. Server and watch (S1)
 
 - `mix juggernaut.server` holds the checkout lock and one pool. It listens on
@@ -2022,6 +2076,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Peer.Switch` (E3), `.Peer.Boot`, `.Peer.Runner`, `.Peer.Formatter`, `.Peer.Snapshot`, `.Peer.Health`, `.Peer.Recorder` (E5) | Code that runs inside workers (and, for the switch, in the sandbox compile). Never mutated (excluded by default even when Juggernaut tests itself). | E3-E5 |
 | `Juggernaut.Coverage`, `.Coverage.Probe`, `.Coverage.Index`, `.Coverage.Selection` | The probe pass, index and selection rules. | E5 |
 | `Juggernaut.Runner`, `.Runner.Schedule`, `.Runner.Classify`, `.Runner.BootLane` (its single-mutant run lands in E5), `.Verdict` | Jobs and verdict. | E6 |
+| `Juggernaut.TestLanes` | Which tests are integration tests (`test_lanes`), and each lane's timeout config (§10.6, §10.7). | E1 (lanes) |
 | `Juggernaut.Engine`, `.Engine.Checkout` | One run end to end (phases, lock, pool, probe, baseline, jobs, boot lane, record) and `check`; the commit and dirty-tree facts. | E6 |
 | `Juggernaut.View.Brief` | Interim human summary and agent document of a run (and of `check`) until the V1 views are merged; then `mix juggernaut` renders through `View.Human`/`View.Agent`. | E6 |
 | `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`, `.Triage`, `.Engine.Reuse`, `.Peer.Footprint` | Reuse and triage: the cache file and its rules, function hashes and footprints, weakening, the triage file, their use in a run, the worker-side call counting. | E7 |
@@ -2073,6 +2128,7 @@ functions that only send a message (to `Store.Writer`, or any pid through
   mutant_id: String.t(),
   status: :killed | :survived | :no_coverage | :ignored | :equivalent | :compile_error | :harness_error | :pending,
   kill_kind: :assertion | :exception | :timeout | :crash | :boot | nil,
+  test_lane: :unit | :integration | nil,
   selection: :tests | :file | :suite | :warm_first | :boot | :reconfirm | :none,
   tests: [Juggernaut.TestRef.t()], killed_by: Juggernaut.TestRef.t() | nil,
   nearest_miss: %{test: String.t(), site_hits: pos_integer()} | nil,
@@ -2124,9 +2180,13 @@ Frozen in E1 (each module's `@type t` is the reference). Notes for builders:
   `Result.statuses/0`, `kill_kinds/0`, `selections/0`, `controls/0`, `Summary.verdicts/0`,
   `rules/0`, `count_keys/0`, `Run.lanes/0` and `scope_kinds/0` list the enumerations.
 - `Summary.counts` keys are `Summary.count_keys/0` (statuses plus `:mutants`, `:timeout`,
-  `:reused`). `Summary.new_ignores` and `triage_claims` hold string-keyed maps, exactly
+  `:reused`, `:integration_only`). `Summary.new_ignores` and `triage_claims` hold string-keyed maps, exactly
   as the agent JSON shows them (§5.2).
 - `Result.scored?/1` is true for `killed`, `survived`, `no_coverage`.
+- `Result.test_lane` (E1) is the test lane of the run that killed (§10.6): `:integration`
+  when only an integration test did, so every unit test of the job passed first
+  (`Result.integration_only?/1`); `nil` for anything but a kill, for a `boot` kill, and in
+  a run recorded before test lanes.
 - `test/support/fixtures.ex`: `Juggernaut.Fixtures.run/1` returns a finished gate run (6
   mutants: killed by assertion on core, killed by timeout and reused, survived with a
   nearest miss, no coverage, ignored, pending; 7 phases; 2 recycles; a summary with

@@ -145,6 +145,32 @@ defmodule Juggernaut.View do
     end)
   end
 
+  @doc """
+  The mutants killed only by integration tests (`Juggernaut.Result.integration_only?/1`:
+  every unit test of their selection passed first), core first, then by file, line and
+  id. They count as killed; a timeout kill scored as survived is a survivor instead
+  (`survivors/2`), so it is not listed here.
+  """
+  @spec integration_only(Run.t(), options()) :: [{Mutant.t(), Result.t()}]
+  def integration_only(%Run{} = run, opts) do
+    run.mutants
+    |> Enum.flat_map(fn mutant ->
+      result = Map.get(run.results, mutant.id)
+
+      if integration_only?(result, opts.timeouts),
+        do: [{mutant, result}],
+        else: []
+    end)
+    |> Enum.sort_by(fn {mutant, _result} ->
+      {not mutant.core?, mutant.file, Mutant.line(mutant), mutant.id}
+    end)
+  end
+
+  defp integration_only?(nil, _timeouts), do: false
+
+  defp integration_only?(result, timeouts),
+    do: Result.integration_only?(result) and survivor_status(result, timeouts) == nil
+
   @doc "How a result is listed among the survivors, or `nil` when it is not a survivor."
   @spec survivor_status(Result.t() | nil, :killed | :survived) :: survivor_status() | nil
   def survivor_status(%Result{status: :survived}, _timeouts), do: :survived

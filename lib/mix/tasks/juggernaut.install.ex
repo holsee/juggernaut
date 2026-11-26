@@ -15,7 +15,10 @@ if Code.ensure_loaded?(Igniter) do
       * creates `.juggernaut.exs` with small defaults; an existing one is kept, and the
         recommended keys are shown as a notice instead. When the project depends on
         `ecto_sql`, `raw_calls` lists `Ecto.Query.from` and `Ecto.Schema.schema` and
-        `embedded_schema` (compile-time macros whose arguments cannot be mutated);
+        `embedded_schema` (compile-time macros whose arguments cannot be mutated).
+        `test_lanes` names the integration tests: the `:integration` tag, plus the
+        conventional integration tags the test files set (`:external`, `:e2e`, `:db`,
+        ...), which a notice lists;
       * appends `/_build/juggernaut/` to `.gitignore` unless `_build` is already ignored;
       * with `--agents`, writes a marked section to `AGENTS.md` telling coding agents how to
         use Juggernaut, replacing the section in place on later runs;
@@ -51,12 +54,42 @@ if Code.ensure_loaded?(Igniter) do
     def igniter(igniter) do
       options = igniter.args.options
       {igniter, conversion} = from_mutare(igniter, options[:from_mutare])
-      contents = Install.config_file([ecto?: Deps.has_dep?(igniter, :ecto_sql)] ++ conversion)
+      {igniter, tags} = integration_tags(igniter)
+
+      contents =
+        Install.config_file(
+          [ecto?: Deps.has_dep?(igniter, :ecto_sql), integration_tags: tags] ++ conversion
+        )
 
       igniter
       |> config(contents)
       |> gitignore()
       |> agents(options[:agents])
+    end
+
+    # The conventional integration tags the test files set (`Install.integration_tags/1`).
+    defp integration_tags(igniter) do
+      igniter = Igniter.include_glob(igniter, "test/**/*_test.exs")
+
+      tags =
+        igniter.rewrite
+        |> Rewrite.sources()
+        |> Enum.filter(&String.match?(&1.path, ~r{\Atest/.*_test\.exs\z}))
+        |> Enum.map(&Rewrite.Source.get(&1, :content))
+        |> Install.integration_tags()
+
+      case tags -- [:integration] do
+        [] ->
+          {igniter, tags}
+
+        found ->
+          notice =
+            "test_lanes: the test files tag integration tests with " <>
+              Enum.map_join(found, ", ", &inspect/1) <>
+              "; those tests run only for the mutants the unit tests leave alive"
+
+          {Igniter.add_notice(igniter, notice), tags}
+      end
     end
 
     defp from_mutare(igniter, false), do: {igniter, []}

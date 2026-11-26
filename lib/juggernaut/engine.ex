@@ -80,6 +80,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Store.Lock
   alias Juggernaut.Store.Runs
   alias Juggernaut.Telemetry
+  alias Juggernaut.TestLanes
   alias Juggernaut.TestRef
   alias Juggernaut.Verdict
   alias Juggernaut.View
@@ -545,7 +546,9 @@ defmodule Juggernaut.Engine do
       tests: runnable,
       durations: %{},
       killers: killers(state.store),
-      timeout: request.config.timeout
+      timeout: TestLanes.timeout(request.config, :unit),
+      integration: TestLanes.integration(info.tests, request.config),
+      integration_timeout: TestLanes.timeout(request.config, :integration)
     ]
 
     {reused, _jobs, reuse} =
@@ -841,33 +844,34 @@ defmodule Juggernaut.Engine do
         do: %Result{mutant_id: mutant.id, status: :pending, selection: :boot, reason: reason}
   end
 
+  # The suite runs in its test lanes (its unit tests, then its integration tests), each
+  # with its lane's timeouts, with the modules sorted (`DESIGN.md` §10.6).
   defp boot_jobs(plan, deferred, strikes, request) do
-    {timeout_ms, deadline_ms} =
-      Schedule.timeouts(plan.runnable, plan.durations, request.config.timeout)
+    lanes = Schedule.lanes(plan.runnable, plan.schedule_opts)
 
     lane = [
       tests: plan.runnable,
+      integration: lanes.integration,
       worker: boot_worker_opts(request),
       slot_env: &Env.render(request.config.env, {:boot, &1}, request.env),
       seed: request.seed,
-      timeout_ms: timeout_ms,
-      deadline_ms: deadline_ms
+      timeout_ms: lanes.timeout_ms,
+      deadline_ms: lanes.deadline_ms,
+      integration_timeouts: lanes.integration_timeouts
     ]
 
     for mutant <- plan.boot do
       strike = Map.get(strikes, mutant.id, [])
 
-      %{
+      Map.merge(lanes, %{
         mutant: mutant,
         selection: :boot,
         reason: boot_reason(deferred[mutant.id]),
         tests: plan.runnable,
         strike: nil,
         cost_ms: 0,
-        timeout_ms: timeout_ms,
-        deadline_ms: deadline_ms,
         boot: if(strike == [], do: lane, else: Keyword.put(lane, :strike, strike))
-      }
+      })
     end
   end
 

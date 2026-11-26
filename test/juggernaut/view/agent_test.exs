@@ -29,7 +29,16 @@ defmodule Juggernaut.View.AgentTest do
 
   test "keys keep the documented order" do
     doc = decode(Agent.render(run(), @opts))
-    assert keys(doc) == ["format", "kind", "summary", "survivors", "not_scored", "page"]
+
+    assert keys(doc) == [
+             "format",
+             "kind",
+             "summary",
+             "survivors",
+             "not_scored",
+             "integration_only",
+             "page"
+           ]
 
     assert keys(doc["summary"]) == [
              "run_id",
@@ -55,7 +64,7 @@ defmodule Juggernaut.View.AgentTest do
            ]
 
     assert keys(doc["summary"]["counts"]) ==
-             ~w(mutants killed survived no_coverage timeout ignored equivalent compile_error harness_error pending reused)
+             ~w(mutants killed survived no_coverage timeout ignored equivalent compile_error harness_error pending reused integration_only)
 
     assert keys(doc["summary"]["durations_ms"]["phases"]) ==
              ~w(config plan compile pool_boot probe mutants report)
@@ -207,7 +216,32 @@ defmodule Juggernaut.View.AgentTest do
     doc = mutant |> Agent.mutant(run.results[mutant.id]) |> Jason.encode!() |> Jason.decode!()
 
     assert doc["status"] == "killed" and doc["kill_kind"] == "assertion"
+    assert doc["test_lane"] == "integration"
     assert doc["killed_by"] == "test/demo/grant_test.exs:12"
     assert doc["verify"] == "mix juggernaut.check 4be1c09 --format agent"
+  end
+
+  test "every kill only an integration test made is listed, never paged" do
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), per_page: 1)))
+
+    assert doc["integration_only"] == [
+             %{
+               "id" => "Grant.check/2:relational:4be1c09",
+               "core" => true,
+               "file" => "lib/demo/grant.ex",
+               "line" => 41,
+               "function" => "Demo.Grant.check/2",
+               "operator" => "relational",
+               "variant" => ">=",
+               "killed_by" => "test/demo/grant_test.exs:12"
+             }
+           ]
+
+    assert doc["summary"]["counts"]["integration_only"] == 1
+
+    ordered = decode(Agent.render(run(), []))
+
+    assert keys(hd(ordered["integration_only"])) ==
+             ~w(id core file line function operator variant killed_by)
   end
 end

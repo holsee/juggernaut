@@ -32,7 +32,9 @@ defmodule Juggernaut.View.ExplainTest do
       assert output =~ "where      lib/demo/grant.ex:41:5 in Demo.Grant.check/2\n"
       assert output =~ "operator   relational:>= (operator, runtime)\n"
       assert output =~ "killed by  test/demo/grant_test.exs:12  test case at line 12\n"
+      assert output =~ "lane       integration only: every unit test passed with the mutant on\n"
       assert output =~ "duration   31 ms (measured)\n"
+      assert human(Fixtures.run(), "91aa0e2") =~ "lane       unit\n"
       assert output =~ "selection  tests: the tests that ran the mutated code"
       assert output =~ "control    passed (killing tests rerun without the mutant)"
       refute output =~ "\e["
@@ -95,7 +97,7 @@ defmodule Juggernaut.View.ExplainTest do
       assert Enum.map(mutant.values, &elem(&1, 0)) ==
                ~w(id status core file line column function operator variant diff excerpt
                   selection selection_reason tests_ran nearest_miss suggested_test_file verify key kill_kind
-                  killed_by duration_ms reused_from control reason ignore triage)
+                  test_lane killed_by duration_ms reused_from control reason ignore triage)
 
       assert mutant["status"] == "killed"
       assert mutant["kill_kind"] == "assertion"

@@ -17,6 +17,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   finds its VM started and its project loaded while the job before it runs. Nothing the
   spare did depends on the mutant or the database, so a boot from it is the same boot a
   fresh VM gives. `spares: false` starts every VM inline, as before.
+- Test lanes: `test_lanes: [integration: [tags: [...], paths: [...]]]` in
+  `.juggernaut.exs` names the integration tests (by default, those tagged `:integration`
+  or under `test/integration/`); every other test is a unit test. Each mutant now runs
+  its unit tests first and its integration tests only when every unit test passed, so a
+  mutant that only an integration test kills is told apart: it counts as killed for the
+  gate, and the run counts it separately (`counts.integration_only`, and `test_lane` on
+  its result). The boot lane runs its suite in the same two stages. A project without
+  integration tests runs as before.
+- Timeouts per test lane: `test_lanes: [integration: [timeout: [multiplier: M, min_ms:
+  N]]]` gives integration tests their own per-test timeout and job deadline, calibrated
+  from their own recorded durations; a key left out takes the top-level `timeout`'s
+  value. Unit tests keep the top-level `timeout`, now calibrated from the unit tests
+  alone.
+- Every output names the mutants killed only by integration tests: a `Lanes` row in the
+  human summary, `integration_only` (count and list) in `--format agent`, `test_lane`
+  on each NDJSON `mutant` event, a table in `--format markdown`, a `::notice` at each
+  one's line in `--format github`, `test_lane` in the mutation-testing-elements
+  export, and a `lane` row in `mix juggernaut.explain`.
+- `mix juggernaut.compare` counts each side's kills made only by integration tests and
+  lists the mutants killed on both sides by a different test lane (a unit test in A, only
+  an integration test in B: a unit test that no longer catches it), in every format.
+- The `mix juggernaut.report` dashboard shows the kills made only by integration tests:
+  on the Killed tile, in a card of their own on the overview (each opens the
+  inspector), and as a Test lane line in the inspector.
+- `mix juggernaut.install` (with or without `--from-mutare`) writes a `test_lanes`
+  entry: the `:integration` tag plus the conventional integration tags the project's
+  test files already set (`:external`, `:e2e`, `:db`, ...), and says which it found.
 
 ### Changed
 

@@ -22,10 +22,21 @@ defmodule Juggernaut.Runner.Schedule do
       `setup_all`) is still most often killed by the tests that call it (D2);
     * otherwise there is no strike: the job runs every test at once.
 
-  Timeouts are calibrated from the baseline: each test's ExUnit timeout is
-  `max(min_ms, multiplier × the slowest selected test)`, and the job's deadline is
-  `max(that timeout, multiplier × the job's estimated cost)`, where the cost is the sum
-  of the selected tests' recorded durations (`Juggernaut.Pool.Worker` adds its slack).
+  Test lanes (E1, `Juggernaut.TestLanes`): a job's unit tests come first and its
+  integration tests (`:integration`) after them, each lane ordered as above, and its
+  runs are staged (`stages/3`): the unit lane's (its strike, then the rest), then, only
+  when every one of them passed, the integration lane's (its own strike, then the rest).
+  So a mutant that only an integration test kills was run against every unit test of
+  its selection first. A job with no integration test runs as before.
+
+  Timeouts are calibrated from the baseline, per lane (E3): each test's ExUnit timeout is
+  `max(min_ms, multiplier × the slowest selected test of the lane)`, and the lane's
+  deadline is `max(that timeout, multiplier × the lane's estimated cost)`, where the cost
+  is the sum of its selected tests' recorded durations (`Juggernaut.Pool.Worker` adds
+  its slack). The unit lane uses the `:timeout` option, the integration lane
+  `:integration_timeout`; a job's `timeout_ms` and `deadline_ms` are its unit lane's (its
+  integration lane's when it has no unit test), and `integration_timeouts` the
+  integration lane's.
 
   Jobs are dispatched longest first (LPT) by estimated cost, ties by mutant id, each to
   the first idle worker.
@@ -47,6 +58,8 @@ defmodule Juggernaut.Runner.Schedule do
           reason: String.t() | nil,
           tests: [test_id()],
           strike: [test_id()] | nil,
+          integration: [test_id()],
+          integration_timeouts: {pos_integer(), pos_integer()} | nil,
           cost_ms: non_neg_integer(),
           timeout_ms: pos_integer(),
           deadline_ms: pos_integer()
@@ -62,7 +75,10 @@ defmodule Juggernaut.Runner.Schedule do
     * `:tests` - every runnable test, for a `:suite` selection;
     * `:durations` - µs by test id (the baseline);
     * `:killers` - the previous killer by mutant key;
-    * `:timeout` - `[multiplier:, min_ms:]` from the config.
+    * `:timeout` - `[multiplier:, min_ms:]` from the config;
+    * `:integration` - the integration tests (a set; optional, default none);
+    * `:integration_timeout` - the integration lane's timeout config (optional, default
+      `:timeout`; `Juggernaut.TestLanes.timeout/2`).
   """
   @spec plan([Mutant.t()], keyword()) :: %{
           jobs: [job()],
@@ -107,19 +123,103 @@ defmodule Juggernaut.Runner.Schedule do
     tests = if tests == :all, do: Keyword.fetch!(opts, :tests), else: tests
     killer = Map.get(Keyword.fetch!(opts, :killers), mutant.key)
     hits = Map.get(chosen, :hits, [])
-    ordered = order(tests, durations, killer, hits)
-    {timeout_ms, deadline_ms} = timeouts(ordered, durations, Keyword.fetch!(opts, :timeout))
+    lanes = lanes(order(tests, durations, killer, hits), opts)
 
-    %{
+    Map.merge(lanes, %{
       mutant: mutant,
       selection: selection,
       reason: Map.get(chosen, :reason),
-      tests: ordered,
-      strike: strike(ordered, killer, selection, hits),
-      cost_ms: cost_ms(ordered, durations),
+      strike: lane_strikes(unit(lanes), lanes.integration, killer, selection, hits),
+      cost_ms: cost_ms(lanes.tests, durations)
+    })
+  end
+
+  @doc """
+  `tests` (in order) split into their lanes, with each lane's timeouts (see the module
+  doc; options as `plan/2`): `tests` with the unit tests first, `integration` (the
+  integration tests, in order), `timeout_ms` and `deadline_ms` (the unit lane's, or the
+  integration lane's when there is no unit test), and `integration_timeouts` (`nil` when
+  there is no integration test).
+  """
+  @spec lanes([test_id()], keyword()) :: %{
+          tests: [test_id()],
+          integration: [test_id()],
+          timeout_ms: pos_integer(),
+          deadline_ms: pos_integer(),
+          integration_timeouts: {pos_integer(), pos_integer()} | nil
+        }
+  def lanes(tests, opts) do
+    durations = Keyword.fetch!(opts, :durations)
+    set = Keyword.get(opts, :integration, MapSet.new())
+    {unit, integration} = Enum.split_with(tests, &(not MapSet.member?(set, &1)))
+    unit_timeout = Keyword.fetch!(opts, :timeout)
+    integration_timeout = Keyword.get(opts, :integration_timeout, unit_timeout)
+    integration_timeouts = lane_timeouts(integration, durations, integration_timeout)
+
+    {timeout_ms, deadline_ms} =
+      lane_timeouts(unit, durations, unit_timeout) || integration_timeouts ||
+        timeouts([], durations, unit_timeout)
+
+    %{
+      tests: unit ++ integration,
+      integration: integration,
       timeout_ms: timeout_ms,
-      deadline_ms: deadline_ms
+      deadline_ms: deadline_ms,
+      integration_timeouts: integration_timeouts
     }
+  end
+
+  # The unit tests of a lanes map: those before its integration tests.
+  defp unit(lanes), do: Enum.take(lanes.tests, length(lanes.tests) - length(lanes.integration))
+
+  # A lane with no test has no timeouts (a job with no test at all is timed as a unit
+  # lane with no recorded duration).
+  defp lane_timeouts([], _durations, _config), do: nil
+  defp lane_timeouts(tests, durations, config), do: timeouts(tests, durations, config)
+
+  # Each lane's strike (`strike/4`), together: `stages/3` splits it by lane again.
+  defp lane_strikes(unit, integration, killer, selection, hits) do
+    case Enum.concat(
+           strike(unit, killer, selection, hits) || [],
+           strike(integration, killer, selection, hits) || []
+         ) do
+      [] -> nil
+      strikes -> strikes
+    end
+  end
+
+  @doc """
+  The runs a job makes, in order, each a list of tests (`DESIGN.md` §10.6): its unit
+  tests (those of `tests` not in `integration`) and then its integration tests, each lane
+  split into the tests of `strike` that are in it, then the rest of the lane. A lane with
+  no test makes no run, and a lane that is all strike or none of it makes one. The
+  runner makes them until one does not pass.
+  """
+  @spec stages([test_id()], [test_id()] | MapSet.t(), [test_id()] | nil) :: [[test_id()]]
+  def stages(tests, integration, strike) do
+    integration = MapSet.new(integration)
+    struck = MapSet.new(strike || [])
+    {unit, integration} = Enum.split_with(tests, &(not MapSet.member?(integration, &1)))
+    lane_stages(unit, struck) ++ lane_stages(integration, struck)
+  end
+
+  defp lane_stages([], _struck), do: []
+
+  defp lane_stages(tests, struck) do
+    case Enum.split_with(tests, &MapSet.member?(struck, &1)) do
+      {[_ | _] = first, [_ | _] = rest} -> [first, rest]
+      _all_or_none -> [tests]
+    end
+  end
+
+  @doc """
+  Whether a run of `tests` is an integration lane's: every one of them is in
+  `integration` (a list or set). An empty run is no lane's.
+  """
+  @spec integration_run?([test_id()] | MapSet.t(), [test_id()] | MapSet.t()) :: boolean()
+  def integration_run?(tests, integration) do
+    integration = MapSet.new(integration)
+    not Enum.empty?(tests) and Enum.all?(tests, &MapSet.member?(integration, &1))
   end
 
   @doc """

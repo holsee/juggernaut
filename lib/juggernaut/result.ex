@@ -5,7 +5,10 @@ defmodule Juggernaut.Result do
   Statuses: `:killed`, `:survived` and `:no_coverage` are scored; `:ignored` and
   `:equivalent` are not; `:compile_error` mutants never ran; `:harness_error` makes the
   run exit 3; `:pending` mutants were not run (budget, `--max-mutants`, `--fail-fast`).
-  `kill_kind` is set only for `:killed`. `reused_from` is the run id a cached result came
+  `kill_kind` is set only for `:killed`, and so is `test_lane`: the test lane
+  (`Juggernaut.TestLanes`) of the run that killed it, `:integration` when only an
+  integration test did (`integration_only?/1`), `nil` when no test did (a `:boot` kill)
+  or the result was recorded before test lanes. `reused_from` is the run id a cached result came
   from; `duration_ms` is then the recorded duration of that run's job.
   """
 
@@ -16,6 +19,7 @@ defmodule Juggernaut.Result do
     :mutant_id,
     :status,
     :kill_kind,
+    :test_lane,
     :killed_by,
     :nearest_miss,
     :worker,
@@ -40,6 +44,7 @@ defmodule Juggernaut.Result do
   @kill_kinds [:assertion, :exception, :timeout, :crash, :boot]
   @selections [:tests, :file, :suite, :warm_first, :boot, :reconfirm, :none]
   @controls [:passed, :recovered, :failed, :skipped]
+  @test_lanes [:unit, :integration]
 
   @type status ::
           :killed
@@ -53,11 +58,13 @@ defmodule Juggernaut.Result do
   @type kill_kind :: :assertion | :exception | :timeout | :crash | :boot
   @type selection :: :tests | :file | :suite | :warm_first | :boot | :reconfirm | :none
   @type control :: :passed | :recovered | :failed | :skipped
+  @type test_lane :: :unit | :integration
 
   @type t :: %__MODULE__{
           mutant_id: String.t(),
           status: status(),
           kill_kind: kill_kind() | nil,
+          test_lane: test_lane() | nil,
           selection: selection(),
           tests: [TestRef.t()],
           killed_by: TestRef.t() | nil,
@@ -84,6 +91,18 @@ defmodule Juggernaut.Result do
   @doc "Every control outcome."
   @spec controls() :: [control()]
   def controls, do: @controls
+
+  @doc "Every test lane a kill can come from."
+  @spec test_lanes() :: [test_lane()]
+  def test_lanes, do: @test_lanes
+
+  @doc """
+  Whether a result is a kill that only an integration test made (`test_lane:
+  :integration`): its unit tests all passed with the mutant on. It counts as killed.
+  """
+  @spec integration_only?(t()) :: boolean()
+  def integration_only?(%__MODULE__{status: :killed, test_lane: :integration}), do: true
+  def integration_only?(%__MODULE__{}), do: false
 
   @doc "Whether a result (or status) counts toward the score."
   @spec scored?(t() | status()) :: boolean()

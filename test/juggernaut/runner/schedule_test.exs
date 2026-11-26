@@ -161,4 +161,70 @@ defmodule Juggernaut.Runner.ScheduleTest do
     job = Schedule.job(mutant("x"), %{selection: :file, tests: [@c, @a]}, opts())
     assert job.selection == :file and job.reason == nil and job.tests == [@c, @a]
   end
+
+  describe "test lanes" do
+    test "stages/3: the unit lane, then the integration lane, each strike first" do
+      assert Schedule.stages([@a, @b, @c, @d], [@c, @d], nil) == [[@a, @b], [@c, @d]]
+      assert Schedule.stages([@a, @b, @c, @d], [@c, @d], [@b, @d]) == [[@b], [@a], [@d], [@c]]
+      assert Schedule.stages([@a, @b], [], [@a]) == [[@a], [@b]]
+      assert Schedule.stages([@a, @b], MapSet.new([@a, @b]), [@a, @b]) == [[@a, @b]]
+      assert Schedule.stages([@a, @b], [], [@c]) == [[@a, @b]]
+      assert Schedule.stages([], [@a], [@a]) == []
+    end
+
+    test "integration_run?/2: every test of the run is an integration test, and there is one" do
+      assert Schedule.integration_run?([@c], [@c, @d])
+      assert Schedule.integration_run?(MapSet.new([@c, @d]), MapSet.new([@c, @d]))
+      refute Schedule.integration_run?([@a, @c], [@c, @d])
+      refute Schedule.integration_run?([], [@c])
+    end
+
+    test "a job runs its unit tests first, and each lane has its own strike and timeouts" do
+      integration = [integration: MapSet.new([@a, @d])]
+      lanes = integration ++ [integration_timeout: [multiplier: 2.0, min_ms: 50_000]]
+      chosen = %{selection: :tests, tests: [@a, @b, @c, @d]}
+      job = Schedule.job(mutant("m"), chosen, opts(lanes))
+
+      assert job.tests == [@b, @c, @a, @d]
+      assert job.integration == [@a, @d]
+      assert job.strike == nil
+      assert {job.timeout_ms, job.deadline_ms} == {1_000, 1_000}
+      assert job.integration_timeouts == {50_000, 50_000}
+      assert job.cost_ms == 906
+
+      # The integration lane takes the top-level timeout when it has none of its own.
+      same = Schedule.job(mutant("m"), chosen, opts(integration))
+      assert same.integration_timeouts == {2_700, 2_709}
+    end
+
+    test "a previous killer strikes in its own lane" do
+      killers = %{"key-m" => @d}
+      chosen = %{selection: :tests, tests: [@a, @b, @c, @d]}
+      opts = opts(killers: killers, integration: MapSet.new([@c, @d]))
+      job = Schedule.job(mutant("m"), chosen, opts)
+
+      assert job.tests == [@b, @a, @d, @c]
+      assert job.strike == [@d]
+      assert Schedule.stages(job.tests, job.integration, job.strike) == [[@b, @a], [@d], [@c]]
+    end
+
+    test "a job with no unit test is timed as its integration lane; one with none as before" do
+      opts =
+        opts(
+          integration: MapSet.new([@a, @b]),
+          integration_timeout: [multiplier: 2.0, min_ms: 7_000]
+        )
+
+      job = Schedule.job(mutant("m"), %{selection: :tests, tests: [@a, @b]}, opts)
+      assert {job.timeout_ms, job.deadline_ms} == {7_000, 7_000}
+      assert job.integration_timeouts == {7_000, 7_000}
+
+      plain = Schedule.job(mutant("m"), %{selection: :tests, tests: [@a, @b]}, opts())
+      assert plain.integration == [] and plain.integration_timeouts == nil
+      assert {plain.timeout_ms, plain.deadline_ms} == {1_000, 1_000}
+
+      none = Schedule.lanes([], opts())
+      assert {none.timeout_ms, none.deadline_ms} == {1_000, 1_000}
+    end
+  end
 end

@@ -3,6 +3,7 @@ defmodule Juggernaut.Store.CodecTest do
 
   alias Juggernaut.Error
   alias Juggernaut.Fixtures
+  alias Juggernaut.Result
   alias Juggernaut.Store.Codec
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
@@ -18,6 +19,22 @@ defmodule Juggernaut.Store.CodecTest do
 
     for mutant <- run.mutants, do: assert(round_trip(:mutant, mutant) == mutant)
     for {_id, result} <- run.results, do: assert(round_trip(:result, result) == result)
+  end
+
+  test "a kill's test lane round trips; a result recorded before test lanes has none" do
+    result = %Result{
+      mutant_id: "m",
+      status: :killed,
+      kill_kind: :assertion,
+      test_lane: :integration
+    }
+
+    assert round_trip(:result, result) == result
+
+    old =
+      result |> Codec.encode() |> Map.delete("test_lane") |> Jason.encode!() |> Jason.decode!()
+
+    assert {:ok, %Result{test_lane: nil}} = Codec.decode(:result, old)
   end
 
   test "a run survives a JSON round trip without its mutants and results" do

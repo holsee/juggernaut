@@ -606,6 +606,27 @@ defmodule Juggernaut.RunnerTest do
     assert_received {:result, "live", nil}
   end
 
+  test "a boot-lane kill in the integration lane waits for the lane's control and says so" do
+    killed = answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 4}, @b)
+    control = {:ran, answer(%{only_test_ids: MapSet.new([@a, @b]), switch: 0}, nil)}
+    test = self()
+
+    boot_run = fn switch, opts ->
+      send(test, {:boot, switch, opts[:replay]})
+      if switch == 0, do: control, else: {:ran, Map.put(killed, :runs, [[@a], [@b]])}
+    end
+
+    lane = [tests: [@a, @b], integration: [@b]]
+    job = job("int", 4, selection: :boot, tests: [@a, @b], integration: [@b], boot: lane)
+    opts = [control?: true, boot_run: boot_run] ++ scripted(&answer(&1, nil))
+    %{results: %{"int" => result}} = Runner.run([job], [{:boot, :boot}], opts)
+
+    assert %{status: :killed, test_lane: :integration, control: :passed} = result
+    assert_received {:boot, 4, nil}
+    assert_received {:boot, 0, nil}
+    refute_received {:boot, _switch, _replay}
+  end
+
   test "a boot lane that kills nothing never runs its control" do
     jobs =
       for {id, switch} <- [{"live", 3}, {"also", 3}], do: job(id, switch, boot: [tests: [@a, @b]])
@@ -934,6 +955,62 @@ defmodule Juggernaut.RunnerTest do
 
     assert_raise NimbleOptions.ValidationError, ~r/required :inventory option/, fn ->
       Runner.run([job("m", 1)], [{1, :w1}], Keyword.delete(opts, :inventory))
+    end
+  end
+
+  describe "test lanes" do
+    test "a mutant only an integration test kills ran every unit test first, and says so" do
+      job =
+        job("m", 1, tests: [@a, @b, @k], integration: [@k], integration_timeouts: {5_000, 9_000})
+
+      %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], scripted(&answer(&1, @k)))
+
+      assert result.status == :killed and result.test_lane == :integration
+      assert Result.integration_only?(result)
+      assert_received {:request, :w1, 1, [@a, @b], 2_000}
+      assert_received {:request, :w1, 1, [@k], 9_000}
+    end
+
+    test "a kill in the unit lane never runs the integration lane" do
+      job =
+        job("m", 1, tests: [@a, @b, @k], integration: [@k], integration_timeouts: {5_000, 9_000})
+
+      %{results: %{"m" => result}} = Runner.run([job], [{1, :w1}], scripted(&answer(&1, @a)))
+
+      assert result.status == :killed and result.test_lane == :unit
+      refute Result.integration_only?(result)
+      assert requests() == [{:w1, 1, [@a, @b]}]
+    end
+
+    test "a survivor ran both lanes; its control replays the kill's runs, lanes and all" do
+      job = job("s", 1, tests: [@a, @k], integration: [@k], integration_timeouts: {5_000, 9_000})
+      %{results: %{"s" => survivor}} = Runner.run([job], [{1, :w1}], scripted(&answer(&1, nil)))
+      assert survivor.status == :survived and survivor.test_lane == nil
+      assert requests() == [{:w1, 1, [@a]}, {:w1, 1, [@k]}]
+
+      opts = Keyword.put(scripted(&answer(&1, @k)), :control?, true)
+      %{results: %{"s" => killed}} = Runner.run([job], [{1, :w1}], opts)
+      assert killed.control == :passed and killed.test_lane == :integration
+      assert requests() == [{:w1, 1, [@a]}, {:w1, 1, [@k]}, {:w1, 0, [@a]}, {:w1, 0, [@k]}]
+    end
+
+    test "limits/2: a run of integration tests only has the integration lane's timeouts" do
+      job = job("m", 1, tests: [@a, @k], integration: [@k], integration_timeouts: {5_000, 9_000})
+      assert Runner.limits(job, [@k]) == {5_000, 9_000}
+      assert Runner.limits(job, [@a, @k]) == {1_000, 2_000}
+      assert Runner.limits(job, [@a]) == {1_000, 2_000}
+      assert Runner.limits(job("p", 1), [@a]) == {1_000, 2_000}
+    end
+
+    test "test_lane/3: only a kill a test made has a lane" do
+      job = %{integration: [@k]}
+      killed = %{status: :killed, kill_kind: :assertion}
+      assert Runner.test_lane(killed, [{[@a], nil}, {[@k], nil}], job) == :integration
+      assert Runner.test_lane(killed, [{[@a], nil}], job) == :unit
+      assert Runner.test_lane(killed, [{[@k], nil}], %{}) == :unit
+      assert Runner.test_lane(%{killed | kill_kind: :boot}, [{[@k], nil}], job) == nil
+      assert Runner.test_lane(killed, [], job) == nil
+      assert Runner.test_lane(%{status: :survived, kill_kind: nil}, [{[@k], nil}], job) == nil
     end
   end
 end

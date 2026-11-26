@@ -4,7 +4,9 @@ defmodule Juggernaut.Verdict do
   results.
 
   Score = killed / (killed + survived + no_coverage) × 100, `nil` when nothing is
-  scored. Under `timeouts: :survived` a kill of kind `timeout` counts as survived.
+  scored. Under `timeouts: :survived` a kill of kind `timeout` counts as survived. A
+  kill that only an integration test made counts as killed, and is counted apart too
+  (`counts.integration_only`).
   Scores are shown rounded down to one decimal, so a score never looks better than it
   is; rules compare the exact value.
 
@@ -101,6 +103,7 @@ defmodule Juggernaut.Verdict do
         kill_kind: result.kill_kind,
         scored?: Result.scored?(result.status),
         killed?: killed?(result, config),
+        integration_only?: Result.integration_only?(result),
         reused?: result.reused_from != nil,
         duration_ms: result.duration_ms
       }
@@ -191,7 +194,8 @@ defmodule Juggernaut.Verdict do
     Map.merge(statuses, %{
       mutants: length(rows),
       timeout: kill_kinds.timeout,
-      reused: Enum.count(rows, & &1.reused?)
+      reused: Enum.count(rows, & &1.reused?),
+      integration_only: Enum.count(rows, &(&1.killed? and &1.integration_only?))
     })
   end
 
