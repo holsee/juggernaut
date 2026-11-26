@@ -360,7 +360,8 @@ Run as `mix igniter.install juggernaut` or `mix juggernaut.install`. Adds
 (skipped with a notice if present), appends `/_build/juggernaut/` to `.gitignore` unless
 `_build` is already ignored (the triage file is committed, so it is never ignored), and
 with `--agents` writes a marked `<!-- juggernaut:start -->`/`end` section
-in AGENTS.md. `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
+in AGENTS.md and the agent skill `.claude/skills/juggernaut/SKILL.md`
+(`Install.skill/0`; the file is Juggernaut's and is written again when it differs; E4). `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
 `:skip` → `skip_calls`; other treatments are a warning naming the route). When
 `ecto_sql` is a dependency the created config lists the three Ecto raw calls (§13).
 No test helper hook is needed: workers load `test/test_helper.exs` themselves. Idempotent:

@@ -37,6 +37,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   person, never an agent. Human and agent (`--format agent`) output; the agent document
   lists the commands an agent may run (`next`) apart from those only a person may
   (`for_a_person`).
+- `mix juggernaut.install --agents` also installs an agent skill,
+  `.claude/skills/juggernaut/SKILL.md`: when to use the inner, gate and release lanes,
+  how to read the agent output and kill a survivor, when code needs a fresh boot or the
+  integration tests (two-stage `test_lanes`) and why, how to use `mix juggernaut.advise`,
+  and that an agent never declares warm-safe code or acknowledges a claim. A second run
+  changes nothing; an outdated or edited skill is written again.
+
+### Changed
+
+- The `AGENTS.md` section written by `mix juggernaut.install --agents` now covers the
+  three lanes, `mix juggernaut.advise`, and points to the skill.
 
 ## [0.1.0] - 2026-11-26
 

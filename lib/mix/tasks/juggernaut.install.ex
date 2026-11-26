@@ -1,6 +1,6 @@
 if Code.ensure_loaded?(Igniter) do
   defmodule Mix.Tasks.Juggernaut.Install do
-    @shortdoc "Installs Juggernaut: config file, .gitignore entry, optional AGENTS.md section"
+    @shortdoc "Installs Juggernaut: config file, .gitignore entry, optional agent guidance"
 
     @moduledoc """
     Sets a project up for Juggernaut.
@@ -18,7 +18,10 @@ if Code.ensure_loaded?(Igniter) do
         `embedded_schema` (compile-time macros whose arguments cannot be mutated);
       * appends `/_build/juggernaut/` to `.gitignore` unless `_build` is already ignored;
       * with `--agents`, writes a marked section to `AGENTS.md` telling coding agents how to
-        use Juggernaut, replacing the section in place on later runs;
+        use Juggernaut, replacing the section in place on later runs, and the agent skill
+        `.claude/skills/juggernaut/SKILL.md` (how to use it, choose a lane, read its output,
+        and tell when a fresh boot or the integration tests are needed), written again
+        whenever it differs from this version's;
       * with `--from-mutare`, converts the `call_routes` of `.mutare.exs` to `raw_calls`
         and `skip_calls`, warning about any it cannot convert.
 
@@ -123,10 +126,17 @@ if Code.ensure_loaded?(Igniter) do
     defp agents(igniter, false), do: igniter
 
     defp agents(igniter, true) do
-      Igniter.create_or_update_file(igniter, "AGENTS.md", Install.agents(nil), fn source ->
+      igniter
+      |> Igniter.create_or_update_file("AGENTS.md", Install.agents(nil), fn source ->
         current = Rewrite.Source.get(source, :content)
         updated = Install.agents(current)
         if updated == current, do: source, else: Rewrite.Source.update(source, :content, updated)
+      end)
+      |> Igniter.create_or_update_file(Install.skill_path(), Install.skill(), fn source ->
+        case Install.skill_file(Rewrite.Source.get(source, :content)) do
+          {:ok, contents} -> Rewrite.Source.update(source, :content, contents)
+          :unchanged -> source
+        end
       end)
     end
   end
