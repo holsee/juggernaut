@@ -30,6 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "Tests fail with every mutant off", "flaky baseline" and "tests fail during the probe"
   errors now end with the first failure (`first failure, <test>: <message>`), so the cause
   is in the error instead of needing a rerun by hand.
+- A drift report no longer lists the process running the check among the "new
+  processes", where it read as a leak.
 
 ## [0.2.1] - 2026-11-27
 
