@@ -321,6 +321,26 @@ defmodule Juggernaut.SandboxTest do
     assert Sandbox.files() == ~w(mix.exs mix.lock .formatter.exs)
   end
 
+  test "a build of an older format is removed once, then kept", %{sandbox: sandbox} do
+    build = Path.join(sandbox, "_build")
+    beam = Path.join(build, "test/lib/app/ebin/Elixir.App.beam")
+    File.mkdir_p!(Path.dirname(beam))
+    File.write!(beam, "compiled without the config")
+
+    assert Sandbox.ensure_build_format(sandbox) == :rebuilt
+    refute File.exists?(beam)
+    assert File.read!(Path.join(build, "juggernaut.build")) == "2"
+
+    File.mkdir_p!(Path.dirname(beam))
+    File.write!(beam, "compiled with the config")
+    assert Sandbox.ensure_build_format(sandbox) == :ok
+    assert File.read!(beam) == "compiled with the config"
+
+    File.write!(Path.join(build, "juggernaut.build"), "1")
+    assert Sandbox.ensure_build_format(sandbox) == :rebuilt
+    refute File.exists?(beam)
+  end
+
   describe "MixExs.rewrite/2" do
     test "expands relative literal paths only" do
       source = ~S"""

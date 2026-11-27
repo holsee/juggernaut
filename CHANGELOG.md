@@ -14,6 +14,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compile after an upgrade can fail with `could not touch ...: read-only file system`,
   and `mix deps.compile juggernaut --force` once per environment fixes it.
 
+### Fixed
+
+- The sandbox compile loads the project config, as `mix` does before any task. Before,
+  code that reads the config while it compiles got the defaults: Phoenix's `~p` compiled
+  unsorted query strings where `config/test.exs` sets
+  `sort_verified_routes_query_params: true`. A worker's boot then recompiled those
+  modules with the config, which hid the bug and cost every boot its time. A sandbox
+  built by an older Juggernaut is rebuilt once, on the first run after the upgrade.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added

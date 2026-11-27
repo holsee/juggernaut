@@ -1268,7 +1268,12 @@ written after the clock stops, so they are in neither.
   chunk carries its owner (code as written, a site's or lifted function's wrapping, or
   one mutant's branch), giving the span map that poison isolation reads.
 - Compile (`Schemata.Compile`): a subprocess `elixir -e <script>` in the sandbox with
-  `MIX_ENV=test` and `MIX_DEPS_PATH`; the script loads `mix.exs`, puts
+  `MIX_ENV=test` and `MIX_DEPS_PATH`; the script loads `mix.exs`, runs `loadconfig` (0.2.1:
+  before it, code that reads the config while it compiles got its defaults, such as
+  Phoenix's `~p` reading `sort_verified_routes_query_params`; a worker's `app.config` then
+  recompiled the affected modules with the config, which hid it until a boot stopped
+  compiling; a sandbox `_build` without `juggernaut.build` naming format 2 is removed once,
+  `Sandbox.ensure_build_format/1`), puts
   `infer_signatures: false` into the project's `elixirc_options` when
   `Code.compiler_options/0` has the option (E3 review [M]: Mix's Elixir compiler sets the
   option from `elixirc_options`, default on, so `Code.put_compiler_option/2` before the

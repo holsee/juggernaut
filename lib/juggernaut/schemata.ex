@@ -83,6 +83,7 @@ defmodule Juggernaut.Schemata do
     sandbox = Keyword.get(opts, :sandbox, Sandbox.dir(root))
 
     with {:ok, _report} <- Sandbox.sync_deps(deps, sandbox) do
+      _ = Sandbox.ensure_build_format(sandbox)
       opts = Keyword.put(opts, :deps_path, Sandbox.deps_dir(sandbox))
       with_compile(opts, sandbox, &loop(units(inputs), root, &1, %{compiles: [], written: []}))
     end
