@@ -183,6 +183,12 @@ defmodule Juggernaut.Runner.BootLaneTest do
       assert ^error = strike_then_rest(run, @job, [@a, @b], [@b])
     end
 
+    test "the rest's test files failing to load is a boot kill" do
+      passed = {:ok, result([outcome(@b, :passed)])}
+      run = runs(%{[@b] => passed, [@a] => {:load_error, "failed to load"}})
+      assert strike_then_rest(run, @job, [@a, @b], [@b]) == {:killed, :boot, "failed to load"}
+    end
+
     test "integration tests run only once the unit tests have all passed, each lane struck apart" do
       # @a is a unit test, @b and @c integration tests; the strike holds one of each lane.
       stages = Schedule.stages([@a, @b, @c], [@b, @c], [@a, @c])
@@ -252,6 +258,29 @@ defmodule Juggernaut.Runner.BootLaneTest do
 
       assert BootLane.lane_runs?([[@a, @b, @c]], tests: [@a, @b, @c])
       refute BootLane.lane_runs?([[@a, @b]], tests: [@a, @b, @c])
+    end
+  end
+
+  describe "lazy_files/2" do
+    @files %{@a => "test/a_test.exs", @b => "test/b_test.exs", @c => "test/a_test.exs"}
+
+    test "a job of more than one run loads its first run's files at boot, sorted" do
+      opts = [tests: [@a, @b, @c], strike: [@c, @b], files: @files]
+      assert BootLane.lazy_files([@c, @b], opts) == ["test/a_test.exs", "test/b_test.exs"]
+      assert BootLane.lazy_files([@b], opts) == ["test/b_test.exs"]
+
+      unit_then_integration = [tests: [@a, @b, @c], integration: [@b], files: @files]
+      assert BootLane.lazy_files([@a, @c], unit_then_integration) == ["test/a_test.exs"]
+    end
+
+    test "a replay loads its first run's files, as the kill it replays did" do
+      opts = [tests: [@a, @b, @c], replay: [[@b]], files: @files]
+      assert BootLane.lazy_files([@b], opts) == ["test/b_test.exs"]
+    end
+
+    test "a job of one run, or one with no files, loads every file" do
+      assert BootLane.lazy_files([@a, @b, @c], tests: [@a, @b, @c], files: @files) == nil
+      assert BootLane.lazy_files([@b], tests: [@a, @b, @c], strike: [@b]) == nil
     end
   end
 

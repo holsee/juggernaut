@@ -15,6 +15,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and waits, with p50, p90, p99, max and total (JSON `boot_parts`). It shows where the
   boot lane's time goes, which was most of a notbot run with no way to tell why.
 
+### Changed
+
+- A boot-lane job of more than one run (a strike, then the rest of the suite) boots with
+  only its first run's test files loaded, and loads the others before its next run; a
+  struck kill's own control loads the same files. Compiling the whole test suite on a
+  worker's two schedulers was most of each boot, twice per struck kill. A job that runs
+  past its first run still loads every test file first, so a survivor has faced the
+  whole suite with the mutant on, as before. A test file that fails to load then counts
+  as a boot kill, as at boot; a boot whose first files fail to load (a test file that
+  needs a module another one defines) boots again with every file.
+
 ### Fixed
 
 - `mix juggernaut.install --agents` works in a project without Igniter: it writes the

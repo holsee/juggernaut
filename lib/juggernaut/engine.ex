@@ -896,6 +896,7 @@ defmodule Juggernaut.Engine do
     lane = [
       tests: plan.runnable,
       integration: lanes.integration,
+      files: Map.new(plan.inventory, fn {id, test} -> {id, test.file} end),
       worker: boot_worker_opts(request),
       slot_env: &Env.render(request.config.env, {:boot, &1}, request.env),
       seed: request.seed,
