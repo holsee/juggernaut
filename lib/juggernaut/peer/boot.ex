@@ -205,6 +205,12 @@ defmodule Juggernaut.Peer.Boot do
     end
   end
 
+  @stage_names [:project, :setup, :start, :tests, :ready]
+
+  @doc "The names of the boot stages, in order, as a boot's clocks are keyed."
+  @spec stage_names() :: [atom()]
+  def stage_names, do: @stage_names
+
   @doc """
   Runs `stages` in order over `acc`, each a function returning `{:ok, acc}` or
   `{:error, message}`, recording each stage's clock in `acc.clocks`. The first error

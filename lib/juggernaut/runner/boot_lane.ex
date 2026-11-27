@@ -147,7 +147,16 @@ defmodule Juggernaut.Runner.BootLane do
   defp outcome({:error, error}, _worker, _switch, _opts, progress),
     do: boot_failure(error, File.exists?(progress))
 
-  defp outcome({:ok, _info}, worker, switch, opts, _progress) do
+  # A run's result carries the boot's stage clocks (`:boot_ms`), so a profile can say
+  # where a boot-lane job's time went.
+  defp outcome({:ok, info}, worker, switch, opts, progress) do
+    case ran_outcome(worker, switch, opts, progress) do
+      {:ran, result} -> {:ran, Map.put(result, :boot_ms, Map.get(info, :clocks, %{}))}
+      other -> other
+    end
+  end
+
+  defp ran_outcome(worker, switch, opts, _progress) do
     job = %{
       switch: switch,
       seed: Keyword.get(opts, :seed, 0),

@@ -83,6 +83,13 @@ defmodule Mix.Tasks.JuggernautBootLaneRunTest do
   test "a boot mutant the app survives runs the suite, which kills it", %{run: run} do
     assert %{status: :killed, kill_kind: :assertion, selection: :boot, control: :passed} =
              result(run, {:build, 1}, ~s("hello, "))
+
+    # The job records its boot's stage clocks, so a profile can say where its time went.
+    assert [boot | _] = result(run, {:build, 1}, ~s("hello, ")).boots
+    assert Enum.all?([:setup, :start, :tests, :ready], &is_integer(boot[&1]))
+
+    # A boot that failed (the app did not start) records none.
+    assert result(run, {:init, 1}, "{:ok, nil}").boots == []
   end
 
   test "boot-set mutants that tests run again are tried warm, then decided in the boot lane",

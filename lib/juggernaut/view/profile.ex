@@ -17,6 +17,7 @@ defmodule Juggernaut.View.Profile do
   """
 
   alias Juggernaut.Mutant
+  alias Juggernaut.Peer.Boot
   alias Juggernaut.Result
   alias Juggernaut.Run
   alias Juggernaut.View
@@ -45,7 +46,8 @@ defmodule Juggernaut.View.Profile do
           recycles: [map()],
           reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
           misses: [String.t()],
-          boot_set: Run.boot_lane() | nil
+          boot_set: Run.boot_lane() | nil,
+          boot_parts: [map()]
         }
 
   @doc "The profile of `run`."
@@ -66,9 +68,37 @@ defmodule Juggernaut.View.Profile do
       recycles: recycles(run.recycles),
       reused: reused(run),
       misses: for({mutant, %Result{selection: :reconfirm}} <- jobs, do: mutant.id),
-      boot_set: run.boot_lane
+      boot_set: run.boot_lane,
+      boot_parts: boot_parts(jobs)
     }
   end
+
+  # Where boot-lane jobs spent their time: each stage of the mutant's boot, the control
+  # boot of a struck kill, and the rest (the test runs and the waits between them). A
+  # held slot's boot resumes a parked spare, whose `project` stage ran before the job, so
+  # the rest leaves `project` out.
+  defp boot_parts(jobs) do
+    booted = for {_m, %Result{boots: [boot | controls]} = r} <- jobs, do: {r, boot, controls}
+
+    stages =
+      for stage <- Boot.stage_names(),
+          ms = for({_r, boot, _c} <- booted, is_integer(boot[stage]), do: boot[stage]),
+          ms != [],
+          do: Map.put(stats(ms), :part, Atom.to_string(stage))
+
+    controls = for {_r, _b, [control | _]} <- booted, do: boot_ms(control)
+
+    rest =
+      for {r, boot, controls} <- booted,
+          do: max(r.duration_ms - boot_ms(boot) - Enum.sum(Enum.map(controls, &boot_ms/1)), 0)
+
+    stages ++ part(controls, "control boot") ++ part(rest, "tests and waits")
+  end
+
+  defp part([], _name), do: []
+  defp part(ms, name), do: [Map.put(stats(ms), :part, name)]
+
+  defp boot_ms(clocks), do: clocks |> Map.delete(:project) |> Map.values() |> Enum.sum()
 
   # Mutants that ran a job in this run: a selection other than none, not reused.
   defp jobs(run) do
@@ -245,7 +275,9 @@ defmodule Juggernaut.View.Profile do
          {"basis", "recorded durations of the reused results"}
        ])},
       {"selection_misses", profile.misses},
-      {"boot_set", boot_set_object(profile.boot_set)}
+      {"boot_set", boot_set_object(profile.boot_set)},
+      {"boot_parts",
+       Enum.map(profile.boot_parts, &object(&1, [:part, :jobs, :p50, :p90, :p99, :max, :total]))}
     ])
   end
 
@@ -294,7 +326,11 @@ defmodule Juggernaut.View.Profile do
       section("Recycles", recycle_rows(profile.recycles)),
       section("Reused", [View.reused(profile.reused) || "none"]),
       section("Selection misses", miss_rows(profile.misses)),
-      section("Boot set (recorded)", boot_set_rows(profile.boot_set))
+      section("Boot set (recorded)", boot_set_rows(profile.boot_set)),
+      section(
+        "Boot-lane jobs by part (measured; a held slot's project stage ran before its job)",
+        part_rows(profile.boot_parts)
+      )
     ]
   end
 
@@ -344,6 +380,21 @@ defmodule Juggernaut.View.Profile do
         [name, View.duration(ms), share]
       end
     )
+  end
+
+  defp part_rows([]), do: ["no boot-lane job recorded its boot"]
+
+  defp part_rows(rows) do
+    View.columns([
+      ["part", "jobs", "p50", "p90", "p99", "max", "total"]
+      | Enum.map(rows, fn row ->
+          [
+            row.part,
+            to_string(row.jobs)
+            | Enum.map([row.p50, row.p90, row.p99, row.max, row.total], &View.duration/1)
+          ]
+        end)
+    ])
   end
 
   defp selection_rows([]), do: ["no mutant job ran"]

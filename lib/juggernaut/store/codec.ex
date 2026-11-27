@@ -17,6 +17,7 @@ defmodule Juggernaut.Store.Codec do
 
   alias Juggernaut.Mutant
   alias Juggernaut.Operators.Catalog
+  alias Juggernaut.Peer.Boot
   alias Juggernaut.Phase
   alias Juggernaut.Result
   alias Juggernaut.Run
@@ -94,7 +95,8 @@ defmodule Juggernaut.Store.Codec do
       "worker" => worker(r.worker),
       "reused_from" => r.reused_from,
       "control" => str(r.control),
-      "reason" => r.reason
+      "reason" => r.reason,
+      "boots" => Enum.map(r.boots, &boot_clocks/1)
     }
   end
 
@@ -210,7 +212,8 @@ defmodule Juggernaut.Store.Codec do
       worker: worker!(m["worker"]),
       reused_from: opt(m, "reused_from", :string),
       control: atom!(m["control"], Result.controls()),
-      reason: opt(m, "reason", :string)
+      reason: opt(m, "reason", :string),
+      boots: Enum.map(list(m, "boots"), &boot_clocks!/1)
     }
   end
 
@@ -391,6 +394,15 @@ defmodule Juggernaut.Store.Codec do
       reason: opt(m, "reason", :string),
       line: opt(m, "line", :positive)
     }
+  end
+
+  # A boot's stage clocks: stage name to ms, the stages as `Juggernaut.Peer.Boot` names them.
+  defp boot_clocks(clocks), do: Map.new(clocks, fn {stage, ms} -> {Atom.to_string(stage), ms} end)
+
+  defp boot_clocks!(m) when is_map(m) do
+    Map.new(m, fn {stage, ms} ->
+      {atom!(stage, Boot.stage_names()), check!(ms, stage, :count)}
+    end)
   end
 
   defp nearest_miss(%{test: test, site_hits: hits}), do: %{"test" => test, "site_hits" => hits}

@@ -204,18 +204,24 @@ defmodule Juggernaut.Runner do
   # strike alone, or its strike then the rest) has runs the lane's control never makes,
   # so a test that passes only after state an earlier test left could fail first thing on
   # a fresh boot and kill there. Its own control makes those runs again with switch 0 on
-  # a fresh boot, in the same slot: `:passed` or `{:failed, reason}`; nil when the lane's
-  # control covers the kill (or nothing is controlled). As a warm job's control, its last
-  # run is narrowed to the tests the kill's run reported (`control_runs/1`).
+  # a fresh boot, in the same slot: that boot-lane outcome (`baseline/2` makes it the
+  # verdict); nil when the lane's control covers the kill (or nothing is controlled). As a
+  # warm job's control, its last run is narrowed to the tests the kill's run reported
+  # (`control_runs/1`).
   defp struck_control(%{status: :killed}, {:ran, %{runs: runs} = result}, boot_opts, opts) do
     if opts[:control?] and not BootLane.lane_runs?(runs, boot_opts) do
       {earlier, [last]} = Enum.split(runs, -1)
       replay = control_runs(Enum.map(earlier, &{&1, nil}) ++ [{last, result}])
-      baseline(opts[:boot_run].(0, Keyword.put(boot_opts, :replay, replay)), opts)
+      opts[:boot_run].(0, Keyword.put(boot_opts, :replay, replay))
     end
   end
 
   defp struck_control(_verdict, _outcome, _boot_opts, _opts), do: nil
+
+  # The stage clocks of a boot that ran (`Juggernaut.Runner.BootLane`), as a list: none
+  # for an outcome that did not boot or ran no control.
+  defp boot_ms({:ran, %{boot_ms: clocks}}), do: [clocks]
+  defp boot_ms(_outcome), do: []
 
   defp own_control(result, nil), do: result
   defp own_control(result, :passed), do: %{result | control: :passed}
@@ -464,9 +470,11 @@ defmodule Juggernaut.Runner do
       end
 
     verdict = Classify.boot(outcome)
-    control = struck_control(verdict, outcome, boot_opts, opts)
+    control_outcome = struck_control(verdict, outcome, boot_opts, opts)
+    control = control_outcome && baseline(control_outcome, opts)
     result = build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts)
-    {own_control(result, control), true, nil}
+    boots = Enum.flat_map([outcome, control_outcome], &boot_ms/1)
+    {own_control(%{result | boots: boots}, control), true, nil}
   end
 
   def execute(job, {_index, pid} = worker, opts) do
