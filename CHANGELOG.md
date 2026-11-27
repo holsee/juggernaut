@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The `--stream` `plan` event no longer has `reused`, and the progress line `plan: ...`
+  no longer ends in "N reused". A `reuse` event (`reused`, `recorded_ms`) and the line
+  `cache: N results reused (... recorded)` follow once the cache has been looked up;
+  neither is sent with the cache off.
+
+### Fixed
+
+- The result cache is keyed on Juggernaut's code (`Juggernaut.code_id/0`, a hash of its
+  compiled modules) instead of its version, so a fix released without a version change,
+  or a path dependency on a checkout that moved, never reuses results the old code made.
+- The progress said "0 reused" on every run, even when the cache answered every mutant:
+  the count was written at the plan, before the cache is looked up.
+- No `tuple` mutant of a tuple that binds a variable in a `match?/2` pattern:
+  `match?({:ok, info} when ok?(info), x)` with `{}` left `info` unbound in the guard, so
+  the mutant did not compile.
+- A worker forgets the files a job required (`Code.require_file/2`) when it puts the VM
+  back, as it already deleted their modules: the next job that required the same file
+  loaded nothing, and its tests failed with every mutant off.
+- "Tests fail with every mutant off", "flaky baseline" and "tests fail during the probe"
+  errors now end with the first failure (`first failure, <test>: <message>`), so the cause
+  is in the error instead of needing a rerun by hand.
+- A drift report no longer lists the process running the check among the "new
+  processes", where it read as a leak.
+
 ## [0.2.1] - 2026-11-27
 
 ### Added

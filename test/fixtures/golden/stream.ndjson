@@ -4,7 +4,7 @@
 {"v":1,"event":"phase_started","run_id":"20261123T150102Z-7f3a","t_ms":12,"phase":"plan"}
 {"v":1,"event":"phase_finished","run_id":"20261123T150102Z-7f3a","t_ms":222,"phase":"plan","duration_ms":210}
 {"v":1,"event":"phase_started","run_id":"20261123T150102Z-7f3a","t_ms":222,"phase":"compile"}
-{"v":1,"event":"plan","run_id":"20261123T150102Z-7f3a","t_ms":222,"mutants":6,"by_file":{"lib/demo/client.ex":4,"lib/demo/grant.ex":2},"ignored":1,"reused":1}
+{"v":1,"event":"plan","run_id":"20261123T150102Z-7f3a","t_ms":222,"mutants":6,"by_file":{"lib/demo/client.ex":4,"lib/demo/grant.ex":2},"ignored":1}
 {"v":1,"event":"phase_finished","run_id":"20261123T150102Z-7f3a","t_ms":3342,"phase":"compile","duration_ms":3120}
 {"v":1,"event":"phase_started","run_id":"20261123T150102Z-7f3a","t_ms":3342,"phase":"pool_boot"}
 {"v":1,"event":"phase_finished","run_id":"20261123T150102Z-7f3a","t_ms":5942,"phase":"pool_boot","duration_ms":2600}
@@ -13,6 +13,7 @@
 {"v":1,"event":"worker","run_id":"20261123T150102Z-7f3a","t_ms":5942,"worker":2,"state":"up","reason":null,"duration_ms":2600}
 {"v":1,"event":"worker","run_id":"20261123T150102Z-7f3a","t_ms":5942,"worker":3,"state":"up","reason":null,"duration_ms":2600}
 {"v":1,"event":"worker","run_id":"20261123T150102Z-7f3a","t_ms":5942,"worker":4,"state":"up","reason":null,"duration_ms":2600}
+{"v":1,"event":"reuse","run_id":"20261123T150102Z-7f3a","t_ms":9000,"reused":1,"recorded_ms":3020}
 {"v":1,"event":"phase_finished","run_id":"20261123T150102Z-7f3a","t_ms":15742,"phase":"probe","duration_ms":9800}
 {"v":1,"event":"phase_started","run_id":"20261123T150102Z-7f3a","t_ms":15742,"phase":"mutants"}
 {"v":1,"event":"mutant","run_id":"20261123T150102Z-7f3a","t_ms":16000,"id":"Grant.check/2:relational:4be1c09","file":"lib/demo/grant.ex","line":41,"operator":"relational","status":"killed","kill_kind":"assertion","test_lane":"integration","selection":"tests","tests":1,"duration_ms":31,"worker":1,"reused":false}

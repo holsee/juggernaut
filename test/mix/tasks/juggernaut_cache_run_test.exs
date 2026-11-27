@@ -33,6 +33,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     cover = PoolHelpers.cover_root!("cache_plain_lib")
     Mix.shell(Mix.Shell.Process)
     Telemetry.attach_forwarder("cache-run-test", self())
+    parent = self()
 
     on_exit(fn ->
       :telemetry.detach("cache-run-test")
@@ -45,7 +46,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
       root: root,
       deps_path: Mix.Project.deps_path(),
       worker_opts: PoolHelpers.cover_opts(cover),
-      progress: fn _line -> :ok end
+      progress: &send(parent, {:progress, IO.iodata_to_binary(&1)})
     }
 
     store = Store.root(root)
@@ -157,7 +158,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     code = CLI.run(Mix.Tasks.Juggernaut, argv ++ ~w(--workers 2 --format agent --seed 7), ctx)
     [json] = drain(:info)
     _errors = drain(:error)
-    %{code: code, summary: Jason.decode!(json)["summary"]}
+    %{code: code, summary: Jason.decode!(json)["summary"], progress: drain_progress()}
   end
 
   defp drain(kind) do
@@ -165,6 +166,14 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
       {:mix_shell, ^kind, [message]} -> [message | drain(kind)]
     after
       0 -> []
+    end
+  end
+
+  defp drain_progress do
+    receive do
+      {:progress, line} -> line <> "\n" <> drain_progress()
+    after
+      0 -> ""
     end
   end
 
@@ -240,6 +249,9 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert second["reused"]["results"] == map_size(entries(context))
     assert second["reused"]["recorded_ms"] == recorded
     assert second["reused"]["basis"] == "recorded durations of the reused results"
+    # The progress says so once the cache is looked up, not 0 at the plan (0.2.2).
+    assert context.second.progress =~ "cache: #{map_size(entries(context))} results reused ("
+    refute context.second.progress =~ ~r/plan: [^\n]* reused/
 
     assert Map.take(second["counts"], ~w(killed survived no_coverage)) ==
              Map.take(first["counts"], ~w(killed survived no_coverage))

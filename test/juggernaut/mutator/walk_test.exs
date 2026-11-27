@@ -44,6 +44,24 @@ defmodule Juggernaut.Mutator.WalkTest do
       assert for(m <- mutants(code, [:operand_swap]), do: m.original) == [~S|"a" <> s|]
     end
 
+    test "no tuple mutant of a match?/2 pattern that binds a variable, which would not compile" do
+      code = """
+      def f(x, y) do
+        {match?({:ok, info} when info > 1, x), match?({:ok, _}, x), match?({:ok, ^y}, x)}
+      end
+      """
+
+      originals = for m <- mutants(code, [:tuple]), do: m.original
+      assert "{:ok, info}" not in originals
+      assert "{:ok, _}" in originals and "{:ok, ^y}" in originals
+
+      # A map or a literal binds nothing; a name ending in _ still binds.
+      code = "def f(x), do: {match?({:ok, %{}}, x), match?({:ok, x_} when x_ > 1, x), {x, 1}}"
+      originals = for m <- mutants(code, [:tuple]), do: m.original
+      assert "{:ok, %{}}" in originals and "{x, 1}" in originals
+      assert "{:ok, x_}" not in originals
+    end
+
     test "match, for and with patterns, receive and its after clause, and generator guards" do
       code = """
       def f(xs) do

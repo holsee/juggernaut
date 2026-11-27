@@ -98,6 +98,23 @@ defmodule Juggernaut.Peer.HealthTest do
       assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
     end
 
+    test "the process running the check is never listed as new" do
+      parent = self()
+      # Boot is taken in one process and checked from another, as a worker's calls are.
+      boot = Task.await(Task.async(fn -> Health.fingerprint([]) end))
+
+      reasons =
+        Task.await(
+          Task.async(fn ->
+            send(parent, {:checker, self()})
+            Health.check(boot, [], attempts: 1)
+          end)
+        )
+
+      assert_receive {:checker, checker}
+      refute Enum.any?(reasons, &(&1 =~ inspect(checker)))
+    end
+
     test "state a lasting supervisor's subtree gains is not drift; anything else still is" do
       lasting =
         start_supervised!({DynamicSupervisor, strategy: :one_for_one, name: :jg_health_lasting})

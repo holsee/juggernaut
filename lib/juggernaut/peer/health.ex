@@ -204,9 +204,12 @@ defmodule Juggernaut.Peer.Health do
   @new_shown 5
 
   # The processes alive now that were not at boot, each with how it started, so that a
-  # growth in the count names what grew.
+  # growth in the count names what grew. The process running this check is left out: each
+  # check runs in a process of its own (a `:peer` call), new since boot, and is no leak.
   defp new_processes(%{pids: %MapSet{} = at_boot}, now) do
-    case now.pids |> MapSet.difference(at_boot) |> Enum.filter(&Process.alive?/1) do
+    new = now.pids |> MapSet.difference(at_boot) |> MapSet.delete(self())
+
+    case Enum.filter(new, &Process.alive?/1) do
       [] ->
         []
 

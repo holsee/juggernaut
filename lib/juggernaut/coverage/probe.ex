@@ -31,6 +31,7 @@ defmodule Juggernaut.Coverage.Probe do
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.Failures
   alias Juggernaut.Peer.Switch
   alias Juggernaut.Pool.Worker
 
@@ -151,8 +152,11 @@ defmodule Juggernaut.Coverage.Probe do
   end
 
   def file_result(_file, %{status: :ok, outcomes: outcomes}) do
-    failed = for %{state: state, id: id} <- outcomes, state in [:failed, :invalid], do: id
-    {:error, "tests fail during the probe: #{inspect(failed, limit: 10)}"}
+    failing = Enum.filter(outcomes, &(&1.state in [:failed, :invalid]))
+    failed = Enum.map(failing, & &1.id)
+
+    {:error,
+     "tests fail during the probe: #{inspect(failed, limit: 10)}" <> Failures.first(failing)}
   end
 
   def file_result(_file, %{status: :harness_error, message: message}), do: {:error, message}

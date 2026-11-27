@@ -53,6 +53,7 @@ defmodule Juggernaut.Peer.SnapshotTest do
              os_env: [],
              terms: [],
              modules: [],
+             required: [],
              tables: []
            }
 
@@ -155,6 +156,29 @@ defmodule Juggernaut.Peer.SnapshotTest do
     :code.purge(JgSnapshotDefined)
     :code.delete(JgSnapshotDefined)
     :code.purge(JgSnapshotDefined)
+  end
+
+  @tag :tmp
+  test "a file a job required is forgotten, so the next job's require compiles it again",
+       %{tmp_dir: dir} do
+    file = Path.join(dir, "jg_snapshot_required.exs")
+    File.write!(file, "defmodule JgSnapshotRequired, do: def(value, do: :required)")
+    snapshot = Snapshot.take([])
+
+    assert [{JgSnapshotRequired, _binary}] = Code.require_file(file)
+    restored = Snapshot.restore(snapshot)
+    assert restored.required == [file]
+    assert JgSnapshotRequired in restored.modules
+    refute file in Code.required_files()
+
+    # Without the unrequire, this would return nil and leave the module undefined.
+    assert [{module, _binary}] = Code.require_file(file)
+    assert module.value() == :required
+    assert Snapshot.restore(snapshot).required == [file]
+  after
+    :code.purge(JgSnapshotRequired)
+    :code.delete(JgSnapshotRequired)
+    :code.purge(JgSnapshotRequired)
   end
 
   # A process of the :jg_snapshot_app application (its group leader is the app's master)

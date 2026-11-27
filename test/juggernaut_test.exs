@@ -8,6 +8,16 @@ defmodule JuggernautTest do
     assert {:ok, %Version{}} = Version.parse(Juggernaut.version())
   end
 
+  test "the code id hashes Juggernaut's modules, so a change to any of them changes it" do
+    {:ok, modules} = :application.get_key(:juggernaut, :modules)
+    assert Juggernaut.code_id() == Juggernaut.code_id(modules)
+    assert Juggernaut.code_id() =~ ~r/\A[0-9a-f]{64}\z/
+    # The order modules are listed in does not count; which modules and their code do.
+    assert Juggernaut.code_id(Enum.reverse(modules)) == Juggernaut.code_id()
+    refute Juggernaut.code_id(tl(Enum.sort(modules))) == Juggernaut.code_id()
+    refute Juggernaut.code_id([Juggernaut.Config]) == Juggernaut.code_id([Juggernaut.Cache])
+  end
+
   @tag :tmp
   test "run/1 and check/2 run a project; check needs a recorded run", %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))

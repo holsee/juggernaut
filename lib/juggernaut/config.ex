@@ -134,10 +134,13 @@ defmodule Juggernaut.Config do
     end
   end
 
-  @doc "The fingerprint of validated options and the contents of `mix.lock`."
+  @doc """
+  The fingerprint of validated options and the contents of `mix.lock`, with Juggernaut's
+  code (`Juggernaut.code_id/0`, not its version), Elixir's and OTP's.
+  """
   @spec fingerprint(keyword(), binary()) :: String.t()
   def fingerprint(opts, lock) do
-    term = {canonical(opts), Juggernaut.version(), System.version(), System.otp_release(), lock}
+    term = {canonical(opts), Juggernaut.code_id(), System.version(), System.otp_release(), lock}
 
     :sha256
     |> :crypto.hash(:erlang.term_to_binary(term, [:deterministic]))

@@ -141,6 +141,14 @@ line is the agent document). Machine formats write only their document to stdout
 | 2 | usage or configuration error: nothing was scored |
 | 3 | infrastructure or harness error: never a verdict |
 
+### Tests that run ExUnit themselves
+
+A test that calls `ExUnit.run/0` (a conformance runner, say) inherits the ExUnit
+configuration of the job it runs in, and Juggernaut sets `only_test_ids` and
+`max_failures` there to run the job's tests. The nested run then runs only the job's
+selection, and stops at its first failure. Give the nested run its own configuration
+(`ExUnit.configure/1` before it, and the old configuration put back after it).
+
 ## Tasks
 
 | Task | What it does |
