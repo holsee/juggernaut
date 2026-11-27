@@ -24,6 +24,17 @@ defmodule Juggernaut.Runner.BootLane do
   runs) those runs are made instead, in the same order, until one does not pass
   (`replay/3`): with switch 0, a struck kill's control. Each run has its lane's per-test
   timeout and deadline. The worker is stopped and the progress file removed either way.
+
+  With `:files` (each test's file), a job of more than one run boots with only its first
+  run's test files loaded (`lazy_files/2`), and loads the others before its next run
+  (`Juggernaut.Peer.Boot.load_pending/0`): compiling the whole suite on a worker's two
+  schedulers is most of a boot, and a struck kill (and its control, which loads the same
+  files) needs only its strike's. A job that runs on past its first run has every test
+  file loaded before its second, so a survivor has loaded and run the whole suite with
+  the mutant on, as before. A file that fails to load then (the mutant on) is a kill of
+  kind `:boot`, as at boot. A boot that fails to load its first run's files is booted
+  again with every file, since a test file can need a module another one defines: only
+  that boot's failure counts.
   """
 
   alias Juggernaut.Config
@@ -67,6 +78,15 @@ defmodule Juggernaut.Runner.BootLane do
   """
   @spec run(non_neg_integer(), keyword()) :: outcome()
   def run(switch, opts) do
+    opts = Keyword.put(opts, :test_files, lazy_files(first_run(opts), opts))
+
+    case booted_run(switch, opts) do
+      :load_all -> booted_run(switch, Keyword.put(opts, :test_files, nil))
+      outcome -> outcome
+    end
+  end
+
+  defp booted_run(switch, opts) do
     progress = progress_path()
 
     case Map.fetch(Keyword.get(opts, :held, %{}), Keyword.get(opts, :slot, 1)) do
@@ -75,9 +95,33 @@ defmodule Juggernaut.Runner.BootLane do
     end
   end
 
+  # The tests of the job's first run: its first replayed run, or its first stage.
+  defp first_run(opts) do
+    case Keyword.fetch(opts, :replay) do
+      {:ok, [first | _more]} -> first
+      _none -> hd(stages(opts))
+    end
+  end
+
+  @doc """
+  The test files to load at boot for a job whose first run is `first`, given `run/2`
+  options: `nil` (every file) with no `:files` or for a job of one run (one stage and no
+  `:replay`), else the files of `first`'s tests (`:files`, by test), sorted. A replay's
+  first run is the kill's, whose boot loaded the same files.
+  """
+  @spec lazy_files([{module(), atom()}], keyword()) :: [Path.t()] | nil
+  def lazy_files(first, opts) do
+    with {:ok, files} <- Keyword.fetch(opts, :files),
+         true <- Keyword.has_key?(opts, :replay) or length(stages(opts)) > 1 do
+      first |> Enum.map(&Map.fetch!(files, &1)) |> Enum.uniq() |> Enum.sort()
+    else
+      _all -> nil
+    end
+  end
+
   defp held_run(worker, switch, opts, progress) do
     worker
-    |> Worker.reboot(%{switch: switch, progress: progress})
+    |> Worker.reboot(%{switch: switch, progress: progress, test_files: opts[:test_files]})
     |> outcome(worker, switch, opts, progress)
   after
     Worker.retire(worker)
@@ -90,7 +134,7 @@ defmodule Juggernaut.Runner.BootLane do
     boot =
       worker_opts
       |> Keyword.get(:boot, %{})
-      |> Map.merge(%{switch: switch, progress: progress})
+      |> Map.merge(%{switch: switch, progress: progress, test_files: opts[:test_files]})
 
     {:ok, worker} = Worker.start_link(Keyword.merge(worker_opts, index: :boot, boot: boot))
 
@@ -144,8 +188,14 @@ defmodule Juggernaut.Runner.BootLane do
     Path.join(System.tmp_dir!(), "juggernaut-boot-#{System.unique_integer([:positive])}")
   end
 
-  defp outcome({:error, error}, _worker, _switch, _opts, progress),
-    do: boot_failure(error, File.exists?(progress))
+  # A boot that loaded only some test files and failed to load them is booted again with
+  # all of them (`run/2`): a file can need a module another file defines.
+  defp outcome({:error, error}, _worker, _switch, opts, progress) do
+    case {error, opts[:test_files]} do
+      {%Error{details: %{stage: :tests}}, [_ | _]} -> :load_all
+      _other -> boot_failure(error, File.exists?(progress))
+    end
+  end
 
   # A run's result carries the boot's stage clocks (`:boot_ms`), so a profile can say
   # where a boot-lane job's time went.
@@ -164,9 +214,16 @@ defmodule Juggernaut.Runner.BootLane do
       max_failures: 1
     }
 
+    first = MapSet.new(first_run(opts))
+    lazy? = is_list(opts[:test_files])
+
     run = fn job ->
       {timeout_ms, deadline_ms} = limits(opts, job.only_test_ids)
-      Worker.run(worker, %{job | timeout_ms: timeout_ms}, deadline_ms)
+      load? = lazy? and not MapSet.equal?(job.only_test_ids, first)
+
+      worker
+      |> Worker.run(Map.merge(job, %{timeout_ms: timeout_ms, load_pending: load?}), deadline_ms)
+      |> loaded()
     end
 
     case Keyword.fetch(opts, :replay) do
@@ -229,7 +286,7 @@ defmodule Juggernaut.Runner.BootLane do
   ...).
   """
   @spec staged(
-          (map() -> {:ok, map()} | {:error, Error.t()}),
+          (map() -> {:ok, map()} | {:error, Error.t()} | {:load_error, String.t()}),
           map(),
           [[{module(), atom()}]]
         ) :: outcome()
@@ -262,7 +319,9 @@ defmodule Juggernaut.Runner.BootLane do
   boot it is a struck kill's control (`DESIGN.md` §10.8): the kill's tests in the kill's
   runs with its seed, so in the same order, with every mutant off.
   """
-  @spec replay((map() -> {:ok, map()} | {:error, Error.t()}), map(), [[{module(), atom()}]]) ::
+  @spec replay((map() -> {:ok, map()} | {:error, Error.t()} | {:load_error, String.t()}), map(), [
+          [{module(), atom()}]
+        ]) ::
           outcome()
   def replay(run, job, [tests | more]) do
     case run.(only(job, tests)) do
@@ -280,6 +339,14 @@ defmodule Juggernaut.Runner.BootLane do
 
   defp ran({:ok, result}, runs), do: {:ran, Map.put(result, :runs, runs)}
   defp ran({:error, error}, _runs), do: {:error, error}
+  defp ran({:load_error, message}, _runs), do: {:killed, :boot, message}
+
+  # A run whose test files failed to load (`Juggernaut.Peer.Runner`'s `:load_error`)
+  # ran no test: with the mutant on, it is killed as a boot that fails to load them is.
+  defp loaded({:ok, %{status: :load_error, message: message}}),
+    do: {:load_error, "the test files left for after the first run failed to load: " <> message}
+
+  defp loaded(other), do: other
 
   @doc """
   How many boot-lane workers run at once, and why, as `{n, reason}` (`DESIGN.md` §10.8).

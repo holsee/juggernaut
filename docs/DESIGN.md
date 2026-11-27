@@ -1845,6 +1845,22 @@ Baseline and probe:
   is the rest of the suite for each strike that kills [M on `genserver_app` below; on
   notbot, rounds 5 and 6: 430 tried warm, 430 killed warm in 41.6-51.0 s of job time,
   247 killed again by their strike in the boot lane].
+- Test files loaded by run (0.3, `BootLane.lazy_files/2`, `Peer.Boot.load_pending/0`):
+  a boot-lane job of more than one run boots with only its first run's test files
+  loaded, and loads the rest (every test file not yet loaded, whether or not its tests
+  are runnable) before its second run. A struck kill's own control replays the kill's
+  runs with the same files at each run. A job that reaches a second run has every test
+  file loaded before it, so a survivor has loaded and run the whole suite with the
+  mutant on, as with no strike. What changes is when a test file's own load runs the
+  mutated code: after the strike instead of before it. A file that fails to load then is
+  a boot kill (as at boot), checked by the slot's control, which loads every file. A
+  boot whose first files fail to load boots again with all of them, since a test file
+  can need a module another one defines; only that boot's failure counts. A load takes
+  the snapshot and health fingerprint again (§10.5), so the next run is compared with
+  the worker as it now is. Why [M, notbot, `mix juggernaut.profile` "Boot-lane jobs by
+  part", 0.2.2 plus boot clocks]: the `tests` stage (all 189 test files compiled on the
+  worker's 2 schedulers) was 11.6 s p50 of each boot and each struck kill's control boot
+  12.4 s p50; together about 90% of the boot lane.
 - Open, needs the operator's decision (B1 review): round 5 asked for the boot lane to
   run in parallel and warm-first, so that notbot's 430 `Notbot.Bots.Config` boot-set
   mutants mostly settle on warm workers. Warm settling was withdrawn (above: a warm kill

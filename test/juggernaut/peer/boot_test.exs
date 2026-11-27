@@ -133,6 +133,14 @@ defmodule Juggernaut.Peer.BootTest do
              ["test/a_test.exs", "test/sub/b_test.exs"]
   end
 
+  test "split_files/2 loads every file at boot, or the given ones and the others later" do
+    all = ["test/a_test.exs", "test/b_test.exs", "test/c_test.exs"]
+    assert Boot.split_files(all, nil) == {all, []}
+
+    assert Boot.split_files(all, ["test/c_test.exs", "test/a_test.exs", "test/gone_test.exs"]) ==
+             {["test/a_test.exs", "test/c_test.exs"], ["test/b_test.exs"]}
+  end
+
   test "repo_databases/1 names each repo's database and skips modules that are not repos" do
     assert Boot.repo_databases([Juggernaut.FakeRepo, String, Juggernaut.NoSuchRepo]) ==
              ["jg_fake_test_jg1"]

@@ -17,10 +17,14 @@ defmodule Juggernaut.Peer.Runner do
     * `left` - `true` to report, under `left`, what the job leaves that the restore could
       not put back (the same check as `residue`, after the job instead of before), so the
       host can recycle the worker before the next job rather than run that job again; the
-      check costs a read of the project's servers and tables, so only the probe asks.
+      check costs a read of the project's servers and tables, so only the probe asks;
+    * `load_pending` - `true` to load first the test files the boot left for later
+      (`Juggernaut.Peer.Boot.load_pending/0`; a boot-lane job's runs after its first).
 
   `run_job/1`:
 
+    0. with `load_pending`, loads the test files the boot left; a file that fails to load
+       gives `status: :load_error` (with the `message`), and no test runs;
     1. checks the selection against the boot inventory (every id known);
     2. configures every ExUnit key the job relies on (settings persist between runs),
        with `Juggernaut.Peer.Formatter` as the only formatter, sets the switch, runs
@@ -33,7 +37,8 @@ defmodule Juggernaut.Peer.Runner do
     4. puts back the state the job changed (`Juggernaut.Peer.Snapshot.restore/1`);
     5. checks health against the boot fingerprint (`Juggernaut.Peer.Health.check/3`).
 
-  The result has `status: :ok` or `:harness_error` (with a `message`; never a verdict),
+  The result has `status: :ok`, `:load_error` or `:harness_error` (with a `message`;
+  never a verdict),
   the outcome of each test that ran, `unfinished` (the tests ExUnit started but never
   reported finished, in start order: an async module's test still running when
   `max_failures` stopped the run), the counts, what was restored, `residue` (what
@@ -67,7 +72,8 @@ defmodule Juggernaut.Peer.Runner do
           optional(:timeout_ms) => pos_integer(),
           optional(:max_failures) => pos_integer() | :infinity,
           optional(:footprint) => boolean(),
-          optional(:order) => [module()]
+          optional(:order) => [module()],
+          optional(:load_pending) => boolean()
         }
 
   @defaults %{
@@ -77,20 +83,23 @@ defmodule Juggernaut.Peer.Runner do
     max_failures: 1,
     footprint: false,
     order: [],
-    left: false
+    left: false,
+    load_pending: false
   }
 
   @doc "Runs `job` (see the module doc)."
   @spec run_job(map()) :: map()
   def run_job(job) do
     started = System.monotonic_time(:microsecond)
+    job = Map.merge(@defaults, job)
+    # Before the state is read: the load takes the snapshot and fingerprint again.
+    loaded = load(job.load_pending)
     state = Boot.state()
     # What earlier jobs left that the restore could not put back, before this job runs.
     residue = Snapshot.residue(state.snapshot)
     lasting = Map.get(state, :lasting, [])
     lasting_residue = Health.lasting_residue(Map.get(state, :lasting_counts, %{}), lasting)
-    job = Map.merge(@defaults, job)
-    outcome = guarded(fn -> run_selected(job, state) end)
+    outcome = loaded_outcome(loaded, job, state)
     restored = Snapshot.restore(state.snapshot)
     drift = Health.check(state.fingerprint, state.apps, lasting: lasting)
 
@@ -105,6 +114,21 @@ defmodule Juggernaut.Peer.Runner do
       atoms: :erlang.system_info(:atom_count)
     })
   end
+
+  defp load(false), do: :ok
+
+  defp load(true) do
+    Boot.load_pending()
+  rescue
+    error -> {:error, Exception.format(:error, error, __STACKTRACE__)}
+  catch
+    kind, reason -> {:error, Exception.format(kind, reason, __STACKTRACE__)}
+  end
+
+  defp loaded_outcome(:ok, job, state), do: guarded(fn -> run_selected(job, state) end)
+
+  defp loaded_outcome({:error, message}, _job, _state),
+    do: %{harness(message) | status: :load_error}
 
   # What the job leaves that the restore could not put back, when the job asks (`left`).
   defp left(false, _state), do: []

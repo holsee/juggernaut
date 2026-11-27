@@ -548,4 +548,50 @@ defmodule Juggernaut.Pool.FixtureTest do
       assert %{boots: 2, spare_boots: 2} = Worker.stats(worker)
     end
   end
+
+  describe "test files left for later" do
+    defp lazy(context) do
+      opts =
+        [index: :boot, sandbox: context.sandbox, hold: true, spare: :never] ++
+          PoolHelpers.cover_opts(context.cover)
+
+      start_supervised!({Worker, opts}, id: make_ref())
+    end
+
+    test "a boot loads only the given files, and a job that asks loads the rest first",
+         context do
+      worker = lazy(context)
+
+      assert {:ok, info} =
+               Worker.reboot(worker, %{switch: 0, test_files: ["test/plain_lib/core_test.exs"]})
+
+      assert info.tests |> Map.values() |> Enum.map(& &1.file) |> Enum.uniq() ==
+               ["test/plain_lib/core_test.exs"]
+
+      # A test of a file not loaded is unknown until a job loads the rest.
+      assert %{status: :harness_error, message: "the job selects unknown tests" <> _} =
+               run!(worker, job(@text))
+
+      assert %{status: :ok, counts: %{failed: 0, run: 2}} =
+               run!(worker, job(@text, load_pending: true))
+
+      # Loaded once: a later job finds every test, and the loaded files' modules ran
+      # exactly as selected.
+      assert %{status: :ok, counts: %{failed: 0, run: 4}} =
+               run!(worker, job(@core ++ [@mode], load_pending: true))
+    end
+
+    test "a file that fails to load gives a load error, and no test runs", context do
+      broken = Path.join(context.sandbox, "test/plain_lib/zz_broken_test.exs")
+      File.write!(broken, "defmodule PlainLib.BrokenTest do\n  raise \"broken\"\nend\n")
+      on_exit(fn -> File.rm(broken) end)
+      worker = lazy(context)
+
+      assert {:ok, _info} =
+               Worker.reboot(worker, %{switch: 0, test_files: ["test/plain_lib/core_test.exs"]})
+
+      assert %{status: :load_error, message: "test files failed to load: " <> _, outcomes: []} =
+               run!(worker, job(@core, load_pending: true))
+    end
+  end
 end

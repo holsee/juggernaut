@@ -21,7 +21,9 @@ defmodule Juggernaut.Peer.Boot do
        then `app.start`;
     4. `:tests` - `ExUnit.start(autorun: false)`, each test path's `test_helper.exs`, and
        the test files (Mix's `test_load_filters`, default `*_test.exs`) required once, and the
-       `ExUnit.after_suite/1` callbacks they registered dropped (`drop_after_suite/0`);
+       `ExUnit.after_suite/1` callbacks they registered dropped (`drop_after_suite/0`).
+       With `test_files`, only those are required, and the others wait for a job that
+       asks for them (`load_pending/0`);
        then the boot set is taken and the switch set back to 0 (not on a boot-lane
        worker, whose mutant stays on);
     5. `:ready` - one run with no test selected, which empties ExUnit's module queue (test
@@ -73,7 +75,8 @@ defmodule Juggernaut.Peer.Boot do
           optional(:backoff_ms) => non_neg_integer(),
           optional(:switch) => integer(),
           optional(:progress) => Path.t(),
-          optional(:env_names) => [String.t()]
+          optional(:env_names) => [String.t()],
+          optional(:test_files) => [Path.t()] | nil
         }
 
   @type test_info :: %{
@@ -378,20 +381,92 @@ defmodule Juggernaut.Peer.Boot do
         File.regular?(helper),
         do: Code.require_file(helper)
 
-    files = test_files(paths, Keyword.get(acc.project, :test_load_filters))
+    all = test_files(paths, Keyword.get(acc.project, :test_load_filters))
+    {files, pending} = split_files(all, Map.get(acc.opts, :test_files))
 
+    with {:ok, modules} <- require_files(files) do
+      {:ok,
+       acc
+       |> Map.put(:modules, modules)
+       |> Map.put(:pending_files, pending)
+       |> Map.put(:boot_sites, boot_sites(acc.opts.switch))}
+    end
+  end
+
+  @doc """
+  The test files `all` split into those to load at boot and those left for later
+  (`load_pending/0`): all of them at boot when `only` is `nil`, else those of `all` that
+  are in `only` at boot and the others later.
+  """
+  @spec split_files([Path.t()], [Path.t()] | nil) :: {[Path.t()], [Path.t()]}
+  def split_files(all, nil), do: {all, []}
+
+  def split_files(all, only) do
+    only = MapSet.new(only)
+    Enum.split_with(all, &MapSet.member?(only, &1))
+  end
+
+  # Requires `files` at once, drops the `ExUnit.after_suite/1` callbacks they registered,
+  # and gives the test modules they defined.
+  defp require_files(files) do
     case Kernel.ParallelCompiler.require(files, return_diagnostics: true) do
       {:ok, modules, _warnings} ->
         :ok = drop_after_suite()
-
-        {:ok,
-         acc
-         |> Map.put(:modules, Enum.filter(modules, &test_module?/1))
-         |> Map.put(:boot_sites, boot_sites(acc.opts.switch))}
+        {:ok, Enum.filter(modules, &test_module?/1)}
 
       {:error, errors, _warnings} ->
         {:error, "test files failed to load: #{inspect(errors)}"}
     end
+  end
+
+  @doc """
+  Loads the test files the boot left for later (its `test_files` option), in the calling
+  process, as the `tests` and `ready` stages would have: required at once, their
+  `after_suite` callbacks dropped, their modules taken from ExUnit's queue, their tests
+  added to the inventory, and the snapshot and health fingerprint taken again, so the
+  next job is compared against the worker as it now is. `:ok` (also when nothing was
+  left), or `{:error, message}` when a file fails to load.
+
+  A boot-lane job loads only its first run's test files at boot and the others before
+  its next run (`Juggernaut.Runner.BootLane`), so a mutant its first tests kill never
+  waits for the whole suite to compile.
+  """
+  @spec load_pending() :: :ok | {:error, String.t()}
+  def load_pending do
+    state = state()
+
+    case Map.get(state, :pending_files, []) do
+      [] ->
+        :ok
+
+      files ->
+        with {:ok, modules} <- require_files(files) do
+          drain_queue()
+          [app] = state.apps
+          tests = Map.merge(state.tests, inventory(modules, File.cwd!()))
+          :persistent_term.put(@state_key, Map.merge(state, observed(app, state.lasting, tests)))
+        end
+    end
+  end
+
+  # Test modules queue themselves in ExUnit's server as they load; a run that selects
+  # nothing takes them, so each job runs only the modules it names.
+  defp drain_queue do
+    ExUnit.configure(only_test_ids: MapSet.new(), formatters: [], autorun: false)
+    ExUnit.run()
+  end
+
+  # What every job is compared against: the inventory `tests`, nothing left to load, and
+  # the snapshot and fingerprint of the worker as it now is.
+  defp observed(app, lasting, tests) do
+    owners = [app | List.wrap(Application.spec(app, :modules))]
+
+    %{
+      tests: tests,
+      pending_files: [],
+      snapshot: Snapshot.take(owners, [app]),
+      fingerprint: Health.fingerprint([app], lasting)
+    }
   end
 
   @doc """
@@ -436,23 +511,22 @@ defmodule Juggernaut.Peer.Boot do
   defp test_module?(module), do: function_exported?(module, :__ex_unit__, 0)
 
   defp ready(acc) do
-    # Test modules queued themselves in ExUnit's server as they loaded; a run that
-    # selects nothing takes them, so each job runs only the modules it names.
-    ExUnit.configure(only_test_ids: MapSet.new(), formatters: [], autorun: false)
-    ExUnit.run()
+    drain_queue()
 
     app = Keyword.fetch!(acc.project, :app)
-    owners = [app | List.wrap(Application.spec(app, :modules))]
     tests = inventory(acc.modules, File.cwd!())
 
-    :persistent_term.put(@state_key, %{
-      tests: tests,
-      apps: [app],
-      lasting: acc.opts.lasting,
-      lasting_counts: Health.lasting_counts(acc.opts.lasting),
-      snapshot: Snapshot.take(owners, [app]),
-      fingerprint: Health.fingerprint([app], acc.opts.lasting)
-    })
+    state =
+      app
+      |> observed(acc.opts.lasting, tests)
+      |> Map.merge(%{
+        apps: [app],
+        lasting: acc.opts.lasting,
+        lasting_counts: Health.lasting_counts(acc.opts.lasting),
+        pending_files: acc.pending_files
+      })
+
+    :persistent_term.put(@state_key, state)
 
     {:ok,
      Map.put(acc, :info, %{
