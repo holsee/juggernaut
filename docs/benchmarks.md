@@ -24,6 +24,7 @@ tests out (`DESIGN.md` §16). One mutation job at a time on `nbdev-db`.
 | `20261124T012931Z-e899` (engine fixes, test paths per partition) | `2781ac0` | 1,876 | 1,509 | 302 | 65 | 0 / 0 | 1 | 319,863 | 302,153 | 311 |
 | `20261124T020112Z-1fb8` (every gap closed, cold) | `dfb4f04` | 1,732 | 1,732 | 0 | 0 | 0 / 0 | 0 | 23,270 | 10,200 | 0 |
 | `20261124T020244Z-1ad7` (same commit, cache warm) | `dfb4f04` | 1,732 | 1,732 (all reused) | 0 | 0 | 0 / 0 | 0 | 11,633 | 19 | 0 |
+| `20261127T144134Z-9a9c` (0.3.0, the definition of done, cold) | `786a132` | 1,786 | 1,786 | 0 | 0 | 0 / 0 | 0 | 43,800 | 16,300 | 0 |
 
 Phase clocks (ms):
 
@@ -33,7 +34,12 @@ Phase clocks (ms):
 | `…e899` | 43 | 161 | 4,579 | 4,936 | 7,027 | 302,153 | 24 |
 | `…1fb8` | 48 | 147 | 4,378 | 5,081 | 2,506 | 10,200 | 31 |
 | `…1ad7` | 46 | 151 | 3,700 | 5,095 | 1,515 | 19 | 26 |
+| `…9a9c` | 28 | 126 | 6,100 | 9,300 | 4,900 | 16,300 | 30 |
 
+- 0.3.0 cold run (`…9a9c`): kill kinds assertion 1,189, exception 586, timeout 5, crash 6; core
+  100.0% on each of the eight files. Its wall is 43.8 s against `…1fb8`'s 23.3 s: pool_boot
+  9.3 s against 5.1 s and the mutants phase 16.3 s against 10.2 s, with 54 more mutants. The
+  difference was not investigated.
 - Final cold run: kill kinds assertion 1,153, exception 575, timeout 4. `time` around
   the command measured 1 min 22 s; the run's own wall was 23.3 s. The rest is the
   container start and Mix compiling Juggernaut itself before the task runs, which no
@@ -313,7 +319,7 @@ The failure was narrowed down one run per ref, on a scratch clone of the Juggern
 `c91c179` ("boot a worker without checking the compile and deps again", `app.config
 --no-compile --no-deps-check`). Every run of a tree that contains it failed the same way: 5
 runs (`c91c179` once, the workers head once, `d55d3b8` three times). Every run of a tree
-without it got past the file. The same commit takes pool_boot from about 36 s to about 21 s.
+without it got past the file. The same commit takes pool_boot from 36.5 s to 21.8 s (the runs below and above).
 The mechanism has not been found; the engine code was not changed.
 
 **Resolved for 0.2.0 by reverting `c91c179` (`d9d6ca8`).** With the revert, the same gate
@@ -370,7 +376,7 @@ index, no connection budget). Run `20261125T021541Z-481e`, `r6-core-cold/`.
   verdict, `DESIGN.md` §10.8), all 430 run in the boot lane 8 at once; 247 killed by
   their strike, 183 `boot` kills. The phase is 1.97x faster than round 4's one-at-a-time
   lane (2317 s / 1173.8 s), but each boot is 3.4x slower at p50 (7.8 s to 26.2 s), so 8
-  slots bought about 2x, not 8x (E5-2).
+  slots bought 1.97x, not 8x (E5-2).
 - Parity (`compare-mutare.txt`): 2002 paired, 0 status changes, 0 blocking; the same 112
   Mutare-only and 65 Juggernaut-only mutants as rounds 4 and 5, all killed by both
   tools. Against rounds 4 and 5 mutant by mutant: the same 2067 ids, 0 status changes;
@@ -488,8 +494,8 @@ on a host whose load varied: the mutants phase, whose code did not change, took 
   run only at boot and still get boot-lane verdicts (`Greeter.init/1` boot kills
   included).
 - Parallel slots scale poorly here: with 4 boots at once, the boot-lane job p50 rose
-  from 2.7-3.0 s (one at a time) to 8.7-9.0 s, so 4 slots bought about 1.4x on the
-  phase, not 4x. The cause is not isolated [E: each fresh boot is CPU-heavy (starting a
+  from 2.7-3.0 s (one at a time) to 8.7-9.0 s, so 4 slots bought 1.38x on the
+  phase (124 s one at a time, 90 s median at 4), not 4x. The cause is not isolated [E: each fresh boot is CPU-heavy (starting a
   VM, `app.config`, loading the test files), and Mix's build lock serialises the no-op
   compile of boots that share the sandbox]. The expectation written here then, that
   warm-first would settle most of notbot's 430 `Notbot.Bots.Config` boot-set mutants,
@@ -560,7 +566,7 @@ on a host whose load held steady this time (the mutants phase took 38-43 s in al
 - Every after run: 11 of the 19 warm-first jobs killed (strikes), 6 of those 11 killed
   again by their strike in the boot lane; each of the 6 got its own replay on a fresh
   boot (one more boot plus the strike's tests) and passed it.
-- The 4 slots cost per boot: boot-lane job p50 rose from 1.1 s to about 3 s and the
+- The 4 slots cost per boot: boot-lane job p50 rose from 1.1 s to 2.9-3.2 s and the
   lane's summed job time tripled (58 s to 172-181 s), so 4 slots bought 1.29x on the
   phase. A struck kill's job now includes its own control's boot: the slowest jobs
   (`Limits.limit/1:return_value:a4aac57` 1.1 s before, 11.0 s after) are struck kills.
