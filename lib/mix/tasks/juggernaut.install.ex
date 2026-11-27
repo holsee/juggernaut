@@ -180,6 +180,10 @@ else
     @moduledoc """
     Sets a project up for Juggernaut. Needs Igniter: run `mix igniter.install juggernaut`,
     or add `{:igniter, "~> 0.8", only: [:dev, :test]}` and run this task again.
+
+    Without Igniter, `mix juggernaut.install --agents` alone still writes the agent
+    guidance (the `AGENTS.md` section and `.claude/skills/juggernaut/SKILL.md`), as it
+    does with Igniter, so a project can refresh them after an upgrade.
     """
 
     use Mix.Task
@@ -188,6 +192,11 @@ else
     alias Juggernaut.Install
 
     @impl Mix.Task
+    def run(["--agents"]) do
+      for {path, change} <- Install.write_agents(File.cwd!()),
+          do: Mix.shell().info("#{path}: #{change}")
+    end
+
     def run(_argv) do
       Mix.shell().error(Install.igniter_missing_message())
       ExitCode.halt(2)

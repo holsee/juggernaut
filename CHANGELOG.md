@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- `mix juggernaut.install --agents` works in a project without Igniter: it writes the
+  `AGENTS.md` section and the agent skill, as it does with Igniter, so a project that
+  added Juggernaut by hand can refresh them after an upgrade. Before, it only said that
+  Igniter was needed. The rest of the installer still needs Igniter.
+
 ## [0.2.2] - 2026-11-27
 
 ### Changed

@@ -288,6 +288,37 @@ defmodule Juggernaut.Install do
     if current == skill(), do: :unchanged, else: {:ok, skill()}
   end
 
+  @doc """
+  Writes the agent guidance under `root` without Igniter: the `AGENTS.md` section
+  (`agents/1`) and the skill (`skill_file/1`), each only when it differs. Returns each
+  path with `:created`, `:updated` or `:unchanged`. It is what `mix juggernaut.install
+  --agents` does, for a project that has no Igniter.
+  """
+  @spec write_agents(Path.t()) :: [{String.t(), :created | :updated | :unchanged}]
+  def write_agents(root) do
+    agents = write(root, "AGENTS.md", &{:ok, agents(&1)})
+    skill = write(root, @skill, &skill_file/1)
+    [agents, skill]
+  end
+
+  defp write(root, path, contents) do
+    file = Path.join(root, path)
+    current = if File.regular?(file), do: File.read!(file)
+
+    case contents.(current) do
+      {:ok, ^current} ->
+        {path, :unchanged}
+
+      {:ok, new} ->
+        File.mkdir_p!(Path.dirname(file))
+        File.write!(file, new)
+        {path, if(current, do: :updated, else: :created)}
+
+      :unchanged ->
+        {path, :unchanged}
+    end
+  end
+
   @doc "What the installer prints when Igniter is not available."
   @spec igniter_missing_message() :: String.t()
   def igniter_missing_message do
@@ -297,7 +328,8 @@ defmodule Juggernaut.Install do
         mix igniter.install juggernaut
 
     or add {:igniter, "~> 0.8", only: [:dev, :test]} to your dependencies, run
-    mix deps.get, and run mix juggernaut.install again.\
+    mix deps.get, and run mix juggernaut.install again. Without igniter,
+    mix juggernaut.install --agents writes the agent guidance alone.\
     """
   end
 end
