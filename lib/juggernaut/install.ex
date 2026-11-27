@@ -254,6 +254,15 @@ defmodule Juggernaut.Install do
       (every warm/fresh pair agreed: a person may declare it warm-safe), `declared` (a
       person's warm-safe declaration applies: its boot-set mutants settle warm).
 
+    ## After upgrading Juggernaut
+
+    When Juggernaut is a path dependency on a read-only checkout, the first compile after
+    an upgrade can fail with `could not touch "lib/juggernaut/...": read-only file
+    system`. It is not a code error: Mix touches the dependency's changed files on an
+    incremental build. Run `mix deps.compile juggernaut --force` once with `MIX_ENV=dev`
+    and once with `MIX_ENV=test`, then carry on. Never make the checkout writable or edit
+    the dependency to get past it.
+
     ## Never
 
     - Declare code warm-safe (`--warm-safe`), acknowledge a declaration or a triage claim

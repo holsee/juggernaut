@@ -181,7 +181,10 @@ defmodule Juggernaut.InstallTest do
             "--verify",
             "seams",
             "misclassified",
-            "for_a_person"
+            "for_a_person",
+            "## After upgrading Juggernaut",
+            "read-only file",
+            "mix deps.compile juggernaut --force"
           ] do
         assert skill =~ text, text
       end

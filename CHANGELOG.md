@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The README has an Upgrading section, and the agent skill has "After upgrading
+  Juggernaut". Both cover a path dependency on a read-only checkout: there, the first
+  compile after an upgrade can fail with `could not touch ...: read-only file system`,
+  and `mix deps.compile juggernaut --force` once per environment fixes it.
+
 ## [0.2.0] - 2026-11-26
 
 ### Added
