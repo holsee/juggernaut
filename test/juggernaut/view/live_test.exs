@@ -104,6 +104,23 @@ defmodule Juggernaut.View.LiveTest do
     assert Live.progress(Live.new()) == "0/? mutants · 0 killed · 0 survived · 0 ms"
   end
 
+  test "the plan line has no reuse count; the cache line says what it reused" do
+    plan = %{mutants: 1, by_file: %{"lib/a.ex" => 1, "lib/b.ex" => 0}, ignored: 3}
+    {[{:stderr, line}], _} = Live.handle(Live.new(), {:plan, plan}, 1)
+    assert IO.iodata_to_binary(line) == "plan: 1 mutant in 2 files, 3 ignored\n"
+
+    {[{:stderr, line}], _} =
+      Live.handle(Live.new(), {:reuse, %{reused: 2, recorded_ms: 3_020}}, 1)
+
+    assert IO.iodata_to_binary(line) == "cache: 2 results reused (3.0 s recorded)\n"
+
+    {[{:stderr, line}], _} = Live.handle(Live.new(), {:reuse, %{reused: 1, recorded_ms: 5}}, 1)
+    assert IO.iodata_to_binary(line) == "cache: 1 result reused (5 ms recorded)\n"
+
+    {[{:stderr, line}], _} = Live.handle(Live.new(), {:reuse, %{reused: 0, recorded_ms: 0}}, 1)
+    assert IO.iodata_to_binary(line) == "cache: 0 results reused\n"
+  end
+
   test "the boot lane's concurrency and why" do
     live = Live.new()
     lane = %{mutants: 40, concurrency: 8, reason: "8 at once (40 mutants, a pool of 8): why"}

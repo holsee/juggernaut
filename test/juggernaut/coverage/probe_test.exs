@@ -68,6 +68,15 @@ defmodule Juggernaut.Coverage.ProbeTest do
                 "tests fail during the probe: [{A, :\"test 1\"}]; " <>
                   "first failure, {A, :\"test 1\"}: Assertion failed"}
 
+      # An invalid test (its setup_all failed) counts as failing; at most 10 are named.
+      ids = for n <- 1..11, do: {A, :"test #{n}"}
+      outcomes = Enum.map(ids, &%{id: &1, state: :invalid})
+
+      assert Probe.file_result("f", %{failed | outcomes: outcomes}) ==
+               {:error, "tests fail during the probe: #{inspect(ids, limit: 10)}"}
+
+      assert inspect(ids, limit: 10) =~ ", ...]"
+
       assert Probe.file_result("f", %{status: :harness_error, message: "boom"}) ==
                {:error, "boom"}
 

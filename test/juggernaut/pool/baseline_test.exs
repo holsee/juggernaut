@@ -69,6 +69,42 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert details.phase == "baseline"
     end
 
+    test "failing and flaky tests are listed in worker order, invalid ones as failing" do
+      invalid = &%{id: &1, state: :invalid, time_us: 1}
+
+      failing = [
+        {1, [:a, :b],
+         {:ok, %{first: result([failed(:a)]), again: result([failed(:a), invalid.(:b)])}}},
+        {2, [:c], {:ok, %{first: result([failed(:c)]), again: result([failed(:c)])}}}
+      ]
+
+      assert {:error, %Juggernaut.Error{message: message, details: details}} =
+               Baseline.verdict(failing)
+
+      assert message == "tests fail with every mutant off: [{1, :a}, {1, :b}, {2, :c}]"
+      assert details.tests == "[{1, :a}, {1, :b}, {2, :c}]"
+
+      flaky = [
+        {1, [:a], {:ok, %{first: result([failed(:a)]), again: result([passed(:a)])}}},
+        {2, [:b], {:ok, %{first: result([failed(:b)]), again: result([passed(:b)])}}}
+      ]
+
+      assert {:error, %Juggernaut.Error{message: message}} = Baseline.verdict(flaky)
+      assert message == "flaky baseline: tests failed, then passed: [{1, :a}, {2, :b}]"
+    end
+
+    test "the message names at most 20 failing tests, the details at most 50" do
+      ids = Enum.map(1..51, &:"t#{&1}")
+      runs = result(Enum.map(ids, &failed/1))
+      assert {:error, error} = Baseline.verdict([{1, ids, {:ok, %{first: runs, again: runs}}}])
+
+      detail = Enum.map(ids, &{1, &1})
+      assert error.message == "tests fail with every mutant off: " <> inspect(detail, limit: 20)
+      assert error.details.tests == inspect(detail, limit: 50)
+      refute inspect(detail, limit: 20) == inspect(detail, limit: 21)
+      refute inspect(detail, limit: 50) == inspect(detail, limit: 51)
+    end
+
     test "the error says why a test failed, from the run that failed" do
       why = &Map.put(failed(&1), :failure, %{kind: :error, exception: nil, message: &2})
 
