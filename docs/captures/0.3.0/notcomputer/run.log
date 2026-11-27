@@ -1,0 +1,73 @@
+1795785639 Mutation gate: 10 Elixir files
+1795785650 juggernaut: run 20261127T132043Z-0b38 · gate lane · files (10 files)
+1795785650 phase prepare 9.1 s
+1795785650 phase plan 55 ms
+1795785651 phase mutate 157 ms
+1795785651 plan: 1665 mutants in 10 files, 0 ignored
+1795785687 phase compile 36.5 s
+1795785709 phase pool_boot 22.3 s
+1795785907 cache: 0 results reused
+1795785917 phase probe 3 min 26 s
+1795785933 phase mutants 16.4 s
+1795785933 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Guest.Fake differs from boot
+1795785933 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785933 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785933 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785933 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785933 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795785934 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Viewer.Thumbnails differs from boot
+1795785934 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795785934 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Viewer.Thumbnails differs from boot
+1795785934 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 6 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 6 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 6 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 6 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785934 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795785934 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795785934 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795785940 phase cache 6.9 s
+1795785940 phase report 30 ms
+1795785941 Mutation gate passed for the Elixir: Killed: 1665

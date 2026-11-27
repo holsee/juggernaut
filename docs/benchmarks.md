@@ -121,6 +121,41 @@ compile).
 The earlier gate run at `ec27357` measured 890 tests, 159 files and 1,458 functions
 (256 above 4, highest 11.0) in 300 s.
 
+## Boot-lane test files loaded by run (`5d2ae15`)
+
+The same cold core gates as 0.2.2's, run the same way on 2026-11-27, with Juggernaut at
+`5d2ae15` (a boot-lane job of more than one run boots with only its first run's test files,
+and loads the rest before its second run). Records: `captures/0.3.0/`, with notbot's
+`mix juggernaut.profile` in `notbot/profile.txt`.
+
+| Project | result | wall | compile | pool_boot | probe | mutants | boot_lane | 0.2.2 wall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| notbot | PASS, 2052 killed, 0 survived, 15 ignored | **332 s** | 35.1 s | 13.2 s | 50.9 s | 20.4 s | **3 min 12 s** | 1035 s |
+| notcomputer | PASS, 1665 killed | 307 s | - | - | - | - | - | 326 s |
+| notbrain | PASS, 3193 killed, 32 ignored | 153 s | 29.8 s | 9.5 s | 24.2 s | 1 min 17 s | - | 169 s |
+
+notbot's boot-lane jobs by part (247 jobs that booted; 0.2.2 plus boot clocks, from the
+profile run behind `DESIGN.md` §10.8, on the left):
+
+| Part | p50 before | p50 after | total before | total after |
+| --- | ---: | ---: | ---: | ---: |
+| project | 467 ms | 364 ms | 1 min 56 s | 1 min 31 s |
+| setup | 155 ms | 110 ms | 38.1 s | 27.8 s |
+| start | 518 ms | 470 ms | 2 min 08 s | 1 min 56 s |
+| tests | 11.6 s | 722 ms | 47 min 34 s | 2 min 58 s |
+| ready | 60 ms | 30 ms | 14.7 s | 7.4 s |
+| control boot | 12.4 s | 1.1 s | 50 min 28 s | 4 min 22 s |
+| tests and waits | 1.3 s | 1.0 s | 5 min 30 s | 4 min 11 s |
+
+- The kill counts are 0.2.2's on all three projects.
+- notbot: boot_lane 14 min 55 s to 3 min 12 s (4.7x), wall 1035 s to 332 s (3.12x).
+  Against Mutare 0.5.1 (3898.61 s): 11.7x.
+- notcomputer and notbrain have no boot-lane jobs, so the change does not touch them.
+  notcomputer's 307 s is a little under its earlier 316-338 s (its gate prints only its
+  verdict, so its phases are not in its log). notbrain's 153 s against 160-169 s comes from
+  its mutants phase, 1 min 17 s against 1 min 30-33 s, which this change does not explain:
+  read both as run-to-run spread, not as gains.
+
 ## 0.2.2 on notbot, notcomputer and notbrain (`v0.2.2`, `9a2f751`)
 
 The same cold core gates as 0.2.1's (below), run the same way on 2026-11-27 from each

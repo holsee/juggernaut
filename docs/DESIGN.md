@@ -1860,7 +1860,10 @@ Baseline and probe:
   the worker as it now is. Why [M, notbot, `mix juggernaut.profile` "Boot-lane jobs by
   part", 0.2.2 plus boot clocks]: the `tests` stage (all 189 test files compiled on the
   worker's 2 schedulers) was 11.6 s p50 of each boot and each struck kill's control boot
-  12.4 s p50; together about 90% of the boot lane.
+  12.4 s p50; together about 90% of the boot lane. After [M, `docs/benchmarks.md`
+  "Boot-lane test files"]: `tests` 722 ms p50, control boot 1.1 s p50, notbot's
+  boot_lane 14 min 55 s to 3 min 12 s and its cold core gate 1035 s to 332 s, with the
+  same 2052 kills.
 - Open, needs the operator's decision (B1 review): round 5 asked for the boot lane to
   run in parallel and warm-first, so that notbot's 430 `Notbot.Bots.Config` boot-set
   mutants mostly settle on warm workers. Warm settling was withdrawn (above: a warm kill
