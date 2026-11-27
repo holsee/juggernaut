@@ -23,7 +23,7 @@ With [Igniter](https://hex.pm/packages/igniter) in the project:
 mix igniter.install juggernaut
 ```
 
-This adds `{:juggernaut, "~> 0.1", only: [:dev, :test], runtime: false}`, writes a
+This adds `{:juggernaut, "~> 0.2", only: [:dev, :test], runtime: false}`, writes a
 `.juggernaut.exs` (Ecto projects get the Ecto query macros as `raw_calls`), and ignores
 `/_build/juggernaut/` unless `_build` is ignored already. Running it again changes
 nothing. Options of `mix juggernaut.install`:
@@ -37,6 +37,23 @@ nothing. Options of `mix juggernaut.install`:
 
 Without Igniter, add the dependency by hand; everything else works without it (the
 installer then says how to add Igniter and exits 2).
+
+### Upgrading
+
+- **0.1 to 0.2:** no configuration changes. New keys (`spares`, `test_lanes`) have
+  defaults. Run `mix juggernaut.install --agents` again to refresh the agent skill.
+- **A path dependency on a read-only checkout** (for example `path: "../juggernaut"`
+  mounted read-only into a container): the first compile after an upgrade can fail with
+  `could not touch "lib/juggernaut/...": read-only file system`. On an incremental
+  build Mix touches the dependency's changed source files, and it cannot do that on a
+  read-only mount. Rebuild the dependency whole, once per environment that has a build:
+
+  ```sh
+  MIX_ENV=dev  mix deps.compile juggernaut --force
+  MIX_ENV=test mix deps.compile juggernaut --force
+  ```
+
+  A Hex dependency, or a writable checkout, is not affected.
 
 ## Configure
 
