@@ -69,6 +69,26 @@ defmodule Juggernaut.Store.CodecTest do
              Codec.decode(:summary, Map.put(Codec.encode(summary), "timeouts", "sometimes"))
   end
 
+  test "a result's boot clocks round trip; older results have none" do
+    boots = [%{project: 1, setup: 2, start: 3, tests: 4, ready: 5}, %{start: 6}]
+    result = %Juggernaut.Result{mutant_id: "m", status: :killed, kill_kind: :boot, boots: boots}
+
+    assert Codec.encode(result)["boots"] == [
+             Map.new(hd(boots), fn {k, v} -> {Atom.to_string(k), v} end),
+             %{"start" => 6}
+           ]
+
+    assert round_trip(:result, result) == result
+
+    older = result |> Codec.encode() |> Map.delete("boots")
+    assert {:ok, %{boots: []}} = Codec.decode(:result, older)
+
+    for bad <- [[%{"warmup" => 1}], [%{"start" => -1}]] do
+      assert {:error, _message} =
+               Codec.decode(:result, Map.put(Codec.encode(result), "boots", bad))
+    end
+  end
+
   test "a run's boot-set record round trips; older runs have none" do
     lane = %{
       boot_set: 9,

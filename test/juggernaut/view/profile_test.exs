@@ -82,6 +82,50 @@ defmodule Juggernaut.View.ProfileTest do
     }
   end
 
+  describe "boot-lane jobs by part" do
+    test "each stage of the mutant's boot, the control boots and the rest" do
+      run = with_jobs([{:boot, 10_000, :boot}, {:boot, 20_000, :boot}, {:tests, 50, 1}])
+
+      [a, b] =
+        for({_id, %Result{selection: :boot} = r} <- run.results, do: r)
+        |> Enum.sort_by(& &1.duration_ms)
+
+      boot = %{project: 900, setup: 1_000, start: 2_000, tests: 3_000, ready: 10}
+
+      run = %{
+        run
+        | results:
+            run.results
+            |> Map.put(a.mutant_id, %{a | boots: [boot]})
+            |> Map.put(b.mutant_id, %{b | boots: [%{boot | tests: 5_000}, %{boot | start: 1_000}]})
+      }
+
+      parts = Map.new(Profile.profile(run).boot_parts, &{&1.part, &1})
+
+      assert Map.keys(parts) -- ~w(project setup start tests ready) == [
+               "control boot",
+               "tests and waits"
+             ]
+
+      assert %{jobs: 2, p50: 3_000, max: 5_000, total: 8_000} = parts["tests"]
+      assert %{jobs: 1, total: 5_010} = parts["control boot"]
+      # The rest: 10 000 - 6 010, and 20 000 - 8 010 - 5 010; project ran before the job.
+      assert %{jobs: 2, p50: 3_990, max: 6_980, total: 10_970} = parts["tests and waits"]
+
+      assert text(run) =~
+               ~r/Boot-lane jobs by part .*
+  part +jobs +p50.*
+  project +2 /
+
+      assert hd(json(run)["boot_parts"])["part"] == "project"
+    end
+
+    test "a run with no recorded boot says so" do
+      assert Profile.profile(Fixtures.run()).boot_parts == []
+      assert text(Fixtures.run()) =~ "no boot-lane job recorded its boot"
+    end
+  end
+
   describe "profile/1" do
     test "percentiles by selection exclude reused results and mutants that ran no job" do
       profile = Profile.profile(Fixtures.run())
@@ -241,7 +285,7 @@ defmodule Juggernaut.View.ProfileTest do
 
     assert Map.keys(doc) |> Enum.sort() ==
              Enum.sort(
-               ~w(format kind run_id basis wall_ms phases unphased_ms selection fallbacks tests workers recycles reused selection_misses boot_set)
+               ~w(format kind run_id basis wall_ms phases unphased_ms selection fallbacks tests workers recycles reused selection_misses boot_set boot_parts)
              )
 
     assert doc["kind"] == "profile"

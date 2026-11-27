@@ -9,7 +9,9 @@ defmodule Juggernaut.Result do
   (`Juggernaut.TestLanes`) of the run that killed it, `:integration` when only an
   integration test did (`integration_only?/1`), `nil` when no test did (a `:boot` kill)
   or the result was recorded before test lanes. `reused_from` is the run id a cached result came
-  from; `duration_ms` is then the recorded duration of that run's job.
+  from; `duration_ms` is then the recorded duration of that run's job. `boots` holds the
+  stage clocks (ms by stage, `Juggernaut.Peer.Boot`) of each fresh boot a boot-lane job
+  made: the mutant's, then its own control's when it had one.
   """
 
   alias Juggernaut.TestRef
@@ -28,7 +30,8 @@ defmodule Juggernaut.Result do
     :reason,
     selection: :none,
     tests: [],
-    duration_ms: 0
+    duration_ms: 0,
+    boots: []
   ]
 
   @statuses [
@@ -73,7 +76,8 @@ defmodule Juggernaut.Result do
           worker: non_neg_integer() | :boot | nil,
           reused_from: String.t() | nil,
           control: control() | nil,
-          reason: String.t() | nil
+          reason: String.t() | nil,
+          boots: [%{atom() => non_neg_integer()}]
         }
 
   @doc "Every status, in documentation order."

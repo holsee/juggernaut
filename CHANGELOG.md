@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A boot-lane job records the stage clocks of each fresh boot it made (`boots` in its
+  result: the mutant's boot, then its own control's), and `mix juggernaut.profile` has a
+  section "Boot-lane jobs by part": each boot stage, the control boots, and the test runs
+  and waits, with p50, p90, p99, max and total (JSON `boot_parts`). It shows where the
+  boot lane's time goes, which was most of a notbot run with no way to tell why.
+
 ### Fixed
 
 - `mix juggernaut.install --agents` works in a project without Igniter: it writes the
