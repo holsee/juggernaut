@@ -24,6 +24,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - No `tuple` mutant of a tuple that binds a variable in a `match?/2` pattern:
   `match?({:ok, info} when ok?(info), x)` with `{}` left `info` unbound in the guard, so
   the mutant did not compile.
+- A worker forgets the files a job required (`Code.require_file/2`) when it puts the VM
+  back, as it already deleted their modules: the next job that required the same file
+  loaded nothing, and its tests failed with every mutant off.
 
 ## [0.2.1] - 2026-11-27
 

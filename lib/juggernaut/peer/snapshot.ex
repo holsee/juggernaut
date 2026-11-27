@@ -14,8 +14,9 @@ defmodule Juggernaut.Peer.Snapshot do
   a test compiles into the VM, the `:elixir_compiler_N` modules `Code` leaves loaded) is
   deleted and purged, so it neither reaches the next job nor reads as drift in
   `Juggernaut.Peer.Health` (a suite that defines modules would otherwise recycle every
-  worker after every job). A module of the boot set that a job removed is not put back:
-  the health check reports it.
+  worker after every job). A file a job required (`Code.require_file/2`) is unrequired, so
+  a later job that requires it compiles it again instead of loading nothing. A module of
+  the boot set that a job removed is not put back: the health check reports it.
 
   A `persistent_term` key is the project's when it is one of the `owners` atoms (the
   project's application names and modules) or a tuple whose first element is one. Other
@@ -46,6 +47,7 @@ defmodule Juggernaut.Peer.Snapshot do
           owners: MapSet.t(atom()),
           terms: %{term() => term()},
           modules: MapSet.t(module()),
+          required: MapSet.t(Path.t()),
           tables: %{:ets.table() => table()},
           servers: %{pid() => {module(), term()}}
         }
@@ -70,6 +72,7 @@ defmodule Juggernaut.Peer.Snapshot do
           os_env: [String.t()],
           terms: [term()],
           modules: [module()],
+          required: [Path.t()],
           tables: [atom() | :ets.tid()]
         }
 
@@ -88,6 +91,7 @@ defmodule Juggernaut.Peer.Snapshot do
       owners: owners,
       terms: terms(owners),
       modules: memory_modules(),
+      required: MapSet.new(Code.required_files()),
       tables: tables(apps, owners),
       servers: servers(apps, owners)
     }
@@ -101,6 +105,7 @@ defmodule Juggernaut.Peer.Snapshot do
       os_env: restore_os_env(snapshot.os_env, System.get_env()),
       terms: restore_terms(snapshot.terms, terms(snapshot.owners)),
       modules: restore_modules(snapshot.modules, memory_modules()),
+      required: restore_required(snapshot.required),
       tables: restore_tables(snapshot.tables)
     }
   end
@@ -337,6 +342,15 @@ defmodule Juggernaut.Peer.Snapshot do
   # Modules compiled in memory are loaded with an empty file name (as in
   # `Juggernaut.Peer.Health`).
   defp memory_modules, do: for({module, []} <- :code.all_loaded(), into: MapSet.new(), do: module)
+
+  # A file a job required (`Code.require_file/2`) is forgotten, so that requiring it again
+  # in a later job compiles it again: its modules were deleted above, and a file still
+  # listed would load nothing.
+  defp restore_required(wanted) do
+    added = Code.required_files() |> MapSet.new() |> MapSet.difference(wanted) |> Enum.sort()
+    if added != [], do: Code.unrequire_files(added)
+    added
+  end
 
   defp restore_modules(wanted, now) do
     for module <- now |> MapSet.difference(wanted) |> Enum.sort() do
