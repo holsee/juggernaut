@@ -1,0 +1,140 @@
+Profile of run 20261127T142228Z-78a4: wall 6 min 07 s (measured)
+
+Phases (measured)
+  prepare    9.6 s       2.6%
+  plan       64 ms       0.0%
+  mutate     212 ms      0.1%
+  compile    35.7 s      9.7%
+  pool_boot  14.6 s      4.0%
+  probe      49.2 s      13.4%
+  mutants    26.7 s      7.3%
+  boot_lane  3 min 42 s  60.5%
+  cache      7.4 s       2.0%
+  report     103 ms      0.0%
+  in no phase: 1.4 s, 0.4% (the wall less the phases)
+
+Mutant jobs by test selection (measured; reused results excluded)
+  selection  jobs  p50     p90     p99     max     total
+  tests      1192  74 ms   164 ms  245 ms  564 ms  1 min 50 s
+  file       48    185 ms  207 ms  220 ms  220 ms  8.6 s
+  suite      382   84 ms   99 ms   1.0 s   1.1 s   37.9 s
+  boot       430   3.9 s   4.3 s   4.6 s   5.0 s   21 min 18 s
+
+Fallbacks
+  file: 48 mutants, 8.6 s (hits from processes no test could be named for, confined to one test file: every test of that file ran, with the tests of other files that hit it)
+    Notbot.Status.bot/1  18 mutants, 3.2 s
+    Notbot.Status.blocked?/1  13 mutants, 2.3 s
+    Notbot.Status.needs_you?/1  11 mutants, 2.0 s
+    Notbot.Status.live_human_request?/1  6 mutants, 1.0 s
+  suite: 382 mutants, 37.9 s (hits from processes no test could be named for, not confined to one file: the whole suite ran)
+    Notbot.Engine.ClaudeCode.Args.allowed_flag/1  8 mutants, 8.3 s
+    Notbot.Engine.ClaudeCode.Env.fixed/3  24 mutants, 1.9 s
+    Notbot.Engine.ClaudeCode.Env.secret_check/3  24 mutants, 1.8 s
+    Notbot.Engine.ClaudeCode.Args.build/2  22 mutants, 1.8 s
+    Notbot.Engine.ClaudeCode.InitGate.bad_servers/2  21 mutants, 1.7 s
+    Notbot.Engine.ClaudeCode.Args.tool_flags/1  22 mutants, 1.7 s
+    Notbot.Engine.ClaudeCode.InitGate.check/2  21 mutants, 1.6 s
+    Notbot.Engine.ClaudeCode.Env.secret_env/2  17 mutants, 1.3 s
+    Notbot.Engine.ClaudeCode.Env.url_env/1  16 mutants, 1.2 s
+    Notbot.Engine.ClaudeCode.Env.build/2  16 mutants, 1.2 s
+    Notbot.Engine.ClaudeCode.Args.check_max_turns/1  13 mutants, 1.1 s
+    Notbot.Engine.ClaudeCode.Args.tail/2  13 mutants, 1.1 s
+    Notbot.Engine.ClaudeCode.Env.instance_name/1  14 mutants, 1.0 s
+    Notbot.Engine.ClaudeCode.Args.check_model/1  13 mutants, 1.0 s
+    Notbot.Engine.ClaudeCode.InitGate.servers/2  13 mutants, 1.0 s
+    Notbot.Engine.ClaudeCode.Args.permission_flags/1  11 mutants, 869 ms
+    Notbot.Engine.ClaudeCode.Args.uuid_flag/2  10 mutants, 762 ms
+    Notbot.Engine.ClaudeCode.InitGate.tool_allowed?/2  9 mutants, 722 ms
+    Notbot.Engine.ClaudeCode.Env.config_dir/2  9 mutants, 711 ms
+    Notbot.Engine.ClaudeCode.Env.home_dir/2  9 mutants, 688 ms
+    Notbot.Engine.ClaudeCode.Args.disallowed/1  8 mutants, 660 ms
+    Notbot.Engine.ClaudeCode.Args.check_disjoint/3  7 mutants, 605 ms
+    Notbot.Engine.ClaudeCode.Args.check_effort/1  7 mutants, 588 ms
+    Notbot.Engine.ClaudeCode.Args.permission_mode/1  7 mutants, 574 ms
+    Notbot.Engine.ClaudeCode.InitGate.equal/3  7 mutants, 540 ms
+    Notbot.Engine.ClaudeCode.Args.session_flags/2  7 mutants, 527 ms
+    Notbot.Engine.ClaudeCode.InitGate.tools/2  6 mutants, 479 ms
+    Notbot.Engine.ClaudeCode.Args.check_prompt_tool/1  5 mutants, 373 ms
+    Notbot.Engine.ClaudeCode.Env.tokens_present/2  4 mutants, 359 ms
+    Notbot.Engine.ClaudeCode.Env.names/1  4 mutants, 350 ms
+    Notbot.Engine.ClaudeCode.Args.overlap/2  4 mutants, 322 ms
+    Notbot.Engine.ClaudeCode.InitGate.pending/1  3 mutants, 281 ms
+    Notbot.Engine.ClaudeCode.Args.tool_name?/1  3 mutants, 275 ms
+    Notbot.Engine.ClaudeCode.Args.check_names/1  3 mutants, 254 ms
+    Notbot.Engine.ClaudeCode.Env.url_var/1  2 mutants, 178 ms
+  boot: 430 mutants, 21 min 18 s (the code ran while the application started: a fresh worker per mutant (boot lane))
+    Notbot.Bots.Config.tools/1  51 mutants, 2 min 50 s
+    Notbot.Bots.Config.display/1  32 mutants, 2 min 00 s
+    Notbot.Bots.Config.parse/2  49 mutants, 1 min 56 s
+    Notbot.Bots.Config.engine/2  35 mutants, 1 min 43 s
+    Notbot.Bots.Config.check_catalog/1  27 mutants, 1 min 40 s
+    Notbot.Bots.Config.computer/1  27 mutants, 1 min 31 s
+    Notbot.Bots.Config.comms/1  30 mutants, 1 min 29 s
+    Notbot.Bots.Config.parallel/2  26 mutants, 1 min 23 s
+    Notbot.Bots.Config.text/2  13 mutants, 31.5 s
+    Notbot.Bots.Config.ids/1  10 mutants, 30.0 s
+    Notbot.Bots.Config.tool_names/2  10 mutants, 29.9 s
+    Notbot.Bots.Config.id/2  14 mutants, 29.7 s
+    Notbot.Bots.Config.brain/1  11 mutants, 28.4 s
+    Notbot.Bots.Config.engine_struct/2  6 mutants, 25.0 s
+    Notbot.Bots.Config.max_turns/1  8 mutants, 21.6 s
+    Notbot.Bots.Config.non_empty_string?/1  7 mutants, 20.8 s
+    Notbot.Bots.Config.persona/1  9 mutants, 20.2 s
+    Notbot.Bots.Config.unknown_keys/3  7 mutants, 20.2 s
+    Notbot.Bots.Config.instance/2  8 mutants, 19.0 s
+    Notbot.Bots.Config.format/3  5 mutants, 18.1 s
+    Notbot.Bots.Config.member/3  6 mutants, 17.8 s
+    Notbot.Bots.Config.kind/1  5 mutants, 17.8 s
+    Notbot.Bots.Config.duplicates/2  7 mutants, 16.7 s
+    Notbot.Bots.Config.kinds/1  6 mutants, 16.5 s
+    Notbot.Bots.Config.section_errors/1  4 mutants, 11.8 s
+    Notbot.Bots.Config.with_errors/2  6 mutants, 11.0 s
+    Notbot.Bots.Config.recipient_errors/2  5 mutants, 9.6 s
+    Notbot.Bots.Config.required_strings/3  3 mutants, 7.0 s
+    Notbot.Bots.Config.computer_ids/1  3 mutants, 3.9 s
+
+Tests by cost across mutant jobs (measured; 10 costliest of 225)
+  test/notbot/approvals/grant_test.exs:81  510 ms  50 jobs   13 kills   property args_hash/1 a hash is 64 hex characters and is stable under key order
+  test/notbot/bots/config_test.exs:305     275 ms  158 jobs  115 kills  test parse/2 refuses lists problems in file order, and in each table unknown keys, required, formats
+  test/notbot/brain/brain_test.exs:51      181 ms  26 jobs   1 kill     test each bot gets the implementation its brain.impl names
+  test/notbot/brain/checks_test.exs:39     164 ms  23 jobs   0 kills    test task_update(done) runs the pack's checks in the bot's computer and records the results
+  test/notbot/bots/catalog_test.exs:232    81 ms   17 jobs   0 kills    test a list of bots as the source is read as given, with no catalog process
+  test/notbot/bots/config_test.exs:258     81 ms   74 jobs   13 kills   test parse/2 refuses tools that are not full MCP names, or not lists
+  test/notbot/prompt/fence_test.exs:111    76 ms   26 jobs   0 kills    property the only closing tag with the nonce is the last one
+  test/notbot/bots/catalog_test.exs:124    69 ms   7 jobs    0 kills    test load/1 reads every file in the directory, sorted by id
+  test/notbot/comms/gateway_test.exs:272   57 ms   1 job     1 kill     test refusals 10 sends a minute per bot
+  test/notbot/bots/config_test.exs:269     41 ms   78 jobs   25 kills   test parse/2 refuses comms that send control, unknown kinds, or bad recipients
+
+Workers (busy time in mutant jobs, share of the mutants phase; boot: of the boot lane's slots)
+  worker 1     204 jobs  19.5 s       73.1%
+  worker 2     238 jobs  19.3 s       72.3%
+  worker 3     191 jobs  19.7 s       73.8%
+  worker 4     200 jobs  19.6 s       73.3%
+  worker 5     202 jobs  19.6 s       73.3%
+  worker 6     159 jobs  19.4 s       72.8%
+  worker 7     174 jobs  19.6 s       73.3%
+  worker 8     254 jobs  19.3 s       72.2%
+  worker boot  430 jobs  21 min 18 s  72.0%
+
+Recycles
+  10 × a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot (workers 1, 2, 2, 3, 4, 5, 5, 6, 7, 8)
+
+Reused
+  none
+
+Selection misses
+  none found by reconfirmation
+
+Boot set (recorded)
+  430 mutants: 430 killed on a warm worker (430 tried there, 50.5 s of job time; a warm kill is a strike, not a verdict), 430 run in the boot lane, 247 killed there by their strike
+  boot lane: 8 at once (430 mutants, a pool of 8): no connection budget is set, so as many as the pool's workers, whose connections the pool's boot held at once
+
+Boot-lane jobs by part (measured; a held slot's project stage ran before its job)
+  part             jobs  p50     p90     p99     max     total
+  project          247   544 ms  657 ms  720 ms  758 ms  2 min 18 s
+  setup            247   170 ms  228 ms  304 ms  354 ms  43.9 s
+  start            247   564 ms  613 ms  695 ms  731 ms  2 min 20 s
+  tests            247   547 ms  708 ms  934 ms  993 ms  2 min 20 s
+  ready            247   43 ms   69 ms   93 ms   105 ms  11.6 s
+  control boot     247   1.2 s   1.3 s   1.8 s   2.2 s   4 min 58 s
+  tests and waits  247   1.5 s   1.8 s   1.9 s   2.1 s   6 min 23 s

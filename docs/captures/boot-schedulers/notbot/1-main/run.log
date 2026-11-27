@@ -1,0 +1,40 @@
+juggernaut: run 20261127T141645Z-5208 · gate lane · files (10 files)
+phase prepare 9.9 s
+phase plan 65 ms
+phase mutate 202 ms
+plan: 2067 mutants in 10 files, 15 ignored
+phase compile 36.2 s
+phase pool_boot 13.2 s
+cache: 0 results reused
+phase probe 50.0 s
+phase mutants 20.9 s
+worker 1 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+worker 2 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+worker 2 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+worker 3 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+worker 4 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+worker 5 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+worker 5 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+worker 6 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+worker 7 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+worker 8 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+boot lane: 8 at once (430 mutants, a pool of 8): no connection budget is set, so as many as the pool's workers, whose connections the pool's boot held at once
+phase boot_lane 3 min 12 s
+phase cache 7.6 s
+phase report 102 ms
+run 20261127T141645Z-5208 · gate lane · files (10 files) · commit 280d0eb
+Mutants   2067: 2052 killed, 0 survived, 15 ignored
+Kills     1482 assertion, 387 exception, 183 boot
+Score     run 100.0% · core 100.0% (threshold 100) · changed threshold 80 per file
+            lib/notbot/approvals/grant.ex               100.0%  core
+            lib/notbot/bots/config.ex                   100.0%  core
+            lib/notbot/commands/authority.ex            100.0%  core
+            lib/notbot/comms/policy.ex                  100.0%  core
+            lib/notbot/engine/claude_code/args.ex       100.0%  core
+            lib/notbot/engine/claude_code/env.ex        100.0%  core
+            lib/notbot/engine/claude_code/init_gate.ex  100.0%  core
+            lib/notbot/prompt/fence.ex                  100.0%  core
+            lib/notbot/router.ex                        100.0%  core
+            lib/notbot/status.ex                        100.0%  core
+Timings   wall 5 min 31 s (measured): prepare 9.9 s · plan 65 ms · mutate 202 ms · compile 36.2 s · pool_boot 13.2 s · probe 50.0 s · mutants 20.9 s · boot_lane 3 min 12 s · cache 7.6 s · report 102 ms
+Verdict   PASS  exit 0

@@ -121,6 +121,32 @@ compile).
 The earlier gate run at `ec27357` measured 890 tests, 159 files and 1,458 functions
 (256 above 4, highest 11.0) in 300 s.
 
+## Rejected: test files compiled on every scheduler at boot (`5882b80`, not merged)
+
+The idea: create each worker's peer with the machine's schedulers (`+S 20:2`), bring them
+all online while the boot compiles the test files, and take them offline before any test
+runs. On one notcomputer worker alone it worked: the `tests` stage took 9,885 / 9,845 ms on
+2 schedulers, 5,312 / 5,324 on 4, 3,439 / 3,450 on 8 and 2,762 / 2,767 on 16 (two recycles
+each, on the sandbox of a finished run). On whole runs it did not, so it stays on its
+branch, `perf/boot-schedulers`. Records: `captures/boot-schedulers/`.
+
+notbot cold core gate, alternating, the same 2052 kills every run:
+
+| Round | v0.3.0 wall | branch wall | v0.3.0 boot_lane | branch boot_lane | mutants phase | mutant job p50 (`tests`) |
+| --- | ---: | ---: | ---: | ---: | --- | --- |
+| 1 | 333 s | 369 s | 3 min 12 s | 3 min 42 s | 20.9 s / 26.7 s | 58 ms / 74 ms |
+| 2 | 332 s | 366 s | 3 min 11 s | 3 min 41 s | 20.5 s / 25.0 s | 58 ms / 71 ms |
+
+- The boot's `tests` stage got faster (p50 722-729 ms to 547-559 ms), but the jobs ran
+  slower on the same 2 online schedulers: a mutant job's p50 rose 22-28%, and the boot
+  lane's other stages with it. Creating the schedulers costs more than the compile saves.
+  Why it costs (scheduler threads, allocator instances per scheduler) was not isolated.
+- notbrain, alternating (`notbrain-summary.txt`): v0.3.0 200 s and 163 s, the branch 176 s
+  and 212 s, the same 3193 kills each time. Its mutants phase alone ran 1 min 28 s to
+  2 min 16 s with no change to the code, so a single notbrain run cannot show a difference
+  this size.
+- notcomputer, one run: 291 s against v0.3.0's 307 s, inside its spread.
+
 ## Boot-lane test files loaded by run (`5d2ae15`)
 
 The same cold core gates as 0.2.2's, run the same way on 2026-11-27, with Juggernaut at

@@ -1,0 +1,4 @@
+1 main exit=0 wall_secs=333 Timings   wall 5 min 31 s (measured): prepare 9.9 s · plan 65 ms · mutate 202 ms · compile 36.2 s · pool_boot 13.2 s · probe 50.0 s · mutants 20.9 s · boot_lane 3 min 12 s · cache 7.6 s · report 102 ms
+1 perf/boot-schedulers exit=0 wall_secs=369 Timings   wall 6 min 07 s (measured): prepare 9.6 s · plan 64 ms · mutate 212 ms · compile 35.7 s · pool_boot 14.6 s · probe 49.2 s · mutants 26.7 s · boot_lane 3 min 42 s · cache 7.4 s · report 103 ms
+2 main exit=0 wall_secs=332 Timings   wall 5 min 29 s (measured): prepare 9.7 s · plan 74 ms · mutate 237 ms · compile 35.4 s · pool_boot 13.2 s · probe 50.8 s · mutants 20.5 s · boot_lane 3 min 11 s · cache 7.0 s · report 94 ms
+2 perf/boot-schedulers exit=0 wall_secs=366 Timings   wall 6 min 04 s (measured): prepare 9.7 s · plan 62 ms · mutate 207 ms · compile 35.8 s · pool_boot 14.6 s · probe 48.6 s · mutants 25.0 s · boot_lane 3 min 41 s · cache 7.3 s · report 85 ms
