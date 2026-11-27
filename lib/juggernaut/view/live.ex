@@ -126,7 +126,14 @@ defmodule Juggernaut.View.Live do
     line(
       "plan: #{View.count(plan.mutants, "mutant", "mutants")} in " <>
         "#{View.count(map_size(plan.by_file), "file", "files")}, " <>
-        "#{plan.ignored} ignored, #{plan.reused} reused"
+        "#{plan.ignored} ignored"
+    )
+  end
+
+  defp notice({:reuse, reuse}, _tty?) do
+    line(
+      "cache: #{View.count(reuse.reused, "result", "results")} reused" <>
+        if(reuse.reused > 0, do: " (#{View.duration(reuse.recorded_ms)} recorded)", else: "")
     )
   end
 

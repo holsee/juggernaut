@@ -127,8 +127,9 @@ turns them into the live human view, the NDJSON stream, or the stderr progress o
 machine format whose document is written once at the end. `--stream` combines with
 `human` (the stream alone) or `agent` (ending with `report`); with `json`, `markdown` or
 `github` it is exit 2, since the document and the stream would both claim stdout. The
-`plan` event's `reused` is 0: the cache is looked up after the probe, so reuse is
-reported per mutant (`reused_from`) and in the summary. Every task is built; none exits
+`plan` event carries no reuse count: the cache is looked up after the probe, so reuse is
+reported by the `reuse` event (0.2.2; before it, `plan` had a `reused` that was always 0),
+per mutant (`reused_from`) and in the summary. Every task is built; none exits
 "not yet available". `juggernaut.check` offers `human`, `agent` and `json` (the
 mutation-testing-elements report of the named mutants). `View.Brief` is gone: its R1
 and E7 additions (`not_scored`, `seed`, `weakening`, `recycles`, scope file count,
@@ -605,7 +606,8 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | --- | --- |
 | `run_started` | `lane`, `scope`, `commit`, `dirty`, `seed`, `workers`, `config_fingerprint` |
 | `phase_started` / `phase_finished` | `phase`, (`duration_ms` on finished) |
-| `plan` | `mutants`, `by_file` (`{path: n}`), `ignored`, `reused` |
+| `plan` | `mutants`, `by_file` (`{path: n}`), `ignored` |
+| `reuse` | `reused` (results the cache gave), `recorded_ms` (their recorded durations), once the cache is looked up; not sent with the cache off |
 | `worker` | `worker`, `state` (`up`, `recycled`, `down`), `reason`, `duration_ms` |
 | `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `test_lane` (E1: `unit`, `integration`, or `null` but for a kill), `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |

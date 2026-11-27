@@ -7,11 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The `--stream` `plan` event no longer has `reused`, and the progress line `plan: ...`
+  no longer ends in "N reused". A `reuse` event (`reused`, `recorded_ms`) and the line
+  `cache: N results reused (... recorded)` follow once the cache has been looked up;
+  neither is sent with the cache off.
+
 ### Fixed
 
 - The result cache is keyed on Juggernaut's code (`Juggernaut.code_id/0`, a hash of its
   compiled modules) instead of its version, so a fix released without a version change,
   or a path dependency on a checkout that moved, never reuses results the old code made.
+- The progress said "0 reused" on every run, even when the cache answered every mutant:
+  the count was written at the plan, before the cache is looked up.
 
 ## [0.2.1] - 2026-11-27
 

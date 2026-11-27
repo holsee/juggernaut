@@ -241,9 +241,9 @@ defmodule Juggernaut.Fixtures do
         %{
           mutants: length(run.mutants),
           by_file: run.mutants |> Enum.frequencies_by(& &1.file),
-          ignored: 1,
-          reused: 1
+          ignored: 1
         }}},
+      {9_000, {:reuse, %{reused: 1, recorded_ms: 3_020}}},
       {30_100,
        {:worker,
         %{worker: 2, state: :recycled, reason: "registered names drifted", duration_ms: nil}}},

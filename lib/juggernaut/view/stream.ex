@@ -35,9 +35,9 @@ defmodule Juggernaut.View.Stream do
              %{
                mutants: non_neg_integer(),
                by_file: %{String.t() => non_neg_integer()},
-               ignored: non_neg_integer(),
-               reused: non_neg_integer()
+               ignored: non_neg_integer()
              }}
+          | {:reuse, %{reused: non_neg_integer(), recorded_ms: non_neg_integer()}}
           | {:worker,
              %{
                worker: non_neg_integer() | :boot,
@@ -128,11 +128,13 @@ defmodule Juggernaut.View.Stream do
        [
          {"mutants", plan.mutants},
          {"by_file", plan.by_file |> Enum.sort() |> JSON.object()},
-         {"ignored", plan.ignored},
-         {"reused", plan.reused}
+         {"ignored", plan.ignored}
        ]}
     ]
   end
+
+  defp body({:reuse, reuse}),
+    do: [{"reuse", [{"reused", reuse.reused}, {"recorded_ms", reuse.recorded_ms}]}]
 
   defp body({:worker, worker}) do
     [

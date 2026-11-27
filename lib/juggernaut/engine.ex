@@ -339,13 +339,13 @@ defmodule Juggernaut.Engine do
   end
 
   # The `:plan` event: every mutant of the inventory by file. Cache reuse is decided after
-  # the probe, so it is reported per mutant (`reused_from`) and in the summary, not here.
+  # the probe, so it is reported by the `:reuse` event (`baseline/6`), per mutant
+  # (`reused_from`) and in the summary, not here.
   defp plan_event(mutants, ignored) do
     %{
       mutants: length(mutants),
       by_file: Enum.frequencies_by(mutants, & &1.file),
-      ignored: length(ignored),
-      reused: 0
+      ignored: length(ignored)
     }
   end
 
@@ -576,6 +576,16 @@ defmodule Juggernaut.Engine do
         current: current,
         inventory: info.tests
       })
+
+    if reuse.mode != :off do
+      request.on_event.(
+        {:reuse,
+         %{
+           reused: length(reused),
+           recorded_ms: reused |> Enum.map(& &1.duration_ms) |> Enum.sum()
+         }}
+      )
+    end
 
     reused_ids = MapSet.new(reused, & &1.mutant_id)
     mutants = Enum.reject(build.mutants, &MapSet.member?(reused_ids, &1.id))
