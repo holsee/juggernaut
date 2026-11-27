@@ -14,7 +14,7 @@ defmodule Juggernaut.Operators.Tuple do
   def mutate(node, ctx) do
     case AST.tuple_elements(node) do
       {:ok, [_ | _] = elements} ->
-        if Map.get(ctx, :match_pattern?, false) and binds?(elements),
+        if ctx.match_pattern? and binds?(elements),
           do: [],
           else: [{nil, {:{}, [], []}}]
 

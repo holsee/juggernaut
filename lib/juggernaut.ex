@@ -22,20 +22,13 @@ defmodule Juggernaut do
   The identity of Juggernaut's code: SHA-256 over the MD5 of each of its modules. It
   changes with any change to Juggernaut's code, where `version/0` changes only with a
   release, so what is keyed on it (the result cache, through the config fingerprint) is
-  never reused across a fix that kept the version. Computed once per VM.
+  never reused across a fix that kept the version. A run computes it once, when it loads
+  its config.
   """
   @spec code_id() :: String.t()
   def code_id do
-    case :persistent_term.get({__MODULE__, :code_id}, nil) do
-      nil ->
-        {:ok, modules} = :application.get_key(:juggernaut, :modules)
-        id = code_id(modules)
-        :persistent_term.put({__MODULE__, :code_id}, id)
-        id
-
-      id ->
-        id
-    end
+    {:ok, modules} = :application.get_key(:juggernaut, :modules)
+    code_id(modules)
   end
 
   @doc false
