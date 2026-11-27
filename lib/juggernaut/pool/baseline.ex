@@ -23,6 +23,7 @@ defmodule Juggernaut.Pool.Baseline do
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.Failures
   alias Juggernaut.Pool.Worker
 
   @type id :: {module(), atom()}
@@ -183,27 +184,57 @@ defmodule Juggernaut.Pool.Baseline do
   defp failures(results) do
     {failing, flaky} =
       for {index, _shard, {:ok, %{again: %{} = again}}} <- results,
-          %{id: id, state: state} <- again.outcomes,
+          %{state: state} = outcome <- again.outcomes,
           reduce: {[], []} do
-        {failing, flaky} when state in [:failed, :invalid] -> {[{index, id} | failing], flaky}
-        {failing, flaky} -> {failing, [{index, id} | flaky]}
+        {failing, flaky} when state in [:failed, :invalid] ->
+          {[{index, outcome} | failing], flaky}
+
+        {failing, flaky} ->
+          {failing, [{index, outcome} | flaky]}
       end
 
     cond do
       failing != [] ->
-        baseline_error("tests fail with every mutant off", Enum.reverse(failing))
+        failing = Enum.reverse(failing)
+
+        failing_error(
+          "tests fail with every mutant off",
+          failing,
+          Enum.map(failing, &elem(&1, 1))
+        )
 
       flaky != [] ->
-        baseline_error("flaky baseline: tests failed, then passed", Enum.reverse(flaky))
+        flaky = Enum.reverse(flaky)
+        # The run that passed has no failure to show: the first run's has.
+        failing_error(
+          "flaky baseline: tests failed, then passed",
+          flaky,
+          first_failures(results, flaky)
+        )
 
       true ->
         :ok
     end
   end
 
-  defp baseline_error(message, detail) do
+  defp first_failures(results, flaky) do
+    wanted = MapSet.new(flaky, fn {index, outcome} -> {index, outcome.id} end)
+
+    for {index, _shard, {:ok, %{first: first}}} <- results,
+        %{id: id} = outcome <- first.outcomes,
+        MapSet.member?(wanted, {index, id}),
+        do: outcome
+  end
+
+  # Failing tests as `{worker, test id}`, then why the first of `outcomes` failed.
+  defp failing_error(message, pairs, outcomes) do
+    detail = for {index, outcome} <- pairs, do: {index, outcome.id}
+    baseline_error(message, detail, Failures.first(outcomes))
+  end
+
+  defp baseline_error(message, detail, why \\ "") do
     {:error,
-     Error.infrastructure("#{message}: #{inspect(detail, limit: 20)}", %{
+     Error.infrastructure("#{message}: #{inspect(detail, limit: 20)}" <> why, %{
        phase: "baseline",
        tests: inspect(detail, limit: 50)
      })}

@@ -59,6 +59,15 @@ defmodule Juggernaut.Coverage.ProbeTest do
       assert Probe.file_result("f", failed) ==
                {:error, "tests fail during the probe: [{A, :\"test 1\"}]"}
 
+      # With the failure recorded, the error says why, on one line.
+      why = %{kind: :error, exception: ExUnit.AssertionError, message: "Assertion\n  failed"}
+      [first | rest] = failed.outcomes
+
+      assert Probe.file_result("f", %{failed | outcomes: [Map.put(first, :failure, why) | rest]}) ==
+               {:error,
+                "tests fail during the probe: [{A, :\"test 1\"}]; " <>
+                  "first failure, {A, :\"test 1\"}: Assertion failed"}
+
       assert Probe.file_result("f", %{status: :harness_error, message: "boom"}) ==
                {:error, "boom"}
 

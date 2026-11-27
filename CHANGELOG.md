@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A worker forgets the files a job required (`Code.require_file/2`) when it puts the VM
   back, as it already deleted their modules: the next job that required the same file
   loaded nothing, and its tests failed with every mutant off.
+- "Tests fail with every mutant off", "flaky baseline" and "tests fail during the probe"
+  errors now end with the first failure (`first failure, <test>: <message>`), so the cause
+  is in the error instead of needing a rerun by hand.
 
 ## [0.2.1] - 2026-11-27
 

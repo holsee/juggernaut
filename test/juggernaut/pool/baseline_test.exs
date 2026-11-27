@@ -69,6 +69,27 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert details.phase == "baseline"
     end
 
+    test "the error says why a test failed, from the run that failed" do
+      why = &Map.put(failed(&1), :failure, %{kind: :error, exception: nil, message: &2})
+
+      failing = [
+        {1, [:a],
+         {:ok, %{first: result([why.(:a, "first")]), again: result([why.(:a, "again")])}}}
+      ]
+
+      assert {:error, %Juggernaut.Error{message: message}} = Baseline.verdict(failing)
+      assert message == "tests fail with every mutant off: [{1, :a}]; first failure, :a: again"
+
+      flaky = [
+        {2, [:a], {:ok, %{first: result([why.(:a, "boom")]), again: result([passed(:a)])}}}
+      ]
+
+      assert {:error, %Juggernaut.Error{message: message}} = Baseline.verdict(flaky)
+
+      assert message ==
+               "flaky baseline: tests failed, then passed: [{2, :a}]; first failure, :a: boom"
+    end
+
     test "a test that fails, then passes, is a flaky baseline" do
       results = [{2, [:a], {:ok, %{first: result([failed(:a)]), again: result([passed(:a)])}}}]
 
