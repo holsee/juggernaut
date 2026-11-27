@@ -1,0 +1,12 @@
+1795772462 Mutation gate: 17 Elixir files
+1795772464 juggernaut: run 20261127T094104Z-8e58 · gate lane · files (17 files)
+1795772464 phase prepare 1.1 s
+1795772464 phase plan 96 ms
+1795772465 phase mutate 509 ms
+1795772465 plan: 3225 mutants in 17 files, 32 ignored, 0 reused
+1795772495 phase compile 29.7 s
+1795772504 phase pool_boot 9.4 s
+1795772527 phase probe 22.5 s
+1795772618 phase mutants 1 min 30 s
+1795772618 phase report 97 ms
+1795772619 Mutation gate passed: Ignored: 32, Killed: 3193

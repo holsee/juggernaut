@@ -121,6 +121,46 @@ compile).
 The earlier gate run at `ec27357` measured 890 tests, 159 files and 1,458 functions
 (256 above 4, highest 11.0) in 300 s.
 
+## 0.2.1 on notbot, notcomputer and notbrain (`fdaaeac`)
+
+The cold core gate of each project, one at a time on 2026-11-27, with Juggernaut main at
+`fdaaeac` (the sandbox compile loads the project config, `ac85ffa`, and the cheaper worker
+boot is back, `6e1b8ae`). Each run waited for 50 or fewer connections on `nbdev-db` and
+started with 6; no other dev container ran (`containers.txt`). Records:
+`captures/0.2.1/` (`measure.sh`; notbrain's command is `notbrain-run.sh`). Walls are from
+container start to exit, `mix deps.compile juggernaut --force` done before.
+
+| Project | Mutare 0.5.1 | 0.1.0 | 0.2.0 | **0.2.1** | 0.2.1 against Mutare / 0.2.0 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| notbot, 10 core files | 3898.61 s | 1397 s (round 8) | 1386 s, 1398 s (round 10) | **1051 s** | 3.71x / 1.32x |
+| notcomputer, 10 core files | 1062 s (v0.6.0) | 338 s, 332 s | 332 s (`d9d6ca8`) | **316 s** | 3.36x / 1.05x |
+| notbrain, 17 core files | 6778 s | 305 s | 165 s (`70e6601`, today) | **160 s** | 42.4x / 1.03x |
+
+| Project | result | compile | pool_boot | probe | mutants | boot_lane |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| notbot | PASS, 2052 killed, 0 survived, 15 ignored | 40.1 s | 12.8 s | 49.0 s | 25.8 s | 14 min 48 s |
+| notcomputer (v0.6.1) | PASS, 1665 killed | 38.9 s | 22.2 s | 3 min 23 s | 16.4 s | - |
+| notbrain | PASS, 3193 killed, 0 survived, 32 ignored | 29.7 s | 9.4 s | 22.5 s | 1 min 30 s | - |
+
+- The same kill counts as every earlier passing run of each project.
+- notbot's boot lane drops from 20 min 27 s (round 10) to 14 min 48 s, round 9's figure with
+  the cheaper boot alone (14 min 37 s); its wall, 1051 s, is round 9's 1018 s within 3%.
+- notcomputer's probe is still 64% of its wall. A scratch run of the same two changes
+  (before they were committed) measured 274 s; this one 316 s, with compile 38.9 s against
+  20.1 s there: the first run after the upgrade rebuilds the sandbox once
+  (`Sandbox.ensure_build_format/1`), so the compile phase here is a cold one.
+- notbrain's 0.2.0 run (`captures/0.2.1/notbrain-0.2.0/`, 165 s) was its first on 0.2; the
+  0.1.0 run (305 s) and Mutare's shared a busy host, so the notbrain multiples against them
+  are upper readings, not clean ones (notbrain's `jugg-proof/RESULTS.md`).
+- Root cause of R-0.2-1, found after 0.2.0: the sandbox compile never ran `loadconfig`, so
+  code that reads the config while it compiles got its defaults. On notcomputer, Phoenix's
+  `~p` read `sort_verified_routes_query_params` as unset and built `UsageLive`'s patch URLs
+  unsorted, while the test, compiled in the worker with the config, expected them sorted.
+  The old boot's `app.config` compile saw the config differ and recompiled
+  `phoenix_live_view` and the 288 project files that use it, which hid the bug; `c91c179`
+  removed that compile. The `config_app` fixture's end-to-end test reproduces the probe
+  failure without the fix.
+
 ## 0.2 on notbot and notcomputer (`feat/juggernaut-0.2` at `d55d3b8`)
 
 This branch was mounted at `/juggernaut` in each project, by a temporary `JUGG_DIR` edit to
