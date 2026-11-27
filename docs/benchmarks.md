@@ -121,6 +121,24 @@ compile).
 The earlier gate run at `ec27357` measured 890 tests, 159 files and 1,458 functions
 (256 above 4, highest 11.0) in 300 s.
 
+## 0.2.2 on notbot, notcomputer and notbrain (`v0.2.2`, `9a2f751`)
+
+The same cold core gates as 0.2.1's (below), run the same way on 2026-11-27 from each
+project's adoption branch off `main` (notbot `chore/juggernaut-0.2`, notcomputer
+`chore/juggernaut-0.2`, notbrain `feat/notbrain-juggernaut`). Records: `captures/0.2.2/`.
+
+| Project | result | wall | compile | pool_boot | probe | mutants | boot_lane | 0.2.1 wall |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| notbot | PASS, 2052 killed, 0 survived, 15 ignored | 1035 s | 35.4 s | 13.2 s | 49.9 s | 20.7 s | 14 min 55 s | 1051 s |
+| notcomputer | PASS, 1665 killed | 326 s | 35.9 s | 22.0 s | 3 min 27 s | 16.2 s | - | 316 s |
+| notbrain | PASS, 3193 killed, 32 ignored | 169 s | 29.7 s | 9.4 s | 23.8 s | 1 min 33 s | - | 160 s |
+
+The kill counts are 0.2.1's, and each wall is within 3% of it: the 0.2.2 fixes (the result
+cache keyed on Juggernaut's code, the reuse count, the `match?` tuple mutant, required files
+forgotten on restore, failure messages in errors, the drift report) cost nothing measurable.
+Against Mutare 0.5.1: notbot 3.77x, notcomputer 3.26x, notbrain 40.1x (an upper reading, see
+below).
+
 ## 0.2.1 on notbot, notcomputer and notbrain (`fdaaeac`)
 
 The cold core gate of each project, one at a time on 2026-11-27, with Juggernaut main at

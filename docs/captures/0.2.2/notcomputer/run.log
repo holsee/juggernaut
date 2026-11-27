@@ -1,0 +1,412 @@
+1795775332 Mutation gate: 10 Elixir files
+1795775335      warning: using single-quoted strings to represent charlists is deprecated.
+1795775335      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775335      You may run "mix format --migrate" to change all single-quoted
+1795775335      strings to use the ~c sigil and fix this warning.
+1795775335      │
+1795775335  264 │   defp handle_token(lexer, original, doc, type, skip, _data, lines) when type in '-_' do
+1795775335      │                                                                                  ~
+1795775335      │
+1795775335      └─ lib/decoder.ex:264:82
+1795775335 
+1795775335      warning: using single-quoted strings to represent charlists is deprecated.
+1795775335      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775335      You may run "mix format --migrate" to change all single-quoted
+1795775335      strings to use the ~c sigil and fix this warning.
+1795775335      │
+1795775335  371 │       {:ok, {type, _skip, _data, _lines}} when type in '-+' ->
+1795775335      │                                                        ~
+1795775335      │
+1795775335      └─ lib/decoder.ex:371:56
+1795775335 
+1795775335      warning: using single-quoted strings to represent charlists is deprecated.
+1795775335      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775335      You may run "mix format --migrate" to change all single-quoted
+1795775335      strings to use the ~c sigil and fix this warning.
+1795775335      │
+1795775335  419 │           {:ok, {:alpha, _, <<c::utf8>>, _}} when c in 'eE' ->
+1795775335      │                                                        ~
+1795775335      │
+1795775335      └─ lib/decoder.ex:419:56
+1795775335 
+1795775335      warning: using single-quoted strings to represent charlists is deprecated.
+1795775335      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775335      You may run "mix format --migrate" to change all single-quoted
+1795775335      strings to use the ~c sigil and fix this warning.
+1795775335      │
+1795775335  474 │       {:ok, {:alpha, _, <<c::utf8>>, _}} when c in 'eE' ->
+1795775335      │                                                    ~
+1795775335      │
+1795775335      └─ lib/decoder.ex:474:52
+1795775335 
+1795775335      warning: using single-quoted strings to represent charlists is deprecated.
+1795775335      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775335      You may run "mix format --migrate" to change all single-quoted
+1795775335      strings to use the ~c sigil and fix this warning.
+1795775335      │
+1795775335  514 │       {:ok, {sign, _, _, _}} when sign in '-+' and last == ?e ->
+1795775336      │                                           ~
+1795775336      │
+1795775336      └─ lib/decoder.ex:514:43
+1795775336 
+1795775336      warning: using single-quoted strings to represent charlists is deprecated.
+1795775336      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775336      You may run "mix format --migrate" to change all single-quoted
+1795775336      strings to use the ~c sigil and fix this warning.
+1795775336      │
+1795775336  518 │       {:ok, {:alpha, _, <<c::utf8>>, _}} when c in 'eE' and signal == ?. ->
+1795775336      │                                                    ~
+1795775336      │
+1795775336      └─ lib/decoder.ex:518:52
+1795775336 
+1795775336      warning: using single-quoted strings to represent charlists is deprecated.
+1795775336      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775336      You may run "mix format --migrate" to change all single-quoted
+1795775336      strings to use the ~c sigil and fix this warning.
+1795775336      │
+1795775336  522 │       {:ok, {?_, skip, _, lines}} when last not in '_e.' ->
+1795775336      │                                                    ~
+1795775336      │
+1795775336      └─ lib/decoder.ex:522:52
+1795775336 
+1795775336      warning: using single-quoted strings to represent charlists is deprecated.
+1795775336      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775336      You may run "mix format --migrate" to change all single-quoted
+1795775336      strings to use the ~c sigil and fix this warning.
+1795775336      │
+1795775336  538 │       {:ok, {type, skip, data, lines}} when last in 'e.' ->
+1795775336      │                                                     ~
+1795775336      │
+1795775336      └─ lib/decoder.ex:538:53
+1795775336 
+1795775336      warning: using single-quoted strings to represent charlists is deprecated.
+1795775336      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775336      You may run "mix format --migrate" to change all single-quoted
+1795775336      strings to use the ~c sigil and fix this warning.
+1795775336      │
+1795775336  542 │       {:ok, {_type, skip, _data, lines} = token} when last not in '_e.' ->
+1795775336      │                                                                   ~
+1795775336      │
+1795775336      └─ lib/decoder.ex:542:67
+1795775336 
+1795775336      warning: using single-quoted strings to represent charlists is deprecated.
+1795775336      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775336      You may run "mix format --migrate" to change all single-quoted
+1795775336      strings to use the ~c sigil and fix this warning.
+1795775336      │
+1795775336  682 │         {:ok, {sign, _, _, _}} when sign in '-+' ->
+1795775336      │                                             ~
+1795775336      │
+1795775336      └─ lib/decoder.ex:682:45
+1795775336 
+1795775336      warning: using single-quoted strings to represent charlists is deprecated.
+1795775336      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775336      You may run "mix format --migrate" to change all single-quoted
+1795775336      strings to use the ~c sigil and fix this warning.
+1795775336      │
+1795775336  796 │       {:ok, {sign, _, _, _}} when sign in '-+' ->
+1795775336      │                                           ~
+1795775336      │
+1795775336      └─ lib/decoder.ex:796:43
+1795775336 
+1795775336      warning: using single-quoted strings to represent charlists is deprecated.
+1795775336      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775336      You may run "mix format --migrate" to change all single-quoted
+1795775336      strings to use the ~c sigil and fix this warning.
+1795775336      │
+1795775336  916 │         {:ok, {type, skip, _, lines}} when type in '-_' ->
+1795775336      │                                                    ~
+1795775336      │
+1795775337      └─ lib/decoder.ex:916:52
+1795775337 
+1795775337      warning: using single-quoted strings to represent charlists is deprecated.
+1795775337      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775337      You may run "mix format --migrate" to change all single-quoted
+1795775337      strings to use the ~c sigil and fix this warning.
+1795775337      │
+1795775337  954 │               {:ok, {type, _, _, _}} when type in '-_' ->
+1795775337      │                                                   ~
+1795775337      │
+1795775337      └─ lib/decoder.ex:954:51
+1795775337 
+1795775337      warning: using single-quoted strings to represent charlists is deprecated.
+1795775337      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775337      You may run "mix format --migrate" to change all single-quoted
+1795775337      strings to use the ~c sigil and fix this warning.
+1795775337      │
+1795775337  969 │       {:ok, {type, _, _, _}} when type in '-_' ->
+1795775337      │                                           ~
+1795775337      │
+1795775337      └─ lib/decoder.ex:969:43
+1795775337 
+1795775337      warning: using single-quoted strings to represent charlists is deprecated.
+1795775337      Use ~c"" if you indeed want a charlist or use "" instead.
+1795775337      You may run "mix format --migrate" to change all single-quoted
+1795775337      strings to use the ~c sigil and fix this warning.
+1795775337      │
+1795775337  983 │           {:ok, {type, _, _, _}} when type in '-_' ->
+1795775337      │                                               ~
+1795775337      │
+1795775337      └─ lib/decoder.ex:983:47
+1795775337 
+1795775337      warning: the following clause will never match:
+1795775337 
+1795775337          {:datetime, {:error, :invalid_date}} ->
+1795775337 
+1795775337      it is expected to match on type:
+1795775337 
+1795775337          dynamic(
+1795775337            {:date,
+1795775337             ({:error, :invalid_date} and not {:ok, {integer(), integer(), integer()}}) or
+1795775337               {:error, :incompatible_calendars or :invalid_format} or {:ok, %Date{}}} and
+1795775337              not {:date, {:ok, %Date{}}}
+1795775337          )
+1795775337 
+1795775337      type warning found at:
+1795775337      │
+1795775337  722 │       {:datetime, {:error, :invalid_date}} ->
+1795775337      │       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1795775337      │
+1795775337      └─ lib/decoder.ex:722: Toml.Decoder.datetime/3
+1795775337 
+1795775337      warning: the following clause will never match:
+1795775337 
+1795775337          {:datetime, {:error, reason}} ->
+1795775337 
+1795775337      it is expected to match on type:
+1795775337 
+1795775337          dynamic(
+1795775337            {:date,
+1795775337             ({:error, :invalid_date} and not {:ok, {integer(), integer(), integer()}}) or
+1795775337               {:error, :incompatible_calendars or :invalid_format} or {:ok, %Date{}}} and
+1795775337              not {:date, {:ok, %Date{}}}
+1795775337          )
+1795775337 
+1795775337      type warning found at:
+1795775337      │
+1795775337  725 │       {:datetime, {:error, reason}} ->
+1795775337      │       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1795775337      │
+1795775337      └─ lib/decoder.ex:725: Toml.Decoder.datetime/3
+1795775337 
+1795775337      warning: the following clause will never match:
+1795775337 
+1795775337          {:error, _, _, _} = err ->
+1795775338 
+1795775338      it is expected to match on type:
+1795775338 
+1795775338          dynamic(
+1795775338            {:date,
+1795775338             ({:error, :invalid_date} and not {:ok, {integer(), integer(), integer()}}) or
+1795775338               {:error, :incompatible_calendars or :invalid_format} or {:ok, %Date{}}} and
+1795775338              not {:date, {:ok, %Date{}}}
+1795775338          )
+1795775338 
+1795775338      type warning found at:
+1795775338      │
+1795775338  728 │       {:error, _, _, _} = err ->
+1795775338      │                         ~
+1795775338      │
+1795775338      └─ lib/decoder.ex:728:25: Toml.Decoder.datetime/3
+1795775338 
+1795775338      warning: the following clause will never match:
+1795775338 
+1795775338          {:ok, {type, skip, data, lines}} ->
+1795775338 
+1795775338      it is expected to match on type:
+1795775338 
+1795775338          dynamic(
+1795775338            {:date,
+1795775338             ({:error, :invalid_date} and not {:ok, {integer(), integer(), integer()}}) or
+1795775338               {:error, :incompatible_calendars or :invalid_format} or {:ok, %Date{}}} and
+1795775338              not {:date, {:ok, %Date{}}}
+1795775338          )
+1795775338 
+1795775338      type warning found at:
+1795775338      │
+1795775338  731 │       {:ok, {type, skip, data, lines}} ->
+1795775338      │       ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+1795775338      │
+1795775338      └─ lib/decoder.ex:731: Toml.Decoder.datetime/3
+1795775338 
+1795775343      warning: the following clause is redundant:
+1795775343 
+1795775343          defp ensure_empty_msgstr!(%Expo.Message.Plural{} = message)
+1795775343 
+1795775343      it has type:
+1795775343 
+1795775343          dynamic(%Expo.Message.Plural{})
+1795775343 
+1795775343      previous clauses have already matched on the following types:
+1795775343 
+1795775343          %Expo.Message.Singular{}
+1795775343          %Expo.Message.Plural{}
+1795775343 
+1795775343      │
+1795775343  391 │   defp ensure_empty_msgstr!(%Message.Plural{} = message) do
+1795775343      │        ~
+1795775343      │
+1795775343      └─ lib/gettext/extractor.ex:391:8: Gettext.Extractor.ensure_empty_msgstr!/1
+1795775343 
+1795775343      warning: this clause in cond will never match:
+1795775343 
+1795775343          not is_binary(locale)
+1795775344 
+1795775344      since it has type:
+1795775344 
+1795775344          dynamic(false)
+1795775344 
+1795775344      where "locale" was given the types:
+1795775344 
+1795775344          # type: binary()
+1795775344          # from: lib/gettext.ex:806:28
+1795775344          locale
+1795775344 
+1795775344          # type: binary()
+1795775344          # from: lib/gettext.ex:806:41
+1795775344          is_binary(locale)
+1795775344 
+1795775344      type warning found at:
+1795775344      │
+1795775344  808 │       not is_binary(locale) ->
+1795775344      │                             ~
+1795775344      │
+1795775344      └─ lib/gettext.ex:808:29: Gettext.put_locale!/2
+1795775344 
+1795775344      warning: Kernel.ParallelCompiler.async/1 is deprecated. Use `pmap/2` instead
+1795775344      │
+1795775344  426 │               Kernel.ParallelCompiler.async(fn ->
+1795775344      │                                       ~
+1795775344      │
+1795775344      └─ lib/gettext/compiler.ex:426:39: Gettext.Compiler.compile_po_files/3
+1795775344 
+1795775344      warning: comparison between distinct types found:
+1795775344 
+1795775344          net_state.started != :no
+1795775344 
+1795775344      given types:
+1795775344 
+1795775344          dynamic(not :no) != :no
+1795775344 
+1795775344      where "net_state" was given the types:
+1795775344 
+1795775344          # type: dynamic()
+1795775344          # from: lib/dns_cluster.ex:207:8
+1795775344          net_state
+1795775344 
+1795775344          # type: dynamic(not false and not nil)
+1795775344          # from: lib/dns_cluster.ex:207:8
+1795775344          net_state
+1795775345 
+1795775345          # type: dynamic(%{..., started: term()})
+1795775345          # from: lib/dns_cluster.ex:210:25
+1795775345          net_state.started == :no
+1795775345 
+1795775345          # type: dynamic(%{..., started: not :no})
+1795775345          # from: lib/dns_cluster.ex:220:25
+1795775345          net_state.started == :no
+1795775345 
+1795775345      While Elixir can compare across all types, you are comparing across types which are always disjoint, and the result is either always true or always false
+1795775345 
+1795775345      type warning found at:
+1795775345      │
+1795775345  221 │           (!release? and net_state.started != :no and net_state[:name_domain] != :longnames) ->
+1795775345      │                                            ~
+1795775345      │
+1795775345      └─ lib/dns_cluster.ex:221:44: DNSCluster.warn_on_invalid_dist/0
+1795775345 
+1795775345 warning: "xref: [exclude: ...]" in your mix.exs file is deprecated, instead use: "elixirc_options: [no_warn_undefined: ...]"
+1795775345   (mix 1.20.5) lib/mix/tasks/compile.elixir.ex:243: Mix.Tasks.Compile.Elixir.xref_exclude_opts/2
+1795775345   (mix 1.20.5) lib/mix/tasks/compile.elixir.ex:142: Mix.Tasks.Compile.Elixir.run/1
+1795775346   (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5
+1795775346   (mix 1.20.5) lib/mix/task.compiler.ex:299: Mix.Task.Compiler.run_compiler/2
+1795775346   (mix 1.20.5) lib/mix/task.compiler.ex:287: Mix.Task.Compiler.run/4
+1795775346   (mix 1.20.5) lib/mix/tasks/compile.all.ex:75: Mix.Tasks.Compile.All.do_run/2
+1795775346 
+1795775349 warning: "xref: [exclude: ...]" in your mix.exs file is deprecated, instead use: "elixirc_options: [no_warn_undefined: ...]"
+1795775349   (mix 1.20.5) lib/mix/tasks/compile.elixir.ex:243: Mix.Tasks.Compile.Elixir.xref_exclude_opts/2
+1795775349   (mix 1.20.5) lib/mix/tasks/compile.elixir.ex:142: Mix.Tasks.Compile.Elixir.run/1
+1795775349   (mix 1.20.5) lib/mix/task.ex:502: anonymous fn/3 in Mix.Task.run_task/5
+1795775349   (mix 1.20.5) lib/mix/task.compiler.ex:299: Mix.Task.Compiler.run_compiler/2
+1795775349   (mix 1.20.5) lib/mix/task.compiler.ex:287: Mix.Task.Compiler.run/4
+1795775349   (mix 1.20.5) lib/mix/tasks/compile.all.ex:75: Mix.Tasks.Compile.All.do_run/2
+1795775349 
+1795775349      warning: Postgrex.Interval.to_string/1 is undefined (module Postgrex.Interval is not available or is yet to be defined)
+1795775349      │
+1795775349  281 │     do: struct.to_string(value)
+1795775349      │                ~
+1795775349      │
+1795775349      └─ lib/phoenix/live_dashboard/pages/ecto_stats_page.ex:281:16: Phoenix.LiveDashboard.EctoStatsPage.format/2
+1795775349 
+1795775362 juggernaut: run 20261127T102911Z-f210 · gate lane · files (10 files)
+1795775362 phase prepare 12.6 s
+1795775362 phase plan 75 ms
+1795775362 phase mutate 148 ms
+1795775362 plan: 1665 mutants in 10 files, 0 ignored
+1795775398 phase compile 35.9 s
+1795775420 phase pool_boot 22.0 s
+1795775619 cache: 0 results reused
+1795775629 phase probe 3 min 27 s
+1795775645 phase mutants 16.2 s
+1795775645 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Guest.Fake differs from boot
+1795775645 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795775645 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Viewer.Thumbnails differs from boot
+1795775645 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795775645 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Viewer.Thumbnails differs from boot
+1795775645 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 6 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 6 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 6 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 6 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775645 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775645 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775646 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775646 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775646 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775646 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775646 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795775646 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Computers.Backend.Fake differs from boot
+1795775646 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Debug.Buffer differs from boot
+1795775652 phase cache 7.1 s
+1795775652 phase report 32 ms
+1795775653 Mutation gate passed for the Elixir: Killed: 1665

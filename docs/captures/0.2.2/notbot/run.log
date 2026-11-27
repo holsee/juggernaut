@@ -1,0 +1,40 @@
+1795774271 juggernaut: run 20261127T101104Z-0c61 · gate lane · files (10 files)
+1795774271 phase prepare 9.2 s
+1795774271 phase plan 87 ms
+1795774271 phase mutate 210 ms
+1795774272 plan: 2067 mutants in 10 files, 15 ignored
+1795774307 phase compile 35.4 s
+1795774320 phase pool_boot 13.2 s
+1795774359 cache: 0 results reused
+1795774371 phase probe 49.9 s
+1795774392 phase mutants 20.7 s
+1795774392 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 worker 2 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 worker 6 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notbot.Computers.Client differs from boot
+1795774392 boot lane: 8 at once (430 mutants, a pool of 8): no connection budget is set, so as many as the pool's workers, whose connections the pool's boot held at once
+1795775287 phase boot_lane 14 min 55 s
+1795775294 phase cache 6.8 s
+1795775294 phase report 30 ms
+1795775294 run 20261127T101104Z-0c61 · gate lane · files (10 files) · commit 280d0eb
+1795775294 Mutants   2067: 2052 killed, 0 survived, 15 ignored
+1795775294 Kills     1392 assertion, 477 exception, 183 boot
+1795775294 Score     run 100.0% · core 100.0% (threshold 100) · changed threshold 80 per file
+1795775294             lib/notbot/approvals/grant.ex               100.0%  core
+1795775294             lib/notbot/bots/config.ex                   100.0%  core
+1795775294             lib/notbot/commands/authority.ex            100.0%  core
+1795775294             lib/notbot/comms/policy.ex                  100.0%  core
+1795775294             lib/notbot/engine/claude_code/args.ex       100.0%  core
+1795775294             lib/notbot/engine/claude_code/env.ex        100.0%  core
+1795775294             lib/notbot/engine/claude_code/init_gate.ex  100.0%  core
+1795775294             lib/notbot/prompt/fence.ex                  100.0%  core
+1795775294             lib/notbot/router.ex                        100.0%  core
+1795775295             lib/notbot/status.ex                        100.0%  core
+1795775295 Timings   wall 17 min 12 s (measured): prepare 9.2 s · plan 87 ms · mutate 210 ms · compile 35.4 s · pool_boot 13.2 s · probe 49.9 s · mutants 20.7 s · boot_lane 14 min 55 s · cache 6.8 s · report 30 ms
+1795775295 Verdict   PASS  exit 0
