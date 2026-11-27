@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-11-27
+
 ### Changed
 
 - The `--stream` `plan` event no longer has `reused`, and the progress line `plan: ...`
@@ -775,7 +777,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
 
-[Unreleased]: ../../compare/v0.2.1...HEAD
+[Unreleased]: ../../compare/v0.2.2...HEAD
+[0.2.2]: ../../compare/v0.2.1...v0.2.2
 [0.2.1]: ../../compare/v0.2.0...v0.2.1
 [0.2.0]: ../../compare/v0.1.0...v0.2.0
 [0.1.0]: ../../releases/tag/v0.1.0
