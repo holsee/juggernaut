@@ -13,7 +13,7 @@ only the tests that reach each mutant, and reuses results that nothing has chang
 Every run is recorded, so you can see what changed, where the time went and how much the
 reuse saved (always from recorded durations, and labelled as such).
 
-Status: `0.2.0`, pre-1.0. Elixir 1.20, OTP 29.
+Status: `0.2.1`, pre-1.0. Elixir 1.20, OTP 29.
 
 ## Install
 
@@ -54,6 +54,9 @@ installer then says how to add Igniter and exits 2).
   ```
 
   A Hex dependency, or a writable checkout, is not affected.
+- **0.2 to 0.2.1:** no configuration changes. The first run rebuilds the sandbox once (its
+  dependencies and the project), so it takes longer than the runs after it: sandboxes built
+  before 0.2.1 compiled without the project config.
 
 ## Configure
 
