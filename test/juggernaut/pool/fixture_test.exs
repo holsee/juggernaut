@@ -101,6 +101,8 @@ defmodule Juggernaut.Pool.FixtureTest do
     assert infos[1].env == %{"MIX_TEST_PARTITION" => "_ci_jg1"}
     assert infos[2].env == %{"MIX_TEST_PARTITION" => "_ci_jg2"}
     assert infos[1].databases == []
+    # Created with more for the test files to compile on, the tests run on 2.
+    assert infos[1].schedulers == 2
     assert Map.keys(infos[1].clocks) |> Enum.sort() == [:project, :ready, :setup, :start, :tests]
 
     assert %{file: "test/plain_lib/core_test.exs", line: line, excluded?: false} =

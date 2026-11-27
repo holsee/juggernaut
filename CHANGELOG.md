@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A worker's boot compiles the test files on as many schedulers as the machine has online,
+  then takes them offline again, so its tests still run on `worker_schedulers` (2 by
+  default). Compiling the test files was most of every boot (the pool's, each recycle,
+  each boot-lane job): on notcomputer 9.8 s on 2 schedulers and 3.4 s on 8.
+
 ## [0.3.0] - 2026-11-27
 
 ### Added

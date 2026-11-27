@@ -59,14 +59,25 @@ defmodule Juggernaut.Pool.Env do
     end
   end
 
-  @doc "The `erl` arguments: `+S schedulers` and `-pa` for each of `paths`."
-  @spec args(pos_integer(), [Path.t()]) :: [charlist()]
-  def args(schedulers, paths) do
+  @doc """
+  The `erl` arguments: `+S` and `-pa` for each of `paths`. `schedulers` are online;
+  with `created` above them (`boot_schedulers`), `+S created:schedulers` creates that
+  many, so the boot can bring them all online to compile the test files
+  (`Juggernaut.Peer.Boot`) and take them offline again before any test runs.
+  """
+  @spec args(pos_integer(), [Path.t()], pos_integer() | nil) :: [charlist()]
+  def args(schedulers, paths, created \\ nil) do
     [
       ~c"+S",
-      Integer.to_charlist(schedulers) | Enum.flat_map(paths, &[~c"-pa", String.to_charlist(&1)])
+      schedulers_arg(schedulers, created)
+      | Enum.flat_map(paths, &[~c"-pa", String.to_charlist(&1)])
     ]
   end
+
+  defp schedulers_arg(online, created) when is_integer(created) and created > online,
+    do: ~c"#{created}:#{online}"
+
+  defp schedulers_arg(online, _created), do: Integer.to_charlist(online)
 
   @doc "The code paths a peer needs before Mix loads the project."
   @spec code_paths() :: [Path.t()]

@@ -62,9 +62,16 @@ defmodule Juggernaut.Pool.EnvTest do
     assert Enum.find_index(env, &(elem(&1, 0) == ~c"MIX_TEST_PARTITION")) > 4
   end
 
-  test "args/2 caps schedulers and adds each code path" do
+  test "args/3 caps schedulers and adds each code path" do
     assert Env.args(2, ["/a/ebin", "/b/ebin"]) ==
              [~c"+S", ~c"2", ~c"-pa", ~c"/a/ebin", ~c"-pa", ~c"/b/ebin"]
+  end
+
+  test "args/3 creates the boot's schedulers with the worker's online, when more" do
+    assert Env.args(2, ["/a/ebin"], 16) == [~c"+S", ~c"16:2", ~c"-pa", ~c"/a/ebin"]
+    assert Env.args(4, [], 4) == [~c"+S", ~c"4"]
+    assert Env.args(4, [], 2) == [~c"+S", ~c"4"]
+    assert Env.args(2, [], nil) == [~c"+S", ~c"2"]
   end
 
   test "code_paths/0 are Elixir's own applications and Juggernaut's ebin, all on disk" do

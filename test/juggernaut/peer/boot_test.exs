@@ -133,6 +133,21 @@ defmodule Juggernaut.Peer.BootTest do
              ["test/a_test.exs", "test/sub/b_test.exs"]
   end
 
+  test "all_schedulers/1 runs the function on every scheduler, then puts the count back" do
+    online = System.schedulers_online()
+    :erlang.system_flag(:schedulers_online, 1)
+
+    try do
+      assert Boot.all_schedulers(&System.schedulers_online/0) == System.schedulers()
+      assert System.schedulers_online() == 1
+
+      assert_raise RuntimeError, fn -> Boot.all_schedulers(fn -> raise "no" end) end
+      assert System.schedulers_online() == 1
+    after
+      :erlang.system_flag(:schedulers_online, online)
+    end
+  end
+
   test "split_files/2 loads every file at boot, or the given ones and the others later" do
     all = ["test/a_test.exs", "test/b_test.exs", "test/c_test.exs"]
     assert Boot.split_files(all, nil) == {all, []}

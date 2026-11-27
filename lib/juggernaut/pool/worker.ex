@@ -49,7 +49,10 @@ defmodule Juggernaut.Pool.Worker do
     * `:index` (required) - the worker index, or `:boot`;
     * `:sandbox` (required), `:deps_path` (default the sandbox's dependency mirror);
     * `:env` - rendered `{name, value}` pairs (`Juggernaut.Pool.Env.render/3`);
-    * `:schedulers` - `+S` for the peer (default 2);
+    * `:schedulers` - `+S` for the peer (default 2): the schedulers its tests run on;
+    * `:boot_schedulers` - the schedulers the peer's boot compiles the test files on
+      (default this VM's online schedulers, never fewer than `:schedulers`;
+      `Juggernaut.Pool.Env.args/3`);
     * `:boot` - options of `Juggernaut.Peer.Boot.boot/1` other than the sandbox;
     * `:boot_timeout_ms` (default 600 000), `:slack_ms` added to each job deadline (2 000);
     * `:canary` - a job run every `:canary_every` jobs (default 200) to prove the worker
@@ -79,6 +82,7 @@ defmodule Juggernaut.Pool.Worker do
           deps_path: [type: :string],
           env: [type: {:list, {:tuple, [:string, :string]}}, default: []],
           schedulers: [type: :pos_integer, default: 2],
+          boot_schedulers: [type: {:or, [:pos_integer, nil]}, default: nil],
           boot: [type: :map, default: %{}],
           boot_timeout_ms: [type: :pos_integer, default: 600_000],
           slack_ms: [type: :non_neg_integer, default: 2_000],
@@ -452,7 +456,12 @@ defmodule Juggernaut.Pool.Worker do
       connection: :standard_io,
       peer_down: :crash,
       wait_boot: 60_000,
-      args: Env.args(opts.schedulers, Env.code_paths()),
+      args:
+        Env.args(
+          opts.schedulers,
+          Env.code_paths(),
+          opts.boot_schedulers || System.schedulers_online()
+        ),
       env: Env.os_env(deps, opts.env)
     }
 

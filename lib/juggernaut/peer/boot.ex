@@ -394,6 +394,25 @@ defmodule Juggernaut.Peer.Boot do
   end
 
   @doc """
+  Runs `fun` with every scheduler the VM created online, then puts the online count back,
+  and returns `fun`'s result. A worker's peer is created with more schedulers than it
+  runs tests on (`Juggernaut.Pool.Env.args/3`): compiling the test files is most of a
+  boot and spreads over every scheduler (notcomputer: 9.8 s on 2, 3.4 s on 8), while the
+  tests still run on the worker's own. ExUnit has started before this (its `max_cases`
+  default reads the online count), and the count is back before any test runs.
+  """
+  @spec all_schedulers((-> result)) :: result when result: term()
+  def all_schedulers(fun) do
+    online = :erlang.system_flag(:schedulers_online, :erlang.system_info(:schedulers))
+
+    try do
+      fun.()
+    after
+      :erlang.system_flag(:schedulers_online, online)
+    end
+  end
+
+  @doc """
   The test files `all` split into those to load at boot and those left for later
   (`load_pending/0`): all of them at boot when `only` is `nil`, else those of `all` that
   are in `only` at boot and the others later.
@@ -409,7 +428,9 @@ defmodule Juggernaut.Peer.Boot do
   # Requires `files` at once, drops the `ExUnit.after_suite/1` callbacks they registered,
   # and gives the test modules they defined.
   defp require_files(files) do
-    case Kernel.ParallelCompiler.require(files, return_diagnostics: true) do
+    compile = fn -> Kernel.ParallelCompiler.require(files, return_diagnostics: true) end
+
+    case all_schedulers(compile) do
       {:ok, modules, _warnings} ->
         :ok = drop_after_suite()
         {:ok, Enum.filter(modules, &test_module?/1)}
