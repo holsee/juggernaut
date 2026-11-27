@@ -201,9 +201,43 @@ defmodule Juggernaut.InstallTest do
     end
   end
 
-  test "the Igniter-missing message names both ways to install" do
+  test "the Igniter-missing message names both ways to install, and --agents alone" do
     message = Install.igniter_missing_message()
     assert message =~ "mix igniter.install juggernaut"
     assert message =~ ~s({:igniter, "~> 0.8")
+    assert message =~ "mix juggernaut.install --agents writes the agent guidance alone"
+  end
+
+  describe "write_agents/1" do
+    @describetag :tmp
+
+    test "creates both files, changes nothing the second time, and puts an edit back",
+         %{tmp_dir: root} do
+      skill = Path.join(root, Install.skill_path())
+
+      assert Install.write_agents(root) == [
+               {"AGENTS.md", :created},
+               {Install.skill_path(), :created}
+             ]
+
+      assert File.read!(Path.join(root, "AGENTS.md")) == Install.agents(nil)
+      assert File.read!(skill) == Install.skill()
+
+      assert Install.write_agents(root) == [
+               {"AGENTS.md", :unchanged},
+               {Install.skill_path(), :unchanged}
+             ]
+
+      File.write!(skill, "edited")
+      File.write!(Path.join(root, "AGENTS.md"), "# Agents\n")
+
+      assert Install.write_agents(root) == [
+               {"AGENTS.md", :updated},
+               {Install.skill_path(), :updated}
+             ]
+
+      assert File.read!(Path.join(root, "AGENTS.md")) == Install.agents("# Agents\n")
+      assert File.read!(skill) == Install.skill()
+    end
   end
 end
