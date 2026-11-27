@@ -21,6 +21,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or a path dependency on a checkout that moved, never reuses results the old code made.
 - The progress said "0 reused" on every run, even when the cache answered every mutant:
   the count was written at the plan, before the cache is looked up.
+- No `tuple` mutant of a tuple that binds a variable in a `match?/2` pattern:
+  `match?({:ok, info} when ok?(info), x)` with `{}` left `info` unbound in the guard, so
+  the mutant did not compile.
 
 ## [0.2.1] - 2026-11-27
 
