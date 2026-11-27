@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The result cache is keyed on Juggernaut's code (`Juggernaut.code_id/0`, a hash of its
+  compiled modules) instead of its version, so a fix released without a version change,
+  or a path dependency on a checkout that moved, never reuses results the old code made.
+
 ## [0.2.1] - 2026-11-27
 
 ### Added
