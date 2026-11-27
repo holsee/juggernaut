@@ -5,7 +5,9 @@ defmodule Juggernaut.Schemata.Compile do
 
   The subprocess is `elixir -e <script>` with the sandbox as its working directory,
   `MIX_ENV=test` and `MIX_DEPS_PATH` set to the sandbox's dependency mirror
-  (`Juggernaut.Sandbox.deps_dir/1`). The script loads the sandbox's `mix.exs`, turns
+  (`Juggernaut.Sandbox.deps_dir/1`). The script loads the sandbox's `mix.exs` and the
+  project config (`loadconfig`, as the `mix` command line does before any task, so code
+  that reads the config while it compiles sees the project's values), turns
   type inference off in the project's `elixirc_options` (`infer_signatures: false`,
   when `Code.compiler_options/0` has the option; Mix's compiler sets the option from
   there, so `Code.put_compiler_option/2` is not enough), runs `loadpaths`, loads
@@ -42,6 +44,10 @@ defmodule Juggernaut.Schemata.Compile do
     Mix.Local.append_archives()
     Mix.Local.append_paths()
     Code.compile_file("mix.exs")
+    # What the mix command line does before any task: the project's config/config.exs.
+    # Without it, code that reads the config while it compiles (Phoenix's `~p` reads
+    # `sort_verified_routes_query_params`) compiles the defaults.
+    Mix.Task.run("loadconfig")
 
     # Mix's Elixir compiler sets `infer_signatures` from the project's `elixirc_options`
     # (default on), overriding `Code.put_compiler_option/2`, so it goes into the config of

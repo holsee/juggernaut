@@ -1268,7 +1268,12 @@ written after the clock stops, so they are in neither.
   chunk carries its owner (code as written, a site's or lifted function's wrapping, or
   one mutant's branch), giving the span map that poison isolation reads.
 - Compile (`Schemata.Compile`): a subprocess `elixir -e <script>` in the sandbox with
-  `MIX_ENV=test` and `MIX_DEPS_PATH`; the script loads `mix.exs`, puts
+  `MIX_ENV=test` and `MIX_DEPS_PATH`; the script loads `mix.exs`, runs `loadconfig` (0.2.1:
+  before it, code that reads the config while it compiles got its defaults, such as
+  Phoenix's `~p` reading `sort_verified_routes_query_params`; a worker's `app.config` then
+  recompiled the affected modules with the config, which hid it until a boot stopped
+  compiling; a sandbox `_build` without `juggernaut.build` naming format 2 is removed once,
+  `Sandbox.ensure_build_format/1`), puts
   `infer_signatures: false` into the project's `elixirc_options` when
   `Code.compiler_options/0` has the option (E3 review [M]: Mix's Elixir compiler sets the
   option from `elixirc_options`, default on, so `Code.put_compiler_option/2` before the
@@ -1403,7 +1408,12 @@ them):
     project's `elixirc_options` as `Schemata.Compile` does, so Mix sees the same options
     and its compile is a no-op (beam mtimes unchanged, asserted); `loadconfig`, which the
     `mix` command line runs before any task and a peer must run itself (E4: the
-    `ecto_app` repo had no config without it); `app.config`.
+    `ecto_app` repo had no config without it); `app.config --no-compile
+    --no-deps-check`. D4 measurement (a fresh peer on a 4-module fixture, 3 boots, host
+    under load): `app.config` 1.7-2.2 s with its checks, 0.17-0.26 s without, of a
+    4.1-4.7 s boot. The compile phase builds the sandbox and its dependencies before any
+    worker boots, and the boot was already asserted to compile nothing, so the checks
+    found nothing to do on every boot, recycle and boot-lane job.
   - `setup`: the `worker_setup` steps, each run with `Mix.Task.rerun/2` and retried 4
     times, 500 ms apart and doubling, then exit 3; never a kill.
   - `start`: set the switch when this is a boot-lane worker; `app.start`.
@@ -1445,7 +1455,7 @@ them):
   a recycle stops the old peer, then boots the spare the rest of the way
   (`Boot.resume/1`: `setup`, `start`, `tests`, `ready`) and parks the next. Soundness: a
   parked peer has run only what does not read the switch or touch the database (Mix
-  started, `mix.exs`, `loadconfig`, `app.config`'s no-op compile), so it can wait beside
+  started, `mix.exs`, `loadconfig`, `app.config`), so it can wait beside
   a peer on the same partition, holds no connection (the budget is unchanged) and boots
   exactly as a fresh peer would; the database is touched only after the old peer has
   stopped (`:peer.stop/1` returns once it has). `test files loaded` stays out of the

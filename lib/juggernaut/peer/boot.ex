@@ -6,8 +6,11 @@ defmodule Juggernaut.Peer.Boot do
 
     1. `:project` - cd into the sandbox, start Mix in `:test`, load the sandbox's
        `mix.exs` with type inference off (as the sandbox compile does, so Mix sees the
-       same options and does not recompile), and run `app.config` (load paths, a compile
-       that finds nothing to do, the project's config). The worker's environment
+       same options and does not recompile), and run `app.config --no-compile
+       --no-deps-check` (load paths, the project's config). The compile phase has built the
+       sandbox and its dependencies before any worker boots, so the check it skips would
+       find nothing to do; it was most of a boot (2 s of a 4.4 s boot on a small fixture),
+       paid again by every recycle and boot-lane job. The worker's environment
        (`MIX_TEST_PARTITION`) was set by `:peer` before this, so the config sees it;
     2. `:setup` - the `worker_setup` tasks (by default the steps of the project's `test`
        alias other than `test`, such as `ecto.create` and `ecto.migrate`), each retried
@@ -247,13 +250,15 @@ defmodule Juggernaut.Peer.Boot do
     inference_off()
     # What the mix command line does before any task: the project's config/config.exs.
     Mix.Task.run("loadconfig")
-    Mix.Task.run("app.config")
+    # The sandbox is built (`Juggernaut.Schemata`) before any worker boots: checking the
+    # compile and the dependencies again would find nothing to do, at a cost per boot.
+    Mix.Task.run("app.config", ["--no-compile", "--no-deps-check"])
     {:ok, Map.put(acc, :project, Mix.Project.config())}
   end
 
   # The sandbox compile turns inference off in the project's `elixirc_options`
-  # (`Juggernaut.Schemata.Compile`); the same options here keep `app.config`'s compile a
-  # no-op instead of a rebuild with different options.
+  # (`Juggernaut.Schemata.Compile`); the same options here keep any later compile (a setup
+  # task that runs `compile`) a no-op instead of a rebuild with different options.
   defp inference_off do
     with true <- Map.has_key?(Code.compiler_options(), :infer_signatures),
          %{name: name, file: file, config: config} <- Mix.ProjectStack.pop() do

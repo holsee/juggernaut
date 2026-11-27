@@ -60,6 +60,32 @@ defmodule Juggernaut.Sandbox do
     Sync.run(deps, deps_dir(sandbox), dirs: Enum.sort(names), skip: ["_build"], prune: false)
   end
 
+  # The format of the sandbox's build. 2: compiled with the project config loaded (0.2.1);
+  # a build of format 1 compiled the defaults of any config read at compile time.
+  @build_format "2"
+
+  @doc """
+  Makes the sandbox's `_build` one of the current format: a build without
+  `_build/juggernaut.build` naming it was made by an older Juggernaut, so `_build` is
+  removed and the next compile builds the dependencies and the project again. Mix would
+  not do it alone: a module that reads the config while it compiles is not recompiled
+  when only the config it was compiled without changes.
+  """
+  @spec ensure_build_format(Path.t()) :: :ok | :rebuilt
+  def ensure_build_format(sandbox) do
+    build = Path.join(sandbox, "_build")
+    stamp = Path.join(build, "juggernaut.build")
+
+    if File.read(stamp) == {:ok, @build_format} do
+      :ok
+    else
+      File.rm_rf!(build)
+      File.mkdir_p!(build)
+      File.write!(stamp, @build_format)
+      :rebuilt
+    end
+  end
+
   @doc "The directories mirrored whole for a project whose configured source `paths` are given."
   @spec dirs([String.t()]) :: [String.t()]
   def dirs(paths \\ []), do: Enum.uniq(@dirs ++ paths)

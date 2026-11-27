@@ -51,6 +51,9 @@ defmodule Juggernaut.Schemata.CompileTest do
 
     assert_received {:cmd, _elixir, ["-e", script], opts}
     assert script =~ ~s|Mix.Tasks.Compile.run(args ++ ["--return-errors"])|
+    # The project config is loaded once mix.exs is, as the mix command line does.
+    [_before, after_mix_exs] = String.split(script, ~s|Code.compile_file("mix.exs")|, parts: 2)
+    assert after_mix_exs =~ ~s|Mix.Task.run("loadconfig")|
     assert opts[:cd] == sandbox
     env = Map.new(opts[:env])
     assert env["MIX_ENV"] == "test"
