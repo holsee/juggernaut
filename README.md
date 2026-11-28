@@ -13,7 +13,7 @@ only the tests that reach each mutant, and reuses results that nothing has chang
 Every run is recorded, so you can see what changed, where the time went and how much the
 reuse saved (always from recorded durations, and labelled as such).
 
-Status: `0.3.0`, pre-1.0. Elixir 1.20, OTP 29.
+Status: `0.4.0`, pre-1.0. Elixir 1.20, OTP 29.
 
 ## Install
 
@@ -23,7 +23,7 @@ With [Igniter](https://hex.pm/packages/igniter) in the project:
 mix igniter.install juggernaut
 ```
 
-This adds `{:juggernaut, "~> 0.3", only: [:dev, :test], runtime: false}`, writes a
+This adds `{:juggernaut, "~> 0.4", only: [:dev, :test], runtime: false}`, writes a
 `.juggernaut.exs` (Ecto projects get the Ecto query macros as `raw_calls`), and ignores
 `/_build/juggernaut/` unless `_build` is ignored already. Running it again changes
 nothing. Options of `mix juggernaut.install`:
@@ -40,7 +40,7 @@ Without Igniter, add the dependency to `mix.exs` by hand:
 ```elixir
 def deps do
   [
-    {:juggernaut, "~> 0.3", only: [:dev, :test], runtime: false}
+    {:juggernaut, "~> 0.4", only: [:dev, :test], runtime: false}
   ]
 end
 ```
@@ -51,6 +51,9 @@ then says how to add Igniter and exits 2.
 
 ### Upgrading
 
+- **0.3 to 0.4:** no configuration changes. `lasting_servers` is new and optional: list
+  project servers whose state no later test reads, to stop the probe restarting workers
+  for them (see the configuration guide).
 - **0.2 to 0.3:** no configuration changes. Run `mix juggernaut.install --agents` again
   to refresh the agent skill (it works without Igniter now).
 - **0.1 to 0.2:** no configuration changes. New keys (`spares`, `test_lanes`) have
