@@ -69,7 +69,7 @@ defmodule Juggernaut.Report.Data do
   defp run_info(run) do
     %{
       id: run.id,
-      started_at: run.started_at && DateTime.to_iso8601(run.started_at),
+      started_at: DateTime.to_iso8601(run.started_at),
       finished_at: run.finished_at && DateTime.to_iso8601(run.finished_at),
       actor: run.actor,
       lane: run.lane,

@@ -36,7 +36,11 @@ defmodule Juggernaut.Watch do
   end
 
   @doc "The directories a watch covers for `config`."
-  @spec dirs(%{paths: [String.t()], test_paths: :project | [String.t()]}) :: [String.t()]
+  @spec dirs(%{
+          required(:paths) => [String.t()],
+          required(:test_paths) => :project | [String.t()],
+          optional(atom()) => term()
+        }) :: [String.t()]
   def dirs(config) do
     tests = if config.test_paths == :project, do: ["test"], else: config.test_paths
     Enum.uniq(config.paths ++ tests ++ ["config"])
