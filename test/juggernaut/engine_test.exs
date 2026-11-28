@@ -16,6 +16,23 @@ defmodule Juggernaut.EngineTest do
 
   @moduletag :tmp
 
+  test "pool_options/2 gives each worker's boot the setup and the lasting settings",
+       %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "lib"))
+    File.write!(Path.join(dir, "mix.lock"), "%{}\n")
+
+    File.write!(
+      Path.join(dir, ".juggernaut.exs"),
+      "[worker_setup: [], lasting_supervisors: [:sessions], lasting_servers: [MyApp.Ring]]"
+    )
+
+    {:ok, config} = Juggernaut.Config.load(dir, %{})
+    request = %{config: config, env: %{}, workers: nil, root: dir, worker_opts: []}
+
+    assert {:ok, opts} = Engine.pool_options(request)
+    assert opts[:boot] == %{setup: [], lasting: [:sessions], lasting_servers: [MyApp.Ring]}
+  end
+
   describe "killers/1" do
     test "no recorded run has no killers", %{tmp_dir: dir} do
       assert Engine.killers(dir) == %{}

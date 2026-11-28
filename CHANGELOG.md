@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `lasting_servers` in `.juggernaut.exs`: project server modules whose state tests change
+  but no later test reads, such as a debug event ring or a fake backend keyed by each
+  test's own fresh ids. A change in their state no longer recycles a probe worker or sends
+  a survivor to a fresh one. Never list a memo or cache: a value it kept can spare a
+  mutant, which a test pins on the memo fixture.
+
 ## [0.3.0] - 2026-11-27
 
 ### Added

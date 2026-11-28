@@ -320,6 +320,25 @@ defmodule Juggernaut.Peer.SnapshotTest do
     assert Snapshot.residue(snapshot) == []
   end
 
+  test "a server of a lasting module is not recorded, so its state is never residue" do
+    start_app!()
+    sup = Juggernaut.SnapshotApp.supervisor()
+    ring = %{id: :ring, start: {Agent, :start_link, [Map, :new, []]}}
+    memo = %{id: :memo, start: {Agent, :start_link, [MapSet, :new, []]}}
+    {:ok, ring} = Supervisor.start_child(sup, ring)
+    {:ok, memo} = Supervisor.start_child(sup, memo)
+
+    snapshot = Snapshot.take([Map, MapSet], [:jg_snapshot_app], [Map])
+    assert snapshot.servers == %{memo => {MapSet, MapSet.new()}}
+
+    Agent.update(ring, &Map.put(&1, :event, 1))
+    assert Snapshot.residue(snapshot) == []
+
+    # A server of a module not listed is still watched.
+    Agent.update(memo, &MapSet.put(&1, :kept))
+    assert Snapshot.residue(snapshot) == ["the state of MapSet differs from boot"]
+  end
+
   test "server_state/1 reads a server's state, and tells a silent server from a dead one" do
     {:ok, agent} = Agent.start_link(fn -> %{memo: 1} end)
     assert Snapshot.server_state(agent) == {:ok, %{memo: 1}}

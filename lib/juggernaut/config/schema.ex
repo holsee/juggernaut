@@ -175,6 +175,15 @@ defmodule Juggernaut.Config.Schema do
                   "last (a pool started on first use, such as `Req.FinchSupervisor`; " <>
                   "sessions the app keeps): changes in their subtrees are not drift."
             ],
+            lasting_servers: [
+              type: {:list, :atom},
+              default: [],
+              doc:
+                "Project server modules whose state tests change but no later test reads " <>
+                  "(state keyed by each test's own fresh ids, a debug ring): a change in " <>
+                  "their state is not residue, so it neither recycles a probe worker nor " <>
+                  "sends a survivor to a fresh one. Never list a memo or cache."
+            ],
             connections: [
               type: :keyword_list,
               default: [],
