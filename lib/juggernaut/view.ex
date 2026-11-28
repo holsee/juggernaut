@@ -379,7 +379,7 @@ defmodule Juggernaut.View do
   }
 
   @doc """
-  What a selection (`Juggernaut.Result.selection/0`) runs, for people. The run's own
+  What a selection (`t:Juggernaut.Result.selection/0`) runs, for people. The run's own
   counted reason, when it has one, is the result's `reason`.
   """
   @spec selection_text(Result.selection()) :: String.t()

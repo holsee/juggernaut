@@ -26,7 +26,7 @@ defmodule Juggernaut.Runner.Classify do
   A job result is the map `Juggernaut.Pool.Worker.run/3` answers; a boot-lane outcome is
   `Juggernaut.Runner.BootLane.run/2`'s. The killing test is the first test reported
   failed. A worker that dies running a job with every mutant off (a control) is not
-  classified here: `Juggernaut.Runner.execute/3` treats it as a failed control.
+  classified here: the runner (`Juggernaut.Runner`) treats it as a failed control.
   """
 
   alias Juggernaut.Error
