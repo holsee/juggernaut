@@ -1,7 +1,7 @@
 <h1 align="center">Juggernaut</h1>
 
 <p align="center">
-  <img src="assets/juggernaut.png" width="280" alt="Juggernaut logo: a dark armoured helmet with a glowing purple Elixir droplet on its brow">
+  <img src="https://raw.githubusercontent.com/holsee/juggernaut/main/assets/juggernaut.png" width="280" alt="Juggernaut logo: a dark armoured helmet with a glowing purple Elixir droplet on its brow">
 </p>
 
 <p align="center">
@@ -25,8 +25,8 @@
 </p>
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/dashboard-dark.png">
-  <img src="assets/dashboard-light.png" alt="The Juggernaut dashboard: a gate run's verdict, mutant counts, scores, wall time and the score of each changed file against its threshold">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/holsee/juggernaut/main/assets/dashboard-dark.png">
+  <img src="https://raw.githubusercontent.com/holsee/juggernaut/main/assets/dashboard-light.png" alt="The Juggernaut dashboard: a gate run's verdict, mutant counts, scores, wall time and the score of each changed file against its threshold">
 </picture>
 
 Juggernaut changes your code in small ways (a `>` becomes `>=`, a `true` becomes `false`,
