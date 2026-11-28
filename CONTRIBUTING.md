@@ -1,0 +1,29 @@
+# Contributing
+
+All work runs in the `juggernaut-dev` image (`.devcontainer/`); nothing is installed on
+the host.
+
+```sh
+docker build -t juggernaut-dev -f .devcontainer/Dockerfile .   # once, and after Dockerfile changes
+bin/dev mix deps.get
+bin/dev mix precommit                  # format, compile --warnings-as-errors, credo --strict, the unit test lane
+bin/dev mix gates                      # before a merge: the same with the whole suite under coverage, then the CRAP gate
+bin/dev mix test test/acceptance       # end to end on the plain, GenServer and Ecto fixtures
+bin/dev sh docs/screenshots/capture.sh # record real fixture runs and regenerate the screenshots
+bin/dev bin/check-without-igniter      # release check: builds without igniter; the installer exits 2
+bin/dev mix docs                       # the HexDocs pages, under doc/
+```
+
+`bin/dev` gives each checkout its own `_build` and `deps` volumes and its own
+`MIX_TEST_PARTITION`, joins the `nbdev` network with `DB_HOST=nbdev-db` (the Ecto
+fixture's database), and passes `JUGGERNAUT_ACTOR` through. The CRAP gate (`mix
+gates.crap`, under `gates/`, never shipped) fails any function above 12 and reports those
+above the ideal of 4.
+
+Dependencies and the behaviour relied on are recorded in
+[docs/dependencies](docs/dependencies/README.md); the design every builder follows is
+[docs/DESIGN.md](docs/DESIGN.md).
+
+Commits follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/),
+and every user-facing change adds to the `[Unreleased]` section of `CHANGELOG.md` in the
+same commit.
