@@ -1,5 +1,6 @@
 # Upgrading
 
+- **0.4.0 to 0.4.1:** no configuration changes.
 - **0.3 to 0.4:** no configuration changes. `lasting_servers` is new and optional: list
   project servers whose state no later test reads, to stop the probe restarting workers
   for them (see the [configuration guide](configuration.md)).

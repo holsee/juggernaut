@@ -72,7 +72,7 @@ Write the test that tells the mutant from your code, then `mix juggernaut.check 
 it killed. For a faster loop, `mix juggernaut --since HEAD~1` mutates only the clauses you
 changed, and `mix juggernaut --watch` runs the inner lane on every save.
 
-Status: `0.4.0`, pre-1.0. Elixir 1.20, OTP 29.
+Status: `0.4.1`, pre-1.0. Elixir 1.20, OTP 29.
 
 ## Install
 

@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-28
+
+The 0.4.0 package on Hex was built after the v0.4.0 tag, from the README refresh below, so it
+already carried the logo, the two guides and the new README; 0.4.1 is the first tag that holds
+them.
+
 ### Added
 
 - A project logo: centred at the top of the README, and as the HexDocs sidebar logo and
@@ -851,7 +857,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
 
-[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/holsee/juggernaut/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/holsee/juggernaut/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/holsee/juggernaut/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/holsee/juggernaut/compare/v0.2.1...v0.2.2
