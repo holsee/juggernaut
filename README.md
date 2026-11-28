@@ -1,5 +1,9 @@
 # Juggernaut
 
+<p align="center">
+  <img src="assets/juggernaut.png" width="320" alt="Juggernaut logo: a dark armoured helmet with a glowing purple Elixir droplet on its brow">
+</p>
+
 Fast mutation testing for Elixir, built for people and for coding agents.
 
 Juggernaut changes your code in small ways (a `>` becomes `>=`, a `true` becomes `false`,
