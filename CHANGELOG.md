@@ -805,9 +805,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
 
-[Unreleased]: ../../compare/v0.3.0...HEAD
-[0.3.0]: ../../compare/v0.2.2...v0.3.0
-[0.2.2]: ../../compare/v0.2.1...v0.2.2
-[0.2.1]: ../../compare/v0.2.0...v0.2.1
-[0.2.0]: ../../compare/v0.1.0...v0.2.0
-[0.1.0]: ../../releases/tag/v0.1.0
+[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/holsee/juggernaut/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/holsee/juggernaut/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/holsee/juggernaut/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/holsee/juggernaut/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/holsee/juggernaut/releases/tag/v0.1.0
