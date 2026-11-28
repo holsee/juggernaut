@@ -11,6 +11,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A project logo: centred at the top of the README, and as the HexDocs sidebar logo and
   favicon.
+- HexDocs guides for upgrading and for the boot set, seams and warm-safe declarations
+  (moved from the README).
+
+### Changed
+
+- The README opens with badges, a dashboard screenshot that follows your light or dark
+  theme, why Juggernaut (with the measured figures and where they come from) and a
+  three-command quick start.
 
 ## [0.4.0] - 2026-11-28
 
