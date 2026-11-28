@@ -11,7 +11,7 @@ defmodule Juggernaut.Mutator.ModuleScan do
   A nested `defmodule` is a module of its own, named inside its parent. `defimpl` is
   named `Protocol.Target`. Clause indices count every `def`, `defp`, `defmacro` and
   `defmacrop` of one name and arity in source order, bodiless heads included
-  (`DESIGN.md` §6).
+  (design notes §6).
   """
 
   alias Juggernaut.Mutator.AST

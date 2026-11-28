@@ -20,7 +20,7 @@ defmodule Juggernaut.Pool do
 
   @moduledoc """
   The warm pool: a supervisor of `Juggernaut.Pool.Worker`s, one `:peer` each, all booted
-  in the sandbox at once (`DESIGN.md` §10.5).
+  in the sandbox at once (design notes §10.5).
 
   Each worker gets its own environment from the configured `env` templates
   (`Juggernaut.Pool.Env.render/3`), so with the default template every worker has its

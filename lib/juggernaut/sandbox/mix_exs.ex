@@ -1,6 +1,6 @@
 defmodule Juggernaut.Sandbox.MixExs do
   @moduledoc """
-  The sandbox's copy of `mix.exs` (`DESIGN.md` §10.2): the project's file with every
+  The sandbox's copy of `mix.exs` (design notes §10.2): the project's file with every
   relative `path:` given as a string literal (path dependencies such as
   `{:juggernaut, path: "../.."}`) made absolute against the project root, because the
   sandbox lives at another depth. Everything else is copied as written; a path computed

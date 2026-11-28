@@ -1,7 +1,7 @@
 defmodule Juggernaut.Store.Runs do
   @moduledoc """
   Whole runs on disk: `runs/<run_id>/run.json` and `runs/<run_id>/mutants.ndjson`
-  (`DESIGN.md` §7).
+  (design notes §7).
 
   `run.json` is the `Juggernaut.Run` without mutants and results. Each line of
   `mutants.ndjson` is `{"format": 1, "mutant": ..., "result": ...}` in mutant order
@@ -104,7 +104,7 @@ defmodule Juggernaut.Store.Runs do
   error (its `summary.error` is `null`). A run ended that way (exit 3) is recorded for
   `profile`, `history` and `report`, but it stopped part way and holds few or no results,
   so the previous killers, `check` and `triage` read the last scored run instead
-  (`DESIGN.md` §7.2). A run that finished with verdict `error` because some mutants are
+  (design notes §7.2). A run that finished with verdict `error` because some mutants are
   `harness_error` is scored: it holds all its results, and its ids are the ones the user
   just saw. None: a usage error (exit 2).
   """

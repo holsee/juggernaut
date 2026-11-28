@@ -1,6 +1,6 @@
 defmodule Juggernaut.Schemata.Site do
   @moduledoc """
-  Decides how each mutant is switched in its metamutant (`DESIGN.md` §10.3):
+  Decides how each mutant is switched in its metamutant (design notes §10.3):
 
     * `:inline` - the site is an expression in runtime position: it becomes a `case` on
       the switch, with the original first and one branch per mutant;

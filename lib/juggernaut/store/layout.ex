@@ -1,6 +1,6 @@
 defmodule Juggernaut.Store.Layout do
   @moduledoc """
-  The layout of `_build/juggernaut/` and its version (`DESIGN.md` §7).
+  The layout of `_build/juggernaut/` and its version (design notes §7).
 
   `ensure/1` creates the directory and its `LAYOUT` file. A directory with another
   layout version (or with content but no `LAYOUT`) is moved aside to a sibling

@@ -1,7 +1,7 @@
 defmodule Juggernaut.Sandbox do
   @moduledoc """
   The persistent mirror of the project that mutants are compiled and run in
-  (`DESIGN.md` §10.2): `_build/juggernaut/sandbox/`, a Mix project of its own with its
+  (design notes §10.2): `_build/juggernaut/sandbox/`, a Mix project of its own with its
   own `_build/test`, at a stable path so Mix stays incremental.
 
   It mirrors what the project holds (`Juggernaut.Sandbox.Sync`): every file git lists

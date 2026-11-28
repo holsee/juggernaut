@@ -1,6 +1,6 @@
 defmodule Juggernaut.Runner.Classify do
   @moduledoc """
-  What one job's result says about its mutant (`DESIGN.md` §10.7): a status and, for a
+  What one job's result says about its mutant (design notes §10.7): a status and, for a
   kill, its kind and the killing test.
 
   The table below is golden-tested (`test/golden/status_table.md`); each row is one

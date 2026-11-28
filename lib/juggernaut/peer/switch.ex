@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Switch do
   @moduledoc """
-  The runtime switch that compiled metamutants read (`DESIGN.md` §10.3).
+  The runtime switch that compiled metamutants read (design notes §10.3).
 
   One `:persistent_term` key, `:juggernaut_active`, holds a small integer:
 

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Pool.Baseline do
   @moduledoc """
-  The sharded baseline (`DESIGN.md` §10.5, plan I19): the needed tests, every mutant
+  The sharded baseline (design notes §10.5, plan I19): the needed tests, every mutant
   off, split across the workers so that every worker runs at least one shard. It proves
   each worker (its partition, its database, its loaded tests) before any mutant runs on
   it, and records each test's duration for scheduling.

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Recorder do
   @moduledoc """
-  The coverage recorder of a worker (`DESIGN.md` §10.5): which sites run, and on behalf of
+  The coverage recorder of a worker (design notes §10.5): which sites run, and on behalf of
   which test.
 
   A metamutant site in probe mode (`Juggernaut.Peer.Switch.probe/0`) calls `hit/1` with

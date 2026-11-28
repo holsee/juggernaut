@@ -1,6 +1,6 @@
 defmodule Juggernaut.Server.Client do
   @moduledoc """
-  The client side of `mix juggernaut.server` (`DESIGN.md` §12): finds the server of a
+  The client side of `mix juggernaut.server` (design notes §12): finds the server of a
   checkout from `server/server.json` and `server/token`, sends one request and relays the
   frames that come back.
 

@@ -1,6 +1,6 @@
 defmodule Juggernaut.TestRef do
   @moduledoc """
-  One ExUnit test, as recorded for a mutant (`DESIGN.md` §14.1).
+  One ExUnit test, as recorded for a mutant (design notes §14.1).
 
   `id` is `file:line` (the form `mix test` accepts). `duration_ms` and `outcome` are
   those of the run that recorded the reference, `nil` when the test did not run.

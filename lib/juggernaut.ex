@@ -7,7 +7,11 @@ defmodule Juggernaut do
   `Juggernaut.Run`; `check/2` runs named mutants of the latest scored run again. Both
   take the request `Juggernaut.Engine.run/1` documents (the project `:root`, its loaded
   `:config`, and so on) and return `{:error, Juggernaut.Error.t()}` instead of a verdict
-  when the run cannot happen. See `docs/DESIGN.md` for the design.
+  when the run cannot happen.
+
+  Module docs cite sections of the design notes as "design notes §N": they are
+  [docs/DESIGN.md](https://github.com/holsee/juggernaut/blob/main/docs/DESIGN.md) in the
+  repository.
   """
 
   alias Juggernaut.Engine

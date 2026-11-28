@@ -1,6 +1,6 @@
 defmodule Juggernaut.Engine.Checkout do
   @moduledoc """
-  What a run records about the checkout it ran in (`DESIGN.md` §7.2): the commit, whether
+  What a run records about the checkout it ran in (design notes §7.2): the commit, whether
   the tree was dirty, and a hash of the dirt.
 
   Only the run's inputs count (the pathspecs given: a run passes its `paths`, test paths,

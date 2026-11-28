@@ -1,6 +1,6 @@
 defmodule Juggernaut.Engine.Reconfirm do
   @moduledoc """
-  The reconfirmation of core survivors (`DESIGN.md` §10.8), in the gate and release
+  The reconfirmation of core survivors (design notes §10.8), in the gate and release
   lanes once the main jobs have run.
 
   A mutant of a core file that survived its selected tests runs again on a fresh worker

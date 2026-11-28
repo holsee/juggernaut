@@ -1,7 +1,7 @@
 defmodule Juggernaut.Pool.Worker do
   @moduledoc """
   One warm worker: a GenServer that owns a `:peer` node booted in the sandbox and runs
-  jobs in it, one at a time (`DESIGN.md` §10.5).
+  jobs in it, one at a time (design notes §10.5).
 
   The peer is started with `connection: :standard_io` (no distribution, no epmd) and
   `peer_down: :crash`, so a peer that dies (a mutant calling `System.halt/1`) is an exit

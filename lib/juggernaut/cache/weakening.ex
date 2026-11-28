@@ -1,6 +1,6 @@
 defmodule Juggernaut.Cache.Weakening do
   @moduledoc """
-  Whether the tests were weakened since a cached result was recorded (`DESIGN.md` §7.3),
+  Whether the tests were weakened since a cached result was recorded (design notes §7.3),
   from the patch of the test paths and `config/` between the entry's commit and the
   working tree (untracked files read as added lines).
 

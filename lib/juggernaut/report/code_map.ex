@@ -1,6 +1,6 @@
 defmodule Juggernaut.Report.CodeMap do
   @moduledoc """
-  The code map's data (`DESIGN.md` §11): the run's files, each with its functions, and
+  The code map's data (design notes §11): the run's files, each with its functions, and
   for each the mutants counted by how they ended. `density` is the share of scored
   mutants listed as survivors (survived, not covered, or a timeout scored as survived),
   `nil` when nothing there was scored; the page colours by it. A file's `score` is the

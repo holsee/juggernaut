@@ -1,6 +1,6 @@
 defmodule Juggernaut.Cache.Shard do
   @moduledoc """
-  The result cache on disk (`DESIGN.md` §7.3): one compact JSON file per mutated source
+  The result cache on disk (design notes §7.3): one compact JSON file per mutated source
   file, under a directory named for the cache's globals.
 
       cache/results/g-<16 hex of the globals' sha>/<16 hex of the file's sha>.json

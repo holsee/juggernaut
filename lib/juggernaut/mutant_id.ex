@@ -1,6 +1,6 @@
 defmodule Juggernaut.MutantId do
   @moduledoc """
-  Canonical mutant keys and short ids (`DESIGN.md` §6).
+  Canonical mutant keys and short ids (design notes §6).
 
   The key names a mutant by where it is inside its function clause and what it changes,
   never by line number, so an edit outside the clause keeps it:

@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.Profile do
   @moduledoc """
-  Where a run's time went (`mix juggernaut.profile`, `DESIGN.md` §3): the phase clocks,
+  Where a run's time went (`mix juggernaut.profile`, design notes §3): the phase clocks,
   the duration of mutant jobs by test selection (p50, p90, p99, max), the fallbacks to a
   whole file, the whole suite or the boot lane and the functions that caused them, the
   tests that cost the most across mutant jobs, worker utilisation and recycles, the

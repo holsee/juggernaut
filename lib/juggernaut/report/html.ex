@@ -1,6 +1,6 @@
 defmodule Juggernaut.Report.Html do
   @moduledoc """
-  The dashboard page (`mix juggernaut.report`, `DESIGN.md` §11): one HTML file holding its
+  The dashboard page (`mix juggernaut.report`, design notes §11): one HTML file holding its
   styles, its script and its data (`Juggernaut.Report.Data`) inline. A Content Security
   Policy forbids every network request, so the page works offline and leaks nothing.
 

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Config do
   @moduledoc """
-  The validated configuration of one project (`DESIGN.md` §4).
+  The validated configuration of one project (see the [configuration guide](configuration.md)).
 
   `load/2` reads `.juggernaut.exs` at the project root (it is optional), validates it,
   applies the `JUGGERNAUT_BASE` override and computes the config fingerprint. Every

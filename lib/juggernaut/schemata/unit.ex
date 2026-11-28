@@ -1,6 +1,6 @@
 defmodule Juggernaut.Schemata.Unit do
   @moduledoc """
-  One file's metamutant (`DESIGN.md` §10.3, §10.4): its live mutants, how each is
+  One file's metamutant (design notes §10.3, §10.4): its live mutants, how each is
   switched (`Juggernaut.Schemata.Site`), the lifted functions
   (`Juggernaut.Schemata.Lift`), the mutants taken out (with the reason) and the rendered
   source with its span map.

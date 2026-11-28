@@ -1,6 +1,6 @@
 defmodule Juggernaut.Report.Data do
   @moduledoc """
-  The data document the HTML dashboard embeds (`mix juggernaut.report`, `DESIGN.md` §11).
+  The data document the HTML dashboard embeds (`mix juggernaut.report`, design notes §11).
 
   Every figure is taken from, or counted from, what was recorded: the selected run (its
   mutants, results, phases and summary), the run before it (to tell new survivors from

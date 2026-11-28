@@ -1,7 +1,7 @@
 defmodule Juggernaut.Operators.Registry do
   @moduledoc """
   The operator family modules, one per name in `Juggernaut.Operators.Catalog`, in
-  registry order (`DESIGN.md` §8.1). A family `:string_call` is the module
+  registry order (design notes §8.1). A family `:string_call` is the module
   `Juggernaut.Operators.StringCall`.
   """
 

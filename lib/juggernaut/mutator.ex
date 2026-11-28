@@ -1,6 +1,6 @@
 defmodule Juggernaut.Mutator do
   @moduledoc """
-  Turns one source file into its mutants (`DESIGN.md` §6, §8, §10.1 step 3).
+  Turns one source file into its mutants (design notes §6, §8, §10.1 step 3).
 
   The file is parsed once with Sourceror. Each function clause is walked
   (`Juggernaut.Mutator.Walk`), every enabled operator family is offered each site in one
@@ -14,7 +14,7 @@ defmodule Juggernaut.Mutator do
     * ignore comments are applied (`Juggernaut.Ignore`): an ignored mutant stays, with
       its directive;
     * in the inner lane, outside core files, one mutant per line is kept: the first by
-      family order, then key (`DESIGN.md` §8.4).
+      family order, then key (design notes §8.4).
 
   Module-body code runs at compile time and is never mutated; its sites are only
   counted (`compile_time`). Mutant ids are the canonical keys until `assign_ids/1` gives

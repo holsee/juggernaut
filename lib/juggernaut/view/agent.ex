@@ -1,7 +1,8 @@
 defmodule Juggernaut.View.Agent do
   @moduledoc """
-  The agent format (`--format agent`, `DESIGN.md` §5.2): one compact JSON document, format
-  1, summary first, then one page of survivors, then where the page sits.
+  The agent format (`--format agent`, see the [agent output guide](agent-output.md)): one
+  compact JSON document, format 1, summary first, then one page of survivors, then where
+  the page sits.
 
   Keys keep the documented order and are never renamed or removed within format 1; new
   keys may be added. Every survivor carries what an agent needs to write the missing

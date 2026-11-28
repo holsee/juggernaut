@@ -1,6 +1,6 @@
 defmodule Juggernaut.Summary do
   @moduledoc """
-  The scored outcome of a run (`DESIGN.md` §10.7, §14.1).
+  The scored outcome of a run (design notes §10.7, §14.1).
 
   `counts` is keyed by status plus `:mutants` (all mutants), `:timeout` (timeout kills),
   `:reused` and `:integration_only` (the kills, as scored, that only an integration test

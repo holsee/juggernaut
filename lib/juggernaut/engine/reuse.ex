@@ -1,6 +1,6 @@
 defmodule Juggernaut.Engine.Reuse do
   @moduledoc """
-  What a run takes from earlier work and leaves for later runs (`DESIGN.md` §7.3, §7.4):
+  What a run takes from earlier work and leaves for later runs (design notes §7.3, §7.4):
   triage claims and the per-mutant result cache, as `Juggernaut.Engine` uses them.
 
     * `start/2`, when the run starts: the cache mode of the lane and request

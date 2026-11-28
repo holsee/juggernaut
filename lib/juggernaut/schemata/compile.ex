@@ -1,7 +1,7 @@
 defmodule Juggernaut.Schemata.Compile do
   @moduledoc """
   Compiles the sandbox incrementally with Mix, in a subprocess, and returns Mix's
-  diagnostics as data (`DESIGN.md` §10.3, `docs/dependencies/mix-compile.md`).
+  diagnostics as data (design notes §10.3, `docs/dependencies/mix-compile.md`).
 
   The subprocess is `elixir -e <script>` with the sandbox as its working directory,
   `MIX_ENV=test` and `MIX_DEPS_PATH` set to the sandbox's dependency mirror

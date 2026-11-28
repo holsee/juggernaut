@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Snapshot do
   @moduledoc """
-  The state a job may change and a worker puts back after it (`DESIGN.md` §10.5, plan
+  The state a job may change and a worker puts back after it (design notes §10.5, plan
   I18): the environment of every loaded application, the OS environment, and the
   `:persistent_term` keys the project owns.
 

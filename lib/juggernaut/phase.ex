@@ -1,6 +1,6 @@
 defmodule Juggernaut.Phase do
   @moduledoc """
-  One timed phase of a run (`DESIGN.md` §10.1, §15). `started_ms` is milliseconds since
+  One timed phase of a run (design notes §10.1, §15). `started_ms` is milliseconds since
   the run started.
   """
 

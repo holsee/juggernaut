@@ -1,7 +1,7 @@
 defmodule Juggernaut.Schemata.Text do
   @moduledoc """
   Source text addressed by byte offset, and the edit tree a metamutant is rendered from
-  (`DESIGN.md` §10.3, §10.4).
+  (design notes §10.3, §10.4).
 
   Positions in mutants are `{line, column}`, 1-based, columns counted in codepoints (as
   `Juggernaut.Diff` counts them); `offset/2` turns one into a byte offset.

@@ -1,7 +1,7 @@
 defmodule Juggernaut.View.Compare do
   @moduledoc """
   A comparison (`Juggernaut.Compare`) for people, agents and pull requests
-  (`mix juggernaut.compare`, `DESIGN.md` §3): how the sides were paired, the blocking
+  (`mix juggernaut.compare`, design notes §3): how the sides were paired, the blocking
   class first (killed in A, not killed in B, on core), every other status change, the
   counts, both score formulas, and the time each side took: measured wall and phase
   clocks, and the recorded per-mutant durations of the mutants both sides ran.

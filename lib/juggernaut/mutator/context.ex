@@ -1,6 +1,6 @@
 defmodule Juggernaut.Mutator.Context do
   @moduledoc """
-  What an operator knows about the site it is offered (`DESIGN.md` §8.1).
+  What an operator knows about the site it is offered (design notes §8.1).
 
   The walk (`Juggernaut.Mutator.Walk`) builds one context per site:
 

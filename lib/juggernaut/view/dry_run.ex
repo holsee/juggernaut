@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.DryRun do
   @moduledoc """
-  The mutant inventory of `mix juggernaut --dry-run` (`DESIGN.md` §3): counts by file and
+  The mutant inventory of `mix juggernaut --dry-run` (design notes §3): counts by file and
   by operator, ignored mutants, compile-time sites that are not mutated, and the ignore
   and routing warnings.
 

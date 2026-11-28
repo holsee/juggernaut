@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Health do
   @moduledoc """
-  The health check a worker runs after every job (`DESIGN.md` §10.5, plan I18): a
+  The health check a worker runs after every job (design notes §10.5, plan I18): a
   fingerprint of the VM's shared state taken after boot, compared with one taken after
   the job. Any difference is drift, and the worker is recycled after it reports the
   job's result, so one job's leftovers never reach the next.

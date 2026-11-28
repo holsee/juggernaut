@@ -1,6 +1,6 @@
 defmodule Juggernaut.Coverage do
   @moduledoc """
-  Coverage for a run (`DESIGN.md` §10.5): which tests each mutant runs.
+  Coverage for a run (design notes §10.5): which tests each mutant runs.
 
   `run/3` takes the booted pool and the build, decides what to probe from the coverage
   index (`Juggernaut.Coverage.Index.stale/2`), probes those test files

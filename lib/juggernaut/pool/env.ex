@@ -1,6 +1,6 @@
 defmodule Juggernaut.Pool.Env do
   @moduledoc """
-  What a worker's `:peer` is started with, as pure functions (`DESIGN.md` §10.5).
+  What a worker's `:peer` is started with, as pure functions (design notes §10.5).
 
     * `render/3` - the configured `env` templates for one worker: `${NAME}` is the
       controller's value (empty when unset), `{worker}` the worker index, or `bootN` for

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Routing do
   @moduledoc """
-  Raw, skipped and arid calls (`DESIGN.md` §8.2, §8.4).
+  Raw, skipped and arid calls (design notes §8.2, §8.4).
 
     * `raw_calls` - the call is still a site, but the listed argument positions (all
       when none are listed) are never walked: Mutare's `:raw`, used for compile-time

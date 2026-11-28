@@ -12,7 +12,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - HexDocs guides: a configuration reference covering every `.juggernaut.exs` key with its
   default and an example, and a reference of the `--format agent` documents, exit codes
   and event stream. The module pages are grouped (mix tasks, API, configuration, output
-  formats, dashboard, operators, internals), and the changelog's links are absolute.
+  formats, dashboard, operators, internals), module docs link to the guides or cite the
+  design notes by section, and the changelog's links are absolute.
 
 ## [0.3.0] - 2026-11-27
 

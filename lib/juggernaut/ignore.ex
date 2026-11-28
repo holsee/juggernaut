@@ -1,6 +1,6 @@
 defmodule Juggernaut.Ignore do
   @moduledoc """
-  Ignore comments (`DESIGN.md` §8.3): Mutare's grammar under each configured prefix
+  Ignore comments (design notes §8.3): Mutare's grammar under each configured prefix
   (default `juggernaut:ignore` and `mutare:ignore`).
 
     * `# <prefix>` covers one line: its own line when it follows code, else the next code

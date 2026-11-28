@@ -1,6 +1,6 @@
 defmodule Juggernaut.Runner.BootLane do
   @moduledoc """
-  The boot lane (`DESIGN.md` §10.8): a mutant whose site runs while the app starts or the
+  The boot lane (design notes §10.8): a mutant whose site runs while the app starts or the
   tests load is tested on a fresh worker booted with that mutant already on, since no
   job on a warm worker runs that code again.
 
@@ -12,7 +12,7 @@ defmodule Juggernaut.Runner.BootLane do
       start, or the test helpers or files do not load): a kill of kind `:boot`;
     * the peer is lost once the progress file is marked (the switch is on): it died
       (`System.halt/1`, a VM abort, exit 137) - a kill of kind `:crash` - or hung past
-      the boot timeout - a kill of kind `:timeout` (`DESIGN.md` §10.7);
+      the boot timeout - a kill of kind `:timeout` (design notes §10.7);
     * anything else fails before the switch is on (the `project` or `setup` stage, or a
       peer lost before the mark): nothing to do with the mutant, an infrastructure error.
 
@@ -316,7 +316,7 @@ defmodule Juggernaut.Runner.BootLane do
   Makes `runs` (test lists, as an outcome's `:runs` gives them) again through `run`, in
   order, with `job`'s switch and seed, stopping at the first that does not pass: that
   run's result is the outcome, or the last run's when all pass. With switch 0 on a fresh
-  boot it is a struck kill's control (`DESIGN.md` §10.8): the kill's tests in the kill's
+  boot it is a struck kill's control (design notes §10.8): the kill's tests in the kill's
   runs with its seed, so in the same order, with every mutant off.
   """
   @spec replay((map() -> {:ok, map()} | {:error, Error.t()} | {:load_error, String.t()}), map(), [
@@ -349,7 +349,7 @@ defmodule Juggernaut.Runner.BootLane do
   defp loaded(other), do: other
 
   @doc """
-  How many boot-lane workers run at once, and why, as `{n, reason}` (`DESIGN.md` §10.8).
+  How many boot-lane workers run at once, and why, as `{n, reason}` (design notes §10.8).
 
   `lane` gives the boot-lane `jobs`, the run's `pool` size (its `workers` within the
   connection budget, `Juggernaut.Pool.Env.size/2`) and the pool workers still `live`

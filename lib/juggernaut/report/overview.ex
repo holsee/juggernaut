@@ -1,6 +1,6 @@
 defmodule Juggernaut.Report.Overview do
   @moduledoc """
-  The overview page's data (`DESIGN.md` §11): the recorded verdict, each gate rule with
+  The overview page's data (design notes §11): the recorded verdict, each gate rule with
   the recorded score it was judged on and whether the run's recorded failures name it,
   the counts and kill kinds, the survivors with the new ones first, the mutants killed only
   by integration tests, new ignores, triage claims, reuse and the wall time.

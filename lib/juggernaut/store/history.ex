@@ -1,6 +1,6 @@
 defmodule Juggernaut.Store.History do
   @moduledoc """
-  The append-only run history, `history/runs.ndjson` (`DESIGN.md` §7.2).
+  The append-only run history, `history/runs.ndjson` (design notes §7.2).
 
   One JSON object per finished run, appended by the controller only. `read/1` returns
   the records it understands (format 1) in file order, oldest first, and lists the lines

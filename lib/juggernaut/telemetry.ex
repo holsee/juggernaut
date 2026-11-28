@@ -1,7 +1,7 @@
 defmodule Juggernaut.Telemetry do
   @moduledoc """
-  The `:telemetry` events Juggernaut emits (`DESIGN.md` §15). Names and metadata keys are
-  a public API: a rename is a breaking change.
+  The `:telemetry` events Juggernaut emits. Names and metadata keys are a public API: a
+  rename is a breaking change.
 
   | Event | Measurements | Metadata |
   | --- | --- | --- |

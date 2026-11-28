@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Formatter do
   @moduledoc """
-  The ExUnit formatter of a worker's jobs (`DESIGN.md` §10.5): it prints nothing and
+  The ExUnit formatter of a worker's jobs (design notes §10.5): it prints nothing and
   sends each finished test, as a small map, to the process that runs the job.
 
   ExUnit starts a formatter for every run with the run's configuration, where the job

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Advise do
   @moduledoc """
-  What `mix juggernaut.advise` says about a recorded run (`DESIGN.md` §3, §10.8), from data
+  What `mix juggernaut.advise` says about a recorded run (design notes §3, §10.8), from data
   Juggernaut already keeps: the run's results (each mutant's selection), the coverage
   index (who hit each site, `Juggernaut.Coverage.Index`), the warm/fresh pairs of its
   boot set (`Juggernaut.WarmSafe.pairs/2`) and the tags the test files carry.

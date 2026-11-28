@@ -1,6 +1,6 @@
 defmodule Juggernaut.TestLanes do
   @moduledoc """
-  The test lanes of a project (`test_lanes` in `.juggernaut.exs`, `DESIGN.md` §10.6):
+  The test lanes of a project (`test_lanes` in `.juggernaut.exs`, design notes §10.6):
   which of its tests are integration tests, and the timeouts each lane is held to.
 
   A test is an integration test when it has one of `test_lanes.integration.tags` set

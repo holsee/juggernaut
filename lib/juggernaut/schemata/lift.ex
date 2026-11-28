@@ -1,7 +1,7 @@
 defmodule Juggernaut.Schemata.Lift do
   @moduledoc """
   Lifted dispatch for mutants a `case` cannot stand in for: patterns, guards, dropped
-  clauses, pipe stages (`DESIGN.md` §10.3).
+  clauses, pipe stages (design notes §10.3).
 
   The function's clauses stay where they are, under their own name, kind and arity, so at
   switch `0` the code runs as written: `__ENV__.function`, stack frames, a

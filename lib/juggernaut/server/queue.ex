@@ -1,6 +1,6 @@
 defmodule Juggernaut.Server.Queue do
   @moduledoc """
-  The server's job queue (`DESIGN.md` §12): first in, first out, one job running at a
+  The server's job queue (design notes §12): first in, first out, one job running at a
   time. Pure: the server keeps it in its state.
 
   A job is any term with a `client` (the pid its output goes to). `position/2` is the

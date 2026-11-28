@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Boot do
   @moduledoc """
-  Boots a worker: run once inside a fresh `:peer`, before any job (`DESIGN.md` §10.5).
+  Boots a worker: run once inside a fresh `:peer`, before any job (design notes §10.5).
 
   `boot/1` goes through these stages, timing each:
 

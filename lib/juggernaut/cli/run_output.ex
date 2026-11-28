@@ -1,6 +1,6 @@
 defmodule Juggernaut.CLI.RunOutput do
   @moduledoc """
-  What `mix juggernaut` writes while a run goes and when it ends (`DESIGN.md` §5): a pure
+  What `mix juggernaut` writes while a run goes and when it ends (design notes §5): a pure
   reducer over the engine's run events (`t:Juggernaut.View.Stream.event/0`).
 
     * `--stream`: every event becomes its NDJSON lines on stdout

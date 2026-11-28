@@ -1,7 +1,7 @@
 defmodule Juggernaut.Import.MTE do
   @moduledoc """
   Reads a mutation-testing-elements report (Mutare 0.5.1, Stryker, or our own export) as
-  one side of a comparison (`mix juggernaut.compare --mutare`, `DESIGN.md` §3;
+  one side of a comparison (`mix juggernaut.compare --mutare`, design notes §3;
   deps:mutation-testing-elements).
 
   Statuses map to ours: `Killed` → killed (`Timeout` → killed, kind `timeout`),

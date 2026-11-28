@@ -1,6 +1,6 @@
 defmodule Juggernaut.Report.Trends do
   @moduledoc """
-  Trends over the recorded history (`DESIGN.md` §7.2, §11): one point per history record,
+  Trends over the recorded history (design notes §7.2, §11): one point per history record,
   oldest first, as recorded. A field that is missing or of the wrong type is `nil` (shown
   as a gap), so one odd record never stops the page, as in `mix juggernaut.history`.
   """
