@@ -19,6 +19,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   at run time rather than as a compile-time default, and two pieces of dead code are gone.
   Ten MapSet warnings, false positives of dialyzer's opaque checks on Elixir 1.20 and OTP
   29, are excused on the five functions that raise them.
+- For contributors: CI on GitHub Actions (`.github/workflows/ci.yml`) runs the format
+  check, `compile --warnings-as-errors`, `credo --strict`, dialyzer, the unit lane of the
+  tests and `bin/check-without-igniter` in the dev image, on pushes to `main`, tags and
+  pull requests. It does not yet run the rest of `mix gates` (the integration lane,
+  coverage, CRAP and the self-run); that is to be reviewed and extended.
 
 ### Changed
 
