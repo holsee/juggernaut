@@ -1,4 +1,4 @@
-# Juggernaut
+<h1 align="center">Juggernaut</h1>
 
 <p align="center">
   <img src="assets/juggernaut.png" width="280" alt="Juggernaut logo: a dark armoured helmet with a glowing purple Elixir droplet on its brow">
