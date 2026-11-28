@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The README opens with badges, a dashboard screenshot that follows your light or dark
   theme, why Juggernaut (with the measured figures and where they come from) and a
   three-command quick start.
+- Juggernaut no longer reads the private structure of Sourceror's zipper when it places
+  mutants, so a Sourceror release that changes that structure cannot silently break it.
 
 ## [0.4.0] - 2026-11-28
 
