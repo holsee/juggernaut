@@ -1,21 +1,75 @@
 # Juggernaut
 
 <p align="center">
-  <img src="assets/juggernaut.png" width="320" alt="Juggernaut logo: a dark armoured helmet with a glowing purple Elixir droplet on its brow">
+  <img src="assets/juggernaut.png" width="280" alt="Juggernaut logo: a dark armoured helmet with a glowing purple Elixir droplet on its brow">
 </p>
 
-Fast mutation testing for Elixir, built for people and for coding agents.
+<p align="center">
+  <b>Fast mutation testing for Elixir, built for people and for coding agents.</b>
+</p>
+
+<p align="center">
+  <a href="https://hex.pm/packages/juggernaut"><img src="https://img.shields.io/hexpm/v/juggernaut?color=7B2FBE" alt="Hex version"></a>
+  <a href="https://hexdocs.pm/juggernaut"><img src="https://img.shields.io/badge/docs-hexdocs-7B2FBE" alt="Documentation on HexDocs"></a>
+  <img src="https://img.shields.io/badge/elixir-1.20-4B275F" alt="Elixir 1.20">
+  <img src="https://img.shields.io/badge/OTP-29-4B275F" alt="OTP 29">
+  <a href="https://github.com/holsee/juggernaut/blob/main/LICENSE"><img src="https://img.shields.io/hexpm/l/juggernaut?color=4B275F" alt="MIT licence"></a>
+</p>
+
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#why-juggernaut">Why Juggernaut</a> ·
+  <a href="#for-coding-agents">For coding agents</a> ·
+  <a href="#the-dashboard">Dashboard</a> ·
+  <a href="https://hexdocs.pm/juggernaut">Docs</a>
+</p>
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/dashboard-dark.png">
+  <img src="assets/dashboard-light.png" alt="The Juggernaut dashboard: a gate run's verdict, mutant counts, scores, wall time and the score of each changed file against its threshold">
+</picture>
 
 Juggernaut changes your code in small ways (a `>` becomes `>=`, a `true` becomes `false`,
 a clause is dropped) and checks that your tests notice. Each change is a *mutant*; a
 mutant your tests fail on is *killed*, one they pass with has *survived*: a place where
-the tests do not pin the behaviour down.
+the tests do not pin the behaviour down. Coverage tells you a line ran; mutation testing
+tells you whether a test would notice if it were wrong.
 
-It is fast because it compiles every mutant of a file once (switched on and off at run
-time), keeps a warm pool of test nodes instead of starting `mix test` per mutant, runs
-only the tests that reach each mutant, and reuses results that nothing has changed since.
-Every run is recorded, so you can see what changed, where the time went and how much the
-reuse saved (always from recorded durations, and labelled as such).
+## Why Juggernaut
+
+- **11.7x faster than Mutare** on a cold gate of ten core files (3,899 s to 332 s), with
+  the same 2,052 mutants killed. It compiles every mutant of a file once, switched on and
+  off at run time, keeps a warm pool of test nodes instead of starting `mix test` per
+  mutant, and runs only the tests that reach each mutant.
+- **6.4x faster to a first verdict on a one-line change** (177 s to 28 s, measured at 0.2):
+  `--since` mutates only the clauses that changed.
+- **The same verdicts.** Paired mutant by mutant against Mutare on 2,002 mutants: no
+  blocking differences.
+- **Reuses what has not changed.** A second run of the same commit reused all 1,732
+  results and halved the wall time; the warm server keeps the pool booted between runs.
+- **Built for coding agents.** `--format agent` is one compact JSON document with each
+  survivor's diff, source, the tests that ran and the command that re-checks it.
+  `mix juggernaut.install --agents` writes the agent's instructions and skill.
+- **Shows its working.** Every run is recorded: what changed, where the time went and how
+  much reuse saved, each figure labelled as measured or recorded. The dashboard is one
+  HTML file that makes no network requests.
+
+It is the mutation gate of three Elixir and Phoenix projects, and of Juggernaut itself
+(1,786 of 1,786 mutants killed). Every figure above comes from recorded runs in
+[docs/benchmarks.md](https://github.com/holsee/juggernaut/blob/main/docs/benchmarks.md),
+which also records the caveats: single runs on a shared host vary by about 5%.
+
+## Quick start
+
+```sh
+mix igniter.install juggernaut   # or add the dependency by hand (below)
+mix juggernaut                   # gate the functions changed against your base branch
+mix juggernaut.explain ID        # one survivor in full, and why no test caught it
+```
+
+Write the test that tells the mutant from your code, then `mix juggernaut.check ID` to see
+it killed. For a faster loop, `mix juggernaut --since HEAD~1` mutates only the clauses you
+changed, and `mix juggernaut --watch` runs the inner lane on every save.
 
 Status: `0.4.0`, pre-1.0. Elixir 1.20, OTP 29.
 
@@ -53,30 +107,8 @@ Everything else works without Igniter: `.juggernaut.exs` is optional, and
 `mix juggernaut.install --agents` writes the agent guidance. The rest of the installer
 then says how to add Igniter and exits 2.
 
-### Upgrading
-
-- **0.3 to 0.4:** no configuration changes. `lasting_servers` is new and optional: list
-  project servers whose state no later test reads, to stop the probe restarting workers
-  for them (see the configuration guide).
-- **0.2 to 0.3:** no configuration changes. Run `mix juggernaut.install --agents` again
-  to refresh the agent skill (it works without Igniter now).
-- **0.1 to 0.2:** no configuration changes. New keys (`spares`, `test_lanes`) have
-  defaults. Run `mix juggernaut.install --agents` again to refresh the agent skill.
-- **A path dependency on a read-only checkout** (for example `path: "../juggernaut"`
-  mounted read-only into a container): the first compile after an upgrade can fail with
-  `could not touch "lib/juggernaut/...": read-only file system`. On an incremental
-  build Mix touches the dependency's changed source files, and it cannot do that on a
-  read-only mount. Rebuild the dependency whole, once per environment that has a build:
-
-  ```sh
-  MIX_ENV=dev  mix deps.compile juggernaut --force
-  MIX_ENV=test mix deps.compile juggernaut --force
-  ```
-
-  A Hex dependency, or a writable checkout, is not affected.
-- **0.2 to 0.2.1:** no configuration changes. The first run rebuilds the sandbox once (its
-  dependencies and the project), so it takes longer than the runs after it: sandboxes built
-  before 0.2.1 compiled without the project config.
+Upgrading from an earlier version, or using a read-only path dependency: see the
+[upgrading guide](guides/upgrading.md).
 
 ## Configure
 
@@ -161,14 +193,6 @@ line is the agent document). Machine formats write only their document to stdout
 | 2 | usage or configuration error: nothing was scored |
 | 3 | infrastructure or harness error: never a verdict |
 
-### Tests that run ExUnit themselves
-
-A test that calls `ExUnit.run/0` (a conformance runner, say) inherits the ExUnit
-configuration of the job it runs in, and Juggernaut sets `only_test_ids` and
-`max_failures` there to run the job's tests. The nested run then runs only the job's
-selection, and stops at its first failure. Give the nested run its own configuration
-(`ExUnit.configure/1` before it, and the old configuration put back after it).
-
 ## Tasks
 
 | Task | What it does |
@@ -194,25 +218,10 @@ Triage claims live in `.juggernaut.triage.json`, which you commit. A claim lapse
 function it is about changes. A claim on core code needs a human's `--ack`; an
 acknowledgement from an actor whose name starts with `agent` is refused.
 
-### Boot set, seams and warm-safe declarations
-
-Code that runs while the app starts (the boot set) is judged on a fresh boot per
-mutant, since a warm worker booted with every mutant off. `mix juggernaut.advise` says
-where that and other fallbacks come from: each mutant's category (`unit`, `startup`,
-`integration`), test files that behave unlike their lane (`test_lanes`), and seams, the
-code changes that would let specific tests judge the code on a warm worker. For each
-boot-set function it compares the warm and fresh results the runs recorded (a gate
-run records both for every boot-set mutant; `--verify` samples more). When every pair
-agrees a person may declare the function warm-safe:
-
-```sh
-mix juggernaut.advise --warm-safe MyApp.Limits.limit/1 --reason "checked against constants"
-```
-
-The declaration goes in `.juggernaut.warm_safe.json` (commit it). The inner and gate
-lanes then settle that function's boot-set mutants warm; the release lane always boots
-them fresh. It lapses when the function changes, waits for `--ack` on core code, and is
-refused, like an ack, to an actor whose name starts with `agent`.
+Code that runs while the app starts (the boot set) is judged on a fresh boot per mutant.
+`mix juggernaut.advise` says which mutants need one, and how to declare a function
+warm-safe: see [boot set, seams and warm-safe declarations](guides/boot-set.md), which
+also covers tests that call `ExUnit.run/0` themselves.
 
 ## The warm server and `--watch`
 

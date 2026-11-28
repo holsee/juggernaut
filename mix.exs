@@ -121,6 +121,8 @@ defmodule Juggernaut.MixProject do
         "README.md",
         "guides/configuration.md",
         "guides/agent-output.md",
+        "guides/boot-set.md",
+        "guides/upgrading.md",
         "CHANGELOG.md",
         "LICENSE",
         "NOTICE"
