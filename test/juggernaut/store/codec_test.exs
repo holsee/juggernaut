@@ -181,6 +181,7 @@ defmodule Juggernaut.Store.CodecTest do
             {"summary", 7},
             {"recycles", "x"},
             {"started_at", 5},
+            {"started_at", nil},
             {"lane", 3}
           ] do
         assert {:error, "cannot decode run: " <> _} = Codec.decode(:run, Map.put(run, key, value)),

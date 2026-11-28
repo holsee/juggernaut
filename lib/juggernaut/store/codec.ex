@@ -158,7 +158,7 @@ defmodule Juggernaut.Store.Codec do
       otp: opt(m, "otp", :string),
       lane: atom!(fetch!(m, "lane"), Run.lanes()),
       scope: scope!(fetch!(m, "scope")),
-      started_at: datetime!(fetch!(m, "started_at")),
+      started_at: datetime!(req(m, "started_at", :string)),
       finished_at: datetime!(m["finished_at"]),
       actor: opt(m, "actor", :string),
       commit: opt(m, "commit", :string),
