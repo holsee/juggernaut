@@ -1,0 +1,28 @@
+1795881726 Mutation gate: 10 Elixir files
+1795881755 juggernaut: run 20261128T160220Z-d19e · gate lane · files (10 files)
+1795881755 phase prepare 23.8 s
+1795881755 phase plan 108 ms
+1795881755 phase mutate 208 ms
+1795881755 plan: 1665 mutants in 10 files, 0 ignored
+1795881822 phase compile 1 min 07 s
+1795881860 phase pool_boot 37.9 s
+1795881973 cache: 0 results reused
+1795881988 phase probe 2 min 05 s
+1795882008 phase mutants 19.7 s
+1795882008 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882008 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Tally differs from boot
+1795882008 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795882008 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882008 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882008 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Terminal.Tickets differs from boot
+1795882008 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882008 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795882008 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Tally differs from boot
+1795882008 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Tally differs from boot
+1795882008 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882008 worker 7 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Tally differs from boot
+1795882008 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795882008 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Tally differs from boot
+1795882008 phase report 74 ms
+1795882008 ** (Mix) Mutation gate failed for the Elixir (Killed: 1664, Timeout: 1):
+1795882008 core survivor lib/notcomputer/usage/ledger.ex:115 operand_swap -> (elapsed - at)

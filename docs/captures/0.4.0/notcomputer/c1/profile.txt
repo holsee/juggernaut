@@ -1,0 +1,76 @@
+Profile of run 20261128T160853Z-d9e8: wall 4 min 08 s (measured)
+
+Phases (measured)
+  prepare    24.1 s      9.7%
+  plan       105 ms      0.0%
+  mutate     203 ms      0.1%
+  compile    1 min 07 s  26.9%
+  pool_boot  37.5 s      15.1%
+  probe      1 min 36 s  38.8%
+  mutants    20.5 s      8.2%
+  report     71 ms       0.0%
+  in no phase: 2.7 s, 1.1% (the wall less the phases)
+
+Mutant jobs by test selection (measured; reused results excluded)
+  selection  jobs  p50    p90     p99     max     total
+  tests      1528  63 ms  133 ms  385 ms  7.8 s   2 min 21 s
+  file       132   64 ms  317 ms  409 ms  418 ms  14.7 s
+  suite      5     75 ms  84 ms   84 ms   84 ms   378 ms
+
+Fallbacks
+  file: 132 mutants, 14.7 s (hits from processes no test could be named for, confined to one test file: every test of that file ran, with the tests of other files that hit it)
+    Notcomputer.Accounts.Policy.can?/3  11 mutants, 2.9 s
+    Notcomputer.Accounts.Policy.actions/1  7 mutants, 2.3 s
+    Notcomputer.Files.PathPolicy.resolve/2  33 mutants, 2.0 s
+    Notcomputer.Accounts.Policy.same_tenant?/2  6 mutants, 1.4 s
+    Notcomputer.Accounts.Policy.within_binding?/3  4 mutants, 1.2 s
+    Notcomputer.Files.PathPolicy.normalize/1  15 mutants, 937 ms
+    Notcomputer.Accounts.Policy.authorize/3  4 mutants, 921 ms
+    Notcomputer.Files.PathPolicy.within?/2  10 mutants, 670 ms
+    Notcomputer.Files.PathPolicy.check/2  11 mutants, 651 ms
+    Notcomputer.Files.PathPolicy.valid_text?/1  9 mutants, 548 ms
+    Notcomputer.Files.PathPolicy.undeletable?/2  8 mutants, 489 ms
+    Notcomputer.Files.PathPolicy.check_size/2  6 mutants, 322 ms
+    Notcomputer.Files.PathPolicy.hidden?/1  3 mutants, 202 ms
+    Notcomputer.Files.PathPolicy.write_protected?/2  3 mutants, 162 ms
+    Notcomputer.Files.PathPolicy.max_bytes/1  2 mutants, 126 ms
+  suite: 5 mutants, 378 ms (hits from processes no test could be named for, not confined to one file: the whole suite ran)
+    Notcomputer.Usage.Ledger.actor_key/1  5 mutants, 378 ms
+
+Tests by cost across mutant jobs (measured; 10 costliest of 383)
+  test/notcomputer/usage/ledger_test.exs:236        3.5 s   82 jobs  69 kills  test by_hour/3 the share is in proportion, and what rounding leaves goes to the newer hour
+  test/notcomputer/agents/browser_url_test.exs:231  458 ms  43 jobs  1 kill    property check/1 an allowed URL comes back with its scheme lower-cased and nothing else changed
+  test/notcomputer/network_test.exs:37              242 ms  7 jobs   0 kills   test up/1 turns on forwarding and applies the base table
+  test/notcomputer/agents/browser_test.exs:902      204 ms  6 jobs   0 kills   property the navigation in the guest the URL's path and query reach stdin only
+  test/notcomputer/network/rules_test.exs:44        202 ms  2 jobs   2 kills   property vm_add/4 is the text the reference script generates
+  test/notcomputer/network/rules_test.exs:34        136 ms  2 jobs   2 kills   property base/2 is the text the reference script generates
+  test/notcomputer/network/rules_test.exs:57        121 ms  2 jobs   2 kills   property vm_del/2 is the text the reference script generates
+  test/notcomputer/agents/browser_url_test.exs:217  99 ms   13 jobs  5 kills   property check/1 a refused scheme stays refused in any case, with controls around or tabs inside
+  test/notcomputer/viewer/rfb_filter_test.exs:427   98 ms   77 jobs  11 kills  property a watcher sending any input message is always refused
+  test/notcomputer/agents/browser_url_test.exs:255  92 ms   3 jobs   0 kills   property check/1 never raises
+
+Workers (busy time in mutant jobs, share of the mutants phase; boot: of the boot lane's slots)
+  worker 1  228 jobs  19.3 s  94.5%
+  worker 2  220 jobs  19.4 s  95.0%
+  worker 3  220 jobs  19.4 s  94.6%
+  worker 4  210 jobs  19.4 s  94.9%
+  worker 5  140 jobs  19.8 s  96.7%
+  worker 6  219 jobs  19.4 s  94.8%
+  worker 7  215 jobs  19.4 s  95.0%
+  worker 8  213 jobs  19.5 s  95.1%
+
+Recycles
+  5 × a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot (workers 1, 3, 4, 4, 5)
+  3 × a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot (workers 3, 4, 8)
+
+Reused
+  none
+
+Selection misses
+  none found by reconfirmation
+
+Boot set (recorded)
+  none: no mutant ran while the application started
+
+Boot-lane jobs by part (measured; a held slot's project stage ran before its job)
+  no boot-lane job recorded its boot

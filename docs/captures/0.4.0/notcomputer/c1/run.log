@@ -1,0 +1,21 @@
+1795882119 Mutation gate: 10 Elixir files
+1795882148 juggernaut: run 20261128T160853Z-d9e8 · gate lane · files (10 files)
+1795882148 phase prepare 24.1 s
+1795882148 phase plan 105 ms
+1795882148 phase mutate 203 ms
+1795882148 plan: 1665 mutants in 10 files, 0 ignored
+1795882215 phase compile 1 min 07 s
+1795882253 phase pool_boot 37.5 s
+1795882337 cache: 0 results reused
+1795882352 phase probe 1 min 36 s
+1795882372 phase mutants 20.5 s
+1795882372 worker 1 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882372 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795882372 worker 3 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882372 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882372 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882372 worker 4 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795882372 worker 5 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Usage.Probe.Fake differs from boot
+1795882372 worker 8 recycled: a probe job left state a restore cannot put back: the state of Notcomputer.Evals.SampleCache differs from boot
+1795882372 phase report 71 ms
+1795882373 Mutation gate passed for the Elixir: Killed: 1665

@@ -25,6 +25,7 @@ tests out (`DESIGN.md` §16). One mutation job at a time on `nbdev-db`.
 | `20261124T020112Z-1fb8` (every gap closed, cold) | `dfb4f04` | 1,732 | 1,732 | 0 | 0 | 0 / 0 | 0 | 23,270 | 10,200 | 0 |
 | `20261124T020244Z-1ad7` (same commit, cache warm) | `dfb4f04` | 1,732 | 1,732 (all reused) | 0 | 0 | 0 / 0 | 0 | 11,633 | 19 | 0 |
 | `20261127T144134Z-9a9c` (0.3.0, the definition of done, cold) | `786a132` | 1,786 | 1,786 | 0 | 0 | 0 / 0 | 0 | 43,800 | 16,300 | 0 |
+| `20261128T162535Z-159f` (0.4.0 candidate, cold) | `7c526fc` | 1,786 | 1,786 | 0 | 0 | 0 / 0 | 0 | 96,000 | 30,800 | 0 |
 
 Phase clocks (ms):
 
@@ -35,7 +36,12 @@ Phase clocks (ms):
 | `…1fb8` | 48 | 147 | 4,378 | 5,081 | 2,506 | 10,200 | 31 |
 | `…1ad7` | 46 | 151 | 3,700 | 5,095 | 1,515 | 19 | 26 |
 | `…9a9c` | 28 | 126 | 6,100 | 9,300 | 4,900 | 16,300 | 30 |
+| `…159f` | 68 | 176 | 26,100 | 17,300 | 8,900 | 30,800 | 39 |
 
+- 0.4.0 candidate (`…159f`): 1,786 of 1,786 killed (assertion 1,164, exception 610, timeout 5,
+  crash 7), core 100.0% on each of the eight files. It ran on the busier host of the
+  `lasting_servers` runs, so its compile (26.1 s) and pool_boot (17.3 s) are not comparable
+  with `…9a9c`'s.
 - 0.3.0 cold run (`…9a9c`): kill kinds assertion 1,189, exception 586, timeout 5, crash 6; core
   100.0% on each of the eight files. Its wall is 43.8 s against `…1fb8`'s 23.3 s: pool_boot
   9.3 s against 5.1 s and the mutants phase 16.3 s against 10.2 s, with 54 more mutants. The
@@ -126,6 +132,44 @@ compile).
 
 The earlier gate run at `ec27357` measured 890 tests, 159 files and 1,458 functions
 (256 above 4, highest 11.0) in 300 s.
+
+## `lasting_servers` on notcomputer (`00492a3`)
+
+notcomputer's cold core gate (`mix gates.mutation` on its 10 core files, `_build/juggernaut`
+and `cover/mutation*.json` removed first), run six times on 2026-11-28 with Juggernaut at
+`00492a3` in every run: only notcomputer's `.juggernaut.exs` differs. Runs alternated
+without the setting (`b`) and with it (`a`, then `c`), so load on the host falls on both
+sides. Records: `captures/0.4.0/notcomputer/` (each run's `run.log`, `profile.txt`,
+`wall.txt` and running containers; the scripts and both configs).
+
+| Run | `lasting_servers` | Restarts | pool_boot | probe | mutants | wall | Result |
+| --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| b1 | none | 59 | 48.4 s | 7 min 17 s | 31.3 s | 693 s | 1664 killed, 1 timeout |
+| a1 | 4 servers | 13 | 38.6 s | 2 min 02 s | 20.9 s | 296 s | PASS, 1665 killed |
+| b2 | none | 58 | 37.8 s | 5 min 41 s | 24.3 s | 519 s | 1664 killed, 1 timeout |
+| a2 | 4 servers | 14 | 37.9 s | 2 min 05 s | 19.7 s | 289 s | 1664 killed, 1 timeout |
+| c1 | 6 servers | 8 | 37.5 s | 1 min 36 s | 20.5 s | 260 s | PASS, 1665 killed |
+| c2 | 6 servers | 8 | 37.9 s | 1 min 35 s | 19.6 s | 258 s | 1664 killed, 1 timeout |
+
+- `a`: `Debug.Buffer`, `Computers.Backend.Fake`, `Guest.Fake`, `Viewer.Thumbnails`. With them
+  out, the next servers a probe job changed showed in the restart reasons (a reason names
+  only the first changed item): `Usage.Tally`, `Terminal.Tickets`, `Usage.Probe.Fake`
+  and `Evals.SampleCache`. `c` adds `Usage.Tally` and `Terminal.Tickets` (keyed by computer
+  id, and by a random ticket). `Usage.Probe.Fake` stays watched: its scripted VNC answers
+  are keyed by host and port, and the fake backend gives a reused slot the same address,
+  so a later test can read them. `Evals.SampleCache` is a memo. Their 8 restarts remain.
+- Probe 5 min 41 s-7 min 17 s to 1 min 35-36 s; wall 519-693 s to 258-260 s.
+- Every run made the same 1665 mutants and the same selection mix (tests 1528, file 132,
+  suite 5, from each `profile.txt`). The one timeout is the same mutant in four runs, on both
+  sides: `usage/ledger.ex:115` `at - elapsed` to `elapsed - at`, which makes `by_hour/3`
+  walk every hour since the epoch. It is killed in 8.7 s when it is not timed out (a1), and
+  0.3.0's notcomputer run killed it: it depends on load, not on the setting.
+- The host was busier than for 0.3.0's 307 s: two notbrain containers ran, and
+  notcomputer's `appliance` container was restarting in a loop (`containers.txt`). Compare
+  the rows with each other, not with earlier sections.
+- On the memo fixture (`Mix.Tasks.JuggernautLastingServersRunTest`), listing the memo's
+  server leaves `scale/1` mutants alive and fails the gate: the reason a memo must never be
+  listed.
 
 ## Rejected: test files compiled on every scheduler at boot (`5882b80`, not merged)
 

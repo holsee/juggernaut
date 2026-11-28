@@ -1,0 +1,4 @@
+notbrain-notbrain-1 Up 24 minutes (healthy)
+notbrain-db-1 Up 24 minutes (healthy)
+nbdev-db Up 24 minutes
+notcomputer-appliance-1 Up Less than a second

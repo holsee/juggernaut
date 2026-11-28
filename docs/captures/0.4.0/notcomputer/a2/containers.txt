@@ -1,0 +1,4 @@
+notbrain-notbrain-1 Up 38 minutes (healthy)
+notbrain-db-1 Up 38 minutes (healthy)
+nbdev-db Up 38 minutes
+notcomputer-appliance-1 Restarting (1) 59 seconds ago
