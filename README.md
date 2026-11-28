@@ -179,7 +179,7 @@ mutates inside `when`, *patterns* inside patterns.
 | literal | `string_sigil` (guards) | `~s(abc)` → `""`, `"juggernaut"` |
 | literal | `charlist` (guards) | `~c"abc"` → `~c""`, `~c"juggernaut"` |
 | literal | `word_list` (guards) | `~w(a b)` → `~w()`, `~w(juggernaut)` |
-| literal | `atom` (guards, patterns) | `:foo` → `:juggernaut`, `foo: 1` → `juggernaut: 1`; never `true`, `false`, `nil`, `:ok`, `:error`, `:cont`, `:halt`, `:lt`, `:gt` |
+| literal | `atom` (guards; patterns of `case`, `receive`, `fn`, `with` and `for` clauses, not function heads) | `:foo` → `:juggernaut`, `foo: 1` → `juggernaut: 1`; never `true`, `false`, `nil`, `:ok`, `:error`, `:cont`, `:halt`, `:lt`, `:gt` |
 | literal | `convention` (guards, patterns) | `{:ok, x}` ↔ `{:error, x}`, `{:cont, a}` ↔ `{:halt, a}`, `:lt` ↔ `:gt` |
 | literal | `list` (guards) | `a ++ b` ↔ `a -- b`, `[1, 2]` → `[]` |
 | literal | `map` (guards) | `%{a: 1}` → `%{}`; not map updates or patterns |
@@ -198,17 +198,17 @@ mutates inside `when`, *patterns* inside patterns.
 | call | `map_set` | `MapSet.union` ↔ `MapSet.intersection` |
 | call | `period_boundary` | `Date.beginning_of_month` ↔ `end_of_month`, `beginning_of_week` ↔ `end_of_week`, `NaiveDateTime.beginning_of_day` ↔ `end_of_day` |
 | call | `temporal_order` | `before?` ↔ `after?` on `Date`, `Time`, `DateTime`, `NaiveDateTime` |
-| call | `call_removal` (guards) | a transforming call replaced by its first argument: `Enum.sort(xs)` → `xs`, `xs \|> String.trim()` → `xs` (`Enum`, `Stream`, `List`, `Map`, `Keyword`, `String`, `URI` and Kernel transforms) |
+| call | `call_removal` (in guards, only `abs`) | a transforming call replaced by its first argument: `Enum.sort(xs)` → `xs`, `xs \|> String.trim()` → `xs` (`Enum`, `Stream`, `List`, `Map`, `Keyword`, `String`, `URI` and Kernel transforms) |
 | call | `default_drop` | a trailing optional argument dropped: `Map.get(m, k, 0)` → `Map.get(m, k)`, `Enum.join(xs, ", ")` → `Enum.join(xs)`; not when it already equals the default |
 | call | `mode_swap` | a time unit moved to its neighbours: `System.monotonic_time(:millisecond)` → `:second`, `:microsecond`; `Enum.sort(xs, :asc)` ↔ `:desc` |
 | call | `numeric` (guards) | `min` ↔ `max`, `round` ↔ `trunc`, `ceil` ↔ `floor`, `Float.ceil` ↔ `Float.floor` |
 | call | `math` | `:math.sin` ↔ `:math.cos` and the other trigonometric pairs; `log`, `log2` and `log10` each → the other two; `:math.pi()` → `3.0` |
 | call | `integer_call` (guards) | `Integer.mod` ↔ `Integer.floor_div`, `Integer.is_even` ↔ `Integer.is_odd` |
-| function | `return_value` | each return path of a function: a number → `0`, `1`; `a <> b` → `""`, `"juggernaut"`; `a ++ b` → `[]`, `[:juggernaut]`; anything else → `nil`, `:juggernaut` |
+| function | `return_value` | each return path of a function that is not a literal, a boolean expression, a control form or a raise: an arithmetic result (`a + b`, `div(a, b)`, `abs(x)`) → `0`, `1`; `a <> b` → `""`, `"juggernaut"`; `a ++ b` → `[]`, `[:juggernaut]`; anything else → `nil`, `:juggernaut` |
 | pattern | `pattern_swap` (patterns only) | two variables swapped: `{a, b}` → `{b, a}`, `%{x: a, y: b}` → `%{x: b, y: a}` |
 | pattern | `pattern_wildcard` (patterns only) | a repeated variable loosened: `{x, x}` → `{_, x}`, `{x, _}` |
 | clause | `rescue_type` | `rescue e in [A, B]` → `e in A`, and `e in B`; one of several `rescue` clauses dropped |
-| clause | `guard_drop` (guards only) | `def f(x) when x > 0` → `def f(x)`, and the same in `case`, `receive`, `fn` |
+| clause | `guard_drop` (guards only) | `def f(x) when is_list(x)` → `def f(x)`, and the same in `case`, `receive`, `fn`; only when no other mutant lies inside the guard |
 | clause | `clause_drop` | one clause of a multi-clause `def` or `defp` removed |
 | otp | `genserver` | the replies of `handle_call`, `handle_cast`, `handle_info`, `handle_continue`: `{:reply, r, s}` → `{:noreply, s}`, `{:noreply, s}` → `{:stop, :normal, s}`, `{:stop, reason, s}` → `{:noreply, s}` |
 
