@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Juggernaut no longer reads the private structure of Sourceror's zipper when it places
   mutants, so a Sourceror release that changes that structure cannot silently break it.
 
+### Fixed
+
+- The README's logo and dashboard screenshot show on hex.pm (they are linked by URL; the
+  package does not ship the images).
+
 ## [0.4.0] - 2026-11-28
 
 ### Added
