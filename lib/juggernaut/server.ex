@@ -1,6 +1,6 @@
 defmodule Juggernaut.Server do
   @moduledoc """
-  The warm daemon of one checkout (`mix juggernaut.server`, `DESIGN.md` §12): one pool of
+  The warm daemon of one checkout (`mix juggernaut.server`, design notes §12): one pool of
   workers kept between runs, a FIFO queue of jobs, and a socket clients attach to.
 
   It holds the checkout lock for as long as it runs, so a run that does not attach (for

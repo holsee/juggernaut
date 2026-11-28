@@ -1,6 +1,6 @@
 defmodule Juggernaut.Report do
   @moduledoc """
-  Writes the HTML dashboard of recorded runs (`mix juggernaut.report`, `DESIGN.md` §3,
+  Writes the HTML dashboard of recorded runs (`mix juggernaut.report`, design notes §3,
   §11): reads the selected run, the run recorded before it and the history, builds the
   data document (`Juggernaut.Report.Data`) and writes the page (`Juggernaut.Report.Html`)
   atomically.

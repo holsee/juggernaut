@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.JSON do
   @moduledoc """
-  JSON encoding for the machine formats (`DESIGN.md` §5.2).
+  JSON encoding for the machine formats (design notes §5.2).
 
   Documents are built from `Jason.OrderedObject`s so keys keep the documented order.
   Strings that reach a document (diffs, source excerpts, test names, reasons) may hold

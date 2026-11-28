@@ -1,6 +1,6 @@
 defmodule Juggernaut.Engine do
   @moduledoc """
-  One mutation run from end to end (`DESIGN.md` §10.1), and `check/1` of named mutants.
+  One mutation run from end to end (design notes §10.1), and `check/1` of named mutants.
 
   `run/1`, in timed phases (`Juggernaut.Telemetry.span_phase/3`, recorded as
   `Juggernaut.Phase`s):
@@ -177,7 +177,7 @@ defmodule Juggernaut.Engine do
     end)
   end
 
-  # The `:prepare` phase: from the request to the run's span (`DESIGN.md` §15).
+  # The `:prepare` phase: from the request to the run's span (design notes §15).
   defp prepared(state), do: %Phase{name: :prepare, started_ms: 0, duration_ms: now() - state.t0}
 
   # A run ended by an infrastructure error (exit 3) is recorded with the phases it got
@@ -425,7 +425,7 @@ defmodule Juggernaut.Engine do
 
   defp pooled(%{mutants: []}, state), do: {:ok, %{plan: nil, main: nil, recycles: []}, state}
 
-  # The server's warm pool (`DESIGN.md` §12): reused, never stopped here; its workers load
+  # The server's warm pool (design notes §12): reused, never stopped here; its workers load
   # the beams this run's compile changed before any job (`Juggernaut.Pool.Worker.reload/1`).
   defp pooled(build, %{request: %{pool: provider}} = state) when is_function(provider, 1) do
     with {:ok, pool} <- provider.(state.request), do: with_pool(pool, build, state, :warm)
@@ -714,8 +714,8 @@ defmodule Juggernaut.Engine do
 
   # The result cache is written in its own `:cache` phase before the verdict (the
   # `:report` phase), so its time is in the phases and in the recorded wall (E5-3: on
-  # notbot a 150 MB cache took 318 s after the run's files, in no phase); the run files
-  # are written once the verdict is recorded.
+  # a large Phoenix app a 150 MB cache took 318 s after the run's files, in no phase);
+  # the run files are written once the verdict is recorded.
   defp finish(outcome, state) do
     state = boot_lane(outcome, state)
 
@@ -893,7 +893,7 @@ defmodule Juggernaut.Engine do
   end
 
   # The suite runs in its test lanes (its unit tests, then its integration tests), each
-  # with its lane's timeouts, with the modules sorted (`DESIGN.md` §10.6).
+  # with its lane's timeouts, with the modules sorted (design notes §10.6).
   defp boot_jobs(plan, deferred, strikes, request) do
     lanes = Schedule.lanes(plan.runnable, plan.schedule_opts)
 
@@ -948,7 +948,7 @@ defmodule Juggernaut.Engine do
 
   @doc """
   The boot-lane jobs that `--max-mutants` (`max`, or `nil`) still allows after the main
-  jobs' `results` (`DESIGN.md` §10.6: the boot lane gets what is left of N), and a
+  jobs' `results` (design notes §10.6: the boot lane gets what is left of N), and a
   pending result for each one it does not, naming the user's N.
   """
   @spec boot_share([map()], pos_integer() | nil, %{String.t() => Result.t()}) ::

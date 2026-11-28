@@ -1,6 +1,6 @@
 defmodule Juggernaut.Cache.Footprint do
   @moduledoc """
-  Function hashes, and the footprint a cached result rests on (`DESIGN.md` §7.3).
+  Function hashes, and the footprint a cached result rests on (design notes §7.3).
 
   A function's hash is the SHA-256 of its module's *context* (every module-body
   expression that is not a function clause, a nested module or a documentation

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Verdict do
   @moduledoc """
-  The gate (`DESIGN.md` §10.7): a run's counts, scores and verdict from its mutants and
+  The gate (design notes §10.7): a run's counts, scores and verdict from its mutants and
   results.
 
   Score = killed / (killed + survived + no_coverage) × 100, `nil` when nothing is

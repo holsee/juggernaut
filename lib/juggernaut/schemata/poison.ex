@@ -1,6 +1,6 @@
 defmodule Juggernaut.Schemata.Poison do
   @moduledoc """
-  Poison isolation (`DESIGN.md` §10.4): after a failed sandbox compile, finds the
+  Poison isolation (design notes §10.4): after a failed sandbox compile, finds the
   mutants that broke it and takes them out, so one bad mutant never blocks the run.
 
   Only error diagnostics are read. Each error in a metamutant file is mapped through the

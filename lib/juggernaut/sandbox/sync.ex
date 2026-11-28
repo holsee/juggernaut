@@ -1,6 +1,6 @@
 defmodule Juggernaut.Sandbox.Sync do
   @moduledoc """
-  Mirrors a directory into the sandbox incrementally (`DESIGN.md` §10.2).
+  Mirrors a directory into the sandbox incrementally (design notes §10.2).
 
   The inputs are the files under `dirs` (recursively; directories named in `:skip`, by
   default `_build`, `deps`, `.git`, `node_modules` and `.elixir_ls`, are left out, and

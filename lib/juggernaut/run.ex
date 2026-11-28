@@ -1,6 +1,6 @@
 defmodule Juggernaut.Run do
   @moduledoc """
-  One mutation run: what was asked, where, by whom, and what happened (`DESIGN.md` §14.1).
+  One mutation run: what was asked, where, by whom, and what happened (design notes §14.1).
 
   `id` is `YYYYMMDDTHHMMSSZ-<4 hex>` (UTC), so ids sort by start time. `actor` is
   `JUGGERNAUT_ACTOR` (trimmed; `nil` when unset or blank): who or what started the run,

@@ -1,12 +1,12 @@
 defmodule Juggernaut.Sandbox do
   @moduledoc """
   The persistent mirror of the project that mutants are compiled and run in
-  (`DESIGN.md` §10.2): `_build/juggernaut/sandbox/`, a Mix project of its own with its
+  (design notes §10.2): `_build/juggernaut/sandbox/`, a Mix project of its own with its
   own `_build/test`, at a stable path so Mix stays incremental.
 
   It mirrors what the project holds (`Juggernaut.Sandbox.Sync`): every file git lists
   for it (tracked, and untracked but not ignored), so files the application reads at
-  run time come along (notbot's `personas/`), plus everything under `lib`, `test`,
+  run time come along (a top-level data directory, say), plus everything under `lib`, `test`,
   `config`, `priv` and the configured `paths`, ignored files included, and `mix.exs`,
   `mix.lock` and `.formatter.exs`. Outside a repository only the latter are mirrored; in
   a repository root that git cannot read (a worktree whose gitdir is not mounted) the sync is

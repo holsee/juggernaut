@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.Github do
   @moduledoc """
-  The GitHub Actions format (`--format github`, `DESIGN.md` §5.4): one workflow-command
+  The GitHub Actions format (`--format github`, design notes §5.4): one workflow-command
   annotation per survivor, then the run summary as one annotation.
 
       ::error file=lib/a.ex,line=41,col=5,title=Survived mutant Grant.check/2%3Arelational%3A4be1c09::relational:>=: @@ -41 +41 @@%0A-a > b%0A+a >= b

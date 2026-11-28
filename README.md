@@ -35,8 +35,19 @@ nothing. Options of `mix juggernaut.install`:
   agent never does (written again when it differs from the installed version's).
 - `--from-mutare` converts the call routes of an existing `.mutare.exs`.
 
-Without Igniter, add the dependency by hand; everything else works without it (the
-installer then says how to add Igniter and exits 2).
+Without Igniter, add the dependency to `mix.exs` by hand:
+
+```elixir
+def deps do
+  [
+    {:juggernaut, "~> 0.3", only: [:dev, :test], runtime: false}
+  ]
+end
+```
+
+Everything else works without Igniter: `.juggernaut.exs` is optional, and
+`mix juggernaut.install --agents` writes the agent guidance. The rest of the installer
+then says how to add Igniter and exits 2.
 
 ### Upgrading
 
@@ -84,8 +95,8 @@ expected, and exits 2. Each worker gets its own `MIX_TEST_PARTITION`, so a Phoen
 project's test database is per worker; the steps of your `test` alias (such as
 `ecto.create`, `ecto.migrate`) run once per worker before its first job. A run refuses to
 start while credential-like variables (`*_API_KEY`, `*TOKEN*`, `AWS_*`, ...) are set,
-printing only their names (`refuse_env`). Every key is described in
-[docs/DESIGN.md](docs/DESIGN.md) §4.
+printing only their names (`refuse_env`). Every key, with its default, is described in
+the [configuration guide](guides/configuration.md).
 
 To keep a mutant out on purpose, say why in a comment:
 
@@ -241,6 +252,9 @@ Exit 3 is never a verdict about your tests: report it rather than change tests f
 Do not add ignore comments or triage claims to make a gate pass without saying so; both
 are listed in every summary for the people who review it.
 
+Every key of the agent documents, the error document and the `--stream` events is
+described in the [agent output guide](guides/agent-output.md).
+
 ## The dashboard
 
 `mix juggernaut.report` writes `_build/juggernaut/report/index.html` (or `--output`): one
@@ -264,7 +278,7 @@ be opened anywhere or attached to a CI build. Light and dark themes follow your 
 
 Each figure says whether it was measured by the run or recorded by an earlier one.
 Screenshots of every page and format, from real runs of the `genserver_app` fixture, are
-in [docs/screenshots](docs/screenshots).
+in [docs/screenshots](https://github.com/holsee/juggernaut/tree/main/docs/screenshots).
 
 ## Data
 
@@ -282,24 +296,4 @@ MIT; see [LICENSE](LICENSE). Code adapted from Mutare 0.5.1 keeps its notice in
 
 ## Development
 
-All work runs in the `juggernaut-dev` image; nothing is installed on the host.
-
-```sh
-docker build -t juggernaut-dev -f .devcontainer/Dockerfile .   # once, and after Dockerfile changes
-bin/dev mix deps.get
-bin/dev mix precommit                  # format, compile --warnings-as-errors, credo --strict, the unit test lane
-bin/dev mix gates                      # before a merge: the same with the whole suite under coverage, then the CRAP gate
-bin/dev mix test test/acceptance       # end to end on the plain, GenServer and Ecto fixtures
-bin/dev sh docs/screenshots/capture.sh # record real fixture runs and regenerate the screenshots
-bin/dev bin/check-without-igniter      # release check: builds without igniter; the installer exits 2
-```
-
-`bin/dev` gives each checkout its own `_build` and `deps` volumes and its own
-`MIX_TEST_PARTITION`, joins the `nbdev` network with `DB_HOST=nbdev-db` (the Ecto
-fixture's database), and passes `JUGGERNAUT_ACTOR` through. The CRAP gate (`mix
-gates.crap`, under `gates/`, never shipped) fails any function above 12 and reports those
-above the ideal of 4.
-
-Dependencies and the behaviour relied on are recorded in
-[docs/dependencies](docs/dependencies/README.md); the design every builder follows is
-[docs/DESIGN.md](docs/DESIGN.md).
+To work on Juggernaut itself, see [CONTRIBUTING.md](https://github.com/holsee/juggernaut/blob/main/CONTRIBUTING.md).

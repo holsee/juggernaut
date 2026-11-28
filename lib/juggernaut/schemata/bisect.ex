@@ -1,6 +1,6 @@
 defmodule Juggernaut.Schemata.Bisect do
   @moduledoc """
-  Poison isolation's fallback (`DESIGN.md` §10.4): when the span map cannot pin a
+  Poison isolation's fallback (design notes §10.4): when the span map cannot pin a
   file's errors on mutants within its rounds, the file's mutants are compiled in
   groups until each poisoned one is found, so the mutants that compile stay switched.
 

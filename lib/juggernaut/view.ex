@@ -49,7 +49,7 @@ defmodule Juggernaut.View do
   @schema NimbleOptions.new!(@options_schema)
 
   @moduledoc """
-  The output formats of a run (`DESIGN.md` §5, §11) and the pieces they share.
+  The output formats of a run (design notes §5, §11) and the pieces they share.
 
   Every view is a pure function of a `Juggernaut.Run` (and, for the live view, of the run's
   events) plus options; none reads engine internals, the clock or the filesystem. The
@@ -214,7 +214,7 @@ defmodule Juggernaut.View do
   defp format_flag(format), do: " --format #{format}"
 
   @doc """
-  The mutant of `run` named by `ref` (`DESIGN.md` §3): its full short id, its hash part, or
+  The mutant of `run` named by `ref` (design notes §3): its full short id, its hash part, or
   a unique prefix of 4 or more hex digits of the hash. An unknown or ambiguous `ref` is a
   usage error (exit 2); an ambiguous one lists the candidates.
   """
@@ -379,7 +379,7 @@ defmodule Juggernaut.View do
   }
 
   @doc """
-  What a selection (`Juggernaut.Result.selection/0`) runs, for people. The run's own
+  What a selection (`t:Juggernaut.Result.selection/0`) runs, for people. The run's own
   counted reason, when it has one, is the result's `reason`.
   """
   @spec selection_text(Result.selection()) :: String.t()

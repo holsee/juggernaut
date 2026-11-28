@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.Survivors do
   @moduledoc """
-  The survivors of a run, grouped (`mix juggernaut.survivors`, `DESIGN.md` §3): the
+  The survivors of a run, grouped (`mix juggernaut.survivors`, design notes §3): the
   mutants `Juggernaut.View.survivors/2` lists (survived, not covered, and timeouts when
   they are scored as survived), grouped by file, module or operator.
 

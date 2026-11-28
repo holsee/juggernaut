@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Reload do
   @moduledoc """
-  Hot loading in a warm worker after the sandbox was compiled again (`DESIGN.md` §10.9):
+  Hot loading in a warm worker after the sandbox was compiled again (design notes §10.9):
   the server's pool outlives a run, so before the next run's jobs every loaded module
   whose beam under the sandbox changed is loaded again.
 

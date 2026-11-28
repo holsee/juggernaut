@@ -99,16 +99,90 @@ defmodule Juggernaut.MixProject do
   defp package do
     [
       licenses: ["MIT"],
-      links: %{"Changelog" => "#{@source_url}/blob/main/CHANGELOG.md"},
+      links: %{
+        "GitHub" => @source_url,
+        "Changelog" => "https://hexdocs.pm/juggernaut/changelog.html"
+      },
       files: ~w(lib .formatter.exs mix.exs README.md LICENSE NOTICE CHANGELOG.md)
     ]
   end
 
+  # The gates under gates/ compile in dev, so `mix docs` sees them, but they are never
+  # shipped: their modules are left out of the docs too.
   defp docs do
     [
       main: "readme",
       source_ref: "v#{@version}",
-      extras: ["README.md", "CHANGELOG.md"]
+      extras: [
+        "README.md",
+        "guides/configuration.md",
+        "guides/agent-output.md",
+        "CHANGELOG.md",
+        "LICENSE",
+        "NOTICE"
+      ],
+      groups_for_extras: [
+        Guides: ~r{^guides/},
+        Project: ["CHANGELOG.md", "LICENSE", "NOTICE"]
+      ],
+      filter_modules: fn module, _metadata -> not gate_module?(module) end,
+      groups_for_modules: groups_for_modules(),
+      nest_modules_by_prefix: [
+        Juggernaut.Operators,
+        Juggernaut.View,
+        Juggernaut.Report,
+        Juggernaut.Engine,
+        Juggernaut.Runner,
+        Juggernaut.Pool,
+        Juggernaut.Peer,
+        Juggernaut.Schemata,
+        Juggernaut.Sandbox,
+        Juggernaut.Coverage,
+        Juggernaut.Cache,
+        Juggernaut.Store,
+        Juggernaut.Server,
+        Juggernaut.Mutator,
+        Juggernaut.Plan,
+        Juggernaut.Config,
+        Juggernaut.CLI
+      ]
+    ]
+  end
+
+  defp gate_module?(module),
+    do: String.starts_with?(inspect(module), ["Juggernaut.Gates.", "Mix.Tasks.Gates."])
+
+  defp groups_for_modules do
+    [
+      "Mix tasks": [~r/^Mix\.Tasks\./],
+      API: [
+        Juggernaut,
+        Juggernaut.Run,
+        Juggernaut.Mutant,
+        Juggernaut.MutantId,
+        Juggernaut.Result,
+        Juggernaut.Summary,
+        Juggernaut.TestRef,
+        Juggernaut.Phase,
+        Juggernaut.Error,
+        Juggernaut.Telemetry
+      ],
+      Configuration: [
+        Juggernaut.Config,
+        Juggernaut.Config.Loader,
+        Juggernaut.Config.Schema,
+        Juggernaut.Config.Mutare,
+        Juggernaut.TestLanes,
+        Juggernaut.Routing,
+        Juggernaut.Ignore,
+        Juggernaut.Ignore.Directive,
+        Juggernaut.Triage,
+        Juggernaut.WarmSafe
+      ],
+      "Output formats": [Juggernaut.View, ~r/^Juggernaut\.View\./],
+      Dashboard: [Juggernaut.Report, ~r/^Juggernaut\.Report\./],
+      Operators: [Juggernaut.Operator, ~r/^Juggernaut\.Operators\./],
+      Internals: [~r/^Juggernaut\./]
     ]
   end
 end

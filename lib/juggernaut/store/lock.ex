@@ -1,6 +1,6 @@
 defmodule Juggernaut.Store.Lock do
   @moduledoc """
-  The checkout lock, `_build/juggernaut/lock` (`DESIGN.md` §7.1): one mutation run per
+  The checkout lock, `_build/juggernaut/lock` (design notes §7.1): one mutation run per
   checkout.
 
   The lock holds `{"format", "run_id", "pid", "os_pid", "host", "started_at",

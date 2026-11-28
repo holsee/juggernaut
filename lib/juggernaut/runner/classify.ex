@@ -1,6 +1,6 @@
 defmodule Juggernaut.Runner.Classify do
   @moduledoc """
-  What one job's result says about its mutant (`DESIGN.md` §10.7): a status and, for a
+  What one job's result says about its mutant (design notes §10.7): a status and, for a
   kill, its kind and the killing test.
 
   The table below is golden-tested (`test/golden/status_table.md`); each row is one
@@ -26,7 +26,7 @@ defmodule Juggernaut.Runner.Classify do
   A job result is the map `Juggernaut.Pool.Worker.run/3` answers; a boot-lane outcome is
   `Juggernaut.Runner.BootLane.run/2`'s. The killing test is the first test reported
   failed. A worker that dies running a job with every mutant off (a control) is not
-  classified here: `Juggernaut.Runner.execute/3` treats it as a failed control.
+  classified here: the runner (`Juggernaut.Runner`) treats it as a failed control.
   """
 
   alias Juggernaut.Error

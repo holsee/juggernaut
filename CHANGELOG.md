@@ -14,6 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   test's own fresh ids. A change in their state no longer recycles a probe worker or sends
   a survivor to a fresh one. Never list a memo or cache: a value it kept can spare a
   mutant, which a test pins on the memo fixture.
+- HexDocs guides: a configuration reference covering every `.juggernaut.exs` key with its
+  default and an example, and a reference of the `--format agent` documents, exit codes
+  and event stream. The module pages are grouped (mix tasks, API, configuration, output
+  formats, dashboard, operators, internals), module docs link to the guides or cite the
+  design notes by section, the README's links work on HexDocs and it shows the
+  dependency to add by hand, and the changelog's links are absolute.
 
 ## [0.3.0] - 2026-11-27
 
@@ -23,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   result: the mutant's boot, then its own control's), and `mix juggernaut.profile` has a
   section "Boot-lane jobs by part": each boot stage, the control boots, and the test runs
   and waits, with p50, p90, p99, max and total (JSON `boot_parts`). It shows where the
-  boot lane's time goes, which was most of a notbot run with no way to tell why.
+  boot lane's time goes, which was most of a large Phoenix app's run with no way to tell why.
 
 ### Changed
 
@@ -86,7 +92,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   --no-compile --no-deps-check`): the compile phase has built the sandbox before any
   worker boots, so the check found nothing to do, yet it was about half of every boot,
   recycle and boot-lane job (2 s of 4.4 s on a small fixture). 0.2.0 shipped without it
-  because it made notcomputer's coverage probe fail; the cause was the compile fixed
+  because it made another project's coverage probe fail; the cause was the compile fixed
   below.
 
 ### Fixed
@@ -241,7 +247,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The cache is kept as one compact file per mutated source file: what entries share
   (function hashes, file hashes, test references) is written once per file. A run reads
   only its mutants' files and rewrites only the files that gained entries, and each
-  source file is parsed once per write, not once per entry. Replayed on round 6's notbot
+  source file is parsed once per write, not once per entry. Replayed on a large Phoenix app's
   cache (1,622 entries): 157 MB became 10 MB in 10 files, and the footprints that took
   about 262 s to hash (extrapolated from 200 entries) took 1.8 s. A cache written in the
   old single-file layout is not read; it is removed on the next write.
@@ -621,13 +627,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run after the upgrade probes everything once). An edit re-probes only the test files
   that ran sites of an edited function, that hit the file when one of its functions
   without mutants changes, or that hit the file when new mutants appear in a function
-  that had none. Before, a one-line edit in notbot re-probed the whole suite
+  that had none. Before, a one-line edit in a large Phoenix app re-probed the whole suite
   (168.65 s), which made the inner lane's first verdict slower than `mutare --since`.
 
 ### Fixed
 
 - Workers load the call-count footprint module before Mix prunes the code paths. In a
-  project that does not depend on Juggernaut itself (notcomputer's mutation canary
+  project that does not depend on Juggernaut itself (another project's mutation canary
   fixture), the coverage probe stopped on its first job with
   `Juggernaut.Peer.Footprint is not available`, and the run exited 3.
 - `mix juggernaut.compare` counts every core mutant A killed and B did not kill as
@@ -637,17 +643,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Workers run their boot, and so the project's test helper, in a process that lives as long
   as the worker. It ran in the short-lived process of the call that boots the worker, so
   what a helper owned (a named ETS table, a linked process) was gone by the first job,
-  while under `mix test` the helper's process lasts the whole run. In notcomputer the
+  while under `mix test` the helper's process lasts the whole run. In one project the
   baseline then read the loss of a helper's two tables as drift and stopped with exit 3.
 - A baseline that drifts because the process count grew names the new processes, each
   with its initial call, current function and ancestors. It gave only the count, which in
-  notcomputer pointed at no test.
+  that project pointed at no test.
 - `operand_swap` makes no mutant of a `<>` inside the pattern of a `match?/2`. Swapping
-  `"member:" <> _` there gave a pattern that does not compile (notbot's
+  `"member:" <> _` there gave a pattern that does not compile (a Phoenix app's
   `Compose.origin/1`), which the gate reported as inconclusive.
 - Workers drop the `ExUnit.after_suite/1` callbacks the project's test helper and test
   files register. Every job ran them as if the suite had ended, so one written for the
-  end of a whole run failed the job: in notcomputer a callback reading an ETS table its
+  end of a whole run failed the job: in one project a callback reading an ETS table its
   helper's process owned raised in the probe, and none of the 1,665 mutants ran.
 - A boot-lane kill is now controlled on the slot it came from. Each boot slot has a
   database of its own that outlives the run, and the lane's one control ran on whichever
@@ -658,7 +664,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   3). With 8 slots this costs up to 8 whole-suite control runs where there was one.
 - Writing the result cache is now timed: it is a `cache` phase of its own, before the
   verdict, so `profile`, the dashboard and the recorded wall time include it. Before, it
-  ran after the run had been recorded, so its time showed nowhere (on notbot, a 150 MB
+  ran after the run had been recorded, so its time showed nowhere (on a large Phoenix app, a 150 MB
   cache took 318 s, and the run reported 68 min 20 s for a command that took 74 min 06
   s). A failure to write it now records the run as an infrastructure error, with the
   phases it got through. A run that ends up writing nothing (its tree changed during the
@@ -676,7 +682,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (exit 3). It replays only the tests the kill's run reached (every test it started,
   including one still running in another async module when the run stopped), never the
   tests it never started, so a controlled kill costs no more than the killing run. On
-  notbot, replaying the whole selection had made each controlled kill of a
+  a large Phoenix app, replaying the whole selection had made each controlled kill of a
   test-suite-wide job cost a full suite run (median 55.6 s against 151 ms before).
   Workers now hand ExUnit the test modules sorted, so the replay runs sync modules in the
   kill's order however many tests are selected (from 33 tests up they had followed a hash
@@ -720,7 +726,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The dashboard inspector's Diff pane wraps long lines instead of cutting them at the
   pane's width, so the end of a line, where the change often is, stays in view.
 - `mix juggernaut.report` writes each test once instead of once per mutant that ran it.
-  A large run's page shrinks accordingly: notbot's 2067-mutant run, whose suite
+  A large run's page shrinks accordingly: a large Phoenix app's 2067-mutant run, whose suite
   selections each listed every test, went from 39.5 MB to 6.6 MB.
 - The dashboard names each test a `for` loop defines on one line. Such tests share a
   `file:line` id, and the inspector's "Tests run" table and "Killed by" line showed one
@@ -778,11 +784,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   the application's start process, which owns the tables `Application.start/2` creates)
   count as state a job may leave behind. Library tables in the app's tree
   (`DBConnection.ConnectionPool.Queue`, `Registry` partitions) are neither restored nor
-  reported. On notbot this state recycled a worker after almost
+  reported. On a large Phoenix app this state recycled a worker after almost
   every probe job (68 recycles in one 3-file run).
 - A baseline that drifts now names the test modules of the shard that left the state,
   and the supervisors (registered at boot) the new state was created under, with the
-  setting that accepts them. Before, notbot's baseline stopped with exit 3 on every
+  setting that accepts them. Before, a large Phoenix app's baseline stopped with exit 3 on every
   attempt and named no test.
 - A run that stops while a worker is booting again no longer prints the peer's
   GenServer termination report, with its whole command line and environment, over the
@@ -802,7 +808,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   differently: the tool's own name in a replacement reads as one, then the same family on
   the same line is paired in column order, then the one mutant of a family left in a file
   is paired when it is at most three lines away. Such pairs are counted as `near` and
-  shown. On the notbot trial the unpaired mutants fell from 46 to 24, all real inventory
+  shown. On a large Phoenix app's trial the unpaired mutants fell from 46 to 24, all real inventory
   or family differences, so a status difference on the others is no longer unseen.
 - A `file` selection's reason counts every test it runs: all the tests of that file, and
   the tests of other files that hit the site too. Before, a 57-test job from about ten
@@ -813,9 +819,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
 
-[Unreleased]: ../../compare/v0.3.0...HEAD
-[0.3.0]: ../../compare/v0.2.2...v0.3.0
-[0.2.2]: ../../compare/v0.2.1...v0.2.2
-[0.2.1]: ../../compare/v0.2.0...v0.2.1
-[0.2.0]: ../../compare/v0.1.0...v0.2.0
-[0.1.0]: ../../releases/tag/v0.1.0
+[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/holsee/juggernaut/compare/v0.2.2...v0.3.0
+[0.2.2]: https://github.com/holsee/juggernaut/compare/v0.2.1...v0.2.2
+[0.2.1]: https://github.com/holsee/juggernaut/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/holsee/juggernaut/compare/v0.1.0...v0.2.0
+[0.1.0]: https://github.com/holsee/juggernaut/releases/tag/v0.1.0

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Mutant do
   @moduledoc """
-  One replacement at one site (`DESIGN.md` §6, §14.1).
+  One replacement at one site (design notes §6, §14.1).
 
   `key` is the canonical key (the cache and triage key); `id` is the short id shown
   everywhere. `switch` is run-local: the integer that turns this mutant on in its

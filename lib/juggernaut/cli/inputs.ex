@@ -1,6 +1,6 @@
 defmodule Juggernaut.CLI.Inputs do
   @moduledoc """
-  What the analysis tasks read before they call a view (`DESIGN.md` §3, §11): a recorded
+  What the analysis tasks read before they call a view (design notes §3, §11): a recorded
   run from the store, and the view options a run does not hold (the configured
   thresholds and timeout scoring, the source of the mutated files for excerpts, and the
   test files that exist for the suggested test file).

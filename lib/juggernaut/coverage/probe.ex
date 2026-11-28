@@ -1,6 +1,6 @@
 defmodule Juggernaut.Coverage.Probe do
   @moduledoc """
-  The coverage probe (`DESIGN.md` §10.5): every test file run once on the warm pool with
+  The coverage probe (design notes §10.5): every test file run once on the warm pool with
   the switch in probe mode, to learn which tests run each site.
 
   Each test file is one job, so a hit the recorder owes to the job itself (`:job`: a

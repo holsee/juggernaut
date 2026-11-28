@@ -1,8 +1,8 @@
 defmodule Juggernaut.View.Stream do
   @moduledoc """
-  The NDJSON event stream (`--stream`, `DESIGN.md` §5.3), format 1: one compact JSON
-  object per line, each with `v`, `event`, `run_id` and `t_ms` (milliseconds since the run
-  started) first.
+  The NDJSON event stream (`--stream`, see the [agent output guide](agent-output.md)),
+  format 1: one compact JSON object per line, each with `v`, `event`, `run_id` and `t_ms`
+  (milliseconds since the run started) first.
 
   The runner describes what happens as `t:event/0` values; `lines/4` turns one into its
   lines. The same events drive the live terminal view (`Juggernaut.View.Live`), so both

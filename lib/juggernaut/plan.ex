@@ -1,7 +1,7 @@
 defmodule Juggernaut.Plan do
   @moduledoc """
   Resolves a run's scope to files and lines, and turns them into the run's mutants
-  (`DESIGN.md` §3, §10.1 steps 2-3).
+  (design notes §3, §10.1 steps 2-3).
 
   Scopes:
 

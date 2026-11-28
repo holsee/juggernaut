@@ -1,7 +1,7 @@
 defmodule Juggernaut.Plan.Hunks do
   @moduledoc """
   Changed lines from `git diff -U0` output, and which function clauses they touch
-  (`DESIGN.md` §3 `--since`, plan I11).
+  (design notes §3 `--since`, plan I11).
 
   Only the new side of each hunk counts: `@@ -a,b +c,d @@` changes lines `c..c+d-1` of
   the new file. A hunk that only deletes (`d = 0`) touches the lines on both sides of

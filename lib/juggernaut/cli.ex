@@ -1,7 +1,7 @@
 defmodule Juggernaut.CLI do
   @moduledoc """
   Runs a `Juggernaut.CLI.Task`: parses argv, prints `--help`, executes, reports errors
-  and returns the exit code (`DESIGN.md` §3).
+  and returns the exit code (design notes §3).
 
   Output goes through `Mix.shell/0`. An error is printed to stderr as `error: message`,
   or, when the requested format is `agent` or `json`, as one JSON document on stdout:
@@ -92,7 +92,7 @@ defmodule Juggernaut.CLI do
     code
   end
 
-  @doc "The agent/JSON error document (§5.2), keys in a stable order."
+  @doc "The agent/JSON error document (see the agent output guide), keys in a stable order."
   @spec error_document(Error.t(), ExitCode.t()) :: Jason.OrderedObject.t()
   def error_document(%Error{} = error, code) do
     map = Error.to_map(error)

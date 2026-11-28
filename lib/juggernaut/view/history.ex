@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.History do
   @moduledoc """
-  The run history (`mix juggernaut.history`, `DESIGN.md` §3, §7.2): one row per recorded
+  The run history (`mix juggernaut.history`, design notes §3, §7.2): one row per recorded
   run, newest first, then trends over the runs shown, oldest to newest, as sparklines of
   the score, the mutant count, the wall time and the results reused.
 

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Compare do
   @moduledoc """
-  Compares two sides mutant by mutant (`mix juggernaut.compare`, `DESIGN.md` §3): two
+  Compares two sides mutant by mutant (`mix juggernaut.compare`, design notes §3): two
   recorded runs, or an imported report (`Juggernaut.Import.MTE`, the baseline A) and a run
   (B).
 
@@ -16,7 +16,7 @@ defmodule Juggernaut.Compare do
   unpaired on each side.
 
   Statuses are compared as scored: with `timeouts: :survived` (the configuration's
-  `timeouts`, `DESIGN.md` §16) a timeout kill, on either side and from a run or a report,
+  `timeouts`, design notes §16) a timeout kill, on either side and from a run or a report,
   is scored as survived; with `:killed` (the default) it is a kill. Each entry keeps its
   recorded status and kill kind and gains a `scored` status.
 

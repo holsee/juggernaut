@@ -1,6 +1,6 @@
 defmodule Juggernaut.Operator do
   @moduledoc """
-  The behaviour of an operator family (`DESIGN.md` §8.1).
+  The behaviour of an operator family (design notes §8.1).
 
   A family is offered every site the walk reaches in one of its `c:positions/0` and
   returns the replacements it makes there, each with its variant label (or `nil` for a

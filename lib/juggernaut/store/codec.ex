@@ -1,6 +1,6 @@
 defmodule Juggernaut.Store.Codec do
   @moduledoc """
-  Encodes the structs of `DESIGN.md` §14.1 as JSON-ready maps with string keys, and
+  Encodes the structs of design notes §14.1 as JSON-ready maps with string keys, and
   decodes them back.
 
   Decoding never uses `keys: :atoms`. Enumerated values (statuses, lanes, operators, ...)

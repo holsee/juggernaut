@@ -1,6 +1,6 @@
 defmodule Juggernaut.Watch do
   @moduledoc """
-  `--watch` (`DESIGN.md` §12): polls the modification times and sizes of the files under
+  `--watch` (design notes §12): polls the modification times and sizes of the files under
   `paths`, `test_paths` and `config/` every 500 ms (no file-system dependency), waits until
   a change has been still for 300 ms, then asks the server for an inner-lane run of what
   changed (`mix juggernaut --lane inner`: the clauses changed since `base`, uncommitted

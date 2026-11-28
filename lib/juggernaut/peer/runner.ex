@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Runner do
   @moduledoc """
-  Runs one job in a booted worker (`DESIGN.md` §10.5): the selected tests, with one
+  Runs one job in a booted worker (design notes §10.5): the selected tests, with one
   switch on, through ExUnit again in the same VM.
 
   A job is a map:

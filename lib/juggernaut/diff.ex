@@ -1,7 +1,7 @@
 defmodule Juggernaut.Diff do
   @moduledoc """
   Where a site is in the original text, and the mutant as a patch of that text
-  (`DESIGN.md` §6, `docs/dependencies/sourceror.md`).
+  (design notes §6, `docs/dependencies/sourceror.md`).
 
   The diff is never rendered output compared with the raw file: the original lines are
   patched over the site's range with the rendered replacement, so everything outside the

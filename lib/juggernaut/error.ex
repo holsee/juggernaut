@@ -30,8 +30,9 @@ defmodule Juggernaut.Error do
   def infrastructure(message, details \\ %{}), do: build(:infrastructure, message, details)
 
   @doc """
-  The `error` object of the agent and JSON error document (`DESIGN.md` §5.2): `type`,
-  `message` and each detail, all under string keys.
+  The `error` object of the agent and JSON error document (see the
+  [agent output guide](agent-output.md)): `type`, `message` and each detail, all under
+  string keys.
   """
   @spec to_map(t()) :: %{String.t() => term()}
   def to_map(%__MODULE__{} = error) do

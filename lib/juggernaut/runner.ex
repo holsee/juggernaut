@@ -1,7 +1,7 @@
 defmodule Juggernaut.Runner do
   @moduledoc """
   Runs scheduled jobs on the warm pool and turns each into a `Juggernaut.Result`
-  (`DESIGN.md` §10.6-§10.8).
+  (design notes §10.6-§10.8).
 
   `run/3` keeps one job per worker: jobs are taken in queue order
   (`Juggernaut.Runner.Schedule.queue/1`, longest first) and each goes to the first idle
@@ -156,7 +156,7 @@ defmodule Juggernaut.Runner do
     }
   end
 
-  # The boot lane's control (`DESIGN.md` §10.8), one per slot: the lane's suite once on a
+  # The boot lane's control (design notes §10.8), one per slot: the lane's suite once on a
   # fresh boot worker in that slot with every mutant off, with the same tests and seed as
   # each boot-lane job, so in the same order. The warm pool's baseline is sharded and
   # never shows the whole suite passing in one VM, nor a boot partition at all; and each

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Footprint do
   @moduledoc """
-  Which of the project's functions a job executed (`DESIGN.md` §7.3): the footprint a
+  Which of the project's functions a job executed (design notes §7.3): the footprint a
   cached kill rests on.
 
   Recorded with call-count tracing in a trace session of its own

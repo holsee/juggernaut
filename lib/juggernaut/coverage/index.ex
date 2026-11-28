@@ -1,6 +1,6 @@
 defmodule Juggernaut.Coverage.Index do
   @moduledoc """
-  The coverage index (`DESIGN.md` §10.5, `_build/juggernaut/coverage/index.etf`): what
+  The coverage index (design notes §10.5, `_build/juggernaut/coverage/index.etf`): what
   each probed test file hit, kept between runs so that a run probes only the test files
   whose coverage may have changed.
 

@@ -1,6 +1,6 @@
 defmodule Juggernaut.WarmSafe do
   @moduledoc """
-  Warm-safe declarations (`DESIGN.md` §10.8, §7.5): the committed file
+  Warm-safe declarations (design notes §10.8, §7.5): the committed file
   `.juggernaut.warm_safe.json`, in which a person says that the boot-set mutants of a
   function may be settled on a warm worker instead of a fresh boot each.
 

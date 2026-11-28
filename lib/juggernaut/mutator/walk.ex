@@ -5,7 +5,7 @@ defmodule Juggernaut.Mutator.Walk do
   `Juggernaut.Mutator.Context`.
 
   Paths are child indices from the clause node, numbered as `Sourceror.Zipper` numbers
-  children (`DESIGN.md` §6): a call with an atom head numbers its arguments, a remote call
+  children (design notes §6): a call with an atom head numbers its arguments, a remote call
   its head first, a two-element tuple both elements, a list its elements. A literal is
   wrapped in a `:__block__`, so a path into one has one more step. Paths are built
   reversed; `Juggernaut.Mutator` reverses the ones it keeps.

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Peer.Switch do
   @moduledoc """
-  The runtime switch that compiled metamutants read (`DESIGN.md` §10.3).
+  The runtime switch that compiled metamutants read (design notes §10.3).
 
   One `:persistent_term` key, `:juggernaut_active`, holds a small integer:
 
@@ -15,9 +15,9 @@ defmodule Juggernaut.Peer.Switch do
   Hits are counted per site (the site's first switch) in a public ETS table created by
   `arm_hits/0`, and handed to `Juggernaut.Peer.Recorder.hit/1`, which records which test
   each hit is owed to. Without the tables a probe hit is dropped, so a metamutant never
-  fails because recording is off. Updating the key costs well under a millisecond at notbot's
-  process counts (`docs/dependencies/code-loading.md`): set it once per job, never per
-  test.
+  fails because recording is off. Updating the key costs well under a millisecond at the
+  process counts of a large Phoenix app (`docs/dependencies/code-loading.md`): set it once
+  per job, never per test.
 
   This module runs inside workers and is never mutated.
   """

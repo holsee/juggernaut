@@ -1,6 +1,6 @@
 defmodule Juggernaut.Schemata do
   @moduledoc """
-  Metamutant schemata (`DESIGN.md` §10.3, §10.4): every mutant of a run compiled once,
+  Metamutant schemata (design notes §10.3, §10.4): every mutant of a run compiled once,
   each turned on by its switch (`Juggernaut.Peer.Switch`).
 
   `build/3` renders one metamutant per file with mutants (`Juggernaut.Schemata.Unit`),

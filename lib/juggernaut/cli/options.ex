@@ -1,6 +1,6 @@
 defmodule Juggernaut.CLI.Options do
   @moduledoc """
-  Argument parsing shared by every `mix juggernaut*` task (`DESIGN.md` §3).
+  Argument parsing shared by every `mix juggernaut*` task (design notes §3).
 
   A task declares its flags once as a spec:
 

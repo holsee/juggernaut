@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.Markdown do
   @moduledoc """
-  The markdown format (`--format markdown`, `DESIGN.md` §5.4), for pull requests, CI step
+  The markdown format (`--format markdown`, design notes §5.4), for pull requests, CI step
   summaries and release notes: a summary table, the failed rules, the score of each file,
   one page of survivors grouped by file with their diffs, the mutants killed only by
   integration tests (when there are any), and the measured timings.

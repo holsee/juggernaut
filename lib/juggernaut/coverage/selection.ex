@@ -1,6 +1,6 @@
 defmodule Juggernaut.Coverage.Selection do
   @moduledoc """
-  Which tests a mutant runs, from the probe's labels (`DESIGN.md` §10.5).
+  Which tests a mutant runs, from the probe's labels (design notes §10.5).
 
   A mutant's labels are those of every hit on its site, across every probed test file
   (`Juggernaut.Peer.Recorder`, with the controller's `{:file, file}` for a job's own

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Install do
   @moduledoc """
-  The file edits behind `mix juggernaut.install` (`DESIGN.md` §3), as pure functions of
+  The file edits behind `mix juggernaut.install` (design notes §3), as pure functions of
   file contents, so they are tested without Igniter and the installer stays a thin layer
   over them. Each edit detects its own earlier application, which keeps the installer
   idempotent.

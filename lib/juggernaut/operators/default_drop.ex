@@ -3,8 +3,10 @@ defmodule Juggernaut.Operators.DefaultDrop do
   Drops a trailing optional argument so that its default applies (Mutare
   `default_drop`): `Map`, `Keyword` and `Access` `get/3`, `Map` and `Keyword` `pop/3`,
   `Enum.at/3`, `List.keyfind/4`; the `_lazy` forms become the plain ones without the
-  function; `Float.round/ceil/floor/2`, `Integer.to_string/parse/digits/2`,
-  `Enum.join/2`, `String.pad_leading/pad_trailing/3`, `String.trim/trim_leading/trim_trailing/2`.
+  function; `Float.round/2`, `Float.ceil/2`, `Float.floor/2`, `Integer.to_string/2`,
+  `Integer.parse/2`, `Integer.digits/2`, `Enum.join/2`, `String.pad_leading/3`,
+  `String.pad_trailing/3`, `String.trim/2`, `String.trim_leading/2` and
+  `String.trim_trailing/2`.
   Skipped when the argument already is the default literal.
   """
 

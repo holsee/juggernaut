@@ -1,6 +1,6 @@
 defmodule Juggernaut.CLI.Task do
   @moduledoc """
-  The behaviour of every `mix juggernaut*` task (`DESIGN.md` §3, §14).
+  The behaviour of every `mix juggernaut*` task (design notes §3, §14).
 
   A task is thin: it declares its flags (`c:cli/0`, see `Juggernaut.CLI.Options`) and
   turns parsed options into an outcome (`c:execute/3`). `Juggernaut.CLI.main/2` does the

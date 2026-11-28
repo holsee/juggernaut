@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.Live do
   @moduledoc """
-  The human view of a run as it goes (`DESIGN.md` §5.1): a quiet progress line, each
+  The human view of a run as it goes (design notes §5.1): a quiet progress line, each
   survivor printed as soon as it is found, then the summary.
 
   A pure reducer over the run's events (`t:Juggernaut.View.Stream.event/0`): `handle/3`

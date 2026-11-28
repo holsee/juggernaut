@@ -1,6 +1,6 @@
 defmodule Juggernaut.Runner.Schedule do
   @moduledoc """
-  Turns each mutant's selection into a job and orders the jobs (`DESIGN.md` §10.6,
+  Turns each mutant's selection into a job and orders the jobs (design notes §10.6,
   §10.7). Pure: the durations come from the baseline, the previous killers from the
   last run.
 
@@ -213,7 +213,7 @@ defmodule Juggernaut.Runner.Schedule do
   end
 
   @doc """
-  The runs a job makes, in order, each a list of tests (`DESIGN.md` §10.6): its unit
+  The runs a job makes, in order, each a list of tests (design notes §10.6): its unit
   tests (those of `tests` not in `integration`) and then its integration tests, each lane
   split into the tests of `strike` that are in it, then the rest of the lane. A lane with
   no test makes no run, and a lane that is all strike or none of it makes one. The

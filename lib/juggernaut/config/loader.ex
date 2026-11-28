@@ -1,6 +1,6 @@
 defmodule Juggernaut.Config.Loader do
   @moduledoc """
-  Reads and checks `.juggernaut.exs` (`DESIGN.md` §4).
+  Reads and checks `.juggernaut.exs` (see the [configuration guide](configuration.md)).
 
   Checked in this order, each failure a config error naming the file:
 

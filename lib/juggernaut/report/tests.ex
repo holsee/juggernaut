@@ -1,6 +1,6 @@
 defmodule Juggernaut.Report.Tests do
   @moduledoc """
-  The test effectiveness page's data (`DESIGN.md` §11), from the mutant jobs this run
+  The test effectiveness page's data (design notes §11), from the mutant jobs this run
   ran (a selection other than none, not reused: `Juggernaut.Report.Data.job?/1`).
 
   Only tests that ran in a job count: an entry whose outcome is `:passed` or `:failed`.

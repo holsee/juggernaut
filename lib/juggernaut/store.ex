@@ -1,6 +1,6 @@
 defmodule Juggernaut.Store do
   @moduledoc """
-  The files Juggernaut keeps under `_build/juggernaut/` (`DESIGN.md` §7).
+  The files Juggernaut keeps under `_build/juggernaut/` (design notes §7).
 
   This is the API the views read from:
 

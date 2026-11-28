@@ -1,12 +1,12 @@
 defmodule Juggernaut.MutantId do
   @moduledoc """
-  Canonical mutant keys and short ids (`DESIGN.md` §6).
+  Canonical mutant keys and short ids (design notes §6).
 
   The key names a mutant by where it is inside its function clause and what it changes,
   never by line number, so an edit outside the clause keeps it:
 
       <Module>|<fun>/<arity>|c<clause>|p<path>|<operator>:<variant>|r<rhash>
-      Elixir.Notbot.Approvals.Grant|check/2|c1|p2.0.1|relational:>=|r3fa9c1d2e4b5
+      Elixir.MyApp.Approvals.Grant|check/2|c1|p2.0.1|relational:>=|r3fa9c1d2e4b5
 
   The short id shown everywhere is `<Alias>.<fun>/<arity>:<operator>:<h7>`, where `h7` is
   the first 7 hex digits of the key's SHA-256. When two mutants of a run share those

@@ -1,6 +1,6 @@
 defmodule Juggernaut.Server.Protocol do
   @moduledoc """
-  The frames between `mix juggernaut.server` and its clients (`DESIGN.md` §12): JSON
+  The frames between `mix juggernaut.server` and its clients (design notes §12): JSON
   documents in `{:packet, 4}` frames over a TCP socket on `127.0.0.1`. A frame is only
   ever decoded as JSON (never `:erlang.binary_to_term/1`), and every request carries the
   server's token, compared in constant time.

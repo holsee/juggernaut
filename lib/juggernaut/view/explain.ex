@@ -1,10 +1,11 @@
 defmodule Juggernaut.View.Explain do
   @moduledoc """
-  One mutant of a run in full (`mix juggernaut.explain`, `DESIGN.md` §3, §5.2): where it
-  is, what changed (diff and source excerpt), its status and kill kind, the test that
-  killed it (`file:line`) or the tests that ran and passed, why those tests were
-  selected, the nearest miss, any ignore comment or triage claim, where a reused result
-  came from, the control rerun and its duration.
+  One mutant of a run in full (`mix juggernaut.explain`, see the
+  [agent output guide](agent-output.md)): where it is, what changed (diff and source
+  excerpt), its status and kill kind, the test that killed it (`file:line`) or the tests
+  that ran and passed, why those tests were selected, the nearest miss, any ignore
+  comment or triage claim, where a reused result came from, the control rerun and its
+  duration.
 
   The agent document is `{"format": 1, "kind": "explain", "run_id": ..., "mutant": ...}`
   where `mutant` is the agent survivor object (`Juggernaut.View.Agent.survivor/4`)

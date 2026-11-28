@@ -1,12 +1,12 @@
 defmodule Juggernaut.Pool.Env do
   @moduledoc """
-  What a worker's `:peer` is started with, as pure functions (`DESIGN.md` §10.5).
+  What a worker's `:peer` is started with, as pure functions (design notes §10.5).
 
     * `render/3` - the configured `env` templates for one worker: `${NAME}` is the
       controller's value (empty when unset), `{worker}` the worker index, or `bootN` for
-      the boot lane's slot N (`boot` for `:boot`). With notbot's
-      `MIX_TEST_PARTITION=_notbot`, worker 3 gets `_notbot_jg3` and boot slot 2
-      `_notbot_jgboot2`, so each `config/test.exs` names its own database;
+      the boot lane's slot N (`boot` for `:boot`). With
+      `MIX_TEST_PARTITION=_myapp`, worker 3 gets `_myapp_jg3` and boot slot 2
+      `_myapp_jgboot2`, so each `config/test.exs` names its own database;
     * `os_env/3` - the whole OS environment change: `MIX_ENV=test`, `MIX_DEPS_PATH` (the
       sandbox's dependency mirror), Mix's build-location variables unset (the sandbox has
       its own `_build`), then the rendered templates;

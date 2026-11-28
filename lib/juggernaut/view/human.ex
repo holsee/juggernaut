@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.Human do
   @moduledoc """
-  The human format (`DESIGN.md` §5.1): survivors, each with its diff, the tests that ran
+  The human format (design notes §5.1): survivors, each with its diff, the tests that ran
   and how to re-check it, then a summary with the counts, scores against the thresholds,
   the measured phase times, the recorded time of reused results, new ignores, triage
   claims and the gate verdict with the rules that failed. A `Lanes` row names the mutants

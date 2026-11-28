@@ -1,6 +1,6 @@
 defmodule Juggernaut.View.MTE do
   @moduledoc """
-  The mutation-testing-elements report (`--format json`, `DESIGN.md` §5.4), schema
+  The mutation-testing-elements report (`--format json`, design notes §5.4), schema
   version 2, the format Stryker and Mutare write (deps:mutation-testing-elements).
 
   Files are keyed by their path relative to the project root, each with its whole

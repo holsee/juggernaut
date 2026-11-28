@@ -1,6 +1,7 @@
 defmodule Juggernaut.CLI.ExitCode do
   @moduledoc """
-  Exit codes shared by every `mix juggernaut*` task (`DESIGN.md` §3).
+  Exit codes shared by every `mix juggernaut*` task (see the
+  [agent output guide](agent-output.md)).
 
   | Code | Meaning |
   | --- | --- |

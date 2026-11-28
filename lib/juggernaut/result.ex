@@ -1,6 +1,6 @@
 defmodule Juggernaut.Result do
   @moduledoc """
-  What happened to one mutant in one run (`DESIGN.md` §10.7, §14.1).
+  What happened to one mutant in one run (design notes §10.7, §14.1).
 
   Statuses: `:killed`, `:survived` and `:no_coverage` are scored; `:ignored` and
   `:equivalent` are not; `:compile_error` mutants never ran; `:harness_error` makes the

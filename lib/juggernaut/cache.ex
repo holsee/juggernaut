@@ -1,6 +1,6 @@
 defmodule Juggernaut.Cache do
   @moduledoc """
-  The per-mutant result cache (`DESIGN.md` §7.3, `_build/juggernaut/cache/results/`):
+  The per-mutant result cache (design notes §7.3, `_build/juggernaut/cache/results/`):
   a mutant's result from an earlier run, reused while nothing that decided it changed.
 
   One entry per canonical mutant key, holding the result as it was recorded, the commit
@@ -62,7 +62,7 @@ defmodule Juggernaut.Cache do
   @typedoc """
   Why an entry did not stand: `:boot` for a warm-first job (selection `:warm_first`),
   whose boot-set mutant the boot lane or a warm-safe declaration decides afresh
-  (`DESIGN.md` §10.8), whatever an entry says.
+  (design notes §10.8), whatever an entry says.
   """
   @type miss :: :new | :boot | :weakened | :code | :tests | :coverage
 

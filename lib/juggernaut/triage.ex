@@ -1,6 +1,6 @@
 defmodule Juggernaut.Triage do
   @moduledoc """
-  The committed triage file, `.juggernaut.triage.json` (`DESIGN.md` §7.4): claims that a
+  The committed triage file, `.juggernaut.triage.json` (design notes §7.4): claims that a
   mutant is equivalent (no test can tell it from the original), each with its reason,
   who made it and the hash of the mutated function when it was made.
 

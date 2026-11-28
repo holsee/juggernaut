@@ -217,7 +217,7 @@ defmodule Juggernaut.Config.Schema do
           )
 
   @moduledoc """
-  The NimbleOptions schema of `.juggernaut.exs` (`DESIGN.md` §4).
+  The NimbleOptions schema of `.juggernaut.exs` (see the [configuration guide](configuration.md)).
 
   Every key is optional. Every nested group has `default: []`, so its own defaults fill
   in when only some of its keys are given.

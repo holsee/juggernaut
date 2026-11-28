@@ -1,6 +1,6 @@
 defmodule Juggernaut.Config.Mutare do
   @moduledoc """
-  Converts a Mutare 0.5.1 `.mutare.exs` to Juggernaut configuration (`DESIGN.md` §3,
+  Converts a Mutare 0.5.1 `.mutare.exs` to Juggernaut configuration (design notes §3,
   `mix juggernaut.install --from-mutare`).
 
   Only `call_routes` carries over. A route is `{Mod, :fun, treatment}` or
