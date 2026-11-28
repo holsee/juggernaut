@@ -1,0 +1,73 @@
+# A first CI: formatting, compile warnings, credo, dialyzer, the unit lane of the tests and the
+# check that the package works without its optional Igniter dependency, in the same dev image
+# bin/dev uses, so a failure here reproduces with bin/dev.
+#
+# To review and improve later: this is not yet `mix gates`. The integration lane (the :fixture
+# tests, which build and run fixture projects), coverage, the CRAP gate and Juggernaut's
+# mutation run on its own decision core are not run here, and the tests tagged :db are left
+# out, as no database is started. The actions are pinned to major versions, not commits.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  elixir:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Runs a command in the dev image with the checkout at /workspace, as bin/dev does.
+      DEV: docker run --rm -v ${{ github.workspace }}:/workspace -w /workspace juggernaut-dev
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build the dev image
+        uses: docker/build-push-action@v6
+        with:
+          context: .devcontainer
+          load: true
+          tags: juggernaut-dev
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Restore deps, builds and the dialyzer PLT
+        uses: actions/cache@v4
+        with:
+          path: |
+            deps
+            _build
+          key: mix-${{ runner.os }}-${{ hashFiles('.devcontainer/Dockerfile', 'mix.lock') }}
+          restore-keys: mix-${{ runner.os }}-
+
+      - name: Fetch deps
+        run: $DEV sh -c 'mix deps.get && MIX_ENV=test mix deps.get'
+
+      - name: Formatted
+        run: $DEV mix format --check-formatted
+
+      - name: Compile without warnings
+        run: $DEV sh -c 'mix compile --warnings-as-errors && MIX_ENV=test mix compile --warnings-as-errors'
+
+      - name: Credo
+        run: $DEV mix credo --strict
+
+      - name: Dialyzer
+        run: $DEV mix dialyzer --format github
+
+      - name: Unit tests
+        run: $DEV mix test.unit
+
+      - name: Works without Igniter
+        run: $DEV bin/check-without-igniter

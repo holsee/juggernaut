@@ -19,6 +19,7 @@
 <p align="center">
   <a href="#quick-start">Quick start</a> ·
   <a href="#why-juggernaut">Why Juggernaut</a> ·
+  <a href="#what-gets-mutated">What gets mutated</a> ·
   <a href="#for-coding-agents">For coding agents</a> ·
   <a href="#the-dashboard">Dashboard</a> ·
   <a href="https://hexdocs.pm/juggernaut">Docs</a>
@@ -71,7 +72,7 @@ Write the test that tells the mutant from your code, then `mix juggernaut.check 
 it killed. For a faster loop, `mix juggernaut --since HEAD~1` mutates only the clauses you
 changed, and `mix juggernaut --watch` runs the inner lane on every save.
 
-Status: `0.4.0`, pre-1.0. Elixir 1.20, OTP 29.
+Status: `0.4.1`, pre-1.0. Elixir 1.20, OTP 29.
 
 ## Install
 
@@ -149,6 +150,67 @@ def suffix(text), do: text <> "!"
 ```
 
 `mutare:ignore` comments are read too. New ignores are listed in every summary.
+
+## What gets mutated
+
+Juggernaut has 47 operator families, all on by default. Each mutant changes one thing in
+your code; a test that fails then has killed it. The family is the name a report shows
+(`mutatorName` in the JSON) and the name an ignore filter takes (`string`, or
+`string:empty` for one variant). To run only some, list families or categories under
+`operators:` in `.juggernaut.exs` (`:default` and `:all` both mean every family).
+
+Unless a row says otherwise, a family mutates running code only: *guards* means it also
+mutates inside `when`, *patterns* inside patterns.
+
+| Category | Family | What it changes (before → after) |
+| --- | --- | --- |
+| operator | `arithmetic` (guards) | `+` → `-`, `-` → `+`, `*` → `/`, `/` → `*`, `div` ↔ `rem`, `-x` → `x`; not `a * 1`, `a / 1` |
+| operator | `operand_swap` | `a - b` → `b - a`, for `-` `/` `**` `<>` `++` `--`, `div`, `rem`, `Date.compare/2` and the other date and time comparisons, `Version.compare/2`, `MapSet.difference/2`, `MapSet.subset?/2` |
+| operator | `bitwise` (guards) | `&&&` ↔ `\|\|\|`, `<<<` ↔ `>>>`, `band` ↔ `bor`, `bsl` ↔ `bsr`, `~~~x` → `x` |
+| operator | `relational` (guards) | `>` → `>=`, `<`; `>=` → `>`, `<=`; `<` → `<=`, `>`; `<=` → `<`, `>=`; `==` ↔ `!=`; `===` ↔ `!==`; `a in b` → `not(a in b)` |
+| operator | `strict_equality` (guards) | `===` → `==`, `!==` → `!=` |
+| operator | `logical` (guards) | `and` ↔ `or`, `&&` ↔ `\|\|`, `not x` → `x`, `!x` → `x` |
+| condition | `conditional` (guards) | a comparison or boolean expression → `true`, and → `false` |
+| condition | `if_condition` | the condition of `if`, `unless` or a `cond` clause → `true`, and → `false` |
+| literal | `integer` (guards) | `5` → `6`, `4`, `0`; `1` → `2`, `0`; `0` → `1`, `-1`; not in timeouts |
+| literal | `boolean` (guards) | `true` ↔ `false` |
+| literal | `float` (guards) | `1.5` → `2.5`, `0.5`, `0.0` |
+| literal | `string` (guards, patterns) | `"abc"` → `""`, `"juggernaut"` (in a pattern, only `"juggernaut"`) |
+| literal | `string_sigil` (guards) | `~s(abc)` → `""`, `"juggernaut"` |
+| literal | `charlist` (guards) | `~c"abc"` → `~c""`, `~c"juggernaut"` |
+| literal | `word_list` (guards) | `~w(a b)` → `~w()`, `~w(juggernaut)` |
+| literal | `atom` (guards; patterns of `case`, `receive`, `fn`, `with` and `for` clauses, not function heads) | `:foo` → `:juggernaut`, `foo: 1` → `juggernaut: 1`; never `true`, `false`, `nil`, `:ok`, `:error`, `:cont`, `:halt`, `:lt`, `:gt` |
+| literal | `convention` (guards, patterns) | `{:ok, x}` ↔ `{:error, x}`, `{:cont, a}` ↔ `{:halt, a}`, `:lt` ↔ `:gt` |
+| literal | `list` (guards) | `a ++ b` ↔ `a -- b`, `[1, 2]` → `[]` |
+| literal | `map` (guards) | `%{a: 1}` → `%{}`; not map updates or patterns |
+| literal | `tuple` (guards) | `{:ok, x}` → `{}`; not patterns |
+| literal | `bitstring` (guards) | `<<1, 2>>` → `<<>>`; not strings or patterns |
+| literal | `bitstring_spec` | `x::utf8` → `x::utf16`, `x::utf32`, and the other encodings and endiannesses |
+| literal | `regex` | `~r/^a+\d$/`: the whole pattern (`~r//`, `~r/juggernaut/`), an anchor dropped, a class flipped (`\d` ↔ `\D`, `[..]` ↔ `[^..]`), `.` ↔ `\.`, a quantifier changed, made lazy, a branch or a modifier dropped; only candidates that compile |
+| literal | `datetime` | `~D[2024-01-31]` → `~D[2024-02-01]` (`~N`, `~U` too), `~T[12:00:00]` → `~T[12:00:01]` |
+| literal | `alias` | a module used as a value, `Foo.Bar` → `Juggernaut.Sentinel` |
+| call | `collection` | `Enum`: `filter` ↔ `reject`, `all?` ↔ `any?`, `min` ↔ `max`, `min_by` ↔ `max_by`, `take` ↔ `drop`, `take_while` ↔ `drop_while`, `take_every` ↔ `drop_every`, `sum` ↔ `product`; the matching pairs on `Map`, `Keyword`, `Stream`, `MapSet`; `List.first` ↔ `List.last`, `List.foldl` ↔ `List.foldr` |
+| call | `collection_arity` | `Enum.sort(xs)` → `Enum.reverse(xs)` (and `sort_by`), `Enum.reverse(xs)` → `Enum.sort(xs)`, `Enum.count(xs, f)` → `Enum.count(xs)`, `Access.get_and_update(d, k, f)` → `Access.get(d, k)` |
+| call | `string_call` | `String`: `starts_with?` ↔ `ends_with?`, `upcase` ↔ `downcase`, `first` ↔ `last`, the `_leading` ↔ `_trailing` and `_prefix` ↔ `_suffix` pairs, `graphemes` ↔ `codepoints`; `String.equivalent?(a, b)` → `a == b` |
+| call | `string_byte` | `String.length(s)` → `byte_size(s)` |
+| call | `map_keyword` | `Map` and `Keyword` at arity 3: `put` → `put_new`, `replace`; `put_new` → `put`, `replace`; `replace` → `put`, `put_new`, `replace!` |
+| call | `keyword_delete` | `Keyword.delete/2` ↔ `Keyword.delete_first/2` |
+| call | `map_set` | `MapSet.union` ↔ `MapSet.intersection` |
+| call | `period_boundary` | `Date.beginning_of_month` ↔ `end_of_month`, `beginning_of_week` ↔ `end_of_week`, `NaiveDateTime.beginning_of_day` ↔ `end_of_day` |
+| call | `temporal_order` | `before?` ↔ `after?` on `Date`, `Time`, `DateTime`, `NaiveDateTime` |
+| call | `call_removal` (in guards, only `abs`) | a transforming call replaced by its first argument: `Enum.sort(xs)` → `xs`, `xs \|> String.trim()` → `xs` (`Enum`, `Stream`, `List`, `Map`, `Keyword`, `String`, `URI` and Kernel transforms) |
+| call | `default_drop` | a trailing optional argument dropped: `Map.get(m, k, 0)` → `Map.get(m, k)`, `Enum.join(xs, ", ")` → `Enum.join(xs)`; not when it already equals the default |
+| call | `mode_swap` | a time unit moved to its neighbours: `System.monotonic_time(:millisecond)` → `:second`, `:microsecond`; `Enum.sort(xs, :asc)` ↔ `:desc` |
+| call | `numeric` (guards) | `min` ↔ `max`, `round` ↔ `trunc`, `ceil` ↔ `floor`, `Float.ceil` ↔ `Float.floor` |
+| call | `math` | `:math.sin` ↔ `:math.cos` and the other trigonometric pairs; `log`, `log2` and `log10` each → the other two; `:math.pi()` → `3.0` |
+| call | `integer_call` (guards) | `Integer.mod` ↔ `Integer.floor_div`, `Integer.is_even` ↔ `Integer.is_odd` |
+| function | `return_value` | each return path of a function that is not a literal, a boolean expression, a control form or a raise: an arithmetic result (`a + b`, `div(a, b)`, `abs(x)`) → `0`, `1`; `a <> b` → `""`, `"juggernaut"`; `a ++ b` → `[]`, `[:juggernaut]`; anything else → `nil`, `:juggernaut` |
+| pattern | `pattern_swap` (patterns only) | two variables swapped: `{a, b}` → `{b, a}`, `%{x: a, y: b}` → `%{x: b, y: a}` |
+| pattern | `pattern_wildcard` (patterns only) | a repeated variable loosened: `{x, x}` → `{_, x}`, `{x, _}` |
+| clause | `rescue_type` | `rescue e in [A, B]` → `e in A`, and `e in B`; one of several `rescue` clauses dropped |
+| clause | `guard_drop` (guards only) | `def f(x) when is_list(x)` → `def f(x)`, and the same in `case`, `receive`, `fn`; only when no other mutant lies inside the guard |
+| clause | `clause_drop` | one clause of a multi-clause `def` or `defp` removed |
+| otp | `genserver` | the replies of `handle_call`, `handle_cast`, `handle_info`, `handle_continue`: `{:reply, r, s}` → `{:noreply, s}`, `{:noreply, s}` → `{:stop, :normal, s}`, `{:stop, reason, s}` → `{:noreply, s}` |
 
 ## Run
 

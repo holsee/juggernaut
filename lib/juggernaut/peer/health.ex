@@ -50,6 +50,11 @@ defmodule Juggernaut.Peer.Health do
 
   @check_opts [attempts: 5, pause_ms: 20, lasting: []]
 
+  # Dialyzer on Elixir 1.20 and OTP 29 reports a MapSet built here and passed on to MapSet
+  # functions as a mismatch with its opaque type. The MapSets are used only through the MapSet
+  # API, so these are false positives; only these functions are excused.
+  @dialyzer {:no_opaque, fingerprint: 2, registered: 1, lasting_counts: 1}
+
   @doc """
   The fingerprint of the VM, with the supervision trees of `apps`, leaving out the
   subtrees of the `lasting` supervisors (registered names).
@@ -206,7 +211,7 @@ defmodule Juggernaut.Peer.Health do
   # The processes alive now that were not at boot, each with how it started, so that a
   # growth in the count names what grew. The process running this check is left out: each
   # check runs in a process of its own (a `:peer` call), new since boot, and is no leak.
-  defp new_processes(%{pids: %MapSet{} = at_boot}, now) do
+  defp new_processes(%{pids: at_boot}, now) do
     new = now.pids |> MapSet.difference(at_boot) |> MapSet.delete(self())
 
     case Enum.filter(new, &Process.alive?/1) do
@@ -218,8 +223,6 @@ defmodule Juggernaut.Peer.Health do
         ["new processes (#{length(pids)}): " <> Enum.join(shown, "; ")]
     end
   end
-
-  defp new_processes(_boot, _now), do: []
 
   @doc """
   How the process `pid` started: its registered name, initial call (the one `proc_lib`

@@ -16,6 +16,11 @@ defmodule Juggernaut.Config.Loader do
   alias Juggernaut.Config.Schema
   alias Juggernaut.Error
 
+  # Dialyzer on Elixir 1.20 and OTP 29 reports a MapSet built here and passed on to MapSet
+  # functions as a mismatch with its opaque type. The MapSets are used only through the MapSet
+  # API, so these are false positives; only these functions are excused.
+  @dialyzer {:no_opaque, first_duplicate: 2}
+
   @file_name ".juggernaut.exs"
 
   @nested [

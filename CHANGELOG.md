@@ -7,18 +7,41 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-28
+
+The 0.4.0 package on Hex was built after the v0.4.0 tag, from the README refresh below, so it
+already carried the logo, the two guides and the new README; 0.4.1 is the first tag that holds
+them.
+
 ### Added
 
 - A project logo: centred at the top of the README, and as the HexDocs sidebar logo and
   favicon.
 - HexDocs guides for upgrading and for the boot set, seams and warm-safe declarations
   (moved from the README).
+- For contributors: `mix dialyzer` (dialyxir, dev and test only), with Mix, ExUnit,
+  `:tools`, Igniter, Credo and ExCrap in its PLT. It passes with no warnings: three specs
+  that listed exact map keys now take what their callers pass, the server queue is built
+  at run time rather than as a compile-time default, and two pieces of dead code are gone.
+  Ten MapSet warnings, false positives of dialyzer's opaque checks on Elixir 1.20 and OTP
+  29, are excused on the six functions that raise them.
+- For contributors: CI on GitHub Actions (`.github/workflows/ci.yml`) runs the format
+  check, `compile --warnings-as-errors`, `credo --strict`, dialyzer, the unit lane of the
+  tests and `bin/check-without-igniter` in the dev image, on pushes to `main`, tags and
+  pull requests. It does not yet run the rest of `mix gates` (the integration lane,
+  coverage, CRAP and the self-run); that is to be reviewed and extended.
+- The README lists what gets mutated: each of the 47 operator families, what it changes,
+  with before and after examples.
 
 ### Changed
 
 - The README opens with badges, a dashboard screenshot that follows your light or dark
   theme, why Juggernaut (with the measured figures and where they come from) and a
   three-command quick start.
+- Juggernaut no longer reads the private structure of Sourceror's zipper when it places
+  mutants, so a Sourceror release that changes that structure cannot silently break it.
+- A stored run with no start time is refused when it is read, with an error naming the
+  field, as other malformed fields are. Before, it was read and the report showed "-".
 
 ## [0.4.0] - 2026-11-28
 
@@ -834,7 +857,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
 
-[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/holsee/juggernaut/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/holsee/juggernaut/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/holsee/juggernaut/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/holsee/juggernaut/compare/v0.2.1...v0.2.2

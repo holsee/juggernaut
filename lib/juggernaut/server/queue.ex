@@ -7,14 +7,14 @@ defmodule Juggernaut.Server.Queue do
   number of jobs ahead of a client's: 0 while it runs.
   """
 
-  defstruct running: nil, waiting: :queue.new()
+  defstruct running: nil, waiting: nil
 
   @type job :: %{required(:client) => pid(), optional(atom()) => term()}
   @type t :: %__MODULE__{running: job() | nil, waiting: :queue.queue(job())}
 
   @doc "An empty queue."
   @spec new() :: t()
-  def new, do: %__MODULE__{}
+  def new, do: %__MODULE__{waiting: :queue.new()}
 
   @doc "Adds `job` at the end; returns its position (jobs ahead of it, the running one included)."
   @spec push(t(), job()) :: {non_neg_integer(), t()}

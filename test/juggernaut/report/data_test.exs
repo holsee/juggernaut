@@ -47,6 +47,29 @@ defmodule Juggernaut.Report.DataTest do
     assert [%{selected: true, run_id: "20261123T150102Z-7f3a"}, %{selected: false}] = data.trends
   end
 
+  test "the run section holds every field of the run, and no finish time while it runs" do
+    run = Fixtures.run()
+
+    assert Data.build(inputs(%{run: run})).run == %{
+             id: "20261123T150102Z-7f3a",
+             started_at: "2026-11-23T15:01:02.000Z",
+             finished_at: "2026-11-23T15:01:43.230Z",
+             actor: "agent:builder-3",
+             lane: :gate,
+             scope: "changed vs main (2 files)",
+             commit: "84d4297",
+             dirty: true,
+             workers: 4,
+             seed: 1234,
+             version: run.version,
+             elixir: run.elixir,
+             otp: run.otp,
+             argv: ["--format", "agent"]
+           }
+
+    assert Data.build(inputs(%{run: %{run | finished_at: nil}})).run.finished_at == nil
+  end
+
   test "a mutant carries what the inspector shows" do
     data = Data.build(inputs())
     [killed, _timeout, survived, no_cov, ignored, pending] = data.mutants

@@ -116,8 +116,12 @@ defmodule Juggernaut.Schemata.Site do
     end
   end
 
-  defp zipper_index(%Zipper{path: %{left: left}}), do: length(left || [])
-  defp zipper_index(%Zipper{path: nil}), do: 0
+  # The node's position among its siblings: how many lie to its left. Counted through
+  # Zipper's API, as its path is opaque and may change between Sourceror versions.
+  defp zipper_index(zipper), do: lefts(Zipper.left(zipper), 0)
+
+  defp lefts(nil, count), do: count
+  defp lefts(zipper, count), do: lefts(Zipper.left(zipper), count + 1)
 
   defp accepts?(nil), do: false
 

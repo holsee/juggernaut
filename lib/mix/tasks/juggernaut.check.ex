@@ -116,7 +116,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
   timeout, as the gate scores it), else 0 (killed, ignored, equivalent, or a mutant
   that does not compile).
   """
-  @spec exit_code(%{mutants: list(), results: map()}, :killed | :survived) :: 0..3
+  @spec exit_code(checked(), :killed | :survived) :: 0..3
   def exit_code(%{mutants: mutants, results: results}, timeouts \\ :killed) do
     found = Enum.map(mutants, &results[&1.id])
 
@@ -137,7 +137,14 @@ defmodule Mix.Tasks.Juggernaut.Check do
   under `timeouts: :survived` reads `"status": "killed"` with `"survivor": true`); the
   human line of such a kill says it counts as a survivor.
   """
-  @spec report(:human | :agent | :json, %{mutants: list(), results: map()}, :killed | :survived) ::
+  @typedoc "What `Juggernaut.Engine.check/1` returns: the mutants, their results and other fields, such as the boot lane's."
+  @type checked :: %{
+          required(:mutants) => list(),
+          required(:results) => map(),
+          optional(atom()) => term()
+        }
+
+  @spec report(:human | :agent | :json, checked(), :killed | :survived) ::
           String.t()
   def report(format, checked, timeouts \\ :killed) do
     render(format, checked, exit_code(checked, timeouts), timeouts)

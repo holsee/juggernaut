@@ -20,6 +20,11 @@ defmodule Juggernaut.Schemata.Unit do
   alias Juggernaut.Schemata.Site
   alias Juggernaut.Schemata.Text
 
+  # Dialyzer on Elixir 1.20 and OTP 29 reports a MapSet built here and passed on to MapSet
+  # functions as a mismatch with its opaque type. The MapSets are used only through the MapSet
+  # API, so these are false positives; only these functions are excused.
+  @dialyzer {:no_opaque, demote_crossing: 1, crossing: 3}
+
   @in_default "a mutant in a default argument of a lifted function is never reached"
 
   @enforce_keys [:file, :text, :base, :size]
