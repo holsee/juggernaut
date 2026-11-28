@@ -50,6 +50,11 @@ defmodule Juggernaut.Peer.Health do
 
   @check_opts [attempts: 5, pause_ms: 20, lasting: []]
 
+  # Dialyzer on Elixir 1.20 and OTP 29 reports a MapSet built here and passed on to MapSet
+  # functions as a mismatch with its opaque type. The MapSets are used only through the MapSet
+  # API, so these are false positives; only these functions are excused.
+  @dialyzer {:no_opaque, fingerprint: 2, registered: 1, lasting_counts: 1}
+
   @doc """
   The fingerprint of the VM, with the supervision trees of `apps`, leaving out the
   subtrees of the `lasting` supervisors (registered names).

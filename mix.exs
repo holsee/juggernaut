@@ -12,6 +12,9 @@ defmodule Juggernaut.MixProject do
       elixirc_paths: elixirc_paths(Mix.env()),
       start_permanent: Mix.env() == :prod,
       deps: deps(),
+      # Mix and ExUnit, which Juggernaut drives, :tools for :cover, Igniter for the optional
+      # installer, and the gate tools its own gates call.
+      dialyzer: [plt_add_apps: [:mix, :ex_unit, :tools, :igniter, :credo, :ex_crap]],
       aliases: aliases(),
       # Fixture projects under test/fixtures/ carry their own tests; they run inside
       # those projects, never as part of this suite.
@@ -64,6 +67,7 @@ defmodule Juggernaut.MixProject do
       {:jason, "~> 1.4"},
       {:igniter, "~> 0.8", optional: true},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
       {:ex_crap, "~> 0.1.1", only: [:dev, :test], runtime: false},
       {:ex_doc, "~> 0.40", only: :dev, runtime: false}
     ]
