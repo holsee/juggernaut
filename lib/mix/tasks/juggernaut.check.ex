@@ -137,8 +137,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
   under `timeouts: :survived` reads `"status": "killed"` with `"survivor": true`); the
   human line of such a kill says it counts as a survivor.
   """
-  # What Engine.check/1 returns: the mutants and their results, and other fields such as the
-  # boot lane's.
+  @typedoc "What `Juggernaut.Engine.check/1` returns: the mutants, their results and other fields, such as the boot lane's."
   @type checked :: %{
           required(:mutants) => list(),
           required(:results) => map(),
