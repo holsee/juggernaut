@@ -6,7 +6,7 @@ defmodule Juggernaut.Sandbox do
 
   It mirrors what the project holds (`Juggernaut.Sandbox.Sync`): every file git lists
   for it (tracked, and untracked but not ignored), so files the application reads at
-  run time come along (notbot's `personas/`), plus everything under `lib`, `test`,
+  run time come along (a top-level data directory, say), plus everything under `lib`, `test`,
   `config`, `priv` and the configured `paths`, ignored files included, and `mix.exs`,
   `mix.lock` and `.formatter.exs`. Outside a repository only the latter are mirrored; in
   a repository root that git cannot read (a worktree whose gitdir is not mounted) the sync is

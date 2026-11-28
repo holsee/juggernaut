@@ -19,8 +19,8 @@ defmodule Juggernaut.Cache.Weakening do
 
   A tag counts only as code at the start of a line, not quoted inside a test. Any finding
   invalidates every cached entry of that commit (`Juggernaut.Cache`), and every finding is
-  surfaced in the run's summary. Ported from notbot's `Notbot.Gates.MutationCache`
-  (`weakening_patch?/2`, same author), with assertion deletions added.
+  surfaced in the run's summary. Adapted from the mutation-cache gate of an earlier
+  project by the same author, with assertion deletions added.
   """
 
   alias Juggernaut.Engine.Checkout

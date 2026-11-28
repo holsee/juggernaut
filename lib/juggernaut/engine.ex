@@ -710,8 +710,8 @@ defmodule Juggernaut.Engine do
 
   # The result cache is written in its own `:cache` phase before the verdict (the
   # `:report` phase), so its time is in the phases and in the recorded wall (E5-3: on
-  # notbot a 150 MB cache took 318 s after the run's files, in no phase); the run files
-  # are written once the verdict is recorded.
+  # a large Phoenix app a 150 MB cache took 318 s after the run's files, in no phase);
+  # the run files are written once the verdict is recorded.
   defp finish(outcome, state) do
     state = boot_lane(outcome, state)
 

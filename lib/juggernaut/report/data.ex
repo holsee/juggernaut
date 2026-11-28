@@ -15,7 +15,7 @@ defmodule Juggernaut.Report.Data do
   Each test a mutant ran is written once, in `test_refs` (sorted by id, then name): a
   mutant's `tests` and `killed_by` are `[index, duration_ms, outcome]` into it. A run whose
   suite selections each ran hundreds of tests otherwise repeats every name and file
-  once per mutant (notbot's 2067-mutant run made a 39.5 MB page). A test is keyed by its
+  once per mutant (a large Phoenix app's 2067-mutant run made a 39.5 MB page). A test is keyed by its
   id and its name together: an id is only `file:line`, so tests a loop defines share one.
   """
 

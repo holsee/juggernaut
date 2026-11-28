@@ -18,7 +18,8 @@ defmodule Juggernaut.Cache.Shard do
   Reading a shard gives back exactly the entries written (`encode/3`, `read/2`). The
   single-file cache this replaces held each entry's footprint hashes, file shas and
   test references in full, once per entry, and was rewritten whole on every run
-  (157 MB on notbot); a shard is rewritten only when its file's entries change.
+  (157 MB on a large Phoenix app); a shard is rewritten only when its file's entries
+  change.
   """
 
   alias Juggernaut.Cache.Footprint
