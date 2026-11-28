@@ -119,8 +119,6 @@ defmodule Juggernaut.MixProject do
       source_ref: "v#{@version}",
       logo: "assets/juggernaut-square.png",
       favicon: "assets/juggernaut-favicon.png",
-      # Copied into the docs so the README's logo resolves on HexDocs as on GitHub.
-      assets: %{"assets" => "assets"},
       extras: [
         "README.md",
         "guides/configuration.md",
