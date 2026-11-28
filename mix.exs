@@ -113,8 +113,18 @@ defmodule Juggernaut.MixProject do
     [
       main: "readme",
       source_ref: "v#{@version}",
-      extras: ["README.md", "CHANGELOG.md", "LICENSE", "NOTICE"],
-      groups_for_extras: [Project: ["CHANGELOG.md", "LICENSE", "NOTICE"]],
+      extras: [
+        "README.md",
+        "guides/configuration.md",
+        "guides/agent-output.md",
+        "CHANGELOG.md",
+        "LICENSE",
+        "NOTICE"
+      ],
+      groups_for_extras: [
+        Guides: ~r{^guides/},
+        Project: ["CHANGELOG.md", "LICENSE", "NOTICE"]
+      ],
       filter_modules: fn module, _metadata -> not gate_module?(module) end,
       groups_for_modules: groups_for_modules(),
       nest_modules_by_prefix: [
