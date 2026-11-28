@@ -13,7 +13,7 @@
   <a href="https://hexdocs.pm/juggernaut"><img src="https://img.shields.io/badge/docs-hexdocs-7B2FBE" alt="Documentation on HexDocs"></a>
   <img src="https://img.shields.io/badge/elixir-1.20-4B275F" alt="Elixir 1.20">
   <img src="https://img.shields.io/badge/OTP-29-4B275F" alt="OTP 29">
-  <a href="https://github.com/holsee/juggernaut/blob/main/LICENSE"><img src="https://img.shields.io/hexpm/l/juggernaut?color=4B275F" alt="MIT licence"></a>
+  <a href="https://github.com/holsee/juggernaut/blob/main/LICENSE"><img src="https://img.shields.io/badge/licence-MIT-4B275F" alt="MIT licence"></a>
 </p>
 
 <p align="center">
