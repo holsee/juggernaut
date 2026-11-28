@@ -38,6 +38,11 @@ defmodule Juggernaut.Peer.Snapshot do
   controller runs a survivor found on such a worker again on a fresh one
   (`Juggernaut.Runner`). Private tables cannot be read and are left out (a known limit).
 
+  A server whose module is one of the `lasting` modules (the `lasting_servers` setting) is
+  not recorded, so its state is never residue: the project says that what tests leave
+  there is never read by a later test (state keyed by each test's own fresh ids, a debug
+  ring). A memo must not be listed: a value it kept could spare a mutant.
+
   This module runs inside workers and is never mutated.
   """
 
@@ -78,11 +83,11 @@ defmodule Juggernaut.Peer.Snapshot do
 
   @doc """
   Records the state. `owners` are the atoms whose `persistent_term` keys are put back
-  and whose modules' servers are watched; `apps` the applications whose ETS tables and
-  supervision trees are recorded.
+  and whose modules' servers are watched, but for the servers of the `lasting` modules;
+  `apps` the applications whose ETS tables and supervision trees are recorded.
   """
-  @spec take([atom()], [atom()]) :: t()
-  def take(owners, apps \\ []) do
+  @spec take([atom()], [atom()], [module()]) :: t()
+  def take(owners, apps \\ [], lasting \\ []) do
     owners = owners |> MapSet.new() |> MapSet.difference(MapSet.new(@harness))
 
     %{
@@ -93,7 +98,7 @@ defmodule Juggernaut.Peer.Snapshot do
       modules: memory_modules(),
       required: MapSet.new(Code.required_files()),
       tables: tables(apps, owners),
-      servers: servers(apps, owners)
+      servers: servers(apps, MapSet.difference(owners, MapSet.new(lasting)))
     }
   end
 

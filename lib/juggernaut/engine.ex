@@ -463,7 +463,11 @@ defmodule Juggernaut.Engine do
   end
 
   defp boot_opts(config),
-    do: %{setup: config.worker_setup, lasting: config.lasting_supervisors}
+    do: %{
+      setup: config.worker_setup,
+      lasting: config.lasting_supervisors,
+      lasting_servers: config.lasting_servers
+    }
 
   defp worker_opts(request) do
     [sandbox: Sandbox.dir(request.root), boot: boot_opts(request.config)] ++

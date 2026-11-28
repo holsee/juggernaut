@@ -145,6 +145,17 @@ defmodule Juggernaut.ConfigTest do
                "invalid list in :lasting_supervisors option"
     end
 
+    test "lasting_servers takes server modules, none by default", %{tmp_dir: dir} do
+      assert {:ok, config} = load(project(dir, "[]"))
+      assert config.lasting_servers == []
+
+      assert {:ok, config} = load(project(dir, "[lasting_servers: [MyApp.Debug.Buffer]]"))
+      assert config.lasting_servers == [MyApp.Debug.Buffer]
+
+      assert error_message(dir, ~s([lasting_servers: ["MyApp.Debug.Buffer"]])) =~
+               "invalid list in :lasting_servers option"
+    end
+
     test "a nested value error carries its path", %{tmp_dir: dir} do
       assert error_message(dir, "[thresholds: [core: 200]]") ==
                ".juggernaut.exs: invalid value for :core option: expected one of 0..100, got: 200 (in options [:thresholds])"

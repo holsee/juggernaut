@@ -71,6 +71,7 @@ defmodule Juggernaut.Peer.Boot do
           required(:sandbox) => Path.t(),
           optional(:setup) => :test_alias | [String.t()],
           optional(:lasting) => [atom()],
+          optional(:lasting_servers) => [module()],
           optional(:retries) => non_neg_integer(),
           optional(:backoff_ms) => non_neg_integer(),
           optional(:switch) => integer(),
@@ -444,7 +445,7 @@ defmodule Juggernaut.Peer.Boot do
           drain_queue()
           [app] = state.apps
           tests = Map.merge(state.tests, inventory(modules, File.cwd!()))
-          :persistent_term.put(@state_key, Map.merge(state, observed(app, state.lasting, tests)))
+          :persistent_term.put(@state_key, Map.merge(state, observed(app, state, tests)))
         end
     end
   end
@@ -457,15 +458,16 @@ defmodule Juggernaut.Peer.Boot do
   end
 
   # What every job is compared against: the inventory `tests`, nothing left to load, and
-  # the snapshot and fingerprint of the worker as it now is.
+  # the snapshot and fingerprint of the worker as it now is. `lasting` holds the lasting
+  # supervisors (`:lasting`) and servers (`:lasting_servers`): the boot options or the state.
   defp observed(app, lasting, tests) do
     owners = [app | List.wrap(Application.spec(app, :modules))]
 
     %{
       tests: tests,
       pending_files: [],
-      snapshot: Snapshot.take(owners, [app]),
-      fingerprint: Health.fingerprint([app], lasting)
+      snapshot: Snapshot.take(owners, [app], Map.get(lasting, :lasting_servers, [])),
+      fingerprint: Health.fingerprint([app], lasting.lasting)
     }
   end
 
@@ -518,10 +520,11 @@ defmodule Juggernaut.Peer.Boot do
 
     state =
       app
-      |> observed(acc.opts.lasting, tests)
+      |> observed(acc.opts, tests)
       |> Map.merge(%{
         apps: [app],
         lasting: acc.opts.lasting,
+        lasting_servers: Map.get(acc.opts, :lasting_servers, []),
         lasting_counts: Health.lasting_counts(acc.opts.lasting),
         pending_files: acc.pending_files
       })
