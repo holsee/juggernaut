@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   tests and `bin/check-without-igniter` in the dev image, on pushes to `main`, tags and
   pull requests. It does not yet run the rest of `mix gates` (the integration lane,
   coverage, CRAP and the self-run); that is to be reviewed and extended.
+- The README lists what gets mutated: each of the 47 operator families, what it changes,
+  with before and after examples.
 
 ### Changed
 
