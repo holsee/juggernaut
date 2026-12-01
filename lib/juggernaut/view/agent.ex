@@ -20,6 +20,7 @@ defmodule Juggernaut.View.Agent do
   Options: see `Juggernaut.View`.
   """
 
+  alias Juggernaut.Cache
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Run
@@ -78,6 +79,7 @@ defmodule Juggernaut.View.Agent do
       {"weakening", Enum.map(summary.weakening, &weakening/1)},
       {"durations_ms", durations(run, summary)},
       {"reused", reused(summary.reused)},
+      {"cache_written", cache_written(summary.cache_written)},
       {"recycles", length(run.recycles)}
     ])
   end
@@ -246,7 +248,30 @@ defmodule Juggernaut.View.Agent do
     JSON.object([
       {"results", reused.results},
       {"recorded_ms", reused.recorded_ms},
-      {"basis", @reuse_basis}
+      {"basis", @reuse_basis},
+      {"miss", miss(Map.get(reused, :miss))}
+    ])
+  end
+
+  defp miss(nil), do: nil
+
+  defp miss(miss) do
+    mutants =
+      for reason <- Cache.misses(),
+          count = Map.get(miss.mutants, reason),
+          count,
+          do: {Atom.to_string(reason), count}
+
+    JSON.object([{"globals", miss.globals}, {"mutants", JSON.object(mutants)}])
+  end
+
+  defp cache_written(nil), do: nil
+
+  defp cache_written(written) do
+    JSON.object([
+      {"written", written.written},
+      {"entries", written.entries},
+      {"reason", written.reason}
     ])
   end
 

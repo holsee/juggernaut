@@ -264,6 +264,38 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert hits == map_size(entries(context))
   end
 
+  test "each run says why the cache missed and what it wrote, or why nothing", context do
+    first = context.first.summary
+    entries = map_size(entries(context))
+
+    assert first["reused"]["miss"]["globals"] == "nothing has been cached yet"
+    assert first["reused"]["miss"]["mutants"]["new"] > 0
+    assert first["cache_written"] == %{"written" => true, "entries" => entries, "reason" => nil}
+
+    second = context.second.summary
+    assert second["reused"]["miss"] == %{"globals" => nil, "mutants" => %{}}
+
+    assert second["cache_written"] == %{
+             "written" => false,
+             "entries" => 0,
+             "reason" => "no new result to record"
+           }
+
+    assert context.inner.summary["cache_written"]["reason"] ==
+             "the inner lane only reads the cache"
+
+    assert context.no_cache.summary["reused"]["miss"] == nil
+    assert context.no_cache.summary["cache_written"]["reason"] == "--no-cache"
+
+    assert context.release.summary["cache_written"]["reason"] ==
+             "the release lane neither reads nor writes the cache"
+
+    assert context.edited.summary["reused"]["miss"]["mutants"]["code"] > 0
+
+    assert context.dirtied.summary["cache_written"]["reason"] =~
+             "the tree changed during the run: uncommitted changes in lib/plain_lib/core.ex"
+  end
+
   test "writing the cache is a phase of its own, inside the recorded wall (E5-3)", context do
     # On notbot a 150 MB cache took 318 s after the run's files, in no phase and outside
     # the recorded wall.

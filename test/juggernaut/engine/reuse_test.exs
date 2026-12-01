@@ -53,6 +53,56 @@ defmodule Juggernaut.Engine.ReuseTest do
       end
     end
 
+    test "a run that may not write the cache says why", ctx do
+      reason = fn request ->
+        {:ok, reuse} = Reuse.start(request, ["test"])
+
+        if reuse.unwritable,
+          do:
+            assert(
+              Reuse.skipped(reuse) == %{written: false, entries: 0, reason: reuse.unwritable}
+            )
+
+        reuse.unwritable
+      end
+
+      started = "the tree was not clean when the run started: "
+      dirty = git({:ok, " M lib/shop.ex
+?? lib/new.ex
+R  lib/a.ex -> lib/b.ex
+ M c
+"})
+
+      assert reason.(request(ctx, :gate, dirty)) ==
+               started <> "uncommitted changes in lib/shop.ex, lib/new.ex, lib/b.ex and 1 more"
+
+      assert reason.(request(ctx, :gate, git({:ok, ""}, ""))) ==
+               started <> "mix.exs is not tracked by git"
+
+      assert reason.(request(ctx, :gate, git({:ok, ""}, "mix.exs
+", {:error, "no HEAD"}))) ==
+               started <> "there is no commit to record the results at"
+
+      assert reason.(request(ctx, :gate, git({:error, "fatal: not a git repository
+more"}))) ==
+               started <> "git status failed: fatal: not a git repository"
+
+      clean = git({:ok, ""})
+      assert reason.(request(ctx, :gate, clean)) == nil
+      {:ok, clean_reuse} = Reuse.start(request(ctx, :gate, clean), ["test"])
+      assert Reuse.skipped(clean_reuse).reason =~ "no mutant job ran"
+      assert reason.(request(ctx, :inner, clean)) == "the inner lane only reads the cache"
+
+      assert reason.(request(ctx, :release, clean)) ==
+               "the release lane neither reads nor writes the cache"
+
+      assert reason.(request(ctx, :gate, clean, cache: false)) == "--no-cache"
+      config = %{ctx.config | cache: false}
+
+      assert reason.(request(ctx, :gate, clean, config: config)) ==
+               "cache: false in .juggernaut.exs"
+    end
+
     test "the inner lane only reads; release and --no-cache use no cache", ctx do
       clean = git({:ok, ""})
 
@@ -140,7 +190,14 @@ defmodule Juggernaut.Engine.ReuseTest do
         Map.merge(lookup, %{config: ctx.config, git: git({:ok, ""}), footprints: footprints})
 
       assert Reuse.recordable?(reuse, record_ctx)
-      assert Reuse.record(reuse, ran, jobs, record_ctx) == :ok
+
+      assert Reuse.record(reuse, ran, jobs, record_ctx) ==
+               {:ok, %{written: true, entries: 2, reason: nil}}
+
+      # Nothing new to write the second time.
+      assert {:ok, %{written: false, entries: 0, reason: "no new result to record"}} =
+               Reuse.record(reuse, run(%{}), jobs, record_ctx)
+
       assert File.exists?(Layout.cache_file(store))
 
       {:ok, again} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
@@ -167,7 +224,14 @@ defmodule Juggernaut.Engine.ReuseTest do
         })
 
       refute Reuse.recordable?(reuse, dirty)
-      assert Reuse.record(reuse, ran, jobs, dirty) == :ok
+
+      assert Reuse.record(reuse, ran, jobs, dirty) ==
+               {:ok,
+                %{
+                  written: false,
+                  entries: 0,
+                  reason: "the tree changed during the run: uncommitted changes in lib/shop.ex"
+                }}
 
       moved =
         Map.merge(lookup, %{
@@ -177,13 +241,17 @@ defmodule Juggernaut.Engine.ReuseTest do
         })
 
       refute Reuse.recordable?(reuse, moved)
-      assert Reuse.record(reuse, ran, jobs, moved) == :ok
+
+      assert {:ok, %{written: false, reason: "HEAD moved during the run"}} =
+               Reuse.record(reuse, ran, jobs, moved)
 
       {:ok, inner} = Reuse.start(request(ctx, :inner, git({:ok, ""})), ["test"])
       {[], jobs, inner} = Reuse.lookup(inner, jobs(), lookup)
       clean = Map.merge(lookup, %{config: ctx.config, git: git({:ok, ""}), footprints: %{}})
       refute Reuse.recordable?(inner, clean)
-      assert Reuse.record(inner, ran, jobs, clean) == :ok
+
+      assert {:ok, %{written: false, reason: "the inner lane only reads the cache"}} =
+               Reuse.record(inner, ran, jobs, clean)
 
       refute File.exists?(Layout.cache_file(store))
     end
@@ -249,6 +317,46 @@ defmodule Juggernaut.Engine.ReuseTest do
                ["data/limit.txt", "libx/b.txt", "personas/a.md"]
     end
 
+    test ":tracked leaves out root Markdown, docs/ and .github/; :all_tracked keeps them", ctx do
+      tracked =
+        "README.md CHANGELOG.md docs/DESIGN.md docs/img.png .github/workflows/ci.yml " <>
+          "personas/a.md data/limit.txt docsx/a.txt README.md.txt "
+
+      assert Reuse.data_files(request(ctx, :gate, tracked_git(tracked)), ["test"]) ==
+               ["README.md.txt", "data/limit.txt", "docsx/a.txt", "personas/a.md"]
+
+      config = %{ctx.config | cache_inputs: :all_tracked}
+      request = request(ctx, :gate, tracked_git(tracked), config: config)
+      assert length(Reuse.data_files(request, ["test"])) == 9
+    end
+
+    test ":tracked asks git for the status of tracked files outside the documentation", ctx do
+      parent = self()
+
+      git = fn args, root ->
+        send(parent, {:git, args})
+        tracked_git("").(args, root)
+      end
+
+      Reuse.start(request(ctx, :gate, git), ["test"])
+
+      assert_received {:git,
+                       [
+                         "status",
+                         "--porcelain",
+                         "--untracked-files=no",
+                         "--",
+                         ".",
+                         ":(exclude,glob)*.md",
+                         ":(exclude)docs",
+                         ":(exclude).github"
+                       ]}
+
+      config = %{ctx.config | cache_inputs: :all_tracked}
+      Reuse.start(request(ctx, :gate, git, config: config), ["test"])
+      assert_received {:git, ["status", "--porcelain", "--untracked-files=no", "--", "."]}
+    end
+
     test "a list of globs takes the files matching them, tracked or not", ctx do
       write!(ctx.root, "data/limit.txt", "5\n")
       write!(ctx.root, "data/notes.md", "notes\n")
@@ -288,6 +396,7 @@ defmodule Juggernaut.Engine.ReuseTest do
 
       {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
       {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      assert reuse.miss == %{globals: "nothing has been cached yet", mutants: %{new: 2}}
       results = results()
 
       ran =
@@ -302,14 +411,29 @@ defmodule Juggernaut.Engine.ReuseTest do
       }
 
       record_ctx = Map.merge(lookup, %{config: ctx.config, footprints: footprints})
-      assert Reuse.record(reuse, ran, jobs, record_ctx) == :ok
+      assert {:ok, %{written: true, entries: 2}} = Reuse.record(reuse, ran, jobs, record_ctx)
 
       {:ok, same} = Reuse.start(request(ctx, :gate, git), ["test"])
-      assert {[_, _], [], _reuse} = Reuse.lookup(same, jobs(), lookup)
+      assert {[_, _], [], same} = Reuse.lookup(same, jobs(), lookup)
+      assert same.miss == %{globals: nil, mutants: %{}}
 
       write!(ctx.root, "data/limit.txt", "10\n")
       {:ok, changed} = Reuse.start(request(ctx, :gate, git), ["test"])
-      assert {[], [_, _], _reuse} = Reuse.lookup(changed, jobs(), lookup)
+      assert {[], [_, _], changed} = Reuse.lookup(changed, jobs(), lookup)
+
+      assert changed.miss == %{
+               globals: "data files changed: data/limit.txt",
+               mutants: %{new: 2}
+             }
+
+      # The configuration and the index's globals are named too.
+      other = %{lookup | fingerprint: "other", current: %{lookup.current | globals: "ig2"}}
+      assert {[], _jobs, changed} = Reuse.lookup(changed, jobs(), other)
+
+      assert changed.miss.globals ==
+               "the configuration changed (.juggernaut.exs, Juggernaut, Elixir, OTP or " <>
+                 "mix.lock); mix.lock, config/ or the test support changed; " <>
+                 "data files changed: data/limit.txt"
     end
   end
 end

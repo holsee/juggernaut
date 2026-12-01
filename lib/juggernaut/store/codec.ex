@@ -15,6 +15,7 @@ defmodule Juggernaut.Store.Codec do
   decoded struct always matches the typespecs the views code against.
   """
 
+  alias Juggernaut.Cache
   alias Juggernaut.Mutant
   alias Juggernaut.Operators.Catalog
   alias Juggernaut.Peer.Boot
@@ -129,7 +130,12 @@ defmodule Juggernaut.Store.Codec do
       "new_ignores" => s.new_ignores,
       "triage_claims" => s.triage_claims,
       "weakening" => s.weakening,
-      "reused" => %{"results" => s.reused.results, "recorded_ms" => s.reused.recorded_ms},
+      "reused" => %{
+        "results" => s.reused.results,
+        "recorded_ms" => s.reused.recorded_ms,
+        "miss" => miss(Map.get(s.reused, :miss))
+      },
+      "cache_written" => written(s.cache_written),
       "wall_ms" => s.wall_ms,
       "timeouts" => str(s.timeouts),
       "error" => s.error
@@ -259,11 +265,38 @@ defmodule Juggernaut.Store.Codec do
       weakening: get(m, "weakening", [], :maps),
       reused: %{
         results: get(reused, "results", 0, :count),
-        recorded_ms: get(reused, "recorded_ms", 0, :count)
+        recorded_ms: get(reused, "recorded_ms", 0, :count),
+        miss: maybe(opt(reused, "miss", :map), &miss!/1)
       },
+      cache_written: maybe(opt(m, "cache_written", :map), &written!/1),
       wall_ms: get(m, "wall_ms", 0, :count),
       timeouts: atom!(m["timeouts"], [:killed, :survived]),
       error: opt(m, "error", :string)
+    }
+  end
+
+  defp miss(nil), do: nil
+
+  defp miss(miss),
+    do: %{"globals" => miss.globals, "mutants" => string_keys(miss.mutants)}
+
+  defp miss!(m) do
+    %{
+      globals: opt(m, "globals", :string),
+      mutants: known_keys(get(m, "mutants", %{}, :count_map), Cache.misses())
+    }
+  end
+
+  defp written(nil), do: nil
+
+  defp written(w),
+    do: %{"written" => w.written, "entries" => w.entries, "reason" => w.reason}
+
+  defp written!(m) do
+    %{
+      written: get(m, "written", false, :boolean),
+      entries: get(m, "entries", 0, :count),
+      reason: opt(m, "reason", :string)
     }
   end
 

@@ -60,8 +60,16 @@ defmodule Juggernaut.View.AgentTest do
              "weakening",
              "durations_ms",
              "reused",
+             "cache_written",
              "recycles"
            ]
+
+    assert keys(doc["summary"]["reused"]) == ~w(results recorded_ms basis miss)
+
+    assert doc["summary"]["reused"]["miss"]["globals"] == nil
+    assert keys(doc["summary"]["reused"]["miss"]["mutants"]) == ~w(new code)
+
+    assert keys(doc["summary"]["cache_written"]) == ~w(written entries reason)
 
     assert keys(doc["summary"]["counts"]) ==
              ~w(mutants killed survived no_coverage timeout ignored equivalent compile_error harness_error pending reused integration_only)

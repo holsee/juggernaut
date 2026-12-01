@@ -122,7 +122,7 @@ integration test kills is reported apart (it still counts as killed). `tags: [],
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `cache` | `true` | The per-mutant result cache: a mutant whose function, tests and inputs are unchanged reuses its earlier result. |
-| `cache_inputs` | `:tracked` | Files outside `paths` and the test paths that cached results rest on. `:tracked` is every git-tracked file (except those and the triage file); a list of globs narrows it, for a project whose tests read only known data files. |
+| `cache_inputs` | `:tracked` | Files outside `paths` and the test paths that cached results rest on: a change to one drops every cached result, and a modified one keeps a gate run from writing the cache. `:tracked` is every git-tracked file except those, the triage file and the documentation: the Markdown files at the root (`*.md`, such as `CHANGELOG.md`, `README.md` and `AGENTS.md`), `docs/**` and `.github/**`. `:all_tracked` keeps the documentation in (the default before 0.5.0): use it when a test reads one of those files, as a test that checks a copy of `STANDARDS.md` does. A list of globs narrows it further, for a project whose tests read only known data files. Markdown elsewhere (`personas/*.md`) stays an input under `:tracked`. |
 | `refuse_env` | `:secrets` | Environment variable name patterns that make a run refuse to start (exit 2). Only the names are printed, never the values. `:secrets` matches, case-insensitively, names containing `API_KEY`, `API-KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_` or `AWS_`. A list of regex strings replaces it; `[]` refuses nothing. Only set, non-empty variables count. |
 
 ## Environment variables

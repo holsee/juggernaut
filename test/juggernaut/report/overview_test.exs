@@ -190,7 +190,13 @@ defmodule Juggernaut.Report.OverviewTest do
       assert overview.verdict == :incomplete
       assert overview.exit_code == 1
       assert overview.score == %{run: 50.0, core: 100.0}
-      assert overview.reused == %{results: 1, recorded_ms: 3020}
+
+      assert overview.reused == %{
+               results: 1,
+               recorded_ms: 3020,
+               miss: %{globals: nil, mutants: %{new: 3, code: 1}}
+             }
+
       assert overview.wall_ms == 41_230
 
       assert overview.kill_kinds == [

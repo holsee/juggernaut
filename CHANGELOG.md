@@ -27,6 +27,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hour; the largest gate runs measured hold 1,665 to 3,193. `--dry-run` prints the same
   estimate (`size` in its agent document). `plan_limit` is not part of the config
   fingerprint, so changing it keeps cached results.
+- Every run says why its cache missed and what it wrote. `summary.reused.miss` gives
+  `globals`, what changed since the cache was written when nothing was reused at all
+  (such as `data files changed: CHANGELOG.md`), and `mutants`, the misses by reason
+  (`new`, `code`, `tests`, `coverage`, `weakened`, `boot`). `summary.cache_written` gives
+  `written`, `entries` and the `reason` nothing was written (the lane, `--no-cache`, the
+  uncommitted files when the run started or by its end, no new result). The human summary
+  has a `Cache` line with the same. A cache write also records what its inputs were, in
+  `_build/juggernaut/cache/results/inputs.json`.
+
+### Changed
+
+- `cache_inputs: :tracked`, the default, no longer counts the documentation: Markdown
+  files at the project root (`CHANGELOG.md`, `README.md`, `AGENTS.md`), `docs/**` and
+  `.github/**`. A commit that only adds a changelog line, as every user-facing commit
+  does, no longer drops every cached result, and a modified doc no longer keeps a gate run
+  from writing the cache. Markdown elsewhere, such as `personas/*.md`, still counts. If a
+  test reads a root Markdown file or something under `docs/`, set
+  `cache_inputs: :all_tracked`, the previous default.
 
 ## [0.4.1] - 2026-11-28
 

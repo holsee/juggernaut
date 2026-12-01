@@ -146,7 +146,8 @@ defmodule Juggernaut.Engine do
         mutants: [],
         reuse: reuse,
         t0: t0,
-        warm_safe: warm_safe
+        warm_safe: warm_safe,
+        cache_written: nil
       }
 
       locked(store, run.id, request, fn takeover ->
@@ -187,7 +188,16 @@ defmodule Juggernaut.Engine do
   # its time went. The state is the one the last phase left (`phase/3`).
   defp record_failure({:error, %Error{type: :infrastructure} = error}) do
     state = Process.get(@progress)
-    summary = %{summarize(state) | verdict: :error, exit_code: 3, error: error.message}
+    written = %{written: false, entries: 0, reason: "the run ended with an error"}
+
+    summary = %{
+      summarize(state)
+      | verdict: :error,
+        exit_code: 3,
+        error: error.message,
+        cache_written: written
+    }
+
     run = finished_run(state, %{recycles: []}, summary)
 
     case record(state, run) do
@@ -750,7 +760,7 @@ defmodule Juggernaut.Engine do
   defp cache_phase(state, outcome) do
     case cache_ctx(state, outcome) do
       nil ->
-        {:ok, state}
+        {:ok, %{state | cache_written: unwritten(state)}}
 
       ctx ->
         write = fn -> Reuse.record(state.reuse, state.run, outcome.plan.jobs, ctx) end
@@ -758,8 +768,13 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  defp cached({:ok, state}), do: {:ok, state}
+  defp cached({{:ok, written}, state}), do: {:ok, %{state | cache_written: written}}
   defp cached({{:error, _error} = error, _state}), do: error
+
+  # What a run that has no cache phase wrote: nothing, and why (none for a run that
+  # records nothing, such as a check).
+  defp unwritten(%{request: %{record?: false}}), do: nil
+  defp unwritten(state), do: Reuse.skipped(state.reuse)
 
   # What the cache is written with, or nil when this run cannot write: it records
   # nothing, ran no plan, or the cache is not writable (not a lane that writes, or the
@@ -1002,7 +1017,13 @@ defmodule Juggernaut.Engine do
         wall_ms: now() - state.t0
       )
 
-    %{summary | triage_claims: state.reuse.claims, weakening: state.reuse.weakening}
+    %{
+      summary
+      | triage_claims: state.reuse.claims,
+        weakening: state.reuse.weakening,
+        reused: Map.put(summary.reused, :miss, state.reuse.miss),
+        cache_written: state.cache_written
+    }
   end
 
   defp finished_run(state, outcome, summary) do

@@ -53,7 +53,10 @@ error exits 3 even when mutants survived, and its survivors are still reported.
     "durations_ms": {"wall": 41230, "phases": {"plan": 210, "sync": 95, "compile": 3120,
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
     "reused": {"results": 120, "recorded_ms": 51200,
-               "basis": "recorded durations of the reused results"},
+               "basis": "recorded durations of the reused results",
+               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}}},
+    "cache_written": {"written": false, "entries": 0,
+                      "reason": "the tree was not clean when the run started: uncommitted changes in lib/my_app/client.ex"},
     "recycles": 0
   },
   "survivors": [
@@ -106,6 +109,23 @@ error exits 3 even when mutants survived, and its survivors are still reported.
   `detail`, `commit`); any finding invalidates the cached results of that commit.
 - `durations_ms` are the run's measured phase clocks. `reused.recorded_ms` is what the
   reused results took when they were recorded, not time measured in this run.
+- `reused.miss` says why the cache did not answer, `null` when the run did not read it
+  (the release lane, `--no-cache`, `cache: false`). `globals` is why nothing was cached
+  under this run's inputs, `null` when something was: `"nothing has been cached yet"`, or
+  what changed since the cache was written, such as `"data files changed: CHANGELOG.md"`,
+  `"priv/ changed: ..."`, `"mix.lock, config/ or the test support changed"` or `"the
+  configuration changed (...)"`. Any of these drops every cached result. `mutants` counts
+  the jobs whose entry did not stand, by reason: `new` (no entry), `code` (a function its
+  result rests on changed), `tests` (a test file it rests on changed), `coverage` (a
+  survivor now reached by a test outside its files), `weakened` (tests weakened since its
+  commit) and `boot` (a boot-set mutant, always decided afresh).
+- `cache_written` says what the run left for the next one: `written`, the number of
+  `entries`, and the `reason` it wrote none. Results are written only by a gate run that
+  started and ended on a clean, committed tree, so the reason names what stopped it: the
+  inner lane only reads, the release lane and `--no-cache` neither read nor write,
+  `uncommitted changes in ...` (when the run started, or during it), `HEAD moved during the
+  run`, `no new result to record`, or `the run ended with an error`. `null` for a run
+  recorded before 0.5.0.
 
 ### `survivors`
 

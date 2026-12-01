@@ -454,7 +454,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `lasting_servers` | list of modules | Project servers (workers of the app's tree whose module is one of these) whose state tests change but no later test reads: state keyed by each test's own fresh ids, a debug ring. They are left out of the snapshot (§10.5), so their state is never residue: a probe job that changed it does not recycle its worker, and a survivor found after it is not run again on a fresh worker. A memo must never be listed: a value it kept can spare a mutant (`Mix.Tasks.JuggernautLastingServersRunTest`). |
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
 | `cache` | boolean | Per-mutant result cache (§7.3). |
-| `cache_inputs` | `:tracked` or list of globs | Files outside `paths` and the test paths that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but those and the triage file; a list of globs narrows it, for a project whose tests read only known data files. |
+| `cache_inputs` | `:tracked`, `:all_tracked` or list of globs | Files outside `paths` and the test paths that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but those, the triage file and the documentation (root `*.md`, `docs/**`, `.github/**`); `:all_tracked` = the same with the documentation (the 0.4 default); a list of globs narrows it, for a project whose tests read only known data files. |
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
 
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
@@ -525,7 +525,9 @@ removed within format 1; new keys may be added.
                        "acked": false}],
     "durations_ms": {"wall": 41230, "phases": {"plan": 210, "sync": 95, "compile": 3120,
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
-    "reused": {"results": 120, "recorded_ms": 51200, "basis": "recorded durations of the reused results"}
+    "reused": {"results": 120, "recorded_ms": 51200, "basis": "recorded durations of the reused results",
+               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}}},
+    "cache_written": {"written": false, "entries": 0, "reason": "the inner lane only reads the cache"}
   },
   "survivors": [
     {
@@ -852,8 +854,19 @@ Keyed by canonical mutant key. Entry:
   configures ExUnit inside a test module invalidates every entry.
 - Written only when the working tree is clean under `paths`, `test_paths`, `config/`,
   `priv/`, `mix.lock` and the data files (clean-HEAD rule; with `cache_inputs: :tracked`,
-  no tracked file of the project may be modified). The inner lane only reads. `--no-cache` and the
+  no tracked file of the project outside its documentation may be modified). The inner lane only reads. `--no-cache` and the
   release lane neither read nor write.
+- Why a run was cold (0.5.0, HOL-130). Each write also writes `cache/results/inputs.json`
+  (`Juggernaut.Cache.Inputs`): the parts of the globals it was written under (the
+  fingerprint, the index's globals, and each file under `priv/` and each data file with
+  16 hex of its SHA). A lookup whose globals have no shard directory compares its own
+  parts with those and names what changed, in `summary.reused.miss.globals`, beside the
+  per-mutant misses by reason (`miss.mutants`: `new`, `code`, `tests`, `coverage`,
+  `weakened`, `boot`). `summary.cache_written` (`written`, `entries`, `reason`) says what
+  the run wrote, or why nothing: the lane, `--no-cache`, `cache: false`, uncommitted
+  changes when the run started or by its end (the first three paths `git status` lists),
+  HEAD moved, no new result, or an error. Before, an agent could not tell a cold run's
+  cause from its output.
 
 E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`,
 `Juggernaut.Engine.Reuse`, `Juggernaut.Peer.Footprint`):
@@ -879,9 +892,14 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
 - Data files (R1 final review): a test can read a file at run time that is neither code
   nor a test, such as notbot's `personas/*.md`. The sandbox mirrors it, so a change
   reaches the tests, but no footprint hashes it; a cached verdict stood while the honest
-  run failed. By default every tracked file outside `paths` and the test paths counts, so
-  a docs-only commit drops the cache too; that is the safe default, and `cache_inputs`
-  lists globs to narrow it.
+  run failed. By default every tracked file outside `paths` and the test paths counts.
+  0.5.0 (HOL-130) leaves the documentation out of `:tracked`: the Markdown files at the
+  root (`*.md`, git's glob, which does not cross `/`), `docs/**` and `.github/**`. Every
+  user-facing commit adds a CHANGELOG line, so under the 0.4 default reuse never carried
+  across commits in the three projects. Markdown below the root stays in, so notbot's
+  `personas/*.md` still count. `:all_tracked` is the 0.4 default, for a project whose
+  tests read a root Markdown file or `docs/` (notcomputer's standards canary reads a copy
+  of `STANDARDS.md`); a list of globs narrows further.
 - The footprint is measured in the worker with call counting in a trace session of its
   own (deps:trace-call-count), armed once per worker, for jobs of runs that may write.
   It is every function of the project's own modules (sources under the sandbox, kept

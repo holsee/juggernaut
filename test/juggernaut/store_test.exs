@@ -358,7 +358,13 @@ defmodule Juggernaut.StoreTest do
       assert record["verdict"] == "incomplete"
       assert record["exit_code"] == 1
       assert record["error"] == nil
-      assert record["reused"] == %{"results" => 1, "recorded_ms" => 3020}
+
+      assert record["reused"] == %{
+               "results" => 1,
+               "recorded_ms" => 3020,
+               "miss" => %{"globals" => nil, "mutants" => %{"new" => 3, "code" => 1}}
+             }
+
       assert record["recycles"] == 2
 
       assert record["selection"] == %{

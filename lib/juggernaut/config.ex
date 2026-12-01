@@ -92,7 +92,7 @@ defmodule Juggernaut.Config do
           lasting_servers: [module()],
           connections: [budget: :none | pos_integer(), per_worker: :auto | pos_integer()],
           cache: boolean(),
-          cache_inputs: :tracked | [String.t()],
+          cache_inputs: :tracked | :all_tracked | [String.t()],
           refuse_env: :secrets | [String.t()]
         }
 

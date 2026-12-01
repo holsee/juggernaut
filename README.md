@@ -378,7 +378,9 @@ commit, dirty-tree hash, config fingerprint, actor, phase clocks, counts), `runs
 (every mutant and result of a run), `cache/` (reusable results), `coverage/`, `sandbox/`
 (the mirror the mutants are compiled in; your working tree is never written) and
 `server/`. Runs and phases emit `:telemetry` events under `[:juggernaut, ...]`
-(`Juggernaut.Telemetry`).
+(`Juggernaut.Telemetry`). Every run says why its cache missed (`summary.reused.miss`) and what
+it wrote (`summary.cache_written`); a commit that only touches the documentation (root
+`*.md`, `docs/`, `.github/`) keeps the cache.
 
 ## Licence
 
