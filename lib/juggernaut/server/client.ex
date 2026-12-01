@@ -66,7 +66,11 @@ defmodule Juggernaut.Server.Client do
       if last?(frame), do: {:ok, frame}, else: frames(socket, on_frame)
     else
       {:error, reason} ->
-        {:error, Error.infrastructure("lost the server connection: #{inspect(reason)}")}
+        {:error,
+         Error.infrastructure("lost the server connection: #{inspect(reason)}", %{
+           category: "server",
+           retry: true
+         })}
     end
   end
 

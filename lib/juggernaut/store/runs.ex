@@ -37,7 +37,11 @@ defmodule Juggernaut.Store.Runs do
         error
 
       {:error, reason} ->
-        {:error, Error.infrastructure("cannot write run #{id}: #{:file.format_error(reason)}")}
+        {:error,
+         Error.infrastructure("cannot write run #{id}: #{:file.format_error(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
     end
   end
 

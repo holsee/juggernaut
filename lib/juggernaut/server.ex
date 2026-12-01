@@ -114,8 +114,15 @@ defmodule Juggernaut.Server do
 
       {:ok, arm_idle(state)}
     else
-      {:error, %Error{} = error} -> {:stop, error}
-      {:error, reason} -> {:stop, Error.infrastructure("cannot listen: #{inspect(reason)}")}
+      {:error, %Error{} = error} ->
+        {:stop, error}
+
+      {:error, reason} ->
+        {:stop,
+         Error.infrastructure("cannot listen: #{inspect(reason)}", %{
+           category: "server",
+           retry: true
+         })}
     end
   end
 
@@ -404,8 +411,13 @@ defmodule Juggernaut.Server do
          {:ok, pid} <- Pool.start_link(opts) do
       {:ok, %{pid: pid, key: key, size: opts[:size]}, %{state | pools: state.pools + 1}}
     else
-      {:error, %Error{} = error} -> {:error, error, state}
-      {:error, reason} -> {:error, Error.infrastructure("pool: #{inspect(reason)}"), state}
+      {:error, %Error{} = error} ->
+        {:error, error, state}
+
+      {:error, reason} ->
+        {:error,
+         Error.infrastructure("pool: #{inspect(reason)}", %{category: "pool", retry: true}),
+         state}
     end
   end
 

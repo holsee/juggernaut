@@ -115,7 +115,13 @@ defmodule Juggernaut.Coverage.ProbeTest do
       worker = fake_worker([{:ok, job}])
 
       assert {:error,
-              %Juggernaut.Error{type: :infrastructure, message: message, details: details}} =
+              %Juggernaut.Error{
+                type: :infrastructure,
+                category: "probe",
+                retry: false,
+                message: message,
+                details: details
+              }} =
                Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
 
       assert message =~ "the coverage probe failed on test/b_test.exs (worker 1): tests fail"
@@ -143,14 +149,30 @@ defmodule Juggernaut.Coverage.ProbeTest do
         end
       end)
 
-    assert {:error, %Juggernaut.Error{type: :infrastructure, message: message, details: details}} =
-             Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+    # A worker that failed may not next time: a retry can help.
+    assert {:error,
+            %Juggernaut.Error{
+              type: :infrastructure,
+              category: "probe",
+              retry: true,
+              message: message,
+              details: details
+            }} = Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
 
     assert message ==
              "the coverage probe failed on test/b_test.exs (worker 1): worker 1 failed to boot"
 
     assert details.phase == "probe"
     assert details.reason == "worker_error"
+  end
+
+  test "a probe job past its deadline fails the probe, and a retry can help" do
+    worker = fake_worker([{:ok, %{status: :timeout}}])
+
+    assert {:error, %Juggernaut.Error{category: "probe", retry: true, details: details}} =
+             Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+
+    assert details.reason == "timeout"
   end
 
   # A fake worker: answers each request with the next reply and tells the test what it

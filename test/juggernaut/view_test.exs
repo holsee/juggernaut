@@ -32,6 +32,48 @@ defmodule Juggernaut.ViewTest do
     end
   end
 
+  describe "harness_error/2" do
+    defp harness(reasons) do
+      run = Fixtures.run()
+
+      results =
+        for {mutant, reason} <- Enum.zip(run.mutants, reasons), into: run.results do
+          {mutant.id, %Result{mutant_id: mutant.id, status: :harness_error, reason: reason}}
+        end
+
+      View.harness_error(run.mutants, results)
+    end
+
+    test "nothing when no mutant hit a harness error" do
+      run = Fixtures.run()
+      assert View.harness_error(run.mutants, run.results) == nil
+    end
+
+    test "the category the harness errors share, and a retry only when each can pass" do
+      assert harness(["no worker left to run it", "x (too_many_connections)"]) == %{
+               category: "harness_error",
+               retry: true,
+               message: "2 mutants hit a harness error"
+             }
+
+      assert harness(["no worker left to run it", "no worker left to run it"]) == %{
+               category: "pool",
+               retry: true,
+               message: "2 mutants hit a harness error"
+             }
+
+      assert harness(["no worker left to run it", "test fails without the mutant: t:1"]) ==
+               %{
+                 category: "harness_error",
+                 retry: false,
+                 message: "2 mutants hit a harness error"
+               }
+
+      assert %{category: "control", retry: false} =
+               harness(["test fails without the mutant: t:1"])
+    end
+  end
+
   describe "next_page_command/3" do
     test "names the page size, so following it shows every survivor once" do
       items = Enum.to_list(1..7)

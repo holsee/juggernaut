@@ -21,6 +21,69 @@ defmodule Juggernaut.ErrorTest do
 
   test "to_map/1 gives the agent error object with string keys" do
     map = Error.to_map(Error.config("nope", %{file: ".juggernaut.exs"}))
-    assert map == %{"type" => "config", "message" => "nope", "file" => ".juggernaut.exs"}
+
+    assert map == %{
+             "type" => "config",
+             "message" => "nope",
+             "category" => "config",
+             "retry" => false,
+             "file" => ".juggernaut.exs"
+           }
+  end
+
+  describe "category and retry" do
+    test "a usage or configuration error is its own category, and a retry cannot help" do
+      assert %Error{category: "usage", retry: false} = Error.usage("bad")
+      assert %Error{category: "config", retry: false} = Error.config("bad")
+    end
+
+    test "an infrastructure error takes them from its details, out of the details" do
+      error = Error.infrastructure("held", %{category: "lock", retry: true, lock: "p"})
+      assert %Error{category: "lock", retry: true, details: %{lock: "p"}} = error
+    end
+
+    test "an infrastructure error with no category is internal, and a retry cannot help" do
+      assert %Error{category: "internal", retry: false} = Error.infrastructure("boom")
+    end
+
+    test "a database out of connections is category database, which a retry can help" do
+      for text <- [
+            "FATAL 53300 (too_many_connections) sorry, too many clients already",
+            "remaining connection slots are reserved for non-replication superuser connections",
+            "too many connections for role \"postgres\""
+          ] do
+        details = %{category: "pool", retry: false}
+
+        assert %Error{category: "database", retry: true} =
+                 Error.infrastructure("worker 1 failed to boot (app): " <> text, details)
+
+        assert %Error{category: "database", retry: true} =
+                 Error.infrastructure("worker 1 failed to boot", Map.put(details, :output, text))
+      end
+
+      assert %Error{category: "pool"} =
+               Error.infrastructure("worker 1 failed to boot", %{category: "pool", retry: false})
+    end
+
+    test "the category of a mutant's harness-error reason" do
+      assert Error.reason_category("no worker left to run it") == {"pool", true}
+
+      assert Error.reason_category("worker 2 failed to boot (peer): the peer did not start") ==
+               {"pool", true}
+
+      assert Error.reason_category("test fails without the mutant: test/a_test.exs:3 (x)") ==
+               {"control", false}
+
+      assert Error.reason_category("the tests fail without the mutant: boom") ==
+               {"control", false}
+
+      assert Error.reason_category("the boot lane's control failed: boom") == {"control", false}
+      assert Error.reason_category("x (too_many_connections) y") == {"database", true}
+
+      assert Error.reason_category("selected 2 tests, ExUnit reported 1") ==
+               {"harness_error", false}
+
+      assert Error.reason_category(nil) == {"harness_error", false}
+    end
   end
 end

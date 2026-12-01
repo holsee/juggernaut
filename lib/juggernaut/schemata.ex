@@ -130,7 +130,8 @@ defmodule Juggernaut.Schemata do
       compiled.status == :error and errors == [] ->
         {:error,
          Error.infrastructure(
-           "the sandbox compile failed without an error diagnostic:\n" <> compiled.output
+           "the sandbox compile failed without an error diagnostic:\n" <> compiled.output,
+           %{category: "compile", retry: false}
          )}
 
       errors == [] and not Enum.any?(units, &Bisect.active?/1) ->

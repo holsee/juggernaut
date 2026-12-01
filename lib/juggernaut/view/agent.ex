@@ -20,6 +20,7 @@ defmodule Juggernaut.View.Agent do
   Options: see `Juggernaut.View`.
   """
 
+  alias Juggernaut.Error
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Run
@@ -63,6 +64,7 @@ defmodule Juggernaut.View.Agent do
       {"verdict", summary.verdict},
       {"exit_code", summary.exit_code},
       {"advisory", summary.advisory?},
+      {"error", error(View.harness_error(run.mutants, run.results))},
       {"lane", run.lane},
       {"scope", scope(run)},
       {"commit", run.commit},
@@ -180,9 +182,25 @@ defmodule Juggernaut.View.Agent do
         {"function", Mutant.mfa(mutant)},
         {"operator", mutant.operator},
         {"reason", result.reason}
+        | kind(result)
       ])
     end
   end
+
+  # A harness error's category and whether a retry can help; null for the others.
+  defp kind(%Result{status: :harness_error, reason: reason}) do
+    {category, retry} = Error.reason_category(reason)
+    [{"category", category}, {"retry", retry}]
+  end
+
+  defp kind(_result), do: [{"category", nil}, {"retry", nil}]
+
+  @doc "The `error` object of a summary or a check (`View.harness_error/2`), or `nil`."
+  @spec error(map() | nil) :: Jason.OrderedObject.t() | nil
+  def error(nil), do: nil
+
+  def error(%{category: category, retry: retry, message: message}),
+    do: JSON.object([{"category", category}, {"retry", retry}, {"message", message}])
 
   defp integration_only(run, opts) do
     for {mutant, result} <- View.integration_only(run, opts) do

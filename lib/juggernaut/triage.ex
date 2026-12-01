@@ -78,7 +78,11 @@ defmodule Juggernaut.Triage do
         :ok
 
       {:error, reason} ->
-        {:error, Error.infrastructure("cannot write #{@file_name}: #{inspect(reason)}")}
+        {:error,
+         Error.infrastructure("cannot write #{@file_name}: #{inspect(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
     end
   end
 

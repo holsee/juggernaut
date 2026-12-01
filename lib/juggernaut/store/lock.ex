@@ -301,7 +301,7 @@ defmodule Juggernaut.Store.Lock do
      Error.infrastructure(
        "checkout lock #{path} is unreadable and was modified moments ago, " <>
          "so another run may be taking it; " <> retry_hint(path),
-       %{lock: path, holder: nil}
+       %{category: "lock", retry: true, lock: path, holder: nil}
      )}
   end
 
@@ -310,7 +310,7 @@ defmodule Juggernaut.Store.Lock do
      Error.infrastructure(
        "checkout lock held by OS pid #{holder["os_pid"]} on #{holder["host"]} " <>
          "(run #{holder["run_id"]}, since #{holder["started_at"]}); " <> retry_hint(path),
-       %{lock: path, holder: holder}
+       %{category: "lock", retry: true, lock: path, holder: holder}
      )}
   end
 
@@ -319,7 +319,7 @@ defmodule Juggernaut.Store.Lock do
      Error.infrastructure(
        "checkout lock #{path} is being taken by another run at the same time; " <>
          retry_hint(path),
-       %{lock: path, holder: holder(path)}
+       %{category: "lock", retry: true, lock: path, holder: holder(path)}
      )}
   end
 
@@ -337,7 +337,11 @@ defmodule Juggernaut.Store.Lock do
   def takeover_message(_lock), do: nil
 
   defp infrastructure(what, reason),
-    do: Error.infrastructure("#{what}: #{:file.format_error(reason)}")
+    do:
+      Error.infrastructure("#{what}: #{:file.format_error(reason)}", %{
+        category: "filesystem",
+        retry: false
+      })
 
   @doc "Whether an OS process with this pid exists on this host."
   @spec os_pid_alive?(String.t()) :: boolean()

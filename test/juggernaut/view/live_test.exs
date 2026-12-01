@@ -79,6 +79,7 @@ defmodule Juggernaut.View.LiveTest do
              error: 1 mutant hit a harness error, so the run exits 3; this is not a verdict on the tests:
                Client.retry/2:integer:77ab012 at lib/demo/client.ex:122: test fails without the mutant: test/demo/client_test.exs:12 (refused)
              survivors: 1 survived, 1 with no coverage; they are reported as in any run, and the thresholds fail on them too
+             category: control; a retry will not help until the cause is fixed
              """
     end
 

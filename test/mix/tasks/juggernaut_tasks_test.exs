@@ -52,6 +52,8 @@ defmodule Mix.Tasks.JuggernautTasksTest do
        Juggernaut.Error.infrastructure(
          "the coverage probe failed on test/a_test.exs (worker 1): tests fail",
          %{
+           category: "probe",
+           retry: false,
            phase: "probe",
            reason: "tests_failed",
            tests: [~s({A, :"test 1"})],
@@ -130,7 +132,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert [json] = infos()
 
       assert json ==
-               ~s({"format":1,"kind":"error","exit_code":2,"error":{"type":"usage","message":"unknown option --bogus","option":"--bogus"}})
+               ~s({"format":1,"kind":"error","exit_code":2,"error":{"type":"usage","message":"unknown option --bogus","category":"usage","retry":false,"option":"--bogus"}})
     end
 
     test "JUGGERNAUT_FORMAT selects the format, and is ignored where not offered", %{ctx: ctx} do
@@ -161,18 +163,24 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       ctx: ctx
     } do
       assert CLI.run(__MODULE__.RaisingTask, [], ctx) == 3
-      assert [message] = errors()
+      assert [message, retry] = errors()
+      assert retry == "category: internal; a retry will not help until the cause is fixed"
       assert message =~ "error: internal error: ** (File.Error) could not write to file"
 
       assert CLI.run(__MODULE__.RaisingTask, ["--format", "agent"], ctx) == 3
-      assert [message] = errors()
+      assert [message, _retry] = errors()
       assert message =~ "error: internal error: ** (File.Error)"
       assert [json] = infos()
 
       assert %{
                "kind" => "error",
                "exit_code" => 3,
-               "error" => %{"type" => "infrastructure", "exception" => "File.Error"}
+               "error" => %{
+                 "type" => "infrastructure",
+                 "category" => "internal",
+                 "retry" => false,
+                 "exception" => "File.Error"
+               }
              } = Jason.decode!(json)
     end
 
@@ -182,18 +190,21 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
       assert errors() == [
                "error: the coverage probe failed on test/a_test.exs (worker 1): tests fail",
-               "hint: the probe runs the tests in the sandbox"
+               "hint: the probe runs the tests in the sandbox",
+               "category: probe; a retry will not help until the cause is fixed"
              ]
 
       for format <- ~w(agent json) do
         assert CLI.run(__MODULE__.ProbeFailingTask, ["--format", format], ctx) == 3
-        assert [_error, "hint: the probe runs the tests in the sandbox"] = errors()
+        assert [_error, "hint: the probe runs the tests in the sandbox", _retry] = errors()
         assert [json] = infos()
 
         assert %{
                  "exit_code" => 3,
                  "error" => %{
                    "type" => "infrastructure",
+                   "category" => "probe",
+                   "retry" => false,
                    "reason" => "tests_failed",
                    "tests" => [~s({A, :"test 1"})],
                    "failures" => [
@@ -244,11 +255,14 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       for format <- ~w(agent json) do
         assert CLI.run(RunTask, ["--full", "--format", format, "--output", path], ctx) == 3
         assert [json] = infos()
-        assert [_error] = errors()
+        assert [_error, "category: lock; a retry can help"] = errors()
         assert File.read!(path) == json <> "\n"
 
-        assert %{"kind" => "error", "exit_code" => 3, "error" => %{"type" => "infrastructure"}} =
-                 Jason.decode!(json)
+        assert %{
+                 "kind" => "error",
+                 "exit_code" => 3,
+                 "error" => %{"type" => "infrastructure", "category" => "lock", "retry" => true}
+               } = Jason.decode!(json)
       end
     end
 
@@ -274,17 +288,17 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert File.read!(path) =~ Github.escape_data(message)
     end
 
-    test "a hint is written after the error", %{ctx: ctx} do
+    test "a hint and the category are written after the error", %{ctx: ctx} do
       path = Path.join(ctx.root, "out.txt")
       assert CLI.run(__MODULE__.ProbeFailingTask, ["--output", path], ctx) == 3
-      assert [error, hint] = errors()
-      assert File.read!(path) == error <> "\n" <> hint <> "\n"
+      assert [error, hint, retry] = errors()
+      assert File.read!(path) == Enum.map_join([error, hint, retry], &(&1 <> "\n"))
     end
 
     test "an --output path that cannot be written is said once, not written again", %{ctx: ctx} do
       path = Path.join([ctx.root, "missing", "run.json"])
       assert CLI.run(RunTask, ["--full", "--format", "agent", "--output", path], ctx) == 3
-      assert [message] = errors()
+      assert [message, "category: filesystem; " <> _no_retry] = errors()
       assert message =~ "error: cannot write #{path}"
       refute File.exists?(path)
     end
@@ -453,6 +467,31 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       document = Jason.decode!(Check.report(:agent, checked, :killed))
       assert document["exit_code"] == 0
       assert [%{"survivor" => false}] = document["mutants"]
+    end
+
+    test "check of a mutant that hit a harness error says its category and retry", %{ctx: _ctx} do
+      run = Fixtures.harness_run()
+      mutant = Enum.find(run.mutants, &(run.results[&1.id].status == :harness_error))
+      checked = %{mutants: [mutant], results: run.results}
+
+      document = Jason.decode!(Check.report(:agent, checked))
+      assert document["exit_code"] == 3
+
+      assert document["error"] == %{
+               "category" => "control",
+               "retry" => false,
+               "message" => "1 mutant hit a harness error"
+             }
+
+      assert :human |> Check.report(checked) |> String.split("
+") |> Enum.take(-2) == [
+               "category: control; a retry will not help until the cause is fixed",
+               "exit 3"
+             ]
+
+      killed = Enum.find(run.mutants, &(run.results[&1.id].status == :killed))
+      document = Jason.decode!(Check.report(:agent, %{checked | mutants: [killed]}))
+      assert Map.fetch!(document, "error") == nil
     end
 
     test "scope/2 reads the scope flags and positional files", %{ctx: _ctx} do

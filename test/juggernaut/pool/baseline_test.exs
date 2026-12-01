@@ -62,11 +62,12 @@ defmodule Juggernaut.Pool.BaselineTest do
       ]
 
       assert {:error,
-              %Juggernaut.Error{type: :infrastructure, message: message, details: details}} =
-               Baseline.verdict(results)
+              %Juggernaut.Error{type: :infrastructure, message: message, details: details} =
+                error} = Baseline.verdict(results)
 
       assert message == "tests fail with every mutant off: [{1, :a}]"
       assert details.phase == "baseline"
+      assert {error.category, error.retry} == {"baseline", false}
     end
 
     test "failing and flaky tests are listed in worker order, invalid ones as failing" do
@@ -129,22 +130,31 @@ defmodule Juggernaut.Pool.BaselineTest do
     test "a test that fails, then passes, is a flaky baseline" do
       results = [{2, [:a], {:ok, %{first: result([failed(:a)]), again: result([passed(:a)])}}}]
 
+      # A retry may pass; the hint is the flaky test, which stays flaky.
       assert {:error,
-              %Juggernaut.Error{message: "flaky baseline: tests failed, then passed: [{2, :a}]"}} =
-               Baseline.verdict(results)
+              %Juggernaut.Error{
+                message: "flaky baseline: tests failed, then passed: [{2, :a}]",
+                category: "baseline",
+                retry: true
+              }} = Baseline.verdict(results)
     end
 
     test "a harness error, timeout or dead peer in a shard fails the baseline" do
-      for first <- [
-            result([], %{status: :harness_error, message: "selected 2 tests, ExUnit reported 1"}),
-            %{status: :timeout},
-            %{status: :down, reason: "exit_status 3"}
+      for {first, retry} <- [
+            {result([], %{status: :harness_error, message: "selected 2 tests, ExUnit reported 1"}),
+             false},
+            {%{status: :timeout}, true},
+            {%{status: :down, reason: "exit_status 3"}, true}
           ] do
         results = [{1, [:a], {:ok, %{first: first, again: nil}}}]
 
+        # A count mismatch repeats; a deadline or a dead peer (a loaded host) may not.
         assert {:error,
-                %Juggernaut.Error{message: "the baseline could not run on every worker" <> _}} =
-                 Baseline.verdict(results)
+                %Juggernaut.Error{
+                  message: "the baseline could not run on every worker" <> _,
+                  category: "baseline",
+                  retry: ^retry
+                }} = Baseline.verdict(results)
       end
     end
 

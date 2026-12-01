@@ -159,6 +159,8 @@ defmodule Juggernaut.Schemata.Poison do
     lines = errors |> Enum.take(10) |> Enum.map_join("\n", &describe/1)
 
     Error.infrastructure("the sandbox compile failed outside the mutants:\n" <> lines, %{
+      category: "compile",
+      retry: false,
       phase: "compile"
     })
   end

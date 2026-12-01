@@ -35,6 +35,7 @@ survivors' counts and whether the thresholds fail on them too.
     "verdict": "fail",
     "exit_code": 1,
     "advisory": false,
+    "error": null,
     "lane": "gate",
     "scope": {"kind": "changed", "base": "main", "files": 3},
     "commit": "84d4297",
@@ -91,6 +92,8 @@ survivors' counts and whether the thresholds fail on them too.
 
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
+- `error` is `null`, or for a run that ends with harness errors (exit 3) their `category`,
+  whether a `retry` can help and a `message` (see [Errors](#errors)).
 - `counts` holds every status, plus `reused` (results taken from the cache) and
   `integration_only` (kills only an integration test made; they count in `killed` too).
 - `kill_kinds` splits the kills: `assertion`, `exception`, `timeout`, `crash` (the test
@@ -126,7 +129,8 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
 
 - `not_scored` lists every mutant that could not be judged (`harness_error`,
   `compile_error`, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
-  `function`, `operator` and `reason`. It is never paged.
+  `function`, `operator`, `reason`, and `category` and `retry` (see [Errors](#errors);
+  `null` but for a harness error). It is never paged.
 - `integration_only` lists every mutant that only an integration test killed (`id`,
   `core`, `file`, `line`, `function`, `operator`, `variant`, `killed_by`): a change no
   unit test catches. It is never paged.
@@ -141,7 +145,7 @@ Every task that offers `--format agent` writes the same envelope, `{"format": 1,
 | Task | `kind` | Contents |
 | --- | --- | --- |
 | `mix juggernaut --dry-run` | `plan` | the mutants a run would make, by file and operator |
-| `mix juggernaut.check ID...` | `check` | `exit_code` and `mutants`: each mutant with its status, `kill_kind`, `test_lane`, `killed_by`, `control`, the tests that ran, `duration_ms`, `verify`, and `survivor` (whether the gate counts it as one) |
+| `mix juggernaut.check ID...` | `check` | `exit_code`, `error` (as `summary.error`) and `mutants`: each mutant with its status, `kill_kind`, `test_lane`, `killed_by`, `control`, the tests that ran, `duration_ms`, `verify`, and `survivor` (whether the gate counts it as one) |
 | `mix juggernaut.explain ID` | `explain` | `run_id` and `mutant`: the survivor object above plus `key`, `kill_kind`, `test_lane`, `killed_by`, `duration_ms`, `reused_from`, `control`, `reason`, `ignore` and `triage` |
 | `mix juggernaut.survivors` | `survivors` | a recorded run's survivors, grouped and paged |
 | `mix juggernaut.history` | `history` | one entry per recorded run |
@@ -155,14 +159,41 @@ A usage, configuration or infrastructure error is a document of its own, on stdo
 
 ```json
 {"format": 1, "kind": "error", "exit_code": 2,
- "error": {"type": "config", "message": "...", "file": ".juggernaut.exs"}}
+ "error": {"type": "config", "message": "...", "category": "config", "retry": false,
+           "file": ".juggernaut.exs"}}
 ```
 
-`type` is `usage`, `config` (both exit 2) or `infrastructure` (exit 3); any further keys
-of `error` are details, sorted by name. The message is also printed on stderr as
+`type` is `usage`, `config` (both exit 2) or `infrastructure` (exit 3). `category` names the
+cause and `retry` says whether running the same command again, with nothing changed, can
+help; any further keys of `error` are details, sorted by name. The message is also printed on stderr as
 `error: <message>`, so a caller that keeps only stderr still sees it. With `--output PATH`,
 `mix juggernaut` writes the same document to PATH, replacing what an earlier run left there,
 so a gate that reads the file rather than stdout sees the error too.
+
+An exit 3 also prints `category: <category>; a retry can help` (or `...; a retry will not
+help until the cause is fixed`) on stderr, after the error and its hint. The categories:
+
+| `category` | `retry` | Cause |
+| --- | --- | --- |
+| `lock` | `true` | another run holds the checkout lock, or is taking it |
+| `probe` | `true` for `reason` `timeout`, `worker_down` or `worker_error`, else `false` | the coverage probe failed |
+| `baseline` | `true` for a flaky baseline or a worker that timed out or died, else `false` | the tests fail, drift or cannot run with every mutant off |
+| `pool` | `true` when a worker did not start or answer in time, `false` when the project failed to boot or workers share an environment or a database | the pool of workers |
+| `database` | `true` | the database ran out of connections (`too_many_connections`), wherever it happened |
+| `compile` | `false` | the sandbox compile failed outside the mutants |
+| `sandbox` | `false` | git cannot list the checkout's files (for a worktree, its gitdir must be reachable) |
+| `filesystem` | `false` | a file or directory could not be written (`--output`, the store, the cache) |
+| `server` | `true` | the connection to `mix juggernaut.server` dropped, or the server stopped |
+| `internal` | `false` | an exception in Juggernaut itself: please report it |
+| `usage`, `config` | `false` | exit 2 |
+
+A run that finishes with harness errors (exit 3) is a `run` document, not an error one: its
+`summary.error` holds `category`, `retry` and `message` (`null` for any other run), and
+each `not_scored` harness error its own `category` and `retry`: `database` and `pool`
+(`true`), `control` (`false`: a test fails with every mutant off, so it is flaky or depends
+on the order the tests run in) or `harness_error` (`false`). The summary's category is
+the one they share, else `harness_error`, and `retry` is `true` only when it is for each of
+them. `mix juggernaut.check` puts the same object at `error` in its document.
 
 A coverage probe that fails (exit 3) has `phase` `probe`, the `file` and `worker`, and a
 `reason`: `tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`.

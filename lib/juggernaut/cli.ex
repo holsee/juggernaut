@@ -67,6 +67,8 @@ defmodule Juggernaut.CLI do
 
       {:error,
        Error.infrastructure(message, %{
+         category: "internal",
+         retry: false,
          exception: inspect(exception.__struct__),
          stacktrace: Exception.format_stacktrace(__STACKTRACE__)
        })}
@@ -102,9 +104,19 @@ defmodule Juggernaut.CLI do
     code
   end
 
-  @doc "The stderr lines of `error`: `error: <message>`, then `hint: <hint>` when it has one."
+  @doc """
+  The stderr lines of `error`: `error: <message>`, then `hint: <hint>` when it has one,
+  then for an infrastructure error (exit 3) its category and whether a retry can help
+  (`Juggernaut.Error.retry_line/2`).
+  """
   @spec error_lines(Error.t()) :: [String.t()]
-  def error_lines(%Error{} = error), do: ["error: " <> error.message | hint(error.details)]
+  def error_lines(%Error{} = error),
+    do: ["error: " <> error.message] ++ hint(error.details) ++ retry(error)
+
+  defp retry(%Error{type: :infrastructure} = error),
+    do: [Error.retry_line(error.category, error.retry)]
+
+  defp retry(_error), do: []
 
   defp hint(%{hint: hint}) when is_binary(hint), do: ["hint: " <> hint]
   defp hint(_details), do: []
@@ -129,14 +141,14 @@ defmodule Juggernaut.CLI do
   @spec error_document(Error.t(), ExitCode.t()) :: Jason.OrderedObject.t()
   def error_document(%Error{} = error, code) do
     map = Error.to_map(error)
-    details = map |> Map.drop(["type", "message"]) |> Enum.sort()
+    first = ~w(type message category retry)
+    details = map |> Map.drop(first) |> Enum.sort()
 
     Jason.OrderedObject.new([
       {"format", 1},
       {"kind", "error"},
       {"exit_code", code},
-      {"error",
-       Jason.OrderedObject.new([{"type", map["type"]}, {"message", map["message"]} | details])}
+      {"error", Jason.OrderedObject.new(Enum.map(first, &{&1, map[&1]}) ++ details)}
     ])
   end
 

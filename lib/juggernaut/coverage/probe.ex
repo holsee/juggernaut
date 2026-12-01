@@ -44,6 +44,10 @@ defmodule Juggernaut.Coverage.Probe do
                   "copy of the project without .git: a test that passes in the checkout " <>
                   "but fails there depends on something the copy lacks"
 
+  # Probe failures a retry can help: a deadline passed (a loaded host), a worker that died
+  # or failed. Failing tests and a harness error repeat until their cause is fixed.
+  @transient ["timeout", "worker_down", "worker_error"]
+
   @type id :: {module(), atom()}
   @type file_result :: %{
           hits: [{pos_integer(), Juggernaut.Coverage.Selection.label()}],
@@ -192,7 +196,13 @@ defmodule Juggernaut.Coverage.Probe do
   defp probe_error(file, index, {message, details}) do
     Error.infrastructure(
       "the coverage probe failed on #{file} (worker #{index}): #{message}",
-      Map.merge(details, %{phase: "probe", file: file, worker: index})
+      Map.merge(details, %{
+        category: "probe",
+        retry: details.reason in @transient,
+        phase: "probe",
+        file: file,
+        worker: index
+      })
     )
   end
 

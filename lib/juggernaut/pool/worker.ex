@@ -127,10 +127,17 @@ defmodule Juggernaut.Pool.Worker do
   @doc false
   @spec not_ready(term(), timeout()) :: Error.t()
   def not_ready({:timeout, _call}, timeout),
-    do: Error.infrastructure("a worker did not boot within #{timeout} ms", %{phase: "pool"})
+    do:
+      Error.infrastructure("a worker did not boot within #{timeout} ms", %{
+        category: "pool",
+        retry: true,
+        phase: "pool"
+      })
 
   def not_ready(reason, _timeout) do
     Error.infrastructure("a worker is not running: #{inspect(reason, limit: 20)}", %{
+      category: "pool",
+      retry: true,
       phase: "pool"
     })
   end
@@ -474,7 +481,15 @@ defmodule Juggernaut.Pool.Worker do
   def boot_error(index, reason, output) do
     {stage, message} = boot_reason(reason)
     tail = output |> String.split("\n") |> Enum.take(-30) |> Enum.join("\n")
-    details = %{worker: index, stage: stage, output: tail}
+    # The peer that did not start or answer (a loaded host) may next time; a project that
+    # fails to start fails again, unless its database ran out of connections (`Error`).
+    details = %{
+      category: "pool",
+      retry: stage == :peer,
+      worker: index,
+      stage: stage,
+      output: tail
+    }
 
     # A boot call lost to a deadline or a dead peer says which (`lost/1`).
     details =

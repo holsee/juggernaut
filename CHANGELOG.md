@@ -17,6 +17,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   copy of the project without `.git`, so a test that passes in the checkout but fails there
   (one that runs `git`, say) depends on something the copy lacks. The human format prints
   it after the error as `hint: ...`.
+- Every error says what kind of failure it is and whether running the same command again
+  can help: `category` and `retry` in the agent and JSON error document, and for an exit 3
+  a `category: <category>; a retry can help` (or `will not help until the cause is fixed`)
+  line on stderr. The categories are `lock`, `probe`, `baseline`, `pool`, `database`,
+  `compile`, `sandbox`, `filesystem`, `server` and `internal` (exit 3), and `usage` and
+  `config` (exit 2); the agent output guide lists when each is retryable. A database that
+  ran out of connections is `database`, retryable, wherever it happened. A run that ends
+  with harness errors has `summary.error` (`category`, `retry`, `message`; `null` for other
+  runs), each `not_scored` entry its own `category` and `retry`, and `mix juggernaut.check`
+  an `error` object of the same shape.
 
 ### Fixed
 

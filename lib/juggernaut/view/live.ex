@@ -18,6 +18,7 @@ defmodule Juggernaut.View.Live do
   Options: `tty` (default `false`) and those of `Juggernaut.View`.
   """
 
+  alias Juggernaut.Error
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Run
@@ -103,8 +104,9 @@ defmodule Juggernaut.View.Live do
   @doc """
   The stderr lines that end a run with harness errors (exit 3), in every format: how
   many mutants hit one, each of the first #{@listed} with its file, line and the first
-  line of its reason, and the survivors' counts with whether the thresholds fail on them,
-  since exit 3 outranks the gate's exit 1. Nothing for any other run.
+  line of its reason, the survivors' counts with whether the thresholds fail on them
+  (exit 3 outranks the gate's exit 1), then their category and whether a retry can help
+  (`View.harness_error/2`). Nothing for any other run.
   """
   @spec harness_errors(Run.t()) :: output()
   def harness_errors(%Run{summary: %Summary{counts: %{harness_error: n} = counts}} = run)
@@ -121,7 +123,7 @@ defmodule Juggernaut.View.Live do
         "error: #{View.count(n, "mutant", "mutants")} hit a harness error, so the run exits 3; " <>
           "this is not a verdict on the tests:"
         | Enum.map(listed, &"  #{&1.id} at #{&1.file}:#{Mutant.line(&1)}: #{reason(run, &1)}")
-      ] ++ more(length(rest)) ++ [survivors(counts, run.summary.failures)]
+      ] ++ more(length(rest)) ++ [survivors(counts, run.summary.failures) | kind(run)]
 
     [{:stderr, Enum.map(lines, &[&1, ?\n])}]
   end
@@ -132,6 +134,14 @@ defmodule Juggernaut.View.Live do
     case run.results[mutant.id].reason do
       nil -> "no reason was recorded"
       reason -> reason |> String.split("\n", parts: 2) |> hd() |> String.slice(0, 300)
+    end
+  end
+
+  # Counts with no harness_error result behind them (a hand-made run) have no kind.
+  defp kind(run) do
+    case View.harness_error(run.mutants, run.results) do
+      nil -> []
+      error -> [Error.retry_line(error.category, error.retry)]
     end
   end
 

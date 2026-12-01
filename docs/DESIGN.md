@@ -72,6 +72,15 @@ All tasks share these rules:
   A task that writes its document to a file (`mix juggernaut --output`) writes the error
   there too (`Juggernaut.CLI.Task.report_error/2`), so a caller that reads only the file
   sees it.
+- Every error has a `category` (a stable name for its cause) and `retry` (whether running
+  the same command again, with nothing changed, can help), in the error document after
+  `message`; an exit 3 prints them on stderr as `category: <category>; a retry can help`
+  (or `...; a retry will not help until the cause is fixed`) after the error and its hint.
+  Each place that builds an infrastructure error names both (`Juggernaut.Error`, checked
+  over `lib/` by `error_sites_test`); one whose message or output says the database ran
+  out of connections is `database`, retryable, wherever it was raised. A run ending with
+  harness errors carries them as `summary.error` and on each `not_scored` entry (§5.2).
+  The categories and their `retry` are listed in the agent output guide.
 - `--run RUN` accepts a run id, `latest` (default) or `latest~N`.
 - Mutant id arguments accept a full short id, its hash part alone, or any unique hex prefix
   of 4 or more characters (§6). Ambiguous or unknown: exit 2, listing candidates.
@@ -589,7 +598,12 @@ removed within format 1; new keys may be added.
   (`true` for a `killed` mutant of kill kind `timeout` under `timeouts: :survived`, whose
   human line says so).
 - Errors (exit 2/3) emit `{"format":1,"kind":"error","exit_code":2,"error":{"type":"config",
-  "message":"...","file":".juggernaut.exs"}}`.
+  "message":"...","category":"config","retry":false,"file":".juggernaut.exs"}}`.
+- 0.5.0: `summary.error` (after `advisory`) is `null`, or for a run that ends with harness
+  errors `{"category", "retry", "message"}` (`View.harness_error/2`: the category the
+  harness errors share by `Error.reason_category/1`, else `harness_error`; `retry` only
+  when each can pass). Each `not_scored` entry adds `category` and `retry` after `reason`
+  (`null` but for a harness error), and the `check` document `error` after `exit_code`.
 - E7: `summary` also holds `new_ignores`, `triage_claims` (each `id`, `core`, `acked`,
   `state`: `applies`, `unacked` or `lapsed`, `reason`, `by`), `weakening` (each `kind`,
   `file`, `detail`, `commit`: tests weakened since a cached result's commit) after

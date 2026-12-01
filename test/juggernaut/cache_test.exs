@@ -457,6 +457,8 @@ defmodule Juggernaut.CacheTest do
       path = Path.join(root, "blocker/c.json")
       assert {:error, error} = Cache.write(path, recorded(root))
       assert error.message =~ "cannot write #{path}: "
+      # A path to fix, not a cause a retry outlasts; nothing else in the details.
+      assert {error.category, error.retry, error.details} == {"filesystem", false, %{}}
     end
   end
 

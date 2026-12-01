@@ -91,7 +91,11 @@ defmodule Juggernaut.Store.History do
         error
 
       {:error, reason} ->
-        {:error, Error.infrastructure("cannot append history: #{:file.format_error(reason)}")}
+        {:error,
+         Error.infrastructure("cannot append history: #{:file.format_error(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
     end
   end
 
