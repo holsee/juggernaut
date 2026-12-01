@@ -208,6 +208,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   itself runs on, so a job's own mutant turned one of theirs on and failed them for no
   fault of the code under test, as when a `Server.stop/1` mutant was "killed" by
   `PoisonT.a(1) == 2`.
+- For contributors: the lock tests that check a heartbeat's age against a holder's
+  interval take their time from the lock file's mtime, so they no longer fail when the
+  clock crosses a second boundary between writing the lock and reading the time.
 
 ### Fixed
 

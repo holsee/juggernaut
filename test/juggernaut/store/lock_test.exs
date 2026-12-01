@@ -12,6 +12,13 @@ defmodule Juggernaut.Store.LockTest do
     :ok
   end
 
+  # The lock file's last heartbeat, its mtime: whole seconds, so a `now` read from the
+  # clock after it can be up to a second later than the age the lock sees (HOL-158).
+  defp heartbeat(dir) do
+    %{mtime: mtime} = File.stat!(Layout.lock_file(dir), time: :posix)
+    DateTime.from_unix!(mtime)
+  end
+
   defp opts(extra),
     do: Keyword.merge([os_pid: "100", host: "box", alive?: fn _ -> true end], extra)
 
@@ -71,7 +78,7 @@ defmodule Juggernaut.Store.LockTest do
     tmp_dir: dir
   } do
     {:ok, _} = Lock.acquire(dir, "run-1", opts(host: "container-a", heartbeat_ms: 10_000))
-    now = DateTime.utc_now()
+    now = heartbeat(dir)
 
     assert {:error, %Error{} = error} =
              Lock.acquire(dir, "run-2", opts(host: "container-b", now: DateTime.add(now, 18)))
@@ -90,7 +97,7 @@ defmodule Juggernaut.Store.LockTest do
   test "a lock record without a heartbeat interval is held for 5 minutes", %{tmp_dir: dir} do
     record = %{"format" => 1, "run_id" => "old", "os_pid" => "7", "host" => "container-a"}
     File.write!(Layout.lock_file(dir), Jason.encode!(record))
-    now = DateTime.utc_now()
+    now = heartbeat(dir)
 
     assert {:error, %Error{}} =
              Lock.acquire(dir, "run-2", opts(host: "b", now: DateTime.add(now, 299)))
