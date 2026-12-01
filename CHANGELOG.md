@@ -137,7 +137,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   client and `mix juggernaut.server` are tested in the test VM, so Juggernaut's own
   self-run can judge them; the fixture tests still run the real code end to end.
   Juggernaut's 0.5.0 release self-run (the decision core plus every clause changed since
-  0.4.1, 7,217 mutants) scores the core 100 and every file it mutates 80 or more.
+  0.4.1, 7,556 mutants) scores the core 100 and every file it mutates 80 or more, with no
+  harness error.
 - For contributors: the self-run excludes `lib/juggernaut/peer/**`, the code that runs
   inside workers, which a worker loads from Juggernaut's own beams, so its mutants could
   never run. It also leaves out the tests that act on the environment a worker runs on
