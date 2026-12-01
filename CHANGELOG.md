@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `docs/agent-guide-analysis.md`: how coding agents can use Juggernaut quickly without
+  losing what mutation testing proves. It lists every lane, scope, flag and config key with
+  what each costs and proves, and gives a cost model from recorded runs: 20 s to 2 min of
+  fixed cost per run, then 50 ms to 25 s per mutant depending on how its tests are chosen.
+  It sets out what to run after an edit, before a handover, at a merge and at a release,
+  how to read each exit code and exit 3 message, and the anti-patterns, each with the
+  incident that showed it. It also proposes wording for the release run, scoped to the
+  decision core and the files changed since the last tag rather than the whole tree, and
+  eight changes to Juggernaut.
+
 ## [0.4.1] - 2026-11-28
 
 The 0.4.0 package on Hex was built after the v0.4.0 tag, from the README refresh below, so it
