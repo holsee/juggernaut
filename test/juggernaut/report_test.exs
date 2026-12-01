@@ -67,10 +67,14 @@ defmodule Juggernaut.ReportTest do
   test "a page that cannot be written is an infrastructure error", %{ctx: ctx, tmp_dir: dir} do
     File.write!(Path.join(dir, "blocker"), "")
 
-    assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+    assert {:error, %Juggernaut.Error{type: :infrastructure, message: message} = error} =
              Report.write(ctx, output: "blocker/index.html")
 
-    assert message =~ "cannot write"
+    assert %{path: path} = error.details
+    assert map_size(error.details) == 1
+    assert String.ends_with?(path, "blocker/index.html")
+    assert message =~ ~r/\Acannot write #{Regex.escape(path)}: [a-z ]+\z/
+    assert {error.category, error.retry} == {"filesystem", false}
   end
 
   test "previous/2 is nil for the oldest or an unreadable run", %{store: store} do

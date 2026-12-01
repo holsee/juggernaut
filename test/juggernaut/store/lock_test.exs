@@ -34,9 +34,16 @@ defmodule Juggernaut.Store.LockTest do
     assert {:error, %Error{type: :infrastructure} = error} =
              Lock.acquire(dir, "run-2", opts(os_pid: "200"))
 
-    assert error.message =~ "checkout lock held by OS pid 100 on box (run run-1"
+    holder = error.details.holder
+
+    assert error.message ==
+             "checkout lock held by OS pid 100 on box (run run-1, since #{holder["started_at"]}); " <>
+               "wait for it to finish; if that run is gone (its container was removed), " <>
+               "run again with --force-unlock (or delete #{Layout.lock_file(dir)})"
+
     assert {error.category, error.retry} == {"lock", true}
-    assert error.details.holder["run_id"] == "run-1"
+    assert holder["run_id"] == "run-1"
+    assert error.details == %{lock: Layout.lock_file(dir), holder: holder}
   end
 
   test "a lock whose process is gone on this host is replaced and reported", %{tmp_dir: dir} do
@@ -154,7 +161,12 @@ defmodule Juggernaut.Store.LockTest do
     assert {:error, %Error{type: :infrastructure} = error} =
              Lock.acquire(dir, "run-2", opts([]))
 
-    assert error.message =~ "checkout lock #{path} is unreadable and was modified moments ago"
+    assert error.message ==
+             "checkout lock #{path} is unreadable and was modified moments ago, " <>
+               "so another run may be taking it; wait for it to finish; if that run is gone " <>
+               "(its container was removed), run again with --force-unlock (or delete #{path})"
+
+    assert {error.category, error.retry} == {"lock", true}
     assert error.details == %{lock: path, holder: nil}
     assert File.read!(path) == ""
   end
@@ -236,8 +248,14 @@ defmodule Juggernaut.Store.LockTest do
     assert {:error, %Error{type: :infrastructure} = error} =
              Lock.acquire(dir, "run-3", opts(os_pid: "3", alive?: &(&1 != "1")))
 
-    assert error.message =~ "is being taken by another run at the same time"
-    assert error.details.holder["run_id"] == "dead"
+    assert error.message ==
+             "checkout lock #{path} is being taken by another run at the same time; " <>
+               "wait for it to finish; if that run is gone (its container was removed), " <>
+               "run again with --force-unlock (or delete #{path})"
+
+    assert {error.category, error.retry} == {"lock", true}
+    assert %{lock: ^path, holder: %{"run_id" => "dead"}} = error.details
+    assert map_size(error.details) == 2
     assert File.read!(path) == stale
   end
 
@@ -330,5 +348,14 @@ defmodule Juggernaut.Store.LockTest do
     assert lock.os_pid == System.pid()
     assert is_binary(lock.host) and lock.host != ""
     assert {:error, _} = Lock.acquire(dir, "run-2")
+  end
+
+  test "a lock path that cannot be read is a filesystem error, not a held lock", %{tmp_dir: dir} do
+    path = Layout.lock_file(dir)
+    File.mkdir_p!(path)
+
+    assert {:error, %Error{type: :infrastructure} = error} = Lock.acquire(dir, "run-1", opts([]))
+    assert error.message == "cannot read #{path}: illegal operation on a directory"
+    assert {error.category, error.retry, error.details} == {"filesystem", false, %{}}
   end
 end

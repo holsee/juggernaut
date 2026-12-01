@@ -110,7 +110,8 @@ defmodule Juggernaut.StoreTest do
       root = Path.join([dir, "afile", "juggernaut"])
 
       assert {:error, %Error{type: :infrastructure} = error} = Layout.ensure(root)
-      assert error.message =~ "cannot prepare #{root}: "
+      assert error.message =~ ~r/\Acannot prepare #{Regex.escape(root)}: [a-z ]+\z/
+      assert {error.category, error.retry} == {"filesystem", false}
       assert error.details == %{path: root}
     end
 
@@ -127,6 +128,8 @@ defmodule Juggernaut.StoreTest do
       assert Layout.sandbox_dir(root) == "/r/sandbox"
       assert Layout.server_dir(root) == "/r/server"
       assert Layout.lock_file(root) == "/r/lock"
+      assert Layout.coverage_index_file(root) == "/r/coverage/index.etf"
+      assert Layout.coverage_warm_file(root) == "/r/coverage/warm.etf"
       assert Layout.version() == "1"
     end
   end
@@ -137,7 +140,12 @@ defmodule Juggernaut.StoreTest do
     } do
       store = Path.join(dir, "store")
       assert {:error, %Error{type: :infrastructure} = missing} = Layout.check(store)
-      assert missing.message =~ "#{store} is not a store of layout 1 (it is missing or empty)"
+
+      assert missing.message ==
+               "#{store} is not a store of layout 1 (it is missing or empty); " <>
+                 "Juggernaut.Store.Layout.ensure/1 prepares it"
+
+      assert {missing.category, missing.retry} == {"filesystem", false}
       assert missing.details == %{path: store}
 
       {:ok, :created} = Layout.ensure(store)
@@ -335,7 +343,17 @@ defmodule Juggernaut.StoreTest do
 
     test "an unwritable store is an infrastructure error", %{tmp_dir: dir} do
       File.write!(Path.join(dir, "runs"), "a file where a directory should be")
-      assert {:error, %{type: :infrastructure}} = Runs.write(dir, Fixtures.run())
+      run = Fixtures.run()
+      assert {:error, %Error{type: :infrastructure} = error} = Runs.write(dir, run)
+      assert error.message == "cannot write run #{run.id}: not a directory"
+      assert {error.category, error.retry, error.details} == {"filesystem", false, %{}}
+    end
+
+    test "run.json is written pretty, for people who read it", %{tmp_dir: dir} do
+      run = Fixtures.run()
+      :ok = Runs.write(dir, run)
+      json = File.read!(Layout.run_file(dir, run.id))
+      assert String.starts_with?(json, "{\n  \"")
     end
   end
 
@@ -441,7 +459,9 @@ defmodule Juggernaut.StoreTest do
 
     test "an unwritable history is an infrastructure error", %{tmp_dir: dir} do
       File.write!(Path.join(dir, "history"), "not a directory")
-      assert {:error, %{type: :infrastructure}} = History.append(dir, Fixtures.run())
+      assert {:error, %Error{type: :infrastructure} = error} = History.append(dir, Fixtures.run())
+      assert error.message =~ ~r/\Acannot append history: [a-z ]+\z/
+      assert {error.category, error.retry, error.details} == {"filesystem", false, %{}}
     end
   end
 end
