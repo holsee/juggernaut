@@ -16,6 +16,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   modules' functions when the file holds others too). An empty `core`, or a pattern that
   names no file under `paths`, is a usage error rather than a run that quietly added
   nothing. The agent document, the stream and `--dry-run` show `scope.core`.
+- The default `--changed` scope also takes the functions that each test file changed
+  since the base (edited or deleted) covered when it was last probed, from the coverage
+  index, so a commit that only weakens a test runs again the code it guarded and the gate
+  catches it; before, such a commit planned no mutant and passed. A test file the index
+  does not know (a fresh clone has no index) gives its conventional source file whole
+  (`test/a/b_test.exs` gives `lib/a/b.ex`).
 - `--since REF` combines with `--files` (or files given as arguments): only the clauses
   of those files changed since REF are mutated. Before, the two could not be combined, so
   a wrapper had to run the wider scope and filter the report.

@@ -104,6 +104,66 @@ defmodule Juggernaut.PlanTest do
       assert plan.scope.ref == "main"
     end
 
+    test "--changed adds the functions a changed or deleted test covered when last probed",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {"lib/c.ex", @a},
+          {"lib/skip.ex", @a},
+          {"lib/whole.ex", @a},
+          {"test/a_test.exs", "a"},
+          {"test/b_test.exs", "b"},
+          {"test/gone_test.exs", "gone"},
+          {"test/old_test.exs", "old"},
+          {"test/same_test.exs", "same"},
+          {"test/support/helper.ex", "h"},
+          {".juggernaut.exs", ~S|[exclude: ["lib/skip.ex"]]|}
+        ])
+
+      index = %Juggernaut.Coverage.Index{
+        files: %{
+          # g/1 of lib/a.ex, and f/1 of an excluded file, which stays out.
+          "test/a_test.exs" => %{
+            hit_functions: %{"lib/a.ex" => ["Elixir.A|g/1"], "lib/skip.ex" => ["Elixir.A|f/1"]}
+          },
+          "test/gone_test.exs" => %{hit_functions: %{"lib/c.ex" => ["Elixir.A|f/1"]}},
+          # A record from before functions were kept: its sources whole.
+          "test/old_test.exs" => %{hit_sources: ["lib/whole.ex"]},
+          "test/same_test.exs" => %{hit_functions: %{"lib/a.ex" => ["Elixir.A|f/1"]}}
+        }
+      }
+
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "test/a_test.exs"), "weakened")
+      File.write!(Path.join(dir, "test/old_test.exs"), "weakened")
+      File.write!(Path.join(dir, "test/support/helper.ex"), "changed")
+      git!(dir, ["rm", "-q", "test/gone_test.exs"])
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "tests"])
+      # Unknown to the index: its conventional source, lib/b.ex, whole.
+      File.write!(Path.join(dir, "test/b_test.exs"), "weakened")
+
+      scope = %{kind: :changed, ref: nil, files: []}
+      assert {:ok, plan} = Plan.resolve(config, scope, index: index)
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: MapSet.new([4, 5, 6])},
+               %{path: "lib/b.ex", lines: :all},
+               %{path: "lib/c.ex", lines: MapSet.new([2])},
+               %{path: "lib/whole.ex", lines: :all}
+             ]
+
+      # A changed source file stays whole.
+      File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x + 1", "x + 2"))
+      assert {:ok, plan} = Plan.resolve(config, scope, index: index)
+      assert %{path: "lib/a.ex", lines: :all} in plan.files
+
+      # With no index, only the conventional sources.
+      assert {:ok, plan} = Plan.resolve(config, scope, index: nil)
+      assert paths(plan) == ["lib/a.ex", "lib/b.ex"]
+    end
+
     test "--since: only the clauses whose lines changed, plus untracked files", %{tmp_dir: dir} do
       config = repo(dir, [{"lib/a.ex", @a}])
       File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x * 2", "x * 3"))

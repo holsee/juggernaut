@@ -23,7 +23,9 @@ defmodule Mix.Tasks.Juggernaut do
     options: [
       changed: [
         type: :boolean,
-        doc: "Every function in files changed vs the merge base of `base` and HEAD (the default)."
+        doc:
+          "Every function in files changed vs the merge base of `base` and HEAD, and the " <>
+            "functions the test files changed since then covered (the default)."
       ],
       since: [
         type: :string,

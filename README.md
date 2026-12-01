@@ -215,7 +215,7 @@ mutates inside `when`, *patterns* inside patterns.
 ## Run
 
 ```sh
-mix juggernaut                          # gate: functions in files changed vs base
+mix juggernaut                          # gate: functions in files changed vs base, and the code changed tests cover
 mix juggernaut --full                   # every file under paths
 mix juggernaut --files lib/my_app/billing.ex
 mix juggernaut --since HEAD~3           # only the clauses changed since a ref
@@ -225,6 +225,12 @@ mix juggernaut --lane inner             # fast, advisory: changed clauses, fail 
 mix juggernaut --lane release --full    # everything, nothing reused
 mix juggernaut --dry-run --full         # list the mutants and estimate the time; run nothing
 ```
+
+The default scope also takes the functions that each test file changed since the base
+covered when it was last probed (from the coverage index), so a commit that weakens a
+test without touching the code still runs the code it guarded. A test file the index does
+not know, as in a fresh clone, gives its conventional source file (`test/a/b_test.exs`
+gives `lib/a/b.ex`).
 
 `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
 core glob names, whole, and the core modules' functions (the whole file when every module

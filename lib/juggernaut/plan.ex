@@ -9,7 +9,9 @@ defmodule Juggernaut.Plan do
     * `:files` - the named files or globs, whole (`exclude` does not apply to files
       named on purpose); a name that matches nothing is a usage error;
     * `:changed` - every `.ex` file under `paths` changed since the merge base of `base`
-      (or the given ref) and `HEAD`, committed or not, plus untracked files, whole;
+      (or the given ref) and `HEAD`, committed or not, plus untracked files, whole; and
+      the functions that the test files changed since then covered when last probed
+      (`Juggernaut.Plan.Tested`), so a weakened test is caught;
     * `:since` - only the function clauses whose lines changed since the merge base of
       the ref and `HEAD` (`git diff -U0`, `Juggernaut.Plan.Hunks`), plus untracked files
       whole; with `files` named too, only those files (`--since REF --files PATH`:
@@ -22,6 +24,7 @@ defmodule Juggernaut.Plan do
   """
 
   alias Juggernaut.Config
+  alias Juggernaut.Coverage.Index
   alias Juggernaut.Error
   alias Juggernaut.Mutator
   alias Juggernaut.Mutator.ModuleScan
@@ -30,7 +33,10 @@ defmodule Juggernaut.Plan do
   alias Juggernaut.Plan.Git
   alias Juggernaut.Plan.Glob
   alias Juggernaut.Plan.Hunks
+  alias Juggernaut.Plan.Tested
   alias Juggernaut.Routing
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
 
   @type file_plan :: %{path: String.t(), lines: :all | MapSet.t(pos_integer())}
   @type t :: %{scope: Juggernaut.Run.scope(), files: [file_plan()]}
@@ -44,13 +50,14 @@ defmodule Juggernaut.Plan do
 
   @doc """
   The files and lines `scope` covers. `opts`: `:git`, the git runner (default
-  `Juggernaut.Plan.Git.run/2`).
+  `Juggernaut.Plan.Git.run/2`), and `:index`, the coverage index (default: the one under
+  the project's store, read only when a test file changed).
   """
   @spec resolve(Config.t(), Juggernaut.Run.scope(), keyword()) :: {:ok, t()} | {:error, Error.t()}
   def resolve(%Config{} = config, scope, opts \\ []) do
     git = Keyword.get(opts, :git, &Git.run/2)
 
-    with {:ok, files, scope} <- files(scope, config, git),
+    with {:ok, files, scope} <- files(scope, config, git, opts),
          {:ok, files} <- with_core(files, scope, config) do
       {:ok, %{scope: scope, files: Enum.sort_by(files, & &1.path)}}
     end
@@ -159,10 +166,12 @@ defmodule Juggernaut.Plan do
     end
   end
 
-  defp files(%{kind: :full} = scope, config, _git), do: {:ok, whole(sources(config)), scope}
-  defp files(%{kind: :files} = scope, config, _git), do: named(scope, config)
-  defp files(%{kind: :changed} = scope, config, git), do: changed(scope, config, git)
-  defp files(%{kind: :since} = scope, config, git), do: since(scope, config, git)
+  defp files(%{kind: :full} = scope, config, _git, _opts),
+    do: {:ok, whole(sources(config)), scope}
+
+  defp files(%{kind: :files} = scope, config, _git, _opts), do: named(scope, config)
+  defp files(%{kind: :changed} = scope, config, git, opts), do: changed(scope, config, git, opts)
+  defp files(%{kind: :since} = scope, config, git, _opts), do: since(scope, config, git)
 
   defp whole(paths), do: Enum.map(paths, &%{path: &1, lines: :all})
 
@@ -178,16 +187,36 @@ defmodule Juggernaut.Plan do
     end)
   end
 
-  defp changed(scope, config, git) do
+  defp changed(scope, config, git, opts) do
     ref = scope.ref || config.base
 
     with {:ok, base} <- Git.merge_base(git, config.root, ref),
          {:ok, changed} <- Git.changed_files(git, config.root, base),
          {:ok, untracked} <- Git.untracked(git, config.root) do
       paths = (changed ++ untracked) |> Enum.uniq() |> Enum.filter(&in_scope?(&1, config))
-      {:ok, whole(paths), %{scope | ref: ref}}
+      {:ok, union(whole(paths), tested(changed, config, opts)), %{scope | ref: ref}}
     end
   end
+
+  # The code the changed (edited or deleted) test files cover (`Juggernaut.Plan.Tested`).
+  # The coverage index is read only when a test file changed.
+  defp tested(changed, config, opts) do
+    test_paths = test_paths(config)
+
+    case Tested.test_files(changed, test_paths) do
+      [] ->
+        []
+
+      tests ->
+        index = Keyword.get_lazy(opts, :index, fn -> read_index(config.root) end)
+        Tested.files(tests, config, test_paths, index, &in_scope?(&1, config))
+    end
+  end
+
+  defp read_index(root), do: root |> Store.root() |> Layout.coverage_index_file() |> Index.read()
+
+  defp test_paths(%Config{test_paths: :project}), do: ["test"]
+  defp test_paths(%Config{test_paths: paths}), do: paths
 
   # With files named too (`--since REF --files PATH`), only those files, as `--files`
   # names them (`exclude` does not apply), and only their changed clauses.
