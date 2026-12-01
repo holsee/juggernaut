@@ -160,6 +160,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and pin the unreadable-repository error. `lib/juggernaut/sandbox.ex` scored 75.4 in a
   release-lane self-run of the file alone; a sort and a trim the sync already did are
   gone.
+- For contributors: poison isolation's tests pin how each compile error is traced: the
+  mutant at the error before the sites its message names, multi-digit site calls and
+  helpers, look-alike text naming nothing, a summary line on a mutant's code, a unit
+  with no live mutant, and the first ten errors of a failure outside the mutants.
+  `lib/juggernaut/schemata/poison.ex` scored 77.6 in a release-lane self-run of the file
+  alone; dedup, sort and a switch-0 filter that changed nothing are gone.
 
 ### Fixed
 

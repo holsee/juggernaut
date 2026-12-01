@@ -327,4 +327,112 @@ defmodule Juggernaut.Schemata.PoisonTest do
     assert Poison.describe(error_at(nil)) == ~s(lib/t.ex: undefined variable "y")
     assert Text.blame([], 1) == []
   end
+
+  describe "isolate/4, what each error says (HOL-146)" do
+    defp named(message), do: %{error_at({1, 1}) | message: message}
+    defp switches(unit), do: unit.switches |> Map.values() |> Enum.sort()
+
+    test "with a unit on trial, errors none can act on go to it even beside one that waits" do
+      waiting = on_trial()
+      idle = %{unit() | file: "lib/u.ex"}
+
+      assert {:ok, [failed, ^idle]} =
+               Poison.isolate([waiting, idle], [error_at({2, 1}, "lib/other.ex")], 5, 32)
+
+      assert failed.bisect.compiles == waiting.bisect.compiles + 1
+    end
+
+    test "the same error twice acts as once" do
+      unit = unit()
+      error = error_at(branch_position(unit, 2))
+      {:ok, [once]} = Poison.isolate([unit], [error], 5, 32)
+
+      assert Poison.isolate([unit], [error, error], 5, 32) == {:ok, [once]}
+    end
+
+    test "a unit with no live mutant left is compiled as written, naming the error" do
+      unit = %{unit() | live: []}
+      {:ok, [as_written]} = Poison.isolate([unit], [error_at({4, 2})], 5, 32)
+
+      assert as_written.verbatim?
+      refute Bisect.active?(as_written)
+    end
+
+    test "a summary diagnostic on a mutant's code is not blamed on it" do
+      unit = unit()
+
+      summary = %{
+        error_at(branch_position(unit, 3))
+        | message: "cannot compile file (errors have been logged)"
+      }
+
+      {:ok, [after_round]} =
+        Poison.isolate([unit], [summary, error_at(branch_position(unit, 2))], 5, 32)
+
+      assert isolated(unit, after_round) == Unit.keys(unit, [2])
+    end
+
+    test "the mutant whose code is at the error comes before the sites the message names" do
+      unit = unit()
+      error = %{error_at(branch_position(unit, 2)) | message: "bad: __jg_3_c__"}
+
+      {:ok, [after_round]} = Poison.isolate([unit], [error], 5, 32)
+      assert isolated(unit, after_round) == Unit.keys(unit, [2])
+    end
+
+    test "a site call names its first switch and the count after it, with many digits" do
+      unit = unit()
+      known = switches(unit)
+      assert length(known) >= 12
+
+      {:ok, [two]} = Poison.isolate([unit], [named("Juggernaut.Peer.Switch.site(1, 2)")], 5, 32)
+      assert isolated(unit, two) == Enum.sort(Unit.keys(unit, [1, 2]))
+
+      {:ok, [wide]} =
+        Poison.isolate([unit], [named("Juggernaut.Peer.Switch.site(10, 2)")], 5, 32)
+
+      assert isolated(unit, wide) == Enum.sort(Unit.keys(unit, [10, 11]))
+
+      {:ok, [long]} =
+        Poison.isolate([unit], [named("Juggernaut.Peer.Switch.site(1, 10)")], 5, 32)
+
+      assert isolated(unit, long) == Enum.sort(Unit.keys(unit, Enum.to_list(1..10)))
+    end
+
+    test "only the switch module's site call names sites, and a helper names its switch" do
+      unit = unit()
+
+      for message <- [
+            "JuggernautXPeer.Switch.site(1, 2)",
+            "Juggernaut.PeerXSwitch.site(1, 2)",
+            "Juggernaut.Peer.SwitchXsite(1, 2)",
+            "Juggernaut.Peer.Switch.site(, 2) and __jg__c__"
+          ] do
+        {:ok, [after_round]} = Poison.isolate([unit], [named(message)], 5, 32)
+        assert Bisect.active?(after_round), message
+      end
+
+      {:ok, [helper]} = Poison.isolate([unit], [named("in __jg_11_c__/1")], 5, 32)
+      assert isolated(unit, helper) == Unit.keys(unit, [11])
+    end
+
+    test "a failure outside the mutants lists its first ten errors, one a line" do
+      errors = for line <- 1..12, do: error_at({line, 1}, "lib/other.ex")
+
+      assert {:error, error} = Poison.isolate([unit()], errors, 5, 32)
+
+      lines = for line <- 1..10, do: ~s(lib/other.ex:#{line}: undefined variable "y")
+
+      assert error.message ==
+               "the sandbox compile failed outside the mutants:\n" <> Enum.join(lines, "\n")
+
+      assert {error.category, error.retry, error.details} ==
+               {"compile", false, %{phase: "compile"}}
+    end
+  end
+
+  test "describe/1 takes the first line of the message after its leading blank lines" do
+    error = %{error_at(5) | message: "\n  undefined function f/0\n  more"}
+    assert Poison.describe(error) == "lib/t.ex:5: undefined function f/0"
+  end
 end
