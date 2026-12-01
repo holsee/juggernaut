@@ -172,6 +172,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   recorded pairs read back whole or dropped. `lib/juggernaut/warm_safe.ex` scored 78.0
   in a release-lane self-run of the file alone; filters a `for` already applied are
   gone, and a recorded pair decodes as a list of one or none.
+- For contributors: the sandbox compile's tests pin the subprocess's whole environment,
+  the time a result reports, an empty diagnostic, the end of a raise's output, a raise
+  with verification on too, a result that is not a term or names an atom this VM does
+  not know, a compile server's output whole and in order, a server that exits mid-compile
+  and one closed after it exited. `lib/juggernaut/schemata/compile.ex` scored 70.7 in a
+  release-lane self-run of the file alone.
 
 ### Fixed
 

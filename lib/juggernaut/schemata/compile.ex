@@ -166,7 +166,8 @@ defmodule Juggernaut.Schemata.Compile do
     started = System.monotonic_time(:millisecond)
 
     with {:ok, result} <- attempt(sandbox, true, opts) do
-      {:ok, %{result | ms: System.monotonic_time(:millisecond) - started}}
+      # juggernaut:ignore[map_keyword] attempt/3 gives no ms, so put and put_new are one
+      {:ok, Map.put(result, :ms, System.monotonic_time(:millisecond) - started)}
     end
   end
 
@@ -180,6 +181,7 @@ defmodule Juggernaut.Schemata.Compile do
   def open(sandbox, opts \\ []) do
     opts = NimbleOptions.validate!(opts, @open_opts)
     File.mkdir_p!(sandbox)
+    # juggernaut:ignore[integer, string, operand_swap] any marker the compile cannot print works
     marker = "JUGGERNAUT_COMPILED_" <> Base.encode16(:crypto.strong_rand_bytes(8))
     env = [{"JUGGERNAUT_COMPILE_MARKER", marker} | env(sandbox, nil, nil, opts)]
 
@@ -188,6 +190,7 @@ defmodule Juggernaut.Schemata.Compile do
         :binary,
         :exit_status,
         :stderr_to_stdout,
+        # juggernaut:ignore[integer] the length only splits long lines into chunks await joins
         {:line, 65_536},
         {:args, ["-e", @server]},
         {:cd, sandbox},
@@ -201,9 +204,9 @@ defmodule Juggernaut.Schemata.Compile do
 
   @doc "Stops a compile server (its VM exits at the end of its input)."
   @spec close(server()) :: :ok
-  def close(%{port: nil}), do: :ok
-
+  # A server that could not start has no port: nil names no port to Port.info/1 either.
   def close(%{port: port}) do
+    # juggernaut:ignore[if_condition] closing a port that is gone raises, which is answered alike
     if Port.info(port), do: Port.close(port)
     flush(port)
   rescue
@@ -215,6 +218,7 @@ defmodule Juggernaut.Schemata.Compile do
     receive do
       {^port, _message} -> flush(port)
     after
+      # juggernaut:ignore[integer] a message already in the mailbox is there at 0 ms or 1
       0 -> :ok
     end
   end
@@ -241,8 +245,7 @@ defmodule Juggernaut.Schemata.Compile do
            status: status,
            diagnostics: Enum.map(diagnostics, &normalise(&1, sandbox)),
            verification?: not verification_off?,
-           output: output,
-           ms: 0
+           output: output
          }}
 
       _missing ->
@@ -262,7 +265,8 @@ defmodule Juggernaut.Schemata.Compile do
     end
   end
 
-  defp serve(%{port: port, marker: marker}, out, args) when is_port(port) do
+  # A server that could not start has no port: Port.info(nil) is nil, as for one that exited.
+  defp serve(%{port: port, marker: marker}, out, args) do
     if Port.info(port) do
       true = Port.command(port, [out, ?\t, args, ?\n])
       await(port, marker, [])
@@ -336,6 +340,7 @@ defmodule Juggernaut.Schemata.Compile do
       {:ok, :erlang.binary_to_term(binary, [:safe])}
     end
   rescue
+    # juggernaut:ignore[atom, convention, return_value, tuple] attempt/3 takes any other value alike
     ArgumentError -> {:error, :unreadable}
   end
 
@@ -354,7 +359,8 @@ defmodule Juggernaut.Schemata.Compile do
     %{
       file: relative(Map.get(diagnostic, :file), sandbox),
       position: position(Map.get(diagnostic, :position)),
-      message: to_string(Map.get(diagnostic, :message, "")),
+      # A diagnostic without a message has an empty one: to_string(nil) is "".
+      message: to_string(Map.get(diagnostic, :message)),
       severity: Map.get(diagnostic, :severity, :error)
     }
   end
