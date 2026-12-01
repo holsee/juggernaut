@@ -178,6 +178,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not know, a compile server's output whole and in order, a server that exits mid-compile
   and one closed after it exited. `lib/juggernaut/schemata/compile.ex` scored 70.7 in a
   release-lane self-run of the file alone.
+- For contributors: the server runs each request kind's task through a new `:tasks`
+  option, so its own tests run jobs on a fake task (`Juggernaut.FakeServerTask`) and
+  pools of fake workers: what each client hears, the queue, crashes, refusals, the warm
+  pool and when it is replaced, the idle timeout and the lock. `lib/juggernaut/server.ex`
+  scored 48.1 in a release-lane self-run of the file alone.
 
 ### Fixed
 

@@ -22,8 +22,10 @@ defmodule Juggernaut.Server do
   Options of `start_link/1`: `:root` (required), `:env` (`System.get_env/0`),
   `:idle_timeout_ms` (default 30 minutes; 0 never), `:workers` (pool size; default from
   the config), `:deps_path`, `:worker_opts` (extra worker options, for tests),
-  `:force_unlock` (remove the checkout lock first, whoever holds it). A lock taken over
-  from a holder that is gone is named by `status/1` under `"takeover"`.
+  `:force_unlock` (remove the checkout lock first, whoever holds it), `:tasks` (the task
+  module of each request kind, `run` and `check`; the server's own tests give a fake one,
+  HOL-149). A lock taken over from a holder that is gone is named by `status/1` under
+  `"takeover"`.
   """
 
   use GenServer
@@ -247,7 +249,7 @@ defmodule Juggernaut.Server do
         {:noreply, state |> Map.put(:queue, queue) |> cancel_idle() |> dispatch()}
 
       error ->
-        report(client, error, request)
+        report(client, error, task(state, request), request)
         {:noreply, state}
     end
   end
@@ -360,6 +362,7 @@ defmodule Juggernaut.Server do
     ctx = %{
       env: Map.merge(state.env, request.env),
       root: state.root,
+      # juggernaut:ignore[atom] CLI.run/3 puts the same argv into a context that has none
       argv: request.argv,
       ansi: false,
       tty: false,
@@ -368,7 +371,7 @@ defmodule Juggernaut.Server do
     }
 
     ctx = Map.merge(ctx, Map.take(state.opts, [:deps_path, :worker_opts]))
-    code = CLI.run(Map.fetch!(@tasks, request.request), request.argv, ctx)
+    code = CLI.run(task(state, request), request.argv, ctx)
     send(client, {:exit, code})
   end
 
@@ -384,8 +387,10 @@ defmodule Juggernaut.Server do
     end
   end
 
-  defp report(client, error, request) do
-    task = Map.fetch!(@tasks, request.request)
+  defp task(state, request),
+    do: state.opts |> Map.get(:tasks, @tasks) |> Map.fetch!(request.request)
+
+  defp report(client, error, task, request) do
     format = Options.requested_format(request.argv, request.env, task.cli())
     Shell.sink(client)
     CLI.report(error, format)
