@@ -150,6 +150,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on a fake in the test VM (`Juggernaut.FakeVm`), while the fixture tests keep booting
   real peers. `lib/juggernaut/pool/worker.ex` scored 17.5 in a release-lane self-run of
   the file alone, 610 of its 773 mutants with no test the self-run runs.
+- For contributors: the pool's tests boot whole pools of fake workers: templates rendered
+  per worker, the default partition, the proof that fails on a shared database or a boot
+  that fails, restarts up to the pool size, and the options passed through to each
+  worker. `lib/juggernaut/pool.ex` scored 63.5 in a release-lane self-run of the file
+  alone.
 
 ### Fixed
 
