@@ -264,6 +264,18 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert hits == map_size(entries(context))
   end
 
+  test "a run the cache answers whole boots no pool (HOL-132)", context do
+    first = context.first.summary["durations_ms"]["phases"]
+    second = context.second.summary["durations_ms"]["phases"]
+
+    assert Map.has_key?(first, "pool_boot")
+    refute Map.has_key?(second, "pool_boot")
+    refute Map.has_key?(second, "mutants")
+    assert Map.has_key?(second, "probe")
+    assert second["probe"] < first["pool_boot"] + first["probe"]
+    assert File.exists?(Layout.coverage_warm_file(Store.root(context.root)))
+  end
+
   test "each run says why the cache missed and what it wrote, or why nothing", context do
     first = context.first.summary
     entries = map_size(entries(context))
@@ -278,7 +290,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert second["cache_written"] == %{
              "written" => false,
              "entries" => 0,
-             "reason" => "no new result to record"
+             "reason" => "every result came from the cache"
            }
 
     assert context.inner.summary["cache_written"]["reason"] ==

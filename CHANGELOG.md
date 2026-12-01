@@ -51,6 +51,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   from writing the cache. Markdown elsewhere, such as `personas/*.md`, still counts. If a
   test reads a root Markdown file or something under `docs/`, set
   `cache_inputs: :all_tracked`, the previous default.
+- A run whose results all come from the cache boots no pool: it reads the test inventory
+  and the boot set from the last runs at the same code, tests and config
+  (`_build/juggernaut/coverage/warm.etf`), takes its selections from a coverage index
+  that needs no probe, and looks the cache up before any worker starts. It has no
+  `pool_boot` or `mutants` phase. On notbrain's decision core (3,225 mutants, 3,193
+  cached) a rerun at the same commit took 11.6 s against 17.9 s, the 9.7 s pool boot gone.
+  Any change to the code, the tests or the config, a cache miss or a boot-set mutant boots
+  the pool as before.
 
 ## [0.4.1] - 2026-11-28
 

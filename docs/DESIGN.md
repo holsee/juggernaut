@@ -910,8 +910,20 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   `paths`.
 - Lookup happens after the probe (in `:probe`), not at mutate: "no new covering test" needs
   this run's coverage. So a run whose results are all reused still compiles, boots the
-  pool and probes (incrementally); only jobs, controls and reconfirmations are saved. A
-  survived entry stands while every footprint function and every recorded test file hash
+  pool and probes (incrementally); only jobs, controls and reconfirmations are saved.
+  0.5.0 (HOL-132): it no longer boots the pool when it can know without one. A pool gives
+  the run two things it cannot read from the project: the test inventory and the boot set.
+  Every run that boots one keeps them in `coverage/warm.etf` (`Juggernaut.Coverage.Warm`)
+  under a fingerprint of the config fingerprint, every `.ex` file under `paths`, every
+  `*_test.exs` file, the index's globals and `priv/`, with the keys of its mutants and
+  those of the boot set among them (runs at one fingerprint add up). A later run at the
+  same fingerprint whose mutants the record all knows, none of them in the boot set, with
+  a coverage index that marks nothing stale, takes its selections from the index and
+  looks the cache up before any pool; when every job's result stands and nothing goes to
+  the boot lane, it has no `pool_boot`, `mutants` or `boot_lane` phase, and its `probe`
+  phase is that lookup. Otherwise it boots its pool as before, and the lookup is made
+  again there (a failed attempt costs the lookup's time once more, in no phase).
+  A survived entry stands while every footprint function and every recorded test file hash
   the same and the job's tests now are all in recorded files (a survivor whose job was
   not measured, or measured incomplete, is not recorded). A killed entry stands while every
   footprint function and the killing test's file (every job test file when the kill has

@@ -47,7 +47,8 @@ tells you whether a test would notice if it were wrong.
 - **The same verdicts.** Paired mutant by mutant against Mutare on 2,002 mutants: no
   blocking differences.
 - **Reuses what has not changed.** A second run of the same commit reused all 1,732
-  results and halved the wall time; the warm server keeps the pool booted between runs.
+  results and halved the wall time; since 0.5.0 a run the cache answers whole boots no
+  pool at all, and the warm server keeps the pool booted between runs.
 - **Built for coding agents.** `--format agent` is one compact JSON document with each
   survivor's diff, source, the tests that ran and the command that re-checks it.
   `mix juggernaut.install --agents` writes the agent's instructions and skill.
