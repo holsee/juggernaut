@@ -27,6 +27,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with harness errors has `summary.error` (`category`, `retry`, `message`; `null` for other
   runs), each `not_scored` entry its own `category` and `retry`, and `mix juggernaut.check`
   an `error` object of the same shape.
+- A coverage probe job that passes its deadline names the test that was running when it
+  hit (`running` in the error's details, and in its message), or the test module when it
+  hung outside its tests (in `setup_all` or `on_exit`). Before, the error named the test
+  file only. The worker asks the stopped job's VM what it was running before it stops it.
 
 ### Fixed
 

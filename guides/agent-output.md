@@ -201,7 +201,10 @@ For `tests_failed`, `tests` lists the failing tests and `failures` the first fiv
 their failure messages (`test`, `message`, each message cut at 2 000 characters), and
 `hint` says where they ran: the probe runs the tests in the sandbox, a copy of the project
 without `.git`, so a test that passes in the checkout but fails there depends on
-something the copy lacks (git, a file outside the mirrored paths).
+something the copy lacks (git, a file outside the mirrored paths). For `timeout` (the job
+passed its deadline, `timeout_ms` per test in the file), `running` lists the tests the
+worker was still running, which the message names too, or their module when no test was
+running (it hung in `setup_all` or `on_exit`).
 
 ## The event stream
 

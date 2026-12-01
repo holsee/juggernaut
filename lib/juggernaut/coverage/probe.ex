@@ -14,7 +14,9 @@ defmodule Juggernaut.Coverage.Probe do
   error (exit 3), since the coverage of a broken job would be wrong. The error's details
   name the file, the worker and the `reason` (`tests_failed`, `harness_error`, `timeout`,
   `worker_down` or `worker_error`); failing tests add the tests and their failure
-  messages (`Juggernaut.Failures.details/1`) and a `hint`: the probe runs the tests in
+  messages (`Juggernaut.Failures.details/1`) and a `hint`; a job past its deadline adds
+  `running`, the tests the peer was still running (or their module, outside its tests),
+  which the message names too. The probe runs the tests in
   the sandbox, a copy of the project without `.git`, so a test that passes in the
   checkout but fails here depends on something the copy lacks. A job whose run
   drifted has recycled its worker, which is reported; its hits stand, since they were
@@ -183,6 +185,20 @@ defmodule Juggernaut.Coverage.Probe do
 
   def file_result(_file, %{status: :harness_error, message: message}),
     do: {:error, {message, %{reason: "harness_error"}}}
+
+  # The test that hung, when the peer said what it was running (`Worker.run/3`).
+  def file_result(_file, %{status: :timeout, running: [_ | _] = tests}) do
+    message = "the probe job passed its deadline while running #{inspect(tests)}"
+    {:error, {message, %{reason: "timeout", running: Enum.map(tests, &inspect/1)}}}
+  end
+
+  def file_result(_file, %{status: :timeout, running_modules: [_ | _] = modules}) do
+    message =
+      "the probe job passed its deadline in #{inspect(modules)}, outside its tests " <>
+        "(in setup_all or on_exit)"
+
+    {:error, {message, %{reason: "timeout", running: Enum.map(modules, &inspect/1)}}}
+  end
 
   def file_result(_file, %{status: :timeout}),
     do: {:error, {"the probe job passed its deadline", %{reason: "timeout"}}}

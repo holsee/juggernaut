@@ -6,6 +6,7 @@ defmodule Juggernaut.Pool.FixtureTest do
   """
   use Juggernaut.IntegrationCase, async: false
 
+  alias Juggernaut.Coverage.Probe
   alias Juggernaut.FixtureProject
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Baseline
@@ -336,9 +337,24 @@ defmodule Juggernaut.Pool.FixtureTest do
 
     {pool, {:ok, _infos}} = pool(context, size: 1, templates: [{"JG_POOL_MODE", "hang"}])
     [{_, worker}] = Pool.workers(pool)
-    assert run!(worker, job([@mode]), 500) == %{status: :timeout}
+    # The peer is asked which tests it was running before it is stopped.
+    assert run!(worker, job([@mode]), 500) ==
+             %{status: :timeout, running: [@mode], running_modules: [PlainLib.PoolModeTest]}
+
     assert [%{reason: "the job passed its deadline"}] = Worker.stats(worker).recycles
     assert run!(worker, job(@core)).status == :ok
+
+    # A probe job that hangs names the test that hung, not only its file.
+    file = "test/plain_lib/pool_mode_test.exs"
+
+    assert {:error, %Juggernaut.Error{category: "probe", retry: true} = error} =
+             Probe.run([{1, worker}], %{file => [@mode]}, timeout_ms: 500)
+
+    assert error.message ==
+             "the coverage probe failed on #{file} (worker 1): the probe job passed its " <>
+               ~s(deadline while running [{PlainLib.PoolModeTest, :"test follows the pool mode"}])
+
+    assert error.details.running == [inspect(@mode)]
   end
 
   test "a baseline that drifts is run again on the fresh peer, and drift again fails it",

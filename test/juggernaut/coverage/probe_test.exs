@@ -99,6 +99,28 @@ defmodule Juggernaut.Coverage.ProbeTest do
                 {"the worker died during the probe job: :killed", %{reason: "worker_down"}}}
     end
 
+    test "a deadline that passed names the tests still running, else their module" do
+      hung = %{status: :timeout, running: [{B, :"test 3"}], running_modules: [B]}
+
+      assert {:error, {message, %{reason: "timeout", running: [~s({B, :"test 3"})]}}} =
+               Probe.file_result("f", hung)
+
+      assert message == ~s(the probe job passed its deadline while running [{B, :"test 3"}])
+
+      in_setup = %{status: :timeout, running: [], running_modules: [B]}
+
+      assert {:error, {message, %{reason: "timeout", running: ["B"]}}} =
+               Probe.file_result("f", in_setup)
+
+      assert message ==
+               "the probe job passed its deadline in [B], outside its tests " <>
+                 "(in setup_all or on_exit)"
+
+      # A peer that did not answer which tests it ran: the deadline alone.
+      assert Probe.file_result("f", %{status: :timeout, running: [], running_modules: []}) ==
+               {:error, {"the probe job passed its deadline", %{reason: "timeout"}}}
+    end
+
     test "failing tests stop the probe with their failures in the error's details" do
       why = %{
         kind: :error,

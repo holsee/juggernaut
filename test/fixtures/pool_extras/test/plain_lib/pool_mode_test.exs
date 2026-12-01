@@ -1,6 +1,8 @@
 defmodule PlainLib.PoolModeTest do
   use ExUnit.Case
 
+  # No per-test timeout, so a hang runs into the job's deadline, which names the test.
+  @tag timeout: :infinity
   test "follows the pool mode" do
     case System.get_env("JG_POOL_MODE", "") do
       "halt" -> System.halt(3)

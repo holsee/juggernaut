@@ -1581,7 +1581,14 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
 
 A job past its deadline (`deadline_ms + slack_ms`, slack 2 s) returns `%{status:
 :timeout}`; a peer that dies during a job returns `%{status: :down, reason}`; both
-recycle the worker (§10.7 maps them to kill kinds in E6).
+recycle the worker (§10.7 maps them to kill kinds in E6). 0.5.0: before stopping a
+peer past its deadline the worker asks it what it was running (`Peer.Runner.running/1`,
+2 s to answer): the formatter keeps the tests and modules started and not finished
+in a named ETS table the job owns, deleted when the run ends so the health check never
+sees it. The timeout result then carries `running` and `running_modules`, and a probe
+timeout names the test that hung (or its module, outside its tests). ExUnit's own
+per-test timeout names a test that hangs in its body; the deadline is what catches a test
+with a longer `@tag timeout` and a hang in `setup_all` or `on_exit`.
 
 Baseline and probe:
 

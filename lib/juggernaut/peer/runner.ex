@@ -65,6 +65,9 @@ defmodule Juggernaut.Peer.Runner do
 
   @collect_ms 5_000
 
+  # The named ETS table of what the running job has started and not finished.
+  @running Juggernaut.Peer.Running
+
   @type job :: %{
           required(:only_test_ids) => MapSet.t({module(), atom()}),
           optional(:switch) => integer(),
@@ -196,6 +199,7 @@ defmodule Juggernaut.Peer.Runner do
 
   defp execute(ids, job, apps) do
     ref = make_ref()
+    table = running_table()
 
     ExUnit.configure(
       only_test_ids: ids,
@@ -205,17 +209,56 @@ defmodule Juggernaut.Peer.Runner do
       formatters: [Formatter],
       autorun: false,
       juggernaut_collector: self(),
-      juggernaut_job: ref
+      juggernaut_job: ref,
+      juggernaut_running: table
     )
 
     modules = modules(ids, job.order)
 
     {{_summary, hits}, footprint} =
-      Footprint.measure(job.footprint, apps, fn ->
-        switched(job.switch, apps, fn -> ExUnit.run(modules) end)
-      end)
+      try do
+        Footprint.measure(job.footprint, apps, fn ->
+          switched(job.switch, apps, fn -> ExUnit.run(modules) end)
+        end)
+      after
+        # Gone before the health check, which would take it for drift: the boot had none.
+        if table, do: :ets.delete(table)
+      end
 
     {collect(ref, %{outcomes: [], started: [], stopped?: false}), hits, footprint}
+  end
+
+  # The job's table of what runs now (`Juggernaut.Peer.Formatter`), named so a second call
+  # into the peer finds it while the job runs; deleted when the run ends. With another
+  # job's table in this VM (only in Juggernaut's own tests) this job is not tracked.
+  defp running_table do
+    :ets.new(@running, [:named_table, :public, :set])
+  rescue
+    ArgumentError -> nil
+  end
+
+  @doc """
+  The tests the job now running in this peer has started and not finished, and the
+  modules likewise, each in the order they started (`Juggernaut.Peer.Formatter` keeps
+  them in `table`). The worker asks for them when a job passes its deadline, before it
+  stops the peer, so a timeout names the test that hung; a module with no test running is
+  in its `setup_all` or `on_exit`. Nothing when no job runs.
+  """
+  @spec running(:ets.table()) :: %{running: [{module(), atom()}], running_modules: [module()]}
+  def running(table \\ @running) do
+    entries =
+      try do
+        :ets.tab2list(table)
+      rescue
+        ArgumentError -> []
+      end
+
+    sorted = entries |> Enum.sort_by(&elem(&1, 1)) |> Enum.map(&elem(&1, 0))
+
+    %{
+      running: for({:test, id} <- sorted, do: id),
+      running_modules: for({:module, m} <- sorted, do: m)
+    }
   end
 
   @doc """

@@ -6,6 +6,7 @@ defmodule Juggernaut.Peer.FormatterTest do
   @moduletag :harness
 
   alias Juggernaut.Peer.Formatter
+  alias Juggernaut.Peer.Runner
 
   defp test_with(state, time \\ 12) do
     %ExUnit.Test{module: Demo.Test, name: :"test a", state: state, time: time, tags: %{}}
@@ -70,6 +71,31 @@ defmodule Juggernaut.Peer.FormatterTest do
       assert {:noreply, ^state} = Formatter.handle_cast({:suite_finished, %{run: 1}}, state)
       assert_received {:juggernaut_suite_finished, ^job}
       refute_received _other
+    end
+
+    test "keeps the tests and modules started and not finished in the job's table" do
+      table = :ets.new(:running, [:public, :set])
+      {:ok, state} = Formatter.init(juggernaut_running: table)
+      module = %ExUnit.TestModule{name: Demo.Test}
+
+      Formatter.handle_cast({:module_started, module}, state)
+      Formatter.handle_cast({:test_started, test_with(nil)}, state)
+
+      assert Runner.running(table) == %{
+               running: [{Demo.Test, :"test a"}],
+               running_modules: [Demo.Test]
+             }
+
+      Formatter.handle_cast({:test_finished, test_with(nil)}, state)
+      assert Runner.running(table) == %{running: [], running_modules: [Demo.Test]}
+      Formatter.handle_cast({:module_finished, module}, state)
+      assert Runner.running(table) == %{running: [], running_modules: []}
+    end
+
+    test "a table that is gone reads as nothing running" do
+      table = :ets.new(:running, [:public, :set])
+      :ets.delete(table)
+      assert Runner.running(table) == %{running: [], running_modules: []}
     end
 
     test "with no collector it sends nothing" do
