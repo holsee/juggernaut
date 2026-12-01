@@ -66,8 +66,9 @@ All tasks share these rules:
   A `JUGGERNAUT_FORMAT` naming a known format that a task does not offer (for example
   `agent` for `history`) is ignored by that task, so one setting serves every task; an
   unknown value is a usage error naming the variable.
-- Errors print `error: <message>` on stderr, or, when the requested format is `agent` or
-  `json`, the error document of §5.2 on stdout.
+- Errors print `error: <message>` on stderr (then `hint: <hint>` when the error carries
+  one) in every format; when the requested format is `agent` or `json`, the error
+  document of §5.2 goes to stdout as well, so a caller that drops stdout still sees why.
 - `--run RUN` accepts a run id, `latest` (default) or `latest~N`.
 - Mutant id arguments accept a full short id, its hash part alone, or any unique hex prefix
   of 4 or more characters (§6). Ambiguous or unknown: exit 2, listing candidates.

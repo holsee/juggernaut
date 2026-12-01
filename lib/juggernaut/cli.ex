@@ -3,10 +3,14 @@ defmodule Juggernaut.CLI do
   Runs a `Juggernaut.CLI.Task`: parses argv, prints `--help`, executes, reports errors
   and returns the exit code (design notes §3).
 
-  Output goes through `Mix.shell/0`. An error is printed to stderr as `error: message`,
-  or, when the requested format is `agent` or `json`, as one JSON document on stdout:
+  Output goes through `Mix.shell/0`. An error is printed to stderr as `error: message`
+  (and `hint: ...` when its details carry one) in every format. When the requested format
+  is `agent` or `json` it is also one JSON document on stdout:
 
       {"format":1,"kind":"error","exit_code":2,"error":{"type":"usage","message":"..."}}
+
+  so a caller that keeps only stderr (stdout piped to a parser, or dropped) still sees why
+  the task failed.
   """
 
   alias Juggernaut.CLI.ExitCode
@@ -85,12 +89,15 @@ defmodule Juggernaut.CLI do
 
     if format in [:agent, :json] do
       Mix.shell().info(Jason.encode!(error_document(error, code)))
-    else
-      Mix.shell().error("error: " <> error.message)
     end
 
+    Mix.shell().error("error: " <> error.message)
+    hint(error.details)
     code
   end
+
+  defp hint(%{hint: hint}) when is_binary(hint), do: Mix.shell().error("hint: " <> hint)
+  defp hint(_details), do: :ok
 
   @doc "The agent/JSON error document (see the agent output guide), keys in a stable order."
   @spec error_document(Error.t(), ExitCode.t()) :: Jason.OrderedObject.t()

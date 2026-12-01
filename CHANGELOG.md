@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- With `--format agent` or `--format json`, an error (exit 2 or 3) was printed only as the
+  JSON document on stdout, so a caller that kept stderr and dropped stdout, such as a CI
+  gate that reads the report file instead, saw the exit code and nothing else. Every
+  format now also prints `error: <message>` on stderr; stdout still holds the one
+  document.
+
 ## [0.4.1] - 2026-11-28
 
 The 0.4.0 package on Hex was built after the v0.4.0 tag, from the README refresh below, so it

@@ -27,6 +27,33 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     def execute(_opts, [], _ctx), do: File.write!("/proc/juggernaut-test/out.json", "{}")
   end
 
+  defmodule ProbeFailingTask do
+    @moduledoc false
+    @behaviour Juggernaut.CLI.Task
+
+    @impl true
+    def cli,
+      do: [
+        options: [format: Juggernaut.CLI.format_option([:human, :agent, :json])],
+        positional: {0, 0}
+      ]
+
+    @impl true
+    def execute(_opts, [], _ctx) do
+      {:error,
+       Juggernaut.Error.infrastructure(
+         "the coverage probe failed on test/a_test.exs (worker 1): tests fail",
+         %{
+           phase: "probe",
+           reason: "tests_failed",
+           tests: [~s({A, :"test 1"})],
+           failures: [%{test: ~s({A, :"test 1"}), message: "fatal: not a git repository"}],
+           hint: "the probe runs the tests in the sandbox"
+         }
+       )}
+    end
+  end
+
   @tasks [
     {Mix.Tasks.Juggernaut, [], nil},
     {Mix.Tasks.Juggernaut.Check, ["4be1c09"], nil},
@@ -87,9 +114,11 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       end
     end
 
-    test "errors are one JSON document on stdout with --format agent", %{ctx: ctx} do
+    test "errors are one JSON document on stdout with --format agent, and a line on stderr", %{
+      ctx: ctx
+    } do
       assert CLI.run(Check, ["x", "--format", "agent", "--bogus"], ctx) == 2
-      assert errors() == []
+      assert errors() == ["error: unknown option --bogus"]
       assert [json] = infos()
 
       assert json ==
@@ -101,6 +130,7 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert CLI.run(Mix.Tasks.Juggernaut.Explain, ["x"], ctx) == 2
       assert [json] = infos()
       assert Jason.decode!(json)["error"]["message"] == "no runs recorded yet"
+      assert errors() == ["error: no runs recorded yet"]
 
       assert CLI.run(Mix.Tasks.Juggernaut.History, [], ctx) == 0
       assert errors() == []
@@ -127,7 +157,8 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert message =~ "error: internal error: ** (File.Error) could not write to file"
 
       assert CLI.run(__MODULE__.RaisingTask, ["--format", "agent"], ctx) == 3
-      assert errors() == []
+      assert [message] = errors()
+      assert message =~ "error: internal error: ** (File.Error)"
       assert [json] = infos()
 
       assert %{
@@ -135,6 +166,34 @@ defmodule Mix.Tasks.JuggernautTasksTest do
                "exit_code" => 3,
                "error" => %{"type" => "infrastructure", "exception" => "File.Error"}
              } = Jason.decode!(json)
+    end
+
+    test "an error with a hint prints it after the error, in every format", %{ctx: ctx} do
+      assert CLI.run(__MODULE__.ProbeFailingTask, [], ctx) == 3
+      assert infos() == []
+
+      assert errors() == [
+               "error: the coverage probe failed on test/a_test.exs (worker 1): tests fail",
+               "hint: the probe runs the tests in the sandbox"
+             ]
+
+      for format <- ~w(agent json) do
+        assert CLI.run(__MODULE__.ProbeFailingTask, ["--format", format], ctx) == 3
+        assert [_error, "hint: the probe runs the tests in the sandbox"] = errors()
+        assert [json] = infos()
+
+        assert %{
+                 "exit_code" => 3,
+                 "error" => %{
+                   "type" => "infrastructure",
+                   "reason" => "tests_failed",
+                   "tests" => [~s({A, :"test 1"})],
+                   "failures" => [
+                     %{"test" => ~s({A, :"test 1"}), "message" => "fatal: not a git repository"}
+                   ]
+                 }
+               } = Jason.decode!(json)
+      end
     end
   end
 
@@ -201,7 +260,8 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
     test "check offers json, and a json error is one document on stdout", %{ctx: ctx} do
       assert CLI.run(Check, ~w(4be1c09 --format json), ctx) == 2
-      assert errors() == []
+      assert [message] = errors()
+      assert message =~ "error: there is no recorded run to check"
       assert [json] = infos()
       assert Jason.decode!(json)["error"]["message"] =~ "there is no recorded run to check"
     end

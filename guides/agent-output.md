@@ -156,7 +156,8 @@ A usage, configuration or infrastructure error is a document of its own, on stdo
 ```
 
 `type` is `usage`, `config` (both exit 2) or `infrastructure` (exit 3); any further keys
-of `error` are details, sorted by name.
+of `error` are details, sorted by name. The message is also printed on stderr as
+`error: <message>`, so a caller that keeps only stderr still sees it.
 
 ## The event stream
 
