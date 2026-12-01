@@ -81,6 +81,7 @@ defmodule Juggernaut.Triage do
         {:error,
          Error.infrastructure("cannot write #{@file_name}: #{inspect(reason)}", %{
            category: "filesystem",
+           # juggernaut:ignore[atom] false is the default, stated as every error states it
            retry: false
          })}
     end
@@ -196,8 +197,9 @@ defmodule Juggernaut.Triage do
   def classify(%__MODULE__{entries: entries}, mutants, hash) do
     by_key = Map.new(entries, &{&1["key"], &1})
 
+    # The match is a filter: a mutant without a claim (nil) is left out.
     claimed =
-      for mutant <- mutants, entry = by_key[mutant.key], entry != nil do
+      for mutant <- mutants, entry = by_key[mutant.key] do
         {mutant, entry, state(entry, hash.(mutant), mutant.core?)}
       end
 
@@ -257,6 +259,7 @@ defmodule Juggernaut.Triage do
         {:error, _reason} -> nil
       end
 
+    # juggernaut:ignore[map_keyword] only reached when the cache has no entry for file
     {hashes, Map.put(cache, file, hashes)}
   end
 end

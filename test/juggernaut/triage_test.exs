@@ -169,4 +169,141 @@ defmodule Juggernaut.TriageTest do
     File.rm!(Path.join(root, "lib/shop.ex"))
     assert {^hash, ^cache} = Triage.function_hash(root, mutant(:price, false, "aaaa111"), cache)
   end
+
+  describe "the file (HOL-144)" do
+    defp read_text(root, text) do
+      write!(root, ".juggernaut.triage.json", text)
+      Triage.read(root)
+    end
+
+    defp entry(key, extra \\ %{}) do
+      %{"key" => key, "id" => "id-" <> key, "file" => "lib/shop.ex"}
+      |> Map.merge(%{"reason" => "same", "function_hash" => "h"})
+      |> Map.merge(extra)
+    end
+
+    defp document(entries), do: Jason.encode!(%{"format" => 1, "entries" => entries})
+
+    test "each malformed file is a config error with its own message, naming the file",
+         %{root: root} do
+      lacks = "an entry lacks a key, id, file, reason or function_hash"
+      expected = ~s(expected {"format": 1, "entries": [...]})
+
+      for {text, message} <- [
+            {~s({"format": 2, "entries": []}), "format 2 is not supported (expected 1)"},
+            {~s({"format": "1", "entries": []}), ~s|format "1" is not supported (expected 1)|},
+            {~s({"format": 1, "entries": {}}), expected},
+            {~s({"format": 1}), expected},
+            {"[]", expected},
+            {document([entry("a"), %{"key" => "b", "id" => "i"}]), lacks},
+            {document([%{"key" => "k", "id" => "i", "file" => "f", "reason" => "r"}]), lacks},
+            {document(["not an entry"]), lacks}
+          ] do
+        assert {:error, error} = read_text(root, text)
+        assert error.type == :config
+        assert error.message == ".juggernaut.triage.json: " <> message
+        assert error.details == %{file: ".juggernaut.triage.json"}
+      end
+    end
+
+    test "entries are read and written sorted by key, whatever their order in the file",
+         %{root: root} do
+      assert {:ok, triage} = read_text(root, document([entry("c"), entry("a"), entry("b")]))
+      assert Enum.map(triage.entries, & &1["key"]) == ~w(a b c)
+
+      unsorted = %Triage{entries: [entry("z"), entry("m")]}
+      [m, z] = Regex.scan(~r/"key": "(\w)"/, Triage.encode(unsorted), capture: :all_but_first)
+      assert {m, z} == {["m"], ["z"]}
+    end
+
+    test "known keys come first in a fixed order, then any others sorted; an ack is by, at" do
+      claim =
+        entry("k", %{"zeta" => 1, "alpha" => 2, "ack" => %{"at" => "t", "by" => "holsee"}})
+
+      text = Triage.encode(%Triage{entries: [claim]})
+      keys = Regex.scan(~r/^      "(\w+)":/m, text, capture: :all_but_first)
+
+      assert List.flatten(keys) ==
+               ~w(key id file reason function_hash ack alpha zeta)
+
+      assert text =~ ~s("ack": {\n        "by": "holsee",\n        "at": "t"\n      })
+    end
+
+    test "a file that cannot be written is a filesystem error", %{root: root} do
+      File.mkdir_p!(Path.join(Triage.path(root), "in_the_way"))
+
+      assert {:error, error} = Triage.write(root, %Triage{})
+      assert error.type == :infrastructure
+      assert {error.category, error.retry} == {"filesystem", false}
+      assert error.message =~ ~r/\Acannot write \.juggernaut\.triage\.json: :e\w+\z/
+    end
+  end
+
+  describe "claims (HOL-144)" do
+    test "a claim records the mutant, the hash, the reason, who and when" do
+      total = mutant(:total, true, "bbbb222")
+
+      assert [entry] = Triage.claim(%Triage{}, total, "h1", "same", "holsee", @at).entries
+
+      assert entry == %{
+               "key" => total.key,
+               "id" => total.id,
+               "file" => "lib/shop.ex",
+               "verdict" => "equivalent",
+               "reason" => "same",
+               "function_hash" => "h1",
+               "by" => "holsee",
+               "at" => @at,
+               "core" => true,
+               "ack" => nil
+             }
+    end
+
+    test "an id two claims share is ambiguous, naming both" do
+      a = mutant(:price, false, "aaaa111")
+      b = mutant(:total, false, "aaaa222")
+
+      triage =
+        %Triage{} |> Triage.claim(a, "h", "r", nil, @at) |> Triage.claim(b, "h", "r", nil, @at)
+
+      assert {:error, error} = Triage.find(triage, "aaaa")
+      assert error.type == :usage
+      assert error.message == ~s(ambiguous id "aaaa": #{a.id}, #{b.id})
+    end
+
+    test "an ack is added to a claim the file wrote without one, and leaves the others" do
+      other = entry("b")
+      triage = %Triage{entries: [entry("a"), other]}
+
+      assert [acked, ^other] = Triage.ack(triage, "a", "holsee", @at).entries
+      assert acked["ack"] == %{"by" => "holsee", "at" => @at}
+    end
+
+    test "only an ack by a name counts" do
+      for by <- ["", nil, 1] do
+        entry = entry("a", %{"core" => true, "ack" => %{"by" => by, "at" => @at}})
+        assert Triage.state(entry, "h", false) == :unacked
+      end
+
+      assert Triage.state(entry("a", %{"ack" => %{"by" => "holsee"}}), "h", true) == :applies
+      assert Triage.state(entry("a", %{"ack" => %{"by" => "juggernaut"}}), "h", true) == :applies
+    end
+
+    test "a claim made on core code stays core in the summary after the code is not",
+         %{root: root} do
+      total = mutant(:total, true, "bbbb222")
+      triage = claimed(root, [total])
+
+      assert [%{"core" => true, "state" => "unacked"}] =
+               Triage.classify(triage, [%{total | core?: false}], &hash_of(root, &1)).claims
+    end
+
+    test "a claim with no author says unknown in the result's reason", %{root: root} do
+      price = mutant(:price, false, "aaaa111")
+      triage = Triage.claim(%Triage{}, price, hash_of(root, price), "same output", nil, @at)
+
+      assert [%Result{reason: "equivalent (unknown): same output"}] =
+               Triage.classify(triage, [price], &hash_of(root, &1)).results
+    end
+  end
 end

@@ -140,6 +140,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   planned 1,021 mutants there that could never run: the worker loads those modules from
   Juggernaut's own beams, not from the sandbox. A test keeps every worker-side module
   excluded.
+- For contributors: the triage file's tests pin each malformed file's own message, the
+  sort and key order of what is written, a write that fails, an ambiguous id and an ack
+  by no name. `lib/juggernaut/triage.ex` scored 79.4 in a release-lane self-run of the
+  file alone; a filter its `for` already applied is gone.
 
 ### Fixed
 
