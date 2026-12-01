@@ -224,6 +224,11 @@ defmodule Juggernaut.Schemata.PoisonTest do
 
   describe "build/3 with a compile in this VM" do
     @describetag :tmp
+    # Its metamutants call the switch this VM runs on: in a mutation worker the job's own
+    # mutant number turns one of them on, and a test fails for no fault of the code under
+    # test (HOL-157: a Server.stop/1 mutant was "killed" by `PoisonT.a(1) == 2`). So the
+    # self-run leaves these out, as it does every test that sets what a worker runs on.
+    @describetag :harness
 
     setup %{tmp_dir: root} do
       File.mkdir_p!(Path.join(root, "lib"))

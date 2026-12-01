@@ -203,6 +203,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   release run gave them 27.7 to 70: run together on a fresh store, these files lost the
   workers' sandbox part way through, and most of their mutants ended in harness errors
   rather than verdicts.
+- For contributors: Juggernaut's self-run leaves out the poison build tests that compile
+  metamutants into the test VM (tagged `:harness`): they read the switch the worker
+  itself runs on, so a job's own mutant turned one of theirs on and failed them for no
+  fault of the code under test, as when a `Server.stop/1` mutant was "killed" by
+  `PoisonT.a(1) == 2`.
 
 ### Fixed
 
