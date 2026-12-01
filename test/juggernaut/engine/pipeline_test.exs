@@ -548,6 +548,17 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert meta.counts == %{}
   end
 
+  test "an infrastructure error in a run that records nothing is returned as it is", %{
+    tmp_dir: dir
+  } do
+    config = project(dir)
+    failure = Error.infrastructure("no boot", %{category: "pool", retry: false})
+    FakeHarness.script(await: fn _pool -> {:error, failure} end)
+
+    assert {:error, ^failure} = Engine.run(request(dir, config, %{record?: false}))
+    assert {:error, _none} = Runs.load_scored(Store.root(dir))
+  end
+
   test "a usage error is never recorded as a run", %{tmp_dir: dir} do
     config = project(dir)
     usage = Error.usage("no such thing")

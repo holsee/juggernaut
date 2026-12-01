@@ -158,6 +158,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   an `error:` line on stderr, with no error document on stdout in the agent and JSON
   formats and nothing in `--output`. It is now reported as every other error is: exit 3,
   category `server`, retryable. A watch prints it and keeps watching.
+- `mix juggernaut.check` that ended in an infrastructure error (exit 3) named a `run_id` in
+  the error's details, the id of a run it never records, so the id led nowhere. A check
+  now reports the error as it happened; a run still names the run it recorded.
 
 ## [0.4.1] - 2026-11-28
 

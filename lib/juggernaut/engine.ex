@@ -190,8 +190,13 @@ defmodule Juggernaut.Engine do
   # A run ended by an infrastructure error (exit 3) is recorded with the phases it got
   # through, the results it had and the error, so `profile` and `report` can show where
   # its time went. The state is the one the last phase left (`phase/3`).
-  defp record_failure({:error, %Error{type: :infrastructure} = error}),
-    do: recorded_failure(Process.get(@progress), error)
+  # A run that records nothing (a check) returns the error as it is: no run id names it.
+  defp record_failure({:error, %Error{type: :infrastructure} = error}) do
+    case Process.get(@progress) do
+      %{request: %{record?: false}} -> {:error, error}
+      state -> recorded_failure(state, error)
+    end
+  end
 
   defp record_failure(result), do: result
 
