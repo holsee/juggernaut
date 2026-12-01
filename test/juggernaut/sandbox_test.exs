@@ -459,6 +459,10 @@ defmodule Juggernaut.SandboxTest do
   end
 
   describe "the working directory (HOL-157)" do
+    # It syncs toward the real working directory, which in a mutation worker is the sandbox
+    # every worker boots from: a mutant of the guard would let it empty that sandbox, so the
+    # self-run leaves it out (:harness); the next test covers the guard there.
+    @tag :harness
     test "a deps mirror at \"\" is the working directory: the sync is refused and nothing goes",
          %{root: root} do
       # What sync_deps/2 did under the mutant `deps_dir/1 -> ""`: in a mutation worker the
@@ -482,6 +486,35 @@ defmodule Juggernaut.SandboxTest do
 
       assert File.ls!(cwd) == before
       refute File.exists?(Path.join(cwd, "a/mix.exs"))
+    end
+
+    test "the guard is against the working directory it is given", %{
+      root: root,
+      tmp_dir: dir
+    } do
+      write(root, "deps/a/mix.exs", "# a\n")
+      cwd = Path.join(dir, "work/app")
+      write(cwd, "keep.txt", "mine\n")
+
+      for target <- [cwd, Path.dirname(cwd)] do
+        assert {:error, error} =
+                 Sync.run(Path.join(root, "deps"), target, dirs: ["a"], prune: false, cwd: cwd)
+
+        assert error.message ==
+                 "refusing to sync into #{target}: it holds this VM's working directory, " <>
+                   "#{cwd}, which a sync would empty"
+
+        assert {error.category, error.retry} == {"sandbox", false}
+        assert error.details == %{}
+      end
+
+      assert File.ls!(cwd) == ["keep.txt"]
+      beside = Path.join(dir, "work/app2")
+
+      assert {:ok, _report} =
+               Sync.run(Path.join(root, "deps"), beside, dirs: ["a"], prune: false, cwd: cwd)
+
+      assert File.exists?(Path.join(beside, "a/mix.exs"))
     end
 
     test "a sandbox away from the working directory syncs as before", %{

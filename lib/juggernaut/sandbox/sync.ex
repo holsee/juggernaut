@@ -43,7 +43,8 @@ defmodule Juggernaut.Sandbox.Sync do
   Syncs `root` into `sandbox`. Options: `:dirs`, `:files` (root files), `:overrides`
   (`%{relative path => content}`) `:skip` (directory names left out, default `#{inspect(@skip)}`) and
   `:prune` (default `true`; `false` deletes only files the manifest names, leaving files
-  others wrote in the sandbox, such as a dependency's build output).
+  others wrote in the sandbox, such as a dependency's build output) and `:cwd` (the working
+  directory the sandbox may not hold, default this VM's).
   """
   @spec run(Path.t(), Path.t(), keyword()) :: {:ok, report()} | {:error, Error.t()}
   def run(root, sandbox, opts) do
@@ -52,7 +53,7 @@ defmodule Juggernaut.Sandbox.Sync do
     dirs = Keyword.get(opts, :dirs, [])
     skip = Keyword.get(opts, :skip, @skip)
 
-    with :ok <- check_cwd(sandbox),
+    with :ok <- check_cwd(sandbox, Keyword.get_lazy(opts, :cwd, &File.cwd!/0)),
          :ok <- check_place(root, sandbox, dirs, skip) do
       overrides = Keyword.get(opts, :overrides, %{})
       inputs = inputs(root, dirs, Keyword.get(opts, :files, []), skip)
@@ -93,10 +94,9 @@ defmodule Juggernaut.Sandbox.Sync do
   # that resolves there (a mutant of `Juggernaut.Sandbox.deps_dir/1` that gives "", run
   # by a test) would delete every file of the sandbox's manifest, and every later boot
   # would fail (HOL-157).
-  defp check_cwd(sandbox) do
-    cwd = File.cwd!()
-
-    if sandbox == cwd or String.starts_with?(cwd, String.trim_trailing(sandbox, "/") <> "/"),
+  defp check_cwd(sandbox, cwd) do
+    # By path segments, so the root (`/`) holds every directory too.
+    if Enum.take(Path.split(cwd), length(Path.split(sandbox))) == Path.split(sandbox),
       do:
         {:error,
          Error.infrastructure(
