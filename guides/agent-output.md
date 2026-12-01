@@ -118,7 +118,7 @@ survivors' counts and whether the thresholds fail on them too.
 - `reused.miss` says why the cache did not answer, `null` when the run did not read it
   (the release lane, `--no-cache`, `cache: false`). `globals` is why nothing was cached
   under this run's inputs, `null` when something was: `"nothing has been cached yet"`, or
-  what changed since the cache was written, such as `"data files changed: CHANGELOG.md"`,
+  what changed since the cache was written, such as `"data files changed: personas/chief.md"`,
   `"priv/ changed: ..."`, `"mix.lock, config/ or the test support changed"` or `"the
   configuration changed (...)"`. Any of these drops every cached result. `mutants` counts
   the jobs whose entry did not stand, by reason: `new` (no entry), `code` (a function its

@@ -66,7 +66,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   fingerprint, so changing it keeps cached results.
 - Every run says why its cache missed and what it wrote. `summary.reused.miss` gives
   `globals`, what changed since the cache was written when nothing was reused at all
-  (such as `data files changed: CHANGELOG.md`), and `mutants`, the misses by reason
+  (such as `data files changed: personas/chief.md`), and `mutants`, the misses by reason
   (`new`, `code`, `tests`, `coverage`, `weakened`, `boot`). `summary.cache_written` gives
   `written`, `entries` and the `reason` nothing was written (the lane, `--no-cache`, the
   uncommitted files when the run started or by its end, no new result). The human summary
@@ -124,8 +124,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `category` and when to run it again (`retry`), where an exit 3 puts its message (the
   run document with verdict `error`, or an error document), that a capped run is never a
   pass, and what to report in a handover, with the `--output` file that holds the
-  document even when the run ended in an error. The README and the agent output guide say the same in brief. Run
-  `mix juggernaut.install --agents` again to get the new skill.
+  document even when the run ended in an error. The README and the agent output guide
+  say the same in brief. Run `mix juggernaut.install --agents` again to get the new
+  skill.
 
 ### Fixed
 

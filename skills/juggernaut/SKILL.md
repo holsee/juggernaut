@@ -37,12 +37,14 @@ and plain `mix juggernaut` in the edit loop.
 ## Size it before you run it
 
 `mix juggernaut --dry-run --format agent` with the same scope lists the mutants and
-runs nothing. Its `size` gives the mutants that would run, `plan_limit`, whether the plan
-is `over` it, and an `estimate` of the wall time (`wall_ms`: `p50`, `min`, `max`) from
-the project's run history; `null` before the first run. Every run first pays 20 s to 2 min (compile, pool boot, coverage probe).
-Each mutant then costs about 50 ms of job time when the tests that reach it are known
-(`selection: tests`), 0.4 to 15 s when a test file or the whole suite must run (`file`,
-`suite`), and up to 25 s on a fresh boot (`boot`), shared across up to 8 workers.
+runs nothing. Its `size` gives the mutants that would run, `plan_limit`, whether the
+plan is `over` it, and an `estimate` of the wall time (`wall_ms`: `p50`, `min`, `max`)
+from the project's run history (`null` before the first recorded run). Every run first
+pays 20 s to 2 min (compile, pool boot, coverage probe), except one the cache answers
+whole: it boots no pool and takes seconds. Each mutant then costs about 50 ms of job
+time when the tests that reach it are known (`selection: tests`), 0.4 to 15 s when a
+test file or the whole suite must run (`file`, `suite`), and up to 25 s on a fresh boot
+(`boot`), shared across up to 8 workers.
 Survivors cost the most: a kill stops at the first failing test, but a survivor runs
 every selected test.
 
@@ -82,8 +84,8 @@ every selected test.
 
 A run that finished prints the run document (`kind: run`): read `summary.verdict`
 (`pass`, `fail`, `incomplete` or `error`) and `summary.exit_code` first. A run that could
-not start or stopped prints an error document (`kind: error`) with `exit_code` and
-`error.message` instead. Precedence is 2, 3, 1, 0: a run with a harness error exits 3
+not start or stopped prints an error document (`kind: error`) with `exit_code`,
+`error.message`, `error.category` and `error.retry` instead. Precedence is 2, 3, 1, 0: a run with a harness error exits 3
 (verdict `error`) even when mutants survived, and still lists them.
 
 | Exit | Means | Do |
