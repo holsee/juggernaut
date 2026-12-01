@@ -198,7 +198,8 @@ them. `mix juggernaut.check` puts the same object at `error` in its document.
 A coverage probe that fails (exit 3) has `phase` `probe`, the `file` and `worker`, and a
 `reason`: `tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`.
 For `tests_failed`, `tests` lists the failing tests and `failures` the first five with
-their failure messages (`test`, `message`, each message cut at 2 000 characters), and
+their failure messages (`test`, `message`, each message cut at 2 000 characters, and
+`output`, the last 4 000 bytes of what the test wrote itself, when it wrote anything), and
 `hint` says where they ran: the probe runs the tests in the sandbox, a copy of the project
 without `.git`, so a test that passes in the checkout but fails there depends on
 something the copy lacks (git, a file outside the mirrored paths). For `timeout` (the job

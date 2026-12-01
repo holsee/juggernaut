@@ -62,6 +62,7 @@ defmodule Juggernaut.Peer.Runner do
   alias Juggernaut.Peer.Recorder
   alias Juggernaut.Peer.Snapshot
   alias Juggernaut.Peer.Switch
+  alias Juggernaut.Peer.TestOutput
 
   @collect_ms 5_000
 
@@ -200,6 +201,8 @@ defmodule Juggernaut.Peer.Runner do
   defp execute(ids, job, apps) do
     ref = make_ref()
     table = running_table()
+    leader = Process.group_leader()
+    {:ok, output} = TestOutput.start(leader)
 
     ExUnit.configure(
       only_test_ids: ids,
@@ -210,18 +213,24 @@ defmodule Juggernaut.Peer.Runner do
       autorun: false,
       juggernaut_collector: self(),
       juggernaut_job: ref,
-      juggernaut_running: table
+      juggernaut_running: table,
+      juggernaut_output: output
     )
 
     modules = modules(ids, job.order)
 
     {{_summary, hits}, footprint} =
       try do
+        # The tests ExUnit starts inherit the device, which keeps what each writes.
+        Process.group_leader(self(), output)
+
         Footprint.measure(job.footprint, apps, fn ->
           switched(job.switch, apps, fn -> ExUnit.run(modules) end)
         end)
       after
-        # Gone before the health check, which would take it for drift: the boot had none.
+        # Gone before the health check, which would take them for drift: the boot had none.
+        Process.group_leader(self(), leader)
+        TestOutput.stop(output)
         if table, do: :ets.delete(table)
       end
 

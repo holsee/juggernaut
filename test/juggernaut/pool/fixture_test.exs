@@ -404,6 +404,20 @@ defmodule Juggernaut.Pool.FixtureTest do
     assert message =~ "tests fail with every mutant off"
     assert message =~ "PoolModeTest"
 
+    # What the failing test wrote itself goes with its failure, into the probe's error.
+    [{_, worker} | _] = Pool.workers(pool)
+    failed = run!(worker, job([@mode]))
+    noise = "fatal: not a git repository (or any of the parent directories): .git\n"
+    assert [%{failure: %{output: ^noise}}] = failed.outcomes
+
+    file = "test/plain_lib/pool_mode_test.exs"
+    assert {:error, error} = Probe.run([{1, worker}], %{file => [@mode]})
+
+    assert [%{output: ^noise, message: "** (ExUnit.AssertionError)" <> _}] =
+             error.details.failures
+
+    assert error.message =~ "it wrote: fatal: not a git repository"
+
     flaky = Path.join(context.tmp_dir, "flaky_{worker}")
 
     {pool, {:ok, _infos}} =

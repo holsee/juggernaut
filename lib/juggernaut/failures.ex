@@ -3,11 +3,13 @@ defmodule Juggernaut.Failures do
   How an infrastructure error says why tests failed, not only which.
 
     * `first/1`: the first failing outcome's failure message (`Juggernaut.Peer.Formatter`'s
-      `failure`), its whitespace collapsed and cut at 300 characters, so the error fits on
-      one line and the cause needs no rerun by hand;
+      `failure`), its whitespace collapsed and cut at 300 characters, then the first line
+      the test wrote itself, if it wrote any, so the error fits on one line and the cause
+      needs no rerun by hand;
     * `details/1`: the failing tests for an error's details (the agent and JSON error
       document): every test id, and the failure messages of the first few as ExUnit wrote
-      them, each cut at 2 000 characters.
+      them, each cut at 2 000 characters, with what each test wrote itself
+      (`Juggernaut.Peer.TestOutput`, its last 4 000 bytes) when it wrote anything.
   """
 
   @limit 300
@@ -17,7 +19,8 @@ defmodule Juggernaut.Failures do
 
   @doc """
   `"; first failure, <test>: <message>"` for the first of `outcomes` whose failure has a
-  message, or `""` when none has one.
+  message, followed by `"; it wrote: <line>"` when the test wrote output of its own, or
+  `""` when none has a message.
   """
   @spec first([map()]) :: String.t()
   def first(outcomes) do
@@ -25,25 +28,46 @@ defmodule Juggernaut.Failures do
       nil ->
         ""
 
-      %{id: id, failure: %{message: message}} ->
-        "; first failure, #{inspect(id)}: " <>
-          (message |> String.split() |> Enum.join(" ") |> String.slice(0, @limit))
+      %{id: id, failure: %{message: message} = failure} ->
+        "; first failure, #{inspect(id)}: " <> line(message) <> wrote(failure)
     end
   end
+
+  defp line(text), do: text |> String.split() |> Enum.join(" ") |> String.slice(0, @limit)
+
+  # The first line the test wrote itself, which may say why when its message does not.
+  defp wrote(%{output: output}) when is_binary(output) do
+    case output |> String.split("\n") |> Enum.find(&(String.trim(&1) != "")) do
+      nil -> ""
+      first -> "; it wrote: " <> line(first)
+    end
+  end
+
+  defp wrote(_failure), do: ""
 
   @doc """
   The failing `outcomes` as error details: `tests`, the ids of the first 50 (inspected),
   and `failures`, `%{test, message}` for the first 5 whose failure has a message (a test
-  that never ran its body, such as one whose `setup_all` failed, may have none).
+  that never ran its body, such as one whose `setup_all` failed, may have none), each with
+  `output` when the test wrote any.
   """
   @spec details([map()]) :: %{
           tests: [String.t()],
-          failures: [%{test: String.t(), message: String.t()}]
+          failures: [
+            %{
+              required(:test) => String.t(),
+              required(:message) => String.t(),
+              optional(:output) => String.t()
+            }
+          ]
         }
   def details(outcomes) do
     failures =
-      for %{id: id, failure: %{message: message}} <- outcomes do
-        %{test: inspect(id), message: String.slice(message, 0, @message_limit)}
+      for %{id: id, failure: %{message: message} = failure} <- outcomes do
+        with_output(
+          %{test: inspect(id), message: String.slice(message, 0, @message_limit)},
+          failure
+        )
       end
 
     %{
@@ -51,4 +75,9 @@ defmodule Juggernaut.Failures do
       failures: Enum.take(failures, @shown)
     }
   end
+
+  defp with_output(entry, %{output: output}) when is_binary(output),
+    do: Map.put(entry, :output, output)
+
+  defp with_output(entry, _failure), do: entry
 end

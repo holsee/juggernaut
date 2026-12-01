@@ -1589,6 +1589,12 @@ sees it. The timeout result then carries `running` and `running_modules`, and a 
 timeout names the test that hung (or its module, outside its tests). ExUnit's own
 per-test timeout names a test that hangs in its body; the deadline is what catches a test
 with a longer `@tag timeout` and a hang in `setup_all` or `on_exit`.
+Each job also gives its tests an IO device (`Peer.TestOutput`, 0.5.0) as the group leader
+ExUnit's processes inherit: it passes every request on unchanged and keeps what each test
+wrote (found by the process label ExUnit gives a test process, or through `$callers`), and
+the formatter puts the last 4 000 bytes in a failure as `output`, which the probe and
+baseline errors carry. Output outside the group leader (a port's or an OS command's own
+stderr, Logger) is not seen. The device and the running table go before the health check.
 
 Baseline and probe:
 

@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   hit (`running` in the error's details, and in its message), or the test module when it
   hung outside its tests (in `setup_all` or `on_exit`). Before, the error named the test
   file only. The worker asks the stopped job's VM what it was running before it stops it.
+- A failing test's own output (what it printed, as a command's message often is) goes with
+  its failure: a probe or baseline error's `failures` entries carry `output`, the last 4 000
+  bytes of what that test wrote, and the error message adds its first line (`it wrote:
+  ...`). Output that bypasses the test's group leader, such as an OS command's own stderr
+  (`System.cmd/3` without `stderr_to_stdout: true`), is not captured.
 
 ### Fixed
 

@@ -7,6 +7,7 @@ defmodule Juggernaut.Peer.FormatterTest do
 
   alias Juggernaut.Peer.Formatter
   alias Juggernaut.Peer.Runner
+  alias Juggernaut.Peer.TestOutput
 
   defp test_with(state, time \\ 12) do
     %ExUnit.Test{module: Demo.Test, name: :"test a", state: state, time: time, tags: %{}}
@@ -90,6 +91,35 @@ defmodule Juggernaut.Peer.FormatterTest do
       assert Runner.running(table) == %{running: [], running_modules: [Demo.Test]}
       Formatter.handle_cast({:module_finished, module}, state)
       assert Runner.running(table) == %{running: [], running_modules: []}
+    end
+
+    test "a failed test's own output goes with its failure; a passed test's is dropped" do
+      {:ok, original} = StringIO.open("")
+      {:ok, device} = TestOutput.start(original)
+      {:ok, state} = Formatter.init(juggernaut_collector: self(), juggernaut_output: device)
+
+      write = fn text ->
+        send(device, {:io_request, self(), make_ref(), {:put_chars, :unicode, text}})
+      end
+
+      :proc_lib.set_label({Demo.Test, :"test a"})
+      write.("fatal: not a git repository
+")
+      assert_receive {:io_reply, _ref, :ok}
+
+      failed = test_with(failed(:error, %RuntimeError{message: "boom"}))
+      Formatter.handle_cast({:test_finished, failed}, state)
+      assert_received {:juggernaut_test, _job, %{failure: %{output: output}}}
+      assert output == "fatal: not a git repository
+"
+
+      write.("chatter
+")
+      assert_receive {:io_reply, _ref, :ok}
+      Formatter.handle_cast({:test_finished, test_with(nil)}, state)
+      assert_received {:juggernaut_test, _job, %{failure: nil}}
+      assert TestOutput.take(device, {Demo.Test, :"test a"}) == nil
+      TestOutput.stop(device)
     end
 
     test "a table that is gone reads as nothing running" do
