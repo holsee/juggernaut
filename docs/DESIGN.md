@@ -918,7 +918,8 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   `*_test.exs` file, the index's globals and `priv/`, with the keys of its mutants and
   those of the boot set among them (runs at one fingerprint add up). A later run at the
   same fingerprint whose mutants the record all knows, none of them in the boot set, with
-  a coverage index that marks nothing stale, takes its selections from the index and
+  a coverage index that marks no runnable test file stale (a file whose every test is
+  excluded is never probed, so never indexed), takes its selections from the index and
   looks the cache up before any pool; when every job's result stands and nothing goes to
   the boot lane, it has no `pool_boot`, `mutants` or `boot_lane` phase, and its `probe`
   phase is that lookup. Otherwise it boots its pool as before, and the lookup is made

@@ -30,6 +30,19 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
   setup_all do
     root = FixtureProject.copy!("plain_lib", "cache_plain_lib", git: true)
 
+    # A test file whose every test is excluded is never probed, so the index never holds
+    # it: a run the cache answers must not take it for stale (HOL-132).
+    File.write!(Path.join(root, "test/plain_lib/skipped_test.exs"), """
+    defmodule PlainLib.SkippedTest do
+      use ExUnit.Case, async: true
+      @moduletag :skip
+      test "never runs", do: assert(PlainLib.Core.limit() == 10)
+    end
+    """)
+
+    git!(root, ["add", "."])
+    git!(root, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "skipped test"])
+
     cover = PoolHelpers.cover_root!("cache_plain_lib")
     Mix.shell(Mix.Shell.Process)
     Telemetry.attach_forwarder("cache-run-test", self())

@@ -399,8 +399,10 @@ defmodule Juggernaut.Engine do
          true <- MapSet.size(boot) == 0,
          %Index{} = index <- Index.read(Layout.coverage_index_file(store)),
          current = warm_current(build, warm, state.request),
-         {:files, stale} when map_size(stale) == 0 <- Index.stale(index, current) do
-      answered(build, warm, index, current, state)
+         inventory = Coverage.inventory(warm.tests),
+         {:files, stale} <- Index.stale(index, current),
+         false <- Enum.any?(Map.keys(stale), &Map.has_key?(inventory, &1)) do
+      answered(build, warm, index, current, inventory, state)
     else
       _no_record_boot_set_or_stale -> :pool
     end
@@ -413,9 +415,10 @@ defmodule Juggernaut.Engine do
   end
 
   # The plan when the cache answers every job and none goes to the boot lane, else :pool.
-  defp answered(build, warm, index, current, state) do
+  # Only the runnable test files are probed (`Juggernaut.Coverage.run/2`), so a test file
+  # whose every test is excluded is never in the index and does not count as stale.
+  defp answered(build, warm, index, current, inventory, state) do
     request = state.request
-    inventory = Coverage.inventory(warm.tests)
     selections = Coverage.selections(build.mutants, Index.labels(index), MapSet.new(), inventory)
     runnable = inventory |> Map.values() |> Enum.concat() |> Enum.sort()
 
