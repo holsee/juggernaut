@@ -476,6 +476,25 @@ defmodule Juggernaut.CacheTest do
       write!(root, "priv/.hidden", "y")
       refute Cache.globals(root, "fp", "ig", "data") == hidden
     end
+
+    test "priv/1 lists each file with its content's SHA-256, and globals_of/4 is globals/4",
+         %{root: root} do
+      write!(root, "priv/b.txt", "b")
+      write!(root, "priv/a/x.txt", "x")
+
+      priv = Cache.priv(root)
+      assert {"priv/b.txt", Footprint.sha("b")} in priv
+      assert {"priv/a/x.txt", Footprint.sha("x")} in priv
+      assert Enum.map(priv, &elem(&1, 0)) == Enum.sort(Enum.map(priv, &elem(&1, 0)))
+      assert Cache.globals_of("fp", "ig", priv, "data") == Cache.globals(root, "fp", "ig", "data")
+
+      assert Cache.globals_of("fp", "ig", priv, "data") ==
+               Footprint.sha(:erlang.term_to_binary({"fp", "ig", priv, "data"}))
+    end
+  end
+
+  test "misses/0 names every reason an entry may not stand, in order" do
+    assert Cache.misses() == [:new, :boot, :weakened, :code, :tests, :coverage]
   end
 
   describe "data_digest/2" do
@@ -494,6 +513,24 @@ defmodule Juggernaut.CacheTest do
 
       assert Cache.data_digest(root, ["data/limit.txt"]) ==
                Footprint.sha(:erlang.term_to_binary([{"data/limit.txt", "missing"}]))
+    end
+
+    test "data_hashes/2 keeps each file's hash in order; digest/1 is data_digest/2's",
+         %{root: root} do
+      write!(root, "data/b.txt", "b")
+      write!(root, "data/a.txt", "a")
+      files = ["data/b.txt", "data/a.txt", "data/gone.txt"]
+
+      hashes = Cache.data_hashes(root, files)
+
+      assert hashes == [
+               {"data/b.txt", Footprint.sha("b")},
+               {"data/a.txt", Footprint.sha("a")},
+               {"data/gone.txt", "missing"}
+             ]
+
+      assert Cache.digest(hashes) == Cache.data_digest(root, files)
+      assert Cache.digest(hashes) == Footprint.sha(:erlang.term_to_binary(hashes))
     end
   end
 
