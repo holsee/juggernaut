@@ -32,10 +32,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   core and what changed. A run bigger than an edit is sized with `--dry-run` first, and
   above about 5,000 mutants the agent asks a person. Before a tag, the release lane runs
   on the core files and the files changed since the last tag; `--full` is left to a
-  person who asks for it. The skill explains what each run costs, when the result cache
-  is written and what drops it, what each exit code and exit 3 message means and what to
-  do about it, that a capped run is never a pass, and what to report in a handover. The
-  README and the agent output guide say the same in brief. Run
+  person who asks for it. The skill explains what each run costs, which runs read and
+  write the result cache and what drops it, what each exit code and exit 3 message means
+  and what to do about it, where an exit 3 puts its message (the run document with
+  verdict `error`, or an error document), that a capped run is never a pass, and what to
+  report in a handover. The README and the agent output guide say the same in brief. Run
   `mix juggernaut.install --agents` again to get the new skill.
 
 ## [0.4.1] - 2026-11-28

@@ -19,6 +19,8 @@ and plain `mix juggernaut` in the edit loop.
 
 ## Choose the run
 
+<!-- HOL-128: the release row and `--core` (the decision core in any scope) go here once it lands. -->
+
 | When | Command | What it proves |
 | --- | --- | --- |
 | after each edit | `mix juggernaut --lane inner` (`--since HEAD`: uncommitted work only) | advisory, not a verdict: the changed clauses, one mutant per line outside core, stops at the first failure, kills not controlled |
@@ -32,6 +34,8 @@ and plain `mix juggernaut` in the edit loop.
 - Hardening one file: `mix juggernaut --lane inner --files lib/x.ex`, then the gate.
 
 ## Size it before you run it
+
+<!-- HOL-129: the size guard (`plan_limit`, `--size-ok`, the estimate in `--dry-run`) goes here once it lands. -->
 
 `mix juggernaut --dry-run --format agent` with the same scope lists the mutants and
 runs nothing. Every run first pays 20 s to 2 min (compile, pool boot, coverage probe).
@@ -57,24 +61,31 @@ every selected test.
   the whole file again for each test.
 - One run at a time per checkout (a lock) and per shared database. A second run exits
   3 with `checkout lock held`: wait. `--force-unlock` only when the holder is gone.
-- The result cache is written only by a gate run on a clean, committed tree. With the
-  default `cache_inputs: :tracked`, any change to a tracked file outside the code and
-  tests (a `CHANGELOG.md` line included) drops all of it. A dirty tree, the inner lane,
-  the release lane and a fresh clone start cold. Commit, then run the gate.
+<!-- HOL-130: the narrower default `cache_inputs` and the cache miss reasons go here once they land. -->
+- The result cache is written only by a gate run on a clean, committed tree. The inner
+  lane and a gate run on a dirty tree read it but never write it; the release lane and
+  `--no-cache` neither read nor write it; a fresh clone has none. With the default
+  `cache_inputs: :tracked`, any change to a tracked file outside the code and tests (a
+  `CHANGELOG.md` line included) drops all of it. Commit, then run the gate.
 - Never raise timeouts, cap schedulers, set `ERL_FLAGS`, or narrow `operators` to make
   a run fast or green.
 
 ## Read the result
 
-Read `summary.verdict` and `summary.exit_code` first. Precedence is 2, 3, 1, 0: a run
-with a harness error exits 3 even when mutants survived, and lists them.
+A run that finished prints the run document (`kind: run`): read `summary.verdict`
+(`pass`, `fail`, `incomplete` or `error`) and `summary.exit_code` first. A run that could
+not start or stopped prints an error document (`kind: error`) with `exit_code` and
+`error.message` instead. Precedence is 2, 3, 1, 0: a run with a harness error exits 3
+(verdict `error`) even when mutants survived, and still lists them.
 
 | Exit | Means | Do |
 | --- | --- | --- |
 | 0 | passed (the inner lane: an advisory pass only) | still read `new_ignores`, `triage_claims`, `integration_only` and `not_scored`, and report them |
-| 1 | `fail`: `summary.failures` (rule `core`, `changed` or `no_coverage`), or `incomplete`: mutants left `pending` | kill the survivors; re-run an incomplete scope whole or narrower |
+| 1 | `fail`: `summary.failures` (rule `core`, `changed` or `no_coverage`), or `incomplete` (rule `incomplete`): mutants left `pending` | kill the survivors; re-run an incomplete scope whole or narrower |
 | 2 | usage or configuration error: nothing was scored | fix the command or `.juggernaut.exs` (flags that cannot combine, a base ref that does not resolve, an ignore warning under `strict_ignores`) |
-| 3 | infrastructure or harness error | Exit 3 is never about the tests' strength: read `error.message`, act on it below, report it; never change tests or thresholds for it |
+| 3 | infrastructure or harness error | Exit 3 is never about the tests' strength: read `error.message` (or the `harness_error` entries in `not_scored`), act on it below, report it; never change tests or thresholds for it |
+
+<!-- HOL-131: `error.category` and `error.retry` go here once they land; key the actions below on them. -->
 
 Exit 3 messages:
 
@@ -91,8 +102,8 @@ Exit 3 messages:
   shared database is full.
   Wait, or set `connections: [budget: N]`.
 - `a worker did not boot within`: host load. Run again once when the host is quiet.
-- `harness_error` entries in `not_scored`: a control failed, so a test is flaky or
-  depends on order. Report it with the ids.
+- `harness_error` entries in `not_scored`: a worker failed, or a control failed on a
+  fresh worker, so a test is flaky or depends on order. Report it with the ids.
 - The same exit 3 twice: stop and report it; do not loop.
 
 ## Kill a survivor
@@ -154,6 +165,8 @@ Juggernaut's version), so it is slower.
   agent's actor.
 
 ## Hand over
+
+<!-- HOL-137: `--output PATH` keeps the document on failure too; name the file in the handover once it lands. -->
 
 Report the command, lane and scope, the mutant count, `durations_ms.wall`, the verdict
 and exit code, the survivors you killed and any left (with why), every new ignore or
