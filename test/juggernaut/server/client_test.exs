@@ -109,4 +109,98 @@ defmodule Juggernaut.Server.ClientTest do
     assert [json] = shell(:info)
     assert File.read!(path) == json <> "\n"
   end
+
+  describe "the client's own work (HOL-153)" do
+    alias Juggernaut.FakeServerTask
+
+    defp fake_server(root) do
+      # The server loads the project's config for each request, which needs its paths.
+      File.mkdir_p!(Path.join(root, "lib"))
+
+      {:ok, server} =
+        Server.start(
+          root: root,
+          env: %{},
+          idle_timeout_ms: 0,
+          tasks: %{"run" => FakeServerTask, "check" => FakeServerTask}
+        )
+
+      on_exit(fn -> Server.stop(server) end)
+      server
+    end
+
+    test "print/2 shows each kind of frame where it belongs", %{ctx: ctx} do
+      test = self()
+      ctx = Map.put(ctx, :progress, &send(test, {:progress, &1}))
+
+      assert Client.print(%{"out" => "stdout", "data" => "\nkept \n\n"}, ctx) == :ok
+      assert shell(:info) == ["\nkept "]
+
+      assert Client.print(%{"out" => "stderr", "data" => "one\ntwo\n"}, ctx) == :ok
+      assert_received {:progress, "one"}
+      assert_received {:progress, "two"}
+      refute_received {:progress, _line}
+
+      assert Client.print(%{"queued" => 0}, ctx) == :ok
+      assert Client.print(%{"queued" => 3}, ctx) == :ok
+      assert_received {:progress, "juggernaut: queued on the server, 3 ahead"}
+      refute_received {:progress, _line}
+
+      assert Client.print(%{"error" => "refused"}, ctx) == :ok
+      assert shell(:error) == ["error: refused"]
+      assert Client.print(%{"exit" => 0}, ctx) == :ok
+      assert {shell(:info), shell(:error)} == {[], []}
+    end
+
+    test "print/2 without a progress function writes stderr itself", %{ctx: ctx} do
+      ctx = Map.delete(ctx, :progress)
+
+      assert ExUnit.CaptureIO.capture_io(:stderr, fn ->
+               assert Client.print(%{"out" => "stderr", "data" => "raw\n"}, ctx) == :ok
+             end) == "raw\n"
+    end
+
+    test "attach/3 sends the argv and the client's variables, relays the job, and returns " <>
+           "its code",
+         %{ctx: ctx} do
+      fake_server(ctx.root)
+      test = self()
+      ctx = %{ctx | env: FakeServerTask.env(test), progress: &send(test, {:progress, &1})}
+
+      assert Client.attach("run", ["say", "out", "err"], ctx) == {:attached, 0}
+      assert_received {:job, _pid, ["say", "out", "err"]}
+      assert shell(:info) == ["out"]
+      assert_received {:progress, "err"}
+
+      assert Client.attach("check", ["exit", "2"], ctx) == {:attached, 2}
+    end
+
+    test "an address file whose port is not a number, or whose token is gone, is no server",
+         %{ctx: ctx} do
+      {address, token} = Server.files(ctx.root)
+      File.mkdir_p!(Path.dirname(address))
+      File.write!(address, ~s({"port": "4000"}))
+      File.write!(token, "secret\n")
+      assert Client.address(ctx.root) == :none
+
+      File.write!(address, ~s({"port": 4000}))
+      assert Client.address(ctx.root) == {:ok, %{port: 4000, token: "secret"}}
+
+      File.rm!(token)
+      assert Client.address(ctx.root) == :none
+    end
+
+    test "a server that no longer listens is no server", %{ctx: ctx} do
+      {:ok, listen} = :gen_tcp.listen(0, Protocol.socket_opts() ++ [ip: {127, 0, 0, 1}])
+      {:ok, port} = :inet.port(listen)
+      :ok = :gen_tcp.close(listen)
+      {address, token} = Server.files(ctx.root)
+      File.mkdir_p!(Path.dirname(address))
+      File.write!(address, Jason.encode!(%{port: port}))
+      File.write!(token, "secret")
+
+      assert Client.request(ctx.root, "status", %{}) == :none
+      assert Client.attach("run", [], ctx) == :none
+    end
+  end
 end

@@ -183,6 +183,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   pools of fake workers: what each client hears, the queue, crashes, refusals, the warm
   pool and when it is replaced, the idle timeout and the lock. `lib/juggernaut/server.ex`
   scored 48.1 in a release-lane self-run of the file alone.
+- For contributors: the server client's tests print each kind of frame, attach to a
+  server running a fake task, and read address files that name no server.
+  `lib/juggernaut/server/client.ex` scored 52.3 in a release-lane self-run of the file
+  alone.
 
 ### Fixed
 
