@@ -52,7 +52,8 @@ defmodule Juggernaut.Sandbox.Sync do
     dirs = Keyword.get(opts, :dirs, [])
     skip = Keyword.get(opts, :skip, @skip)
 
-    with :ok <- check_place(root, sandbox, dirs, skip) do
+    with :ok <- check_cwd(sandbox),
+         :ok <- check_place(root, sandbox, dirs, skip) do
       overrides = Keyword.get(opts, :overrides, %{})
       inputs = inputs(root, dirs, Keyword.get(opts, :files, []), skip)
       old = read_manifest(manifest(sandbox))
@@ -81,6 +82,25 @@ defmodule Juggernaut.Sandbox.Sync do
   @doc "The directory names a sync leaves out by default."
   @spec skip() :: [String.t()]
   def skip, do: @skip
+
+  # A sync replaces what its sandbox holds, so it never syncs into the directory this VM
+  # runs in, or one above it. A mutation worker runs in the sandbox it boots from: a path
+  # that resolves there (a mutant of `Juggernaut.Sandbox.deps_dir/1` that gives "", run
+  # by a test) would delete every file of the sandbox's manifest, and every later boot
+  # would fail (HOL-157).
+  defp check_cwd(sandbox) do
+    cwd = File.cwd!()
+
+    if sandbox == cwd or String.starts_with?(cwd, String.trim_trailing(sandbox, "/") <> "/"),
+      do:
+        {:error,
+         Error.infrastructure(
+           "refusing to sync into #{sandbox}: it holds this VM's working directory, " <>
+             "#{cwd}, which a sync would empty",
+           %{category: "sandbox", retry: false}
+         )},
+      else: :ok
+  end
 
   defp check_place(root, sandbox, dirs, skip) do
     mirrored = Enum.map(dirs, &Path.join(root, &1))

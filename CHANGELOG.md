@@ -206,6 +206,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A sync never writes into the directory it runs in, or one above it: it is an
+  infrastructure error (category `sandbox`). In a self-run, a mutant of
+  `Juggernaut.Sandbox.deps_dir/1` that gave `""` made a test's dependency sync target the
+  worker's working directory, which is the sandbox every worker boots from. The sync then
+  deleted every file the sandbox's own manifest named, and every later boot failed: a
+  release-lane self-run over ten files ended in 2,198 harness errors ("no worker left to
+  run it") after 231 mutants.
 - With `--format agent` or `--format json`, an error (exit 2 or 3) was printed only as the
   JSON document on stdout, so a caller that kept stderr and dropped stdout, such as a CI
   gate that reads the report file instead, saw the exit code and nothing else. Every

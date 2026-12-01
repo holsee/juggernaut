@@ -10,6 +10,10 @@ defmodule Juggernaut.SandboxTest do
   @moduletag :tmp
 
   setup %{tmp_dir: dir} do
+    # Every test here mirrors dependencies beside its own sandbox. A mutant of deps_dir/1
+    # that names another place ("" is the working directory: a mutation worker's is the
+    # sandbox it boots from, HOL-157) fails here, before any test syncs into it.
+    assert Sandbox.deps_dir(Path.join(dir, "sandbox")) == Path.join(dir, "sandbox_deps")
     root = Path.join(dir, "project")
 
     write(
@@ -426,6 +430,41 @@ defmodule Juggernaut.SandboxTest do
 
       assert {error.category, error.retry} == {"sandbox", false}
       assert error.details == %{phase: "compile", root: root}
+    end
+  end
+
+  describe "the working directory (HOL-157)" do
+    test "a deps mirror at \"\" is the working directory: the sync is refused and nothing goes",
+         %{root: root} do
+      # What sync_deps/2 did under the mutant `deps_dir/1 -> ""`: in a mutation worker the
+      # working directory is the sandbox it boots from, whose manifest named every file
+      # this sync then deleted.
+      write(root, "deps/a/mix.exs", "# a\n")
+      cwd = File.cwd!()
+      before = File.ls!(cwd)
+
+      for target <- ["", ".", cwd, Path.dirname(cwd)] do
+        assert {:error, error} =
+                 Sync.run(Path.join(root, "deps"), target, dirs: ["a"], prune: false)
+
+        assert error.type == :infrastructure
+        assert {error.category, error.retry} == {"sandbox", false}
+
+        assert error.message ==
+                 "refusing to sync into #{Path.expand(target)}: it holds this VM's working " <>
+                   "directory, #{cwd}, which a sync would empty"
+      end
+
+      assert File.ls!(cwd) == before
+      refute File.exists?(Path.join(cwd, "a/mix.exs"))
+    end
+
+    test "a sandbox away from the working directory syncs as before", %{
+      root: root,
+      sandbox: sandbox
+    } do
+      assert {:ok, _report} = Sandbox.sync(root, sandbox: sandbox)
+      assert File.exists?(Path.join(sandbox, "mix.exs"))
     end
   end
 end
