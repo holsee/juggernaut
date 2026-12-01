@@ -133,7 +133,9 @@ Upgrading from an earlier version, or using a read-only path dependency: see the
 The file is validated: a wrong key or value names the key, its path and what was
 expected, and exits 2. Each worker gets its own `MIX_TEST_PARTITION`, so a Phoenix or Ecto
 project's test database is per worker; the steps of your `test` alias (such as
-`ecto.create`, `ecto.migrate`) run once per worker before its first job. A run refuses to
+`ecto.create`, `ecto.migrate`) run once per worker before its first job. Those databases are
+kept for the next run; a throwaway checkout (a CI clone) should drop them when it is done
+([how](guides/configuration.md#worker-databases-outlast-the-run)). A run refuses to
 start while credential-like variables (`*_API_KEY`, `*TOKEN*`, `AWS_*`, ...) are set,
 printing only their names (`refuse_env`). Every key, with its default, is described in
 the [configuration guide](guides/configuration.md).

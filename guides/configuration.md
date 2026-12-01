@@ -97,6 +97,32 @@ defaults, so you only write the keys you change.
 | `timeout` | `[multiplier: 3.0, min_ms: 1_000]` | Per-test and per-job deadlines: `multiplier` (a number greater than 1.0) times the test's recorded duration, and never below `min_ms` milliseconds. |
 | `test_lanes` | see below | Which tests are integration tests. |
 
+### Worker databases outlast the run
+
+With the default `env` and `worker_setup`, each worker has a test partition of its own,
+`${MIX_TEST_PARTITION}_jg<N>` (and `_jgboot<K>` for slot K of the boot lane), and the
+project's setup steps (`ecto.create`, `ecto.migrate`) create a test database for each the
+first time that worker boots. Juggernaut does not drop them when a run ends: the next run
+on the same checkout reuses them, so it skips creating and migrating a database per
+worker, as the per-partition databases of `mix test --partitions` are kept. Juggernaut
+does not know how a project's databases are made or removed; it only names the partition.
+
+That is right for a checkout you keep working in. A throwaway one, such as a CI job that
+clones the code and runs with a partition of its own, leaves those databases behind in a
+shared database server; the job should drop them when it ends, along with the suite's
+own. With PostgreSQL, from where the run's `MIX_TEST_PARTITION` is set:
+
+```sh
+prefix="my_app_test${MIX_TEST_PARTITION}"
+psql -h "$DB_HOST" -U postgres -Atc \
+  "select datname from pg_database where starts_with(datname, '$prefix')" |
+  while read -r db; do dropdb -h "$DB_HOST" -U postgres --if-exists --force "$db"; done
+```
+
+The prefix is the suite's own database name, so it also matches the workers' (each adds a
+suffix to it). A run with fewer workers than an earlier one leaves the extra databases in
+place too, unused; the same command clears them.
+
 ### `test_lanes`
 
 ```elixir
