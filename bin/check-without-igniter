@@ -7,7 +7,8 @@ set -eu
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-cp -r mix.exs mix.lock .formatter.exs lib "$work/"
+# The files of the Hex package that the build reads (`skills/` holds the agent skill).
+cp -r mix.exs mix.lock .formatter.exs lib skills "$work/"
 cp -r deps "$work/deps"
 cd "$work"
 
