@@ -82,6 +82,23 @@ defmodule Juggernaut.Pool.WorkerTest do
   # for the message itself rather than for time to pass).
   defp trace(worker), do: :erlang.trace(worker, true, [:receive])
 
+  # The worker's spare reaching `status` (`Worker.stats/1`). The spare a worker parks as
+  # it starts can report before a trace set once `start/2` has returned sees anything, so
+  # its first park is awaited by the worker's own state, for up to 5 s.
+  defp await_spare(worker, status, tries \\ 500) do
+    case Worker.stats(worker).spare do
+      ^status ->
+        :ok
+
+      _other when tries > 0 ->
+        Process.sleep(10)
+        await_spare(worker, status, tries - 1)
+
+      other ->
+        flunk("the spare is #{inspect(other)}, never #{inspect(status)}")
+    end
+  end
+
   defmacrop assert_delivered(worker, pattern) do
     quote do
       assert_receive {:trace, ^unquote(worker), :receive, unquote(pattern)}, 5_000
@@ -418,7 +435,7 @@ defmodule Juggernaut.Pool.WorkerTest do
       assert {:ok, @info} = Worker.ready(worker)
       _first = vm_started()
       spare = vm_started()
-      assert_delivered(worker, {:parked, _holder, {:ok, ^spare}})
+      await_spare(worker, :parked)
       assert %{spare: :parked, spare_boots: 0} = Worker.stats(worker)
 
       assert Worker.recycle(worker, "asked") == :ok
@@ -478,7 +495,7 @@ defmodule Juggernaut.Pool.WorkerTest do
       assert {:ok, @info} = Worker.ready(worker)
       _first = vm_started()
       spare = vm_started()
-      assert_delivered(worker, {:parked, _holder, {:ok, ^spare}})
+      await_spare(worker, :parked)
       ref = Process.monitor(spare)
 
       assert Worker.reload(worker) == :ok
@@ -517,7 +534,7 @@ defmodule Juggernaut.Pool.WorkerTest do
       worker = start(script(%{{Boot, :park} => park}), spare: :always)
       trace(worker)
       assert {:ok, @info} = Worker.ready(worker)
-      assert_delivered(worker, {:parked, _holder, {:error, _reason}})
+      await_spare(worker, nil)
       assert %{spare: nil} = Worker.stats(worker)
 
       # The next recycle parks one again; once parked, its death is forgotten too.
@@ -586,7 +603,7 @@ defmodule Juggernaut.Pool.WorkerTest do
       trace(worker)
       assert Worker.ready(worker) == {:ok, nil}
       spare = vm_started()
-      assert_delivered(worker, {:parked, _holder, {:ok, ^spare}})
+      await_spare(worker, :parked)
 
       assert Worker.reboot(worker, %{}) == {:ok, @info}
       assert_receive {:vm, ^spare, {Boot, :resume, [%{}]}}, 5_000

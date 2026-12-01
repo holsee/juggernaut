@@ -25,13 +25,32 @@ defmodule Juggernaut.Pool.PeerReportsTest do
         # A worker killed while the pool stops: its linked peer gets {:EXIT, worker, :killed}.
         owner =
           spawn(fn ->
+            # Trapping exits, the owner outlives a peer that dies before it is killed (they
+            # are linked), so the test is told why: the kill below is untrappable.
+            Process.flag(:trap_exit, true)
             {:ok, peer, _node} = :peer.start_link(%{connection: :standard_io, peer_down: :crash})
             send(test, {:peer, peer})
+
+            receive do
+              {:EXIT, ^peer, reason} -> send(test, {:early_down, reason})
+            end
+
             Process.sleep(:infinity)
           end)
 
         assert_receive {:peer, peer}, 30_000
         ref = Process.monitor(peer)
+
+        # A peer already gone (`:noproc` at once) died on its own: the owner, still alive,
+        # says why. The scenario is a peer killed with its worker, so that is a failure.
+        receive do
+          {:DOWN, ^ref, :process, ^peer, :noproc} ->
+            assert_receive {:early_down, reason}, 5_000
+            flunk("the peer died before its worker was killed: #{inspect(reason)}")
+        after
+          0 -> :ok
+        end
+
         Process.exit(owner, :kill)
         assert_receive {:DOWN, ^ref, :process, ^peer, :killed}, 30_000
       end)

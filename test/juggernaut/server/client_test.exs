@@ -53,7 +53,8 @@ defmodule Juggernaut.Server.ClientTest do
              Client.attach("run", [], ctx)
 
     assert error.message =~ "lost the server connection"
-    assert_received :dropped
+    # The server says so after it closes the socket, which the client may see first.
+    assert_receive :dropped, 5_000
   end
 
   for {task, argv} <- [{RunTask, []}, {Check, ["4be1c09"]}],
