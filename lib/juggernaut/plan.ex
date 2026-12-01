@@ -14,13 +14,18 @@ defmodule Juggernaut.Plan do
       the ref and `HEAD` (`git diff -U0`, `Juggernaut.Plan.Hunks`), plus untracked files
       whole.
 
+  With `core: true` (`--core`) the files the `core` patterns name are added to any of
+  these (`core_files/1`); a file both select keeps the wider selection.
+
   A scope that needs git fails with a usage error when git cannot answer (exit 2).
   """
 
   alias Juggernaut.Config
   alias Juggernaut.Error
   alias Juggernaut.Mutator
+  alias Juggernaut.Mutator.ModuleScan
   alias Juggernaut.Operators.Catalog
+  alias Juggernaut.Parallel
   alias Juggernaut.Plan.Git
   alias Juggernaut.Plan.Glob
   alias Juggernaut.Plan.Hunks
@@ -44,8 +49,112 @@ defmodule Juggernaut.Plan do
   def resolve(%Config{} = config, scope, opts \\ []) do
     git = Keyword.get(opts, :git, &Git.run/2)
 
-    with {:ok, files, scope} <- files(scope, config, git) do
+    with {:ok, files, scope} <- files(scope, config, git),
+         {:ok, files} <- with_core(files, scope, config) do
       {:ok, %{scope: scope, files: Enum.sort_by(files, & &1.path)}}
+    end
+  end
+
+  # `--core` adds the core's files to whatever the scope chose; a file both name keeps
+  # the wider selection.
+  defp with_core(files, %{core: true}, config) do
+    with {:ok, core} <- core_files(config), do: {:ok, union(files, core)}
+  end
+
+  defp with_core(files, _scope, _config), do: {:ok, files}
+
+  defp union(left, right) do
+    (left ++ right)
+    |> Enum.group_by(& &1.path, & &1.lines)
+    |> Enum.map(fn {path, lines} -> %{path: path, lines: Enum.reduce(lines, &join_lines/2)} end)
+  end
+
+  defp join_lines(:all, _lines), do: :all
+  defp join_lines(_lines, :all), do: :all
+  defp join_lines(left, right), do: MapSet.union(left, right)
+
+  @doc """
+  The files `core` names among the `.ex` files under `paths` (less `exclude`, as for
+  `--full`): a file a core glob matches, whole; a file holding a module a module pattern
+  matches, whole when every module in it is core, else only the clauses of its core
+  modules. An empty `core`, or a pattern that names no such file, is a usage error: a
+  `--core` run that added nothing would look like a run of the core.
+  """
+  @spec core_files(Config.t()) :: {:ok, [file_plan()]} | {:error, Error.t()}
+  def core_files(%Config{core: []}) do
+    {:error,
+     Error.usage(
+       "--core adds the core, but `core` in .juggernaut.exs names no file or module",
+       %{option: "--core"}
+     )}
+  end
+
+  def core_files(%Config{} = config) do
+    {globs, modules} = Enum.split_with(config.core, &file_pattern?/1)
+    sources = sources(config)
+    scanned = if modules == [], do: [], else: Parallel.map(sources, &scan(config.root, &1))
+    by_glob = for path <- sources, Enum.any?(globs, &Glob.match?(&1, path)), do: path
+
+    by_module =
+      for {path, found} <- scanned,
+          path not in by_glob,
+          lines = core_lines(found, modules),
+          lines != nil,
+          do: %{path: path, lines: lines}
+
+    unmatched =
+      Enum.reject(globs, fn glob -> Enum.any?(sources, &Glob.match?(glob, &1)) end) ++
+        Enum.reject(modules, &defined?(&1, scanned))
+
+    if unmatched == [],
+      do: {:ok, whole(by_glob) ++ by_module},
+      else: {:error, unmatched_error(unmatched)}
+  end
+
+  defp defined?(pattern, scanned),
+    do:
+      Enum.any?(scanned, fn {_path, found} ->
+        Enum.any?(found, &core?([pattern], nil, &1.module))
+      end)
+
+  defp unmatched_error(patterns) do
+    noun = if length(patterns) == 1, do: "pattern", else: "patterns"
+    names = Enum.map(patterns, &inspect/1)
+
+    Error.usage(
+      "--core: no source file under paths (less exclude) matches the core #{noun} " <>
+        Enum.join(names, ", "),
+      %{option: "--core", patterns: names}
+    )
+  end
+
+  defp file_pattern?(pattern), do: is_binary(pattern) and not module_pattern?(pattern)
+
+  # Each module of the file at `path` with the lines of its clauses; none when it does
+  # not parse (the inventory reports that, if the file is planned at all).
+  defp scan(root, path) do
+    with {:ok, source} <- File.read(Path.join(root, path)),
+         {:ok, ast} <- Sourceror.parse_string(source) do
+      {path, Enum.map(ModuleScan.modules(ast), &%{module: &1.module, lines: clause_lines(&1)})}
+    else
+      _unreadable -> {path, []}
+    end
+  end
+
+  defp clause_lines(info) do
+    for clause <- info.clauses,
+        line <- clause.first_line..clause.last_line//1,
+        into: MapSet.new(),
+        do: line
+  end
+
+  # `:all` when every module of a file is core, the core modules' clause lines when some
+  # are, nil when none is.
+  defp core_lines(found, modules) do
+    case Enum.split_with(found, &core?(modules, nil, &1.module)) do
+      {[], _none} -> nil
+      {_core, []} -> :all
+      {core, _other} -> core |> Enum.map(& &1.lines) |> Enum.reduce(MapSet.new(), &MapSet.union/2)
     end
   end
 

@@ -31,7 +31,8 @@ defmodule Juggernaut.Fixtures do
           scope: %{
             kind: :changed,
             ref: "main",
-            files: ["lib/demo/grant.ex", "lib/demo/client.ex"]
+            files: ["lib/demo/grant.ex", "lib/demo/client.ex"],
+            core: false
           },
           commit: "84d4297",
           dirty?: true,

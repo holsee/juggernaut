@@ -325,13 +325,15 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
     test "scope/2 reads the scope flags and positional files", %{ctx: _ctx} do
       alias Mix.Tasks.Juggernaut, as: Task
-      assert Task.scope([], []) == {:ok, %{kind: :changed, ref: nil, files: []}}
-      assert Task.scope([changed: true], []) == {:ok, %{kind: :changed, ref: nil, files: []}}
-      assert Task.scope([since: "v1"], []) == {:ok, %{kind: :since, ref: "v1", files: []}}
-      assert Task.scope([full: true], []) == {:ok, %{kind: :full, ref: nil, files: []}}
+      scope = &{:ok, Map.merge(%{ref: nil, files: [], core: false}, &1)}
+      assert Task.scope([], []) == scope.(%{kind: :changed})
+      assert Task.scope([changed: true], []) == scope.(%{kind: :changed})
+      assert Task.scope([since: "v1"], []) == scope.(%{kind: :since, ref: "v1"})
+      assert Task.scope([full: true], []) == scope.(%{kind: :full})
+      assert Task.scope([full: true, core: true], []) == scope.(%{kind: :full, core: true})
 
-      assert Task.scope([files: ["a.ex"]], ["b.ex"]) ==
-               {:ok, %{kind: :files, ref: nil, files: ["a.ex", "b.ex"]}}
+      assert Task.scope([files: ["a.ex"], core: true], ["b.ex"]) ==
+               {:ok, %{kind: :files, ref: nil, files: ["a.ex", "b.ex"], core: true}}
 
       assert {:error, %{message: "files cannot be combined with --since"}} =
                Task.scope([since: "v1"], ["b.ex"])

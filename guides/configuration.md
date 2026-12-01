@@ -76,7 +76,7 @@ defaults, so you only write the keys you change.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `core` | `[]` | What is held to `thresholds.core`: file globs (`"lib/my_app/auth/**"`) and module patterns, either a module (`MyApp.Billing`) or a string ending in `.*` (`"MyApp.Billing.*"`, its submodules). |
+| `core` | `[]` | What is held to `thresholds.core`: file globs (`"lib/my_app/auth/**"`) and module patterns, either a module (`MyApp.Billing`) or a string ending in `.*` (`"MyApp.Billing.*"`, its submodules). `mix juggernaut --core` adds these files to any scope. |
 | `thresholds` | `[core: 100, changed: 80, per: :file]` | `core` (0..100) is the minimum score of core mutants; `changed` (0..100) the minimum elsewhere; `per` applies `changed` to each non-core file on its own (`:file`) or to the whole run (`:run`). |
 | `no_coverage` | `:count` | A mutant no test reaches: `:count` scores it as not killed; `:fail` also fails the gate. |
 | `timeouts` | `:killed` | How a kill only by timeout is scored: `:killed`, or `:survived` to count it as a survivor. |

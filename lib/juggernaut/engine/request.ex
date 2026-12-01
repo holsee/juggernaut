@@ -135,14 +135,17 @@ defmodule Juggernaut.Engine.Request do
   @doc false
   # NimbleOptions custom type of `:scope`.
   @spec scope(term()) :: {:ok, map()} | {:error, String.t()}
-  # `:ref` defaults to nil and `:files` to none, so every recorder can read both; any other
-  # key, or a mistyped one, is refused before a mutant runs.
+  # `:ref` defaults to nil, `:files` to none and `:core` to false, so every recorder can
+  # read them; any other key, or a mistyped one, is refused before a mutant runs.
   def scope(%{kind: kind} = scope) when kind in @scope_kinds do
-    scope = Map.merge(%{ref: nil, files: []}, scope)
+    scope = Map.merge(%{ref: nil, files: [], core: false}, scope)
 
     cond do
-      extra = Enum.find(Map.keys(scope), &(&1 not in [:kind, :ref, :files])) ->
-        {:error, "unknown scope key #{inspect(extra)}; a scope has :kind, :ref and :files"}
+      extra = Enum.find(Map.keys(scope), &(&1 not in [:kind, :ref, :files, :core])) ->
+        {:error, "unknown scope key #{inspect(extra)}; a scope has :kind, :ref, :files and :core"}
+
+      not is_boolean(scope.core) ->
+        {:error, "expected the scope's :core to be a boolean, got: #{inspect(scope.core)}"}
 
       not ref?(scope.ref) ->
         {:error, "expected the scope's :ref to be a string or nil, got: #{inspect(scope.ref)}"}

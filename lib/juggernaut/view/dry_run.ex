@@ -6,7 +6,7 @@ defmodule Juggernaut.View.DryRun do
 
   `human` is a table; `agent` and `json` are one JSON document, keys in a stable order:
 
-      {"format":1,"kind":"plan","lane":"gate","scope":{"kind":"full","ref":null},
+      {"format":1,"kind":"plan","lane":"gate","scope":{"kind":"full","ref":null,"core":false},
        "counts":{"files":2,"mutants":40,"ignored":3,"compile_time":1},
        "by_file":[{"file":"lib/a.ex","mutants":30,"ignored":3,"compile_time":1,
                    "by_operator":{"integer":12,...}}],
@@ -18,6 +18,7 @@ defmodule Juggernaut.View.DryRun do
 
   alias Jason.OrderedObject
   alias Juggernaut.Operators.Registry
+  alias Juggernaut.View
 
   @type input :: %{
           lane: atom(),
@@ -45,7 +46,12 @@ defmodule Juggernaut.View.DryRun do
       {"format", 1},
       {"kind", "plan"},
       {"lane", Atom.to_string(lane)},
-      {"scope", OrderedObject.new([{"kind", Atom.to_string(scope.kind)}, {"ref", scope.ref}])},
+      {"scope",
+       OrderedObject.new([
+         {"kind", Atom.to_string(scope.kind)},
+         {"ref", scope.ref},
+         {"core", Map.get(scope, :core, false)}
+       ])},
       {"counts", counts_document(counts(inventory, files))},
       {"by_file", Enum.map(files, &file_document/1)},
       {"by_operator", operators(inventory.mutants)},
@@ -107,8 +113,10 @@ defmodule Juggernaut.View.DryRun do
       "\n\n" <> (sections |> Enum.reject(&(&1 == "")) |> Enum.join("\n\n"))
   end
 
-  defp scope_text(%{kind: kind, ref: nil}), do: Atom.to_string(kind)
-  defp scope_text(%{kind: kind, ref: ref}), do: "#{kind} (#{ref})"
+  defp scope_text(scope), do: kind_text(scope) <> View.core_text(scope)
+
+  defp kind_text(%{kind: kind, ref: nil}), do: Atom.to_string(kind)
+  defp kind_text(%{kind: kind, ref: ref}), do: "#{kind} (#{ref})"
 
   defp rows(inventory) do
     by_file = Enum.group_by(inventory.mutants, & &1.file)

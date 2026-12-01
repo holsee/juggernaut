@@ -25,6 +25,12 @@ defmodule Mix.Tasks.Juggernaut do
       ],
       since: [type: :string, value: "REF", doc: "Only function clauses changed since REF."],
       full: [type: :boolean, doc: "Every file under `paths`."],
+      core: [
+        type: :boolean,
+        doc:
+          "Also every file the `core` of `.juggernaut.exs` names, whole (only the core " <>
+            "modules of a file that holds others); combines with any scope."
+      ],
       files: [
         type: :string,
         keep: true,
@@ -243,7 +249,7 @@ defmodule Mix.Tasks.Juggernaut do
   # The inner lane's default scope is the changed clauses (`--since base`), not files.
   defp lane_scope(%{kind: :changed, ref: nil} = scope, opts, config) do
     if opts[:lane] == :inner and !opts[:changed],
-      do: %{kind: :since, ref: config.base, files: []},
+      do: %{scope | kind: :since, ref: config.base},
       else: scope
   end
 
@@ -402,20 +408,22 @@ defmodule Mix.Tasks.Juggernaut do
 
   @doc """
   The scope asked for: `%{kind: :changed | :since | :full | :files, ref: ref | nil,
-  files: [path]}`. Positional files join `--files` and cannot be combined with another
-  scope flag. The `:changed` ref is filled from the config's `base` later.
+  files: [path], core: boolean}`. Positional files join `--files` and cannot be combined
+  with another scope flag. The `:changed` ref is filled from the config's `base` later.
+  `core` (`--core`) adds the configured core to any of them.
   """
   @spec scope(keyword(), [String.t()]) :: {:ok, Juggernaut.Run.scope()} | {:error, Error.t()}
   def scope(opts, args) do
     files = Keyword.get(opts, :files, []) ++ args
     other = Enum.find([:changed, :since, :full], &opts[&1])
+    core = opts[:core] == true
 
     cond do
       files != [] and other -> {:error, Error.usage("files cannot be combined with --#{other}")}
-      files != [] -> {:ok, %{kind: :files, ref: nil, files: files}}
-      opts[:full] -> {:ok, %{kind: :full, ref: nil, files: []}}
-      opts[:since] -> {:ok, %{kind: :since, ref: opts[:since], files: []}}
-      true -> {:ok, %{kind: :changed, ref: nil, files: []}}
+      files != [] -> {:ok, %{kind: :files, ref: nil, files: files, core: core}}
+      opts[:full] -> {:ok, %{kind: :full, ref: nil, files: [], core: core}}
+      opts[:since] -> {:ok, %{kind: :since, ref: opts[:since], files: [], core: core}}
+      true -> {:ok, %{kind: :changed, ref: nil, files: [], core: core}}
     end
   end
 end

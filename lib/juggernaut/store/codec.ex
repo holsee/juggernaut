@@ -39,7 +39,8 @@ defmodule Juggernaut.Store.Codec do
       "scope" => %{
         "kind" => str(run.scope.kind),
         "ref" => run.scope.ref,
-        "files" => run.scope.files
+        "files" => run.scope.files,
+        "core" => Map.get(run.scope, :core, false)
       },
       "started_at" => datetime(run.started_at),
       "finished_at" => datetime(run.finished_at),
@@ -302,6 +303,7 @@ defmodule Juggernaut.Store.Codec do
   defp types do
     %{
       string: &is_binary/1,
+      boolean: &is_boolean/1,
       count: &count?/1,
       positive: &(count?(&1) and &1 > 0),
       number: &is_number/1,
@@ -467,7 +469,8 @@ defmodule Juggernaut.Store.Codec do
     %{
       kind: atom!(fetch!(m, "kind"), Run.scope_kinds()),
       ref: opt(m, "ref", :string),
-      files: get(m, "files", [], :strings)
+      files: get(m, "files", [], :strings),
+      core: get(m, "core", false, :boolean)
     }
   end
 

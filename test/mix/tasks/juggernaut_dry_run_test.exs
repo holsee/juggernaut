@@ -79,6 +79,18 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
     assert text["by_operator"]["string"] == 8
   end
 
+  test "--core adds the core files to a named file, and says so in both formats" do
+    assert {0, [output], []} = run(~w(--dry-run --core lib/plain_lib/lookup.ex))
+    assert output =~ "Dry run: gate lane, scope files + core, 2 files"
+    assert output =~ ~r/lib\/plain_lib\/core\.ex\s+25/
+    assert output =~ ~r/lib\/plain_lib\/lookup\.ex\s+9/
+
+    assert {0, [json], []} =
+             run(~w(--dry-run --core --files lib/plain_lib/lookup.ex --format agent))
+
+    assert %{"scope" => %{"kind" => "files", "core" => true}} = Jason.decode!(json)
+  end
+
   test "the inner lane keeps one mutant per line outside core files" do
     assert {0, [output], []} = run(~w(--dry-run --full --lane inner))
     assert output =~ "37 mutants (3 ignored)"

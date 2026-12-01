@@ -219,10 +219,17 @@ mix juggernaut                          # gate: functions in files changed vs ba
 mix juggernaut --full                   # every file under paths
 mix juggernaut --files lib/my_app/billing.ex
 mix juggernaut --since HEAD~3           # only the clauses changed since a ref
+JUGGERNAUT_BASE=v0.3.0 mix juggernaut --lane release --core   # files changed since a tag, plus the core
 mix juggernaut --lane inner             # fast, advisory: changed clauses, fail fast, no control re-runs
 mix juggernaut --lane release --full    # everything, nothing reused
 mix juggernaut --dry-run --full         # list the mutants; run nothing
 ```
+
+`--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
+core glob names, whole, and the core modules' functions (the whole file when every module
+in it is core). A release run on the core plus the files changed since the last tag is
+one command. It is a usage error when `core` is empty or one of its patterns names no file
+under `paths` (less `exclude`).
 
 Lanes: `inner` for the edit loop (advisory, reads the cache), `gate` (the default: every
 operator, kills re-checked without the mutant, core survivors re-checked on a fresh

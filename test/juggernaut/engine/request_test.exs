@@ -6,7 +6,7 @@ defmodule Juggernaut.Engine.RequestTest do
   alias Juggernaut.Error
 
   @moduletag :tmp
-  @scope %{kind: :full, ref: nil, files: []}
+  @scope %{kind: :full, ref: nil, files: [], core: false}
 
   setup %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
@@ -56,8 +56,8 @@ defmodule Juggernaut.Engine.RequestTest do
     assert scope_message =~ ":kind in [:changed, :since, :files, :full]"
   end
 
-  test "a scope with only its kind gets ref nil and no files", c do
-    assert {:ok, %{scope: %{kind: :full, ref: nil, files: []}}} =
+  test "a scope with only its kind gets ref nil, no files and no core", c do
+    assert {:ok, %{scope: %{kind: :full, ref: nil, files: [], core: false}}} =
              Request.validate(request(c, %{scope: %{kind: :full}}), :run)
 
     assert {:ok, %{scope: %{kind: :since, ref: "main", files: []}}} =
@@ -65,6 +65,11 @@ defmodule Juggernaut.Engine.RequestTest do
   end
 
   test "a scope's ref must be a string or nil and its files a list of strings", c do
+    assert {:error, %Error{type: :usage, message: core_message}} =
+             Request.validate(request(c, %{scope: %{kind: :full, core: "yes"}}), :run)
+
+    assert core_message =~ ":core"
+
     assert {:error, %Error{type: :usage, message: ref_message}} =
              Request.validate(request(c, %{scope: %{kind: :since, ref: :main}}), :run)
 

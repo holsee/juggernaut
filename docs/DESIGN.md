@@ -89,7 +89,7 @@ mutant exits 3 even if other mutants survived; its survivors are still reported.
 ### `mix juggernaut`
 
 ```
-mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inner|gate|release]
+mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [--lane inner|gate|release]
                [--format human|agent|json|markdown|github] [--stream] [--fail-fast]
                [--max-mutants N] [--budget DURATION] [--workers N] [--no-cache]
                [--dry-run] [--seed N] [--watch] [--page N] [--per-page N] [--output PATH]
@@ -102,6 +102,7 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 | `--since REF` | | Only the function clauses whose lines changed since `merge-base(REF, HEAD)` (and uncommitted work). Line hunks map to enclosing clauses (I11). |
 | `--full` | | Every file under `paths`, less `exclude`. |
 | `--files PATH...` | | These files (globs allowed), whole. Repeatable; also positional args. |
+| `--core` | off | Also the decision core (`core`, §4), with any scope: each `.ex` file under `paths` (less `exclude`) that a core glob names, whole; each file holding a module a module pattern names, whole when every module in it is core, else only the clauses of its core modules. A file the scope already selects keeps the wider selection. An empty `core`, or a core pattern that names no such file, is exit 2 (a run that added nothing would look like a run of the core). Recorded as `scope.core` (store, agent `summary.scope.core`, stream, dry run). Added in 0.5.0 (HOL-128) so a release run on the core plus the files changed since the last tag is one invocation rather than a hand-built `--files` list or two runs, each paying the fixed cost. |
 | `--lane` | `gate` | Preset (§9). `--full` alone does not change the lane. |
 | `--format` | `human` | Output format (§5). `json` prints the mutation-testing-elements report. |
 | `--stream` | off | NDJSON events on stdout as they happen (§5.3). Combines with `--format agent` (final document is the last line, as event `report`). |
@@ -503,7 +504,7 @@ removed within format 1; new keys may be added.
     "verdict": "fail",
     "exit_code": 1,
     "lane": "gate",
-    "scope": {"kind": "changed", "base": "main", "files": 3},
+    "scope": {"kind": "changed", "base": "main", "files": 3, "core": false},
     "commit": "84d4297", "dirty": true,
     "counts": {"mutants": 412, "killed": 380, "survived": 9, "no_coverage": 1,
                "timeout": 2, "ignored": 18, "equivalent": 1, "compile_error": 1,

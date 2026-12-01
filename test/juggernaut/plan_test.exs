@@ -172,6 +172,123 @@ defmodule Juggernaut.PlanTest do
     end
   end
 
+  describe "resolve/3 with --core" do
+    @mixed """
+    defmodule Shop.Edge do
+      def edge(x), do: x - 1
+    end
+
+    defmodule Shop.Cart do
+      def total(x), do: x + 1
+    end
+    """
+
+    test "adds every file a core glob names, and the core modules' clauses of a mixed file",
+         %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [
+            {"lib/core/a.ex", @a},
+            {"lib/core/skip.ex", @a},
+            {"lib/mixed.ex", @mixed},
+            {"lib/other.ex", @a}
+          ],
+          ~S|[core: ["lib/core/**", Shop.Cart], exclude: ["lib/core/skip.ex"]]|
+        )
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/other.ex"], core: true})
+
+      assert [
+               %{path: "lib/core/a.ex", lines: :all},
+               %{path: "lib/mixed.ex", lines: lines},
+               %{path: "lib/other.ex", lines: :all}
+             ] = plan.files
+
+      assert lines == MapSet.new([6])
+      assert plan.scope.core
+
+      {:ok, inventory} = Plan.inventory(plan, config, :gate)
+      mixed = Enum.filter(inventory.mutants, &(&1.file == "lib/mixed.ex"))
+      assert mixed != [] and Enum.all?(mixed, &(&1.module == Shop.Cart))
+    end
+
+    test "a file whose every module is core is whole; a module pattern with .* takes submodules",
+         %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [{"lib/mixed.ex", @mixed}, {"lib/a.ex", @a}],
+          ~S|[core: ["Shop.*"]]|
+        )
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: [], core: true})
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: :all},
+               %{path: "lib/mixed.ex", lines: :all}
+             ]
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"], core: true})
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: :all},
+               %{path: "lib/mixed.ex", lines: :all}
+             ]
+    end
+
+    test "joins the changed clauses of --since: a core file is whole", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {".juggernaut.exs", ~S|[core: ["lib/b.ex"]]|}
+        ])
+
+      for path <- ["lib/a.ex", "lib/b.ex"],
+          do: File.write!(Path.join(dir, path), String.replace(@a, "x * 2", "x * 3"))
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :since, ref: "HEAD", files: [], core: true})
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: MapSet.new([5])},
+               %{path: "lib/b.ex", lines: :all}
+             ]
+    end
+
+    test "is a usage error when core is empty or a pattern names no source file",
+         %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}])
+      scope = %{kind: :full, ref: nil, files: [], core: true}
+
+      assert {:error, %Error{type: :usage, message: message}} = Plan.resolve(config, scope)
+      assert message =~ "--core"
+      assert message =~ "core"
+
+      File.write!(
+        Path.join(dir, ".juggernaut.exs"),
+        ~S|[core: ["lib/gone/**", Shop.Gone, "A"], exclude: ["lib/a.ex"]]|
+      )
+
+      {:ok, config} = Config.load(dir, %{})
+      assert {:error, %Error{type: :usage, message: message}} = Plan.resolve(config, scope)
+      assert message =~ ~S|"lib/gone/**"|
+      assert message =~ "Shop.Gone"
+      # lib/a.ex defines A, but it is excluded.
+      assert message =~ ~S|"A"|
+    end
+
+    test "without core: true the core is not added", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}, {"lib/b.ex", @a}], ~S|[core: ["lib/b.ex"]]|)
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"]})
+      assert paths(plan) == ["lib/a.ex"]
+    end
+  end
+
   describe "inventory/3" do
     test "gives short ids, compile-time counts and warns of a route that matched nothing in a full scan",
          %{tmp_dir: dir} do

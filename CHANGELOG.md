@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `mix juggernaut --core` adds the decision core (`core` in `.juggernaut.exs`) to any
+  scope, so a release run on the core plus the files changed since the last tag is one
+  command: `JUGGERNAUT_BASE=v0.4.1 mix juggernaut --lane release --core`. A core glob adds
+  its files whole; a module pattern adds the file that holds the module (only the core
+  modules' functions when the file holds others too). An empty `core`, or a pattern that
+  names no file under `paths`, is a usage error rather than a run that quietly added
+  nothing. The agent document, the stream and `--dry-run` show `scope.core`.
+
 ## [0.4.1] - 2026-11-28
 
 The 0.4.0 package on Hex was built after the v0.4.0 tag, from the README refresh below, so it

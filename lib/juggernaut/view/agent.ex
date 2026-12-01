@@ -159,7 +159,12 @@ defmodule Juggernaut.View.Agent do
   end
 
   defp scope(%Run{scope: scope} = run) do
-    JSON.object([{"kind", scope.kind}, {"base", scope.ref}, {"files", mutated_files(run)}])
+    JSON.object([
+      {"kind", scope.kind},
+      {"base", scope.ref},
+      {"files", mutated_files(run)},
+      {"core", Map.get(scope, :core, false)}
+    ])
   end
 
   # The files with mutants, whatever the scope (only a `--files` scope lists files).

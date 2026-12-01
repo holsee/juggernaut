@@ -33,7 +33,7 @@ error exits 3 even when mutants survived, and its survivors are still reported.
     "exit_code": 1,
     "advisory": false,
     "lane": "gate",
-    "scope": {"kind": "changed", "base": "main", "files": 3},
+    "scope": {"kind": "changed", "base": "main", "files": 3, "core": false},
     "commit": "84d4297",
     "dirty": true,
     "seed": 412093,
@@ -86,6 +86,9 @@ error exits 3 even when mutants survived, and its survivors are still reported.
 
 ### `summary`
 
+- `scope` is the scope asked for: `kind` (`changed`, `since`, `files` or `full`), `base`
+  (the ref of `changed` and `since`), `files` (how many files have mutants) and `core`
+  (`true` when `--core` added the decision core).
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
 - `counts` holds every status, plus `reused` (results taken from the cache) and
