@@ -337,8 +337,21 @@ defmodule Juggernaut.Coverage.IndexTest do
     blocker = Path.join(dir, "file")
     File.write!(blocker, "")
 
-    assert {:error, %Juggernaut.Error{type: :infrastructure}} =
-             Index.write(Path.join([blocker, "coverage", "index.etf"]), index(%{}))
+    path = Path.join([blocker, "coverage", "index.etf"])
+
+    assert {:error, %Juggernaut.Error{type: :infrastructure} = error} =
+             Index.write(path, index(%{}))
+
+    assert error.message == "cannot write #{path}: :enotdir"
+    assert error.category == "filesystem"
+    assert error.retry == false
+    assert error.details == %{}
+  end
+
+  test "an index is written compressed", %{tmp_dir: dir} do
+    path = Path.join(dir, "index.etf")
+    :ok = Index.write(path, index(%{}))
+    assert <<131, 80, _rest::binary>> = File.read!(path)
   end
 
   test "current hashes test files, mutated sources, and every other input as globals",

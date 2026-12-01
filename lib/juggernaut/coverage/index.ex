@@ -113,7 +113,7 @@ defmodule Juggernaut.Coverage.Index do
       {@index_tag, @format,
        %{globals: index.globals, files: index.files, key_sets: index.key_sets}}
 
-    case Store.write_atomic(path, :erlang.term_to_binary(data, compressed: 6)) do
+    case Store.write_atomic(path, :erlang.term_to_binary(data, [:compressed])) do
       :ok ->
         :ok
 

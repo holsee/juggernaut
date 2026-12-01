@@ -37,33 +37,27 @@ defmodule Juggernaut.Coverage.Warm do
 
   @doc """
   The fingerprint of what the boot info of the project at `config.root` rests on: the
-  config fingerprint, every `.ex` file under `paths` and every `*_test.exs` file under
-  `test_paths` with the SHA-256 of its content, the coverage index's globals (`mix.lock`,
-  `config/`, every other file under the test paths) and every file under `priv/`.
+  config fingerprint, every `.ex` file under `paths` with the SHA-256 of its content, the
+  coverage index's globals (`mix.lock`, `config/` and every file under the test paths, the
+  test files among them) and every file under `priv/`.
   """
   @spec fingerprint(Config.t(), [String.t()]) :: String.t()
   def fingerprint(%Config{root: root} = config, test_paths) do
-    tests = glob(root, test_paths, "*_test.exs")
-    files = Enum.uniq(glob(root, config.paths, "*.ex") ++ tests)
-    hashes = Enum.map(files, &{&1, hash(root, &1)})
-    globals = Index.current(root, test_paths, tests, []).globals
-    term = {config.fingerprint, globals, Cache.priv(root), hashes}
-    Footprint.sha(:erlang.term_to_binary(term))
+    sources = Map.new(sources(root, config.paths), &{&1, hash(root, &1)})
+    # The index's globals hash every file under the test paths, the test files among them.
+    globals = Index.current(root, test_paths, [], []).globals
+    term = {config.fingerprint, globals, Cache.priv(root), sources}
+    Footprint.sha(:erlang.term_to_binary(term, [:deterministic]))
   end
 
-  defp glob(root, dirs, pattern) do
-    dirs
-    |> Enum.flat_map(&Path.wildcard(Path.join([root, &1, "**", pattern])))
+  defp sources(root, paths) do
+    paths
+    |> Enum.flat_map(&Path.wildcard(Path.join([root, &1, "**", "*.ex"])))
+    |> Enum.filter(&File.regular?/1)
     |> Enum.map(&Path.relative_to(&1, root))
-    |> Enum.sort()
   end
 
-  defp hash(root, file) do
-    case File.read(Path.join(root, file)) do
-      {:ok, content} -> Footprint.sha(content)
-      {:error, _reason} -> "missing"
-    end
-  end
+  defp hash(root, file), do: Footprint.sha(File.read!(Path.join(root, file)))
 
   @doc "The record at `path` when it was written at `fingerprint`, else nil."
   @spec read(Path.t(), String.t()) :: t() | nil
@@ -103,7 +97,7 @@ defmodule Juggernaut.Coverage.Warm do
           }
       end
 
-    Store.write_atomic(path, :erlang.term_to_binary({@tag, @format, record}, compressed: 6))
+    Store.write_atomic(path, :erlang.term_to_binary({@tag, @format, record}, [:compressed]))
   end
 
   @doc """

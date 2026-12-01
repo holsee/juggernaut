@@ -96,4 +96,30 @@ defmodule Juggernaut.Coverage.WarmTest do
     assert Warm.boot_keys(record, ["a", "b"]) == MapSet.new(["b"])
     assert Warm.boot_keys(record, ["a", "z"]) == nil
   end
+
+  test "a directory named like a source, or a file that is not one, is not code", %{
+    tmp_dir: dir
+  } do
+    project!(dir)
+    base = fingerprint(dir)
+    File.mkdir_p!(Path.join(dir, "lib/odd.ex"))
+    write!(dir, "lib/notes.txt", "not code")
+    assert fingerprint(dir) == base
+  end
+
+  test "the record is written compressed", %{tmp_dir: dir} do
+    path = Path.join(dir, "coverage/warm.etf")
+    :ok = Warm.write(path, record("f1", ["a"], []))
+    assert <<131, 80, _rest::binary>> = File.read!(path)
+  end
+
+  test "a key a later scope runs again leaves the boot set unless it is boot again", %{
+    tmp_dir: dir
+  } do
+    path = Path.join(dir, "coverage/warm.etf")
+    assert Warm.write(path, record("f1", ["a", "b"], ["a"])) == :ok
+    assert Warm.write(path, record("f1", ["b"], ["b"])) == :ok
+    assert %{boot_keys: boot} = Warm.read(path, "f1")
+    assert boot == MapSet.new(["a", "b"])
+  end
 end
