@@ -99,7 +99,7 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
     test "writes the agent skill, and an outdated one again" do
       test_project()
       |> install(["--agents"])
-      |> assert_creates(Install.skill_path(), Install.skill())
+      |> assert_creates(Install.skill_path(), File.read!("skills/juggernaut/SKILL.md"))
 
       outdated = test_project(files: %{Install.skill_path() => "old skill
 "})

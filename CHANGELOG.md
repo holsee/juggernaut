@@ -18,6 +18,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   incident that showed it. It also proposes wording for the release run, scoped to the
   decision core and the files changed since the last tag rather than the whole tree, and
   eight changes to Juggernaut.
+- The agent skill can be installed with the GitHub CLI as well:
+  `gh skill install holsee/juggernaut juggernaut` (gh 2.102 or later, a preview command)
+  installs it for Claude Code, Copilot, Cursor, Codex and the other agents gh supports.
+  The skill is now one file, `skills/juggernaut/SKILL.md`, that meets the Agent Skills
+  specification and ships in the Hex package, and `mix juggernaut.install --agents` writes
+  exactly that file. The README's "Use with an AI agent" section shows both ways.
 
 ### Changed
 

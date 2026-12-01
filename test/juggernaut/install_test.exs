@@ -165,6 +165,54 @@ defmodule Juggernaut.InstallTest do
       assert frontmatter =~ ~r/^name: juggernaut$/m
       assert frontmatter =~ ~r/^description: Mutation testing with Juggernaut/m
       assert body =~ "mix juggernaut.install --agents"
+      assert body =~ "gh skill update"
+    end
+
+    test "is the repository's skills/juggernaut/SKILL.md, byte for byte" do
+      assert Install.skill_source() == Path.expand("skills/juggernaut/SKILL.md")
+      assert Install.skill() == File.read!("skills/juggernaut/SKILL.md")
+    end
+
+    # The rules `gh skill publish` checks (agentskills.io/specification).
+    test "meets the Agent Skills specification" do
+      assert ["", frontmatter, _body] = String.split(Install.skill(), "---\n", parts: 3)
+
+      fields =
+        for [key, value] <-
+              Regex.scan(~r/^([a-z-]+):\s*(.*)$/m, frontmatter, capture: :all_but_first),
+            into: %{},
+            do: {key, value}
+
+      assert fields["name"] == Path.basename(Path.dirname(Install.skill_source()))
+      assert fields["name"] =~ ~r/\A[a-z0-9]+(-[a-z0-9]+)*\z/
+      assert String.length(fields["name"]) <= 64
+      assert fields["description"] != ""
+      assert String.length(fields["description"]) <= 1024
+      refute frontmatter =~ "github-"
+
+      if tools = fields["allowed-tools"],
+        do: assert(tools != "" and not String.starts_with?(tools, "["))
+    end
+
+    # `gh skill install` writes the frontmatter back with its keys sorted and no blank line
+    # after it, plus its own `metadata`. Written the same way, the two installs differ only
+    # by that metadata.
+    test "is written as gh skill install writes it back" do
+      assert ["", frontmatter, body] = String.split(Install.skill(), "---\n", parts: 3)
+
+      keys =
+        for [key] <- Regex.scan(~r/^([a-z-]+):/m, frontmatter, capture: :all_but_first), do: key
+
+      assert keys == Enum.sort(keys)
+      refute String.starts_with?(body, "\n")
+    end
+
+    test "is in the Hex package, so a project that installs juggernaut can compile it" do
+      files = Mix.Project.config()[:package][:files]
+      source = Path.relative_to(Install.skill_source(), File.cwd!())
+
+      assert Enum.any?(files, &(source == &1 or String.starts_with?(source, &1 <> "/"))),
+             inspect(files)
     end
 
     test "it teaches the runs, sizing, the output, warm or fresh, and what an agent never does" do
@@ -253,6 +301,7 @@ defmodule Juggernaut.InstallTest do
 
       assert File.read!(Path.join(root, "AGENTS.md")) == Install.agents("# Agents\n")
       assert File.read!(skill) == Install.skill()
+      assert File.read!(skill) == File.read!("skills/juggernaut/SKILL.md")
     end
   end
 end

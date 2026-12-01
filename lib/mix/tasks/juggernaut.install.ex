@@ -24,7 +24,9 @@ if Code.ensure_loaded?(Igniter) do
         use Juggernaut, replacing the section in place on later runs, and the agent skill
         `.claude/skills/juggernaut/SKILL.md` (how to use it, choose a lane, read its output,
         and tell when a fresh boot or the integration tests are needed), written again
-        whenever it differs from this version's;
+        whenever it differs from this version's (the same bytes as `skills/juggernaut/SKILL.md`
+        in Juggernaut's repository, which `gh skill install holsee/juggernaut juggernaut`
+        installs);
       * with `--from-mutare`, converts the `call_routes` of `.mutare.exs` to `raw_calls`
         and `skip_calls`, warning about any it cannot convert.
 
