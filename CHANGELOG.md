@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The skill is now one file, `skills/juggernaut/SKILL.md`, that meets the Agent Skills
   specification and ships in the Hex package, and `mix juggernaut.install --agents` writes
   exactly that file. The README's "Use with an AI agent" section shows both ways.
+- The boot-set guide and the agent skill explain what happens to a test that runs git
+  under Juggernaut: the sandbox has no `.git`, so the test fails at the coverage probe
+  (exit 3) when `_build` is a separate mount, as in most containers, or else reads the
+  project's checkout instead of the sandbox. They show how to write such tests: pass the
+  repository path in, set `GIT_CEILING_DIRECTORIES`, and set
+  `GIT_DISCOVERY_ACROSS_FILESYSTEM` only where reading the checkout is the intent.
 
 ### Changed
 

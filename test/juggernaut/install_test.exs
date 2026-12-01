@@ -248,7 +248,11 @@ defmodule Juggernaut.InstallTest do
             "for_a_person",
             "## After upgrading Juggernaut",
             "read-only file",
-            "mix deps.compile juggernaut --force"
+            "mix deps.compile juggernaut --force",
+            "## Tests that run git",
+            "GIT_CEILING_DIRECTORIES",
+            "`@tag :tmp_dir`",
+            "GIT_DISCOVERY_ACROSS_FILESYSTEM"
           ] do
         assert skill =~ text, text
       end

@@ -94,8 +94,8 @@ Exit 3 messages:
   fails with no mutant. Run `mix test FILE` alone; if it fails, the suite is red: fix
   that first. If it passes alone, it is test isolation under Juggernaut: a test that
   runs `ExUnit.run/0` itself (give it its own `ExUnit.configure/1`), loads a file twice
-  with `Code.require_file`, makes a named table or process on first use, or reads git
-  (the sandbox has no `.git`).
+  with `Code.require_file`, makes a named table or process on first use, or runs git
+  (see "Tests that run git").
 - `the baseline drifts on a fresh worker`: a test leaves state behind. Make it at test
   boot, or list a supervisor whose state is meant to last in `lasting_supervisors`.
 - `worker N failed to boot (...)` naming `ecto.create` or too many connections: the
@@ -143,6 +143,23 @@ means killed. Follow `page.next` until `page.more` is 0.
 - Advise's word per boot-set function: `verify` (you may run `mix juggernaut.advise
   --verify --function MOD.FUN/ARITY`), `unsafe` (it stays on a fresh boot; suggest the
   seam), `boot_only`, `declare` (a person may declare it warm-safe), `declared`.
+
+## Tests that run git
+
+Jobs run in the sandbox, `_build/juggernaut/sandbox/`, which has no `.git`. A test that
+runs `git` without a repository of its own either fails there (`not a git repository
+... Stopping at filesystem boundary` when `_build` is a separate mount, as in a
+container), which exits 3 at the coverage probe, or reaches the project's checkout and
+answers about it instead of the sandbox. Fix the test, not the run:
+
+- Pass the repository path in: the test makes its own (`git init` in a `@tag :tmp_dir`
+  directory) and runs git there with `cd:`.
+- Set `GIT_CEILING_DIRECTORIES` above that repository, and unset inherited `GIT_DIR`,
+  `GIT_WORK_TREE` and `GIT_INDEX_FILE`, so a stray command fails instead of reaching the
+  checkout.
+- Only a test meant to read the checkout sets `GIT_DISCOVERY_ACROSS_FILESYSTEM=1` (on its
+  command, or in `env` in `.juggernaut.exs`, keeping the default `MIX_TEST_PARTITION`
+  entry), and say so in the handover.
 
 ## After upgrading Juggernaut
 
