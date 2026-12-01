@@ -408,7 +408,11 @@ defmodule Juggernaut.Engine.Reuse do
         :ok
 
       {:error, reason} ->
-        {:error, Error.infrastructure("cannot write #{Inputs.file(path)}: #{inspect(reason)}")}
+        {:error,
+         Error.infrastructure("cannot write #{Inputs.file(path)}: #{inspect(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
     end
   end
 end
