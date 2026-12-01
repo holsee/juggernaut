@@ -1,5 +1,15 @@
 # Upgrading
 
+- **0.4 to 0.5:** two defaults changed. `cache_inputs: :tracked` now leaves the
+  documentation out of the cache inputs (the Markdown files at the root, `docs/**` and
+  `.github/**`), so a docs-only commit keeps cached results: if a test reads one of those
+  files, set `cache_inputs: :all_tracked`, the 0.4 default. `plan_limit` (default 5,000)
+  is new: a plan of more mutants, such as most `--full` runs, stops with exit 2 before
+  anything compiles, so a job that runs one on purpose needs `--size-ok` or a higher
+  `plan_limit` (see the [configuration guide](configuration.md)). Run
+  `mix juggernaut.install --agents` again to refresh the agent skill. The first run after
+  the upgrade reuses no cached result; over a 0.4 cache, its `summary.reused.miss.globals`
+  says the cache was written before 0.5.0. The gate's scope grew too: see below.
 - **0.4.0 to 0.4.1:** no configuration changes.
 - **0.3 to 0.4:** no configuration changes. `lasting_servers` is new and optional: list
   project servers whose state no later test reads, to stop the probe restarting workers

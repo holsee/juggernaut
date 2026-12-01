@@ -73,7 +73,7 @@ Write the test that tells the mutant from your code, then `mix juggernaut.check 
 it killed. For a faster loop, `mix juggernaut --since HEAD~1` mutates only the clauses you
 changed, and `mix juggernaut --watch` runs the inner lane on every save.
 
-Status: `0.4.1`, pre-1.0. Elixir 1.20, OTP 29.
+Status: `0.5.0`, pre-1.0. Elixir 1.20, OTP 29.
 
 ## Install
 
@@ -83,7 +83,7 @@ With [Igniter](https://hex.pm/packages/igniter) in the project:
 mix igniter.install juggernaut
 ```
 
-This adds `{:juggernaut, "~> 0.4", only: [:dev, :test], runtime: false}`, writes a
+This adds `{:juggernaut, "~> 0.5", only: [:dev, :test], runtime: false}`, writes a
 `.juggernaut.exs` (Ecto projects get the Ecto query macros as `raw_calls`), and ignores
 `/_build/juggernaut/` unless `_build` is ignored already. Running it again changes
 nothing. Options of `mix juggernaut.install`:
@@ -100,7 +100,7 @@ Without Igniter, add the dependency to `mix.exs` by hand:
 ```elixir
 def deps do
   [
-    {:juggernaut, "~> 0.4", only: [:dev, :test], runtime: false}
+    {:juggernaut, "~> 0.5", only: [:dev, :test], runtime: false}
   ]
 end
 ```
