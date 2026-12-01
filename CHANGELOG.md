@@ -127,105 +127,36 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document even when the run ended in an error. The README and the agent output guide
   say the same in brief. Run `mix juggernaut.install --agents` again to get the new
   skill.
-- For contributors: the engine reaches the sandbox compile, the pool, the coverage probe,
-  the baseline, the jobs and the boot lane's held workers through
-  `Juggernaut.Engine.Harness`, which a request's `:harness` can replace, so the engine's own
-  tests drive whole runs in one process with a fake (`Juggernaut.FakeHarness`) while the
-  fixture tests keep running the real one. `lib/juggernaut/engine.ex` scored 28.8 in the
-  self-run gate, because its only tests were fixture tests the self-run leaves out; it
-  now scores 98.2, its survivors killed by tests and each mutant no input can tell apart
-  given its reason beside the code.
-- For contributors: Juggernaut's self-run excludes `lib/juggernaut/peer/**`, the code that
-  runs inside workers. Only a comment kept it out before, so a release-scope self-run
-  planned 1,021 mutants there that could never run: the worker loads those modules from
-  Juggernaut's own beams, not from the sandbox. A test keeps every worker-side module
-  excluded.
-- For contributors: the triage file's tests pin each malformed file's own message, the
-  sort and key order of what is written, a write that fails, an ambiguous id and an ack
-  by no name. `lib/juggernaut/triage.ex` scored 79.4 in a release-lane self-run of the
-  file alone; a filter its `for` already applied is gone.
-- For contributors: a pool worker starts, calls and stops its VM through
-  `Juggernaut.Pool.Vm` (an OTP `:peer`, the default of a new `:vm` worker option), so the
-  worker's own tests run its whole life, from boot to recycle, spares and held workers,
-  on a fake in the test VM (`Juggernaut.FakeVm`), while the fixture tests keep booting
-  real peers. `lib/juggernaut/pool/worker.ex` scored 17.5 in a release-lane self-run of
-  the file alone, 610 of its 773 mutants with no test the self-run runs.
-- For contributors: the pool's tests boot whole pools of fake workers: templates rendered
-  per worker, the default partition, the proof that fails on a shared database or a boot
-  that fails, restarts up to the pool size, and the options passed through to each
-  worker. `lib/juggernaut/pool.ex` scored 63.5 in a release-lane self-run of the file
-  alone.
-- For contributors: the sandbox's tests run git's own listing in a repository and outside
-  one, keep build, dependency and git directories out, mirror into the default sandbox
-  and pin the unreadable-repository error. `lib/juggernaut/sandbox.ex` scored 75.4 in a
-  release-lane self-run of the file alone; a sort and a trim the sync already did are
-  gone.
-- For contributors: poison isolation's tests pin how each compile error is traced: the
-  mutant at the error before the sites its message names, multi-digit site calls and
-  helpers, look-alike text naming nothing, a summary line on a mutant's code, a unit
-  with no live mutant, and the first ten errors of a failure outside the mutants.
-  `lib/juggernaut/schemata/poison.ex` scored 77.6 in a release-lane self-run of the file
-  alone; dedup, sort and a switch-0 filter that changed nothing are gone.
-- For contributors: the warm-safe declarations' tests pin each malformed file's message,
-  the sort and key order written, write errors, the declaration and ack written, which
-  names parse, which warm results make pairs, the evidence's counts and lists, and the
-  recorded pairs read back whole or dropped. `lib/juggernaut/warm_safe.ex` scored 78.0
-  in a release-lane self-run of the file alone; filters a `for` already applied are
-  gone, and a recorded pair decodes as a list of one or none.
-- For contributors: the sandbox compile's tests pin the subprocess's whole environment,
-  the time a result reports, an empty diagnostic, the end of a raise's output, a raise
-  with verification on too, a result that is not a term or names an atom this VM does
-  not know, a compile server's output whole and in order, a server that exits mid-compile
-  and one closed after it exited. `lib/juggernaut/schemata/compile.ex` scored 70.7 in a
-  release-lane self-run of the file alone.
-- For contributors: the server runs each request kind's task through a new `:tasks`
-  option, so its own tests run jobs on a fake task (`Juggernaut.FakeServerTask`) and
-  pools of fake workers: what each client hears, the queue, crashes, refusals, the warm
-  pool and when it is replaced, the idle timeout and the lock. `lib/juggernaut/server.ex`
-  scored 48.1 in a release-lane self-run of the file alone.
-- For contributors: the server client's tests print each kind of frame, attach to a
-  server running a fake task, and read address files that name no server.
-  `lib/juggernaut/server/client.ex` scored 52.3 in a release-lane self-run of the file
-  alone.
-- For contributors: `mix juggernaut.server`'s tests pin the server options its flags
-  give, the refusal naming a running server, `--status` and `--stop` over a dropped
-  connection, a server without `--watch` serving until its idle timeout, and the error
-  of a server that stopped abnormally. `lib/mix/tasks/juggernaut.server.ex` scored 65.5
-  in a release-lane self-run of the file alone.
-- For contributors: `mix juggernaut` and `mix juggernaut.check` are tested attached to
-  a server whose jobs run a fake task: the job's exit code is theirs, and `--no-server`
-  keeps a check off the server.
-- For contributors: with the tests and seams above, a release-lane self-run of each of
-  those files alone scores triage.ex 100, sandbox.ex 100, warm_safe.ex 100,
-  pool/vm.ex 100, server/client.ex 99.2, schemata/poison.ex 98.0,
-  schemata/compile.ex 96.6, mix/tasks/juggernaut.server.ex 95.5, pool/worker.ex 92.8,
-  pool.ex 86.7 and server.ex 82.0, against the 80 every file is held to. The 0.5.0
-  release run gave them 27.7 to 70: run together on a fresh store, these files lost the
-  workers' sandbox part way through, and most of their mutants ended in harness errors
-  rather than verdicts.
-- For contributors: Juggernaut's self-run leaves out the poison build tests that compile
-  metamutants into the test VM (tagged `:harness`): they read the switch the worker
-  itself runs on, so a job's own mutant turned one of theirs on and failed them for no
-  fault of the code under test, as when a `Server.stop/1` mutant was "killed" by
-  `PoisonT.a(1) == 2`.
-- For contributors: the lock tests that check a heartbeat's age against a holder's
-  interval take their time from the lock file's mtime, so they no longer fail when the
-  clock crosses a second boundary between writing the lock and reading the time.
+- For contributors: the parts of a run that live outside the controlling VM sit behind
+  seams the tests can fake. The engine reaches the sandbox compile, the pool, the probe,
+  the baseline and the jobs through `Juggernaut.Engine.Harness` (a request's `:harness`);
+  a pool worker starts, calls and stops its VM through `Juggernaut.Pool.Vm` (the worker's
+  `:vm` option); and the server runs each request kind's task through its `:tasks`
+  option. With fakes in test support (`Juggernaut.FakeHarness`, `Juggernaut.FakeVm`,
+  `Juggernaut.FakeServerTask`), the engine, the pool and its workers, the server, its
+  client and `mix juggernaut.server` are tested in the test VM, so Juggernaut's own
+  self-run can judge them; the fixture tests still run the real code end to end.
+  Juggernaut's 0.5.0 release self-run (the decision core plus every clause changed since
+  0.4.1, 7,217 mutants) scores the core 100 and every file it mutates 80 or more.
+- For contributors: the self-run excludes `lib/juggernaut/peer/**`, the code that runs
+  inside workers, which a worker loads from Juggernaut's own beams, so its mutants could
+  never run. It also leaves out the tests that act on the environment a worker runs on
+  (tagged `:harness`): the poison build tests, which compile metamutants into the test VM
+  where a job's own mutant could fail them, and the sandbox guard's test against the real
+  working directory, which a mutant of the guard would turn into a sync that empties the
+  worker's sandbox; the guard is tested against a working directory given as an option.
+  The lock tests take a heartbeat's age from the lock file's mtime, so they no longer fail
+  when the clock crosses a second.
 
 ### Fixed
 
-- A run checks after each job that the sandbox still holds every file its last sync
-  wrote there. The first job after which files are gone is a harness error that names
-  them (category `sandbox`), and the run stops there, with the rest reported as not run.
-  Before, a sandbox damaged mid-run made every later worker boot fail, and each remaining
-  mutant was a harness error, "no worker left to run it", that named no cause.
-- A sync never writes into the directory it runs in, or one above it: it is an
-  infrastructure error (category `sandbox`). In a self-run, a mutant of
-  `Juggernaut.Sandbox.deps_dir/1` that gave `""` made a test's dependency sync target the
-  worker's working directory, which is the sandbox every worker boots from. The sync then
-  deleted every file the sandbox's own manifest named, and every later boot failed: a
-  release-lane self-run over ten files ended in 2,198 harness errors ("no worker left to
-  run it") after 231 mutants.
+- A sandbox that loses files part way through a run stops the run: after the first job
+  that leaves any file of its last sync missing, a harness error names them (category
+  `sandbox`) and the rest of the run is reported as not run. Before, every later worker
+  boot failed and each remaining mutant was a harness error, "no worker left to run it",
+  that named no cause. A sync also refuses to write into the directory it runs in, or one
+  above it (category `sandbox`), so a dependency path that resolves there can no longer
+  empty the sandbox every worker boots from.
 - With `--format agent` or `--format json`, an error (exit 2 or 3) was printed only as the
   JSON document on stdout, so a caller that kept stderr and dropped stdout, such as a CI
   gate that reads the report file instead, saw the exit code and nothing else. Every
