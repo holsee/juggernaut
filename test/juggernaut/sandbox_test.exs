@@ -433,6 +433,31 @@ defmodule Juggernaut.SandboxTest do
     end
   end
 
+  describe "integrity/1 (HOL-157)" do
+    test "answers :ok while every synced file is there, then names those gone",
+         %{root: root, sandbox: sandbox} do
+      {:ok, _report} = Sandbox.sync(root, sandbox: sandbox)
+      check = Sandbox.integrity(sandbox)
+      assert check.() == :ok
+      files = Sync.files(sandbox)
+      assert files == Enum.sort(files)
+      assert "mix.exs" in files and "lib/b/c.ex" in files and "test/a_test.exs" in files
+
+      File.rm!(Path.join(sandbox, "mix.exs"))
+      File.rm!(Path.join(sandbox, "lib/b/c.ex"))
+      assert check.() == {:lost, ["lib/b/c.ex", "mix.exs"]}
+
+      # The files it checks are those of the sync before it was made.
+      File.write!(Path.join(sandbox, "mix.exs"), "back")
+      assert check.() == {:lost, ["lib/b/c.ex"]}
+    end
+
+    test "a sandbox never synced has nothing to lose", %{sandbox: sandbox} do
+      assert Sync.files(sandbox) == []
+      assert Sandbox.integrity(sandbox).() == :ok
+    end
+  end
+
   describe "the working directory (HOL-157)" do
     test "a deps mirror at \"\" is the working directory: the sync is refused and nothing goes",
          %{root: root} do

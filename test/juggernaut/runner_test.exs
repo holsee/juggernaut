@@ -1017,4 +1017,77 @@ defmodule Juggernaut.RunnerTest do
       assert Runner.test_lane(%{status: :survived, kill_kind: nil}, [{[@k], nil}], job) == nil
     end
   end
+
+  describe "a job that removes the sandbox's files (HOL-157)" do
+    @describetag :tmp
+
+    # A synced sandbox of a small project, and the check a run gives its jobs.
+    defp sandbox(dir) do
+      root = Path.join(dir, "project")
+      sandbox = Path.join(dir, "sandbox")
+      File.mkdir_p!(Path.join(root, "test"))
+      File.write!(Path.join(root, "mix.exs"), "# mix.exs\n")
+      File.write!(Path.join(root, "test/a_test.exs"), "# a test\n")
+      no_git = fn _args, _dir -> {:error, "fatal: not a git repository"} end
+      {:ok, _report} = Juggernaut.Sandbox.sync(root, sandbox: sandbox, git: no_git)
+      sandbox
+    end
+
+    test "is a sandbox harness error naming the files, and nothing runs after it",
+         %{tmp_dir: dir} do
+      sandbox = sandbox(dir)
+
+      # The second mutant's job removes the sandbox's files, as a mutated sync or cleanup
+      # run with the sandbox as its working directory would.
+      answer = fn request ->
+        if request.switch == 2, do: File.rm_rf!(Path.join(sandbox, "test"))
+        if request.switch == 2, do: File.rm!(Path.join(sandbox, "mix.exs"))
+        answer(request, nil)
+      end
+
+      jobs = for i <- 1..4, do: job("m#{i}", i)
+      opts = Keyword.put(scripted(answer), :sandbox_check, Juggernaut.Sandbox.integrity(sandbox))
+
+      %{results: results, stopped: stopped} = Runner.run(jobs, [{1, :w1}], opts)
+
+      assert results["m1"].status == :survived
+      assert %Result{status: :harness_error, reason: reason} = results["m2"]
+
+      assert reason ==
+               "the sandbox lost 2 files by the end of this job (its mutant, or a job " <>
+                 "running beside it, removed them): mix.exs, test/a_test.exs"
+
+      assert Error.reason_category(reason) == {"sandbox", false}
+
+      for id <- ["m3", "m4"] do
+        assert %Result{status: :pending, reason: "not run: the sandbox lost files after m2"} =
+                 results[id]
+      end
+
+      assert stopped == "the sandbox lost files"
+      assert Enum.map(requests(), &elem(&1, 1)) == [1, 2]
+    end
+
+    test "with many files lost, the first five are named", %{tmp_dir: dir} do
+      sandbox = sandbox(dir)
+      check = fn -> {:lost, Enum.map(1..7, &"f#{&1}")} end
+      opts = Keyword.put(scripted(&answer(&1, nil)), :sandbox_check, check)
+
+      %{results: %{"m1" => %Result{reason: reason}}} =
+        Runner.run([job("m1", 1)], [{1, :w1}], opts)
+
+      assert reason =~ ~r/removed them\): f1, f2, f3, f4, f5 and 2 more\z/
+      assert sandbox != ""
+    end
+
+    test "a whole sandbox checks out, run after run" do
+      opts = scripted(&answer(&1, nil))
+
+      %{results: results, stopped: nil} =
+        Runner.run([job("m1", 1), job("m2", 2)], [{1, :w1}], opts)
+
+      assert results["m2"].status == :survived
+      assert Runner.intact() == :ok
+    end
+  end
 end

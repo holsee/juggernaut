@@ -75,6 +75,11 @@ defmodule Juggernaut.Sandbox.Sync do
     end
   end
 
+  @doc "The files the last sync of `sandbox` wrote or kept there, relative to it, sorted."
+  @spec files(Path.t()) :: [String.t()]
+  def files(sandbox),
+    do: sandbox |> Path.expand() |> manifest() |> read_manifest() |> Map.keys() |> Enum.sort()
+
   @doc "The manifest file of `sandbox`."
   @spec manifest(Path.t()) :: Path.t()
   def manifest(sandbox), do: sandbox <> ".json"

@@ -86,6 +86,25 @@ defmodule Juggernaut.Sandbox do
     end
   end
 
+  @doc """
+  A check of `sandbox` for a run's jobs (HOL-157): a function that answers `:ok` while
+  every file the last sync put there (`Juggernaut.Sandbox.Sync.files/1`, read now, once)
+  is still there, or `{:lost, files}` with those that are gone. The workers boot from the
+  sandbox, so a job that removes its files (a mutant of code that writes or prunes trees,
+  run where the sandbox is the working directory) would fail every later boot.
+  """
+  @spec integrity(Path.t()) :: (-> :ok | {:lost, [String.t()]})
+  def integrity(sandbox) do
+    files = Sync.files(sandbox)
+
+    fn ->
+      case Enum.reject(files, &File.exists?(Path.join(sandbox, &1))) do
+        [] -> :ok
+        lost -> {:lost, lost}
+      end
+    end
+  end
+
   @doc "The directories mirrored whole for a project whose configured source `paths` are given."
   @spec dirs([String.t()]) :: [String.t()]
   def dirs(paths \\ []), do: Enum.uniq(@dirs ++ paths)

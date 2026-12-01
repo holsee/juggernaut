@@ -1795,4 +1795,30 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert phase_names(run) == [:prepare, :plan, :mutate, :report]
     assert FakeHarness.calls() == []
   end
+
+  test "the jobs check the sandbox the run synced, as it was when they started (HOL-157)",
+       %{tmp_dir: dir} do
+    config = project(dir)
+    test = self()
+
+    FakeHarness.script(
+      # The sandbox as the compile leaves it, synced once the run's store is in place.
+      await: fn _pool ->
+        {:ok, _report} = Juggernaut.Sandbox.sync(dir, git: fn _args, _dir -> {:ok, ""} end)
+        {:ok, %{1 => FakeHarness.info()}}
+      end,
+      run_jobs: fn jobs, workers, opts ->
+        check = opts[:sandbox_check]
+        before = check.()
+        _ = File.rm(Path.join(Juggernaut.Sandbox.dir(dir), "mix.exs"))
+        send(test, {:checked, before, check.()})
+        FakeHarness.default_run_jobs(jobs, workers, opts)
+      end
+    )
+
+    {:ok, _run} = Engine.run(request(dir, config))
+    assert_received {:checked, before, lost}
+    assert before == :ok
+    assert lost == {:lost, ["mix.exs"]}
+  end
 end

@@ -71,7 +71,8 @@ defmodule Juggernaut.Runner do
              on_result: [type: {:fun, 1}, default: &__MODULE__.ignore/1],
              run_job: [type: {:fun, 3}, default: &Worker.run/3],
              recycle: [type: {:fun, 2}, default: &Worker.recycle/2],
-             boot_run: [type: {:fun, 2}, default: &BootLane.run/2]
+             boot_run: [type: {:fun, 2}, default: &BootLane.run/2],
+             sandbox_check: [type: {:fun, 0}, default: &__MODULE__.intact/0]
            )
 
   @doc false
@@ -81,6 +82,10 @@ defmodule Juggernaut.Runner do
   @doc false
   @spec ignore(term()) :: :ok
   def ignore(_term), do: :ok
+
+  @doc false
+  @spec intact() :: :ok
+  def intact, do: :ok
 
   @doc """
   Runs `jobs` (in dispatch order) on `workers`. Options:
@@ -95,7 +100,11 @@ defmodule Juggernaut.Runner do
       counting the results of mutants that never get a job (`known_results`);
     * `:clock` - milliseconds now (`System.monotonic_time/1`);
     * `:on_result` - called with each `{result, job}` as it arrives;
-    * `:run_job`, `:recycle`, `:boot_run` - the worker calls (see the module doc).
+    * `:run_job`, `:recycle`, `:boot_run` - the worker calls (see the module doc);
+    * `:sandbox_check` - asked after each job whether the sandbox the workers boot from
+      is whole (`Juggernaut.Sandbox.integrity/1`; whole by default). The first job after
+      which it is not is a `harness_error` naming the files lost (category `sandbox`), and
+      the run stops there: what is left is not run, rather than each later boot failing.
 
   A job with a `:boot` key (`Juggernaut.Runner.BootLane.run/2` options) is a boot-lane
   job: it runs on a fresh worker of its own through `:boot_run`, given its worker's slot
@@ -143,7 +152,8 @@ defmodule Juggernaut.Runner do
       started: opts[:clock].(),
       control: if(opts[:control?], do: %{}, else: :skipped),
       control_job: Enum.find(queue, &Map.has_key?(&1, :boot)),
-      held: %{}
+      held: %{},
+      lost: nil
     }
 
     state = loop(state, opts)
@@ -306,6 +316,9 @@ defmodule Juggernaut.Runner do
   # control has always started on its slot and has answered before `running` is empty.
   defp finish(%{queue: []} = state), do: state
 
+  defp finish(%{lost: lost} = state) when is_binary(lost),
+    do: %{state | queue: [], results: Map.merge(state.results, pending(state.queue, lost))}
+
   defp finish(%{idle: []} = state) do
     results =
       Map.new(state.queue, fn job ->
@@ -374,7 +387,7 @@ defmodule Juggernaut.Runner do
         {{ref, job, worker}, running} = Map.pop!(state.running, pid)
         Process.demonitor(ref, [:flush])
         state = put_footprint(%{state | running: running}, result, footprint)
-        record(state, job, worker, result, worker_ok?, opts)
+        state |> record(job, worker, result, worker_ok?, opts) |> check_sandbox(job, opts)
 
       {:DOWN, _ref, :process, pid, reason} when is_map_key(state.running, pid) ->
         {{_ref, job, worker}, running} = Map.pop!(state.running, pid)
@@ -391,6 +404,38 @@ defmodule Juggernaut.Runner do
     result = harness(job, worker, "the job's process crashed: " <> reason)
     record(state, job, worker, result, true, opts)
   end
+
+  # The first job after which the sandbox has lost files carries the loss, as a harness
+  # error that names the files (HOL-157); no job starts after it.
+  defp check_sandbox(%{lost: nil} = state, job, opts) do
+    case opts[:sandbox_check].() do
+      :ok ->
+        state
+
+      {:lost, files} ->
+        shown = files |> Enum.take(5) |> Enum.join(", ")
+        more = if length(files) > 5, do: " and #{length(files) - 5} more", else: ""
+
+        result = %Result{
+          mutant_id: job.mutant.id,
+          status: :harness_error,
+          selection: job.selection,
+          reason:
+            "the sandbox lost #{length(files)} files by the end of this job " <>
+              "(its mutant, or a job running beside it, removed them): #{shown}#{more}"
+        }
+
+        stopped = "not run: the sandbox lost files after #{job.mutant.id}"
+
+        %{
+          put_result(state, job, result, opts)
+          | lost: stopped,
+            stopped: state.stopped || "the sandbox lost files"
+        }
+    end
+  end
+
+  defp check_sandbox(state, _job, _opts), do: state
 
   defp put_footprint(state, _result, nil), do: state
 

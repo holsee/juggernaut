@@ -74,6 +74,7 @@ defmodule Juggernaut.Error do
   def reason_category(reason) when is_binary(reason) do
     cond do
       database_exhausted?(reason) -> {"database", true}
+      reason =~ ~r/\Athe sandbox lost / -> {"sandbox", false}
       reason =~ ~r/\Ano worker left|failed to boot/ -> {"pool", true}
       reason =~ ~r/fails? without the mutant|control failed/ -> {"control", false}
       true -> {"harness_error", false}

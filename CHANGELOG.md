@@ -206,6 +206,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A run checks after each job that the sandbox still holds every file its last sync
+  wrote there. The first job after which files are gone is a harness error that names
+  them (category `sandbox`), and the run stops there, with the rest reported as not run.
+  Before, a sandbox damaged mid-run made every later worker boot fail, and each remaining
+  mutant was a harness error, "no worker left to run it", that named no cause.
 - A sync never writes into the directory it runs in, or one above it: it is an
   infrastructure error (category `sandbox`). In a self-run, a mutant of
   `Juggernaut.Sandbox.deps_dir/1` that gave `""` made a test's dependency sync target the
