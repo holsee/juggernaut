@@ -77,6 +77,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
     case Client.attach("check", Map.get(ctx, :argv, []), ctx) do
       {:attached, code} -> {:ok, code}
       :none -> standalone(opts, ids, format, ctx)
+      {:error, _error} = error -> error
     end
   end
 

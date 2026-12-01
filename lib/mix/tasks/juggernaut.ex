@@ -151,6 +151,7 @@ defmodule Mix.Tasks.Juggernaut do
     case Client.attach("run", Map.get(ctx, :argv, []), ctx) do
       {:attached, code} -> {:ok, code}
       :none -> standalone(opts, args, ctx)
+      {:error, _error} = error -> error
     end
   end
 
@@ -214,6 +215,12 @@ defmodule Mix.Tasks.Juggernaut do
 
   # A change with no server to run it is said, never skipped silently.
   defp watched_run({:attached, _code}), do: :ok
+
+  # A dropped connection ends that change's run, not the watch.
+  defp watched_run({:error, %Error{} = error}) do
+    shell = Mix.shell()
+    Enum.each(CLI.error_lines(error), &shell.error/1)
+  end
 
   defp watched_run(:none) do
     Mix.shell().error(

@@ -50,6 +50,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--stream`, with stderr lines naming each mutant that hit a harness error with the first
   line of its reason (the first ten; `not_scored` in the agent document lists all), then
   the survivors' counts and whether the thresholds fail on them too.
+- A run or check attached to `mix juggernaut.server` whose connection dropped printed only
+  an `error:` line on stderr, with no error document on stdout in the agent and JSON
+  formats and nothing in `--output`. It is now reported as every other error is: exit 3,
+  category `server`, retryable. A watch prints it and keeps watching.
 
 ## [0.4.1] - 2026-11-28
 
