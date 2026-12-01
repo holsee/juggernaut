@@ -24,7 +24,9 @@ if Code.ensure_loaded?(Igniter) do
         use Juggernaut, replacing the section in place on later runs, and the agent skill
         `.claude/skills/juggernaut/SKILL.md` (how to use it, choose a lane, read its output,
         and tell when a fresh boot or the integration tests are needed), written again
-        whenever it differs from this version's;
+        whenever it differs from this version's (the same bytes as `skills/juggernaut/SKILL.md`
+        in Juggernaut's repository, which `gh skill install holsee/juggernaut juggernaut`
+        installs);
       * with `--from-mutare`, converts the `call_routes` of `.mutare.exs` to `raw_calls`
         and `skip_calls`, warning about any it cannot convert.
 
@@ -61,6 +63,7 @@ if Code.ensure_loaded?(Igniter) do
 
       contents =
         Install.config_file(
+          # juggernaut:ignore[operand_swap] the lists share no key, so their order does not matter
           [ecto?: Deps.has_dep?(igniter, :ecto_sql), integration_tags: tags] ++ conversion
         )
 
@@ -71,13 +74,17 @@ if Code.ensure_loaded?(Igniter) do
     end
 
     # The conventional integration tags the test files set (`Install.integration_tags/1`).
+    # The glob loads the test files a real run has not read yet. Igniter's test mode
+    # matches globs against absolute paths and loads every file up front, so no unit test
+    # can tell this glob from another; the real install was checked by hand (HOL-139).
     defp integration_tags(igniter) do
+      # juggernaut:ignore[string] no test can load this glob (see above)
       igniter = Igniter.include_glob(igniter, "test/**/*_test.exs")
 
       tags =
         igniter.rewrite
         |> Rewrite.sources()
-        |> Enum.filter(&String.match?(&1.path, ~r{\Atest/.*_test\.exs\z}))
+        |> Enum.filter(&test_file?(&1.path))
         |> Enum.map(&Rewrite.Source.get(&1, :content))
         |> Install.integration_tags()
 
@@ -95,6 +102,9 @@ if Code.ensure_loaded?(Igniter) do
       end
     end
 
+    defp test_file?(path),
+      do: String.starts_with?(path, "test/") and String.ends_with?(path, "_test.exs")
+
     defp from_mutare(igniter, false), do: {igniter, []}
 
     defp from_mutare(igniter, true) do
@@ -109,16 +119,13 @@ if Code.ensure_loaded?(Igniter) do
     # Reads a file as text without leaving it in the igniter: Igniter's write step parses
     # every `.exs` source it holds (`Igniter.Project.Module.move_files/2` asks for
     # `:quoted`), which a plain-text source lacks and a file that does not parse fails.
+    # `include_existing_file/3` keeps a source the igniter already holds.
     defp read_untracked(igniter, path) do
-      if Rewrite.has_source?(igniter.rewrite, path) do
-        igniter.rewrite |> Rewrite.source!(path) |> Rewrite.Source.get(:content)
-      else
-        igniter
-        |> Igniter.include_existing_file(path, source_handler: Rewrite.Source)
-        |> Map.fetch!(:rewrite)
-        |> Rewrite.source!(path)
-        |> Rewrite.Source.get(:content)
-      end
+      igniter
+      |> Igniter.include_existing_file(path, source_handler: Rewrite.Source)
+      |> Map.fetch!(:rewrite)
+      |> Rewrite.source!(path)
+      |> Rewrite.Source.get(:content)
     end
 
     defp convert(igniter, {:error, message}), do: {Igniter.add_warning(igniter, message), []}
@@ -136,7 +143,7 @@ if Code.ensure_loaded?(Igniter) do
           "#{@config} already exists and was kept. Recommended contents:\n\n#{contents}"
         )
       else
-        Igniter.create_new_file(igniter, @config, contents, on_exists: :skip)
+        Igniter.create_new_file(igniter, @config, contents)
       end
     end
 
@@ -161,9 +168,12 @@ if Code.ensure_loaded?(Igniter) do
     defp agents(igniter, true) do
       igniter
       |> Igniter.create_or_update_file("AGENTS.md", Install.agents(nil), fn source ->
-        current = Rewrite.Source.get(source, :content)
-        updated = Install.agents(current)
-        if updated == current, do: source, else: Rewrite.Source.update(source, :content, updated)
+        # `Rewrite.Source.update/3` leaves a source whose content is unchanged as it is.
+        Rewrite.Source.update(
+          source,
+          :content,
+          Install.agents(Rewrite.Source.get(source, :content))
+        )
       end)
       |> Igniter.create_or_update_file(Install.skill_path(), Install.skill(), fn source ->
         case Install.skill_file(Rewrite.Source.get(source, :content)) do
@@ -188,18 +198,7 @@ else
 
     use Mix.Task
 
-    alias Juggernaut.CLI.ExitCode
-    alias Juggernaut.Install
-
     @impl Mix.Task
-    def run(["--agents"]) do
-      for {path, change} <- Install.write_agents(File.cwd!()),
-          do: Mix.shell().info("#{path}: #{change}")
-    end
-
-    def run(_argv) do
-      Mix.shell().error(Install.igniter_missing_message())
-      ExitCode.halt(2)
-    end
+    defdelegate run(argv), to: Juggernaut.Install.WithoutIgniter
   end
 end

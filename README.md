@@ -327,6 +327,25 @@ change to `.juggernaut.exs`, `mix.lock`, `mix.exs`, anything under `config/` or 
 file gets a fresh pool, so an attached run always sees the same config as a standalone
 one.
 
+## Use with an AI agent
+
+Juggernaut ships an [agent skill](https://github.com/holsee/juggernaut/blob/main/skills/juggernaut/SKILL.md) that tells a coding agent
+which run to make when, how to size it, how to read the result and every exit code, and
+how to kill survivors. Install it either way; both give the same file.
+
+```sh
+# From the Hex package, with the AGENTS.md section (.claude/skills/juggernaut/SKILL.md):
+mix juggernaut.install --agents
+
+# From GitHub, for any agent the GitHub CLI supports (gh 2.102 or later, preview):
+gh skill install holsee/juggernaut juggernaut --agent claude-code
+```
+
+`mix juggernaut.install --agents` writes the skill of the Juggernaut version you depend
+on, and writes it again after an upgrade. `gh skill install` takes the skill of the latest
+tagged release (pin one with `juggernaut@v0.5.0`), adds its own tracking metadata to the
+frontmatter, and `gh skill update juggernaut` refreshes it.
+
 ## For coding agents
 
 Set `JUGGERNAUT_FORMAT=agent` (and `JUGGERNAUT_ACTOR=agent:<name>`, recorded with each
@@ -347,6 +366,13 @@ run). The loop:
 6. `mix juggernaut.advise --format agent` when runs are slow or survivors sit behind
    `suite`, `file` or `boot` selections: its `seams` and `misclassified` say what to
    change; `next` holds the commands an agent may run, `for_a_person` those it must not.
+
+Scope runs to the decision core and what changed. Before anything bigger than an edit,
+count the mutants with `--dry-run`, and take a plan over `plan_limit` to a person rather
+than pass `--size-ok`; before a tag, run
+`JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` (the core plus the files
+changed since the tag), and leave `--full` (every file) to a person who asks for it. A run
+cut by `--budget` or `--max-mutants` is `incomplete`, never a pass.
 
 Exit 3 is never a verdict about your tests: report it rather than change tests for it.
 Do not add ignore comments or triage claims to make a gate pass without saying so; both

@@ -11,6 +11,19 @@ defmodule Juggernaut.InstallTest do
   end
 
   describe "config_file/1" do
+    test "writes every converted call once, however many there are, and no empty list" do
+      raw = for n <- 1..60, do: {Module.concat(["Mod#{n}"]), :fun, 1}
+      # Past `inspect`'s default limit (200 items, nested ones included) for each list.
+      skip = for n <- 1..100, do: {Module.concat(["Skip#{n}"]), :fun}
+
+      opts = evaluate(Install.config_file(raw_calls: raw ++ raw, skip_calls: skip ++ skip))
+      assert opts[:raw_calls] == raw
+      assert opts[:skip_calls] == skip
+
+      refute Install.config_file(raw_calls: raw) =~ "skip_calls"
+      refute Install.config_file(skip_calls: skip) =~ "raw_calls"
+    end
+
     test "the default file is formatted and loads as a valid config" do
       contents = Install.config_file()
       assert contents == IO.iodata_to_binary(Code.format_string!(contents)) <> "\n"
@@ -83,6 +96,10 @@ defmodule Juggernaut.InstallTest do
       assert Install.gitignore("") == {:ok, "\n# Juggernaut run data.\n/_build/juggernaut/\n"}
     end
 
+    test "reads a .gitignore with CRLF line endings" do
+      assert Install.gitignore("/deps/\r\n/_build/\r\n") == :unchanged
+    end
+
     test "leaves the file alone when _build or the run data is already ignored" do
       for line <- [
             "/_build/",
@@ -139,13 +156,18 @@ defmodule Juggernaut.InstallTest do
       assert Install.agents(updated) == updated
     end
 
-    test "the section tells agents the loop, the exit codes and never to acknowledge" do
+    test "the section tells agents the runs, the scope, the exit codes and never to ack" do
       section = Install.agents_section()
       assert section =~ "<!-- juggernaut:start -->"
       assert String.ends_with?(section, "<!-- juggernaut:end -->")
       assert section =~ "mix juggernaut --lane inner"
-      assert section =~ "--lane release --core"
+      assert section =~ "mix juggernaut --lane release"
+      assert section =~ "changed since the last tag"
+      assert section =~ "--core`: the core plus the files changed since the last tag"
       assert section =~ "never pass `--size-ok` yourself"
+      assert section =~ "`--full` mutates every file"
+      assert section =~ "Size a run first with `--dry-run`"
+      assert section =~ "a capped run is not a pass"
       assert section =~ "mix juggernaut.advise --format agent"
       assert section =~ Install.skill_path()
       assert section =~ "mix juggernaut.check ID --format agent"
@@ -162,24 +184,84 @@ defmodule Juggernaut.InstallTest do
       assert frontmatter =~ ~r/^name: juggernaut$/m
       assert frontmatter =~ ~r/^description: Mutation testing with Juggernaut/m
       assert body =~ "mix juggernaut.install --agents"
+      assert body =~ "gh skill update"
     end
 
-    test "it teaches the lanes, the output, warm or fresh, and what an agent never does" do
+    test "is the repository's skills/juggernaut/SKILL.md, byte for byte" do
+      assert Install.skill_source() == Path.expand("skills/juggernaut/SKILL.md")
+      assert Install.skill() == File.read!("skills/juggernaut/SKILL.md")
+    end
+
+    # The rules `gh skill publish` checks (agentskills.io/specification).
+    test "meets the Agent Skills specification" do
+      assert ["", frontmatter, _body] = String.split(Install.skill(), "---\n", parts: 3)
+
+      fields =
+        for [key, value] <-
+              Regex.scan(~r/^([a-z-]+):\s*(.*)$/m, frontmatter, capture: :all_but_first),
+            into: %{},
+            do: {key, value}
+
+      assert fields["name"] == Path.basename(Path.dirname(Install.skill_source()))
+      assert fields["name"] =~ ~r/\A[a-z0-9]+(-[a-z0-9]+)*\z/
+      assert String.length(fields["name"]) <= 64
+      assert fields["description"] != ""
+      assert String.length(fields["description"]) <= 1024
+      refute frontmatter =~ "github-"
+
+      if tools = fields["allowed-tools"],
+        do: assert(tools != "" and not String.starts_with?(tools, "["))
+    end
+
+    # `gh skill install` writes the frontmatter back with its keys sorted and no blank line
+    # after it, plus its own `metadata`. Written the same way, the two installs differ only
+    # by that metadata.
+    test "is written as gh skill install writes it back" do
+      assert ["", frontmatter, body] = String.split(Install.skill(), "---\n", parts: 3)
+
+      keys =
+        for [key] <- Regex.scan(~r/^([a-z-]+):/m, frontmatter, capture: :all_but_first), do: key
+
+      assert keys == Enum.sort(keys)
+      refute String.starts_with?(body, "\n")
+    end
+
+    test "is in the Hex package, so a project that installs juggernaut can compile it" do
+      files = Mix.Project.config()[:package][:files]
+      source = Path.relative_to(Install.skill_source(), File.cwd!())
+
+      assert Enum.any?(files, &(source == &1 or String.starts_with?(source, &1 <> "/"))),
+             inspect(files)
+    end
+
+    test "it teaches the runs, sizing, the output, warm or fresh, and what an agent never does" do
       skill = Install.skill()
 
       for text <- [
             "--lane inner",
             "before handing over or merging",
+            "before a tag",
             "--lane release --core",
-            "--dry-run",
-            "Never pass `--size-ok` on your own",
-            "summary.reused.miss",
+            "--since REF --files PATH",
+            "only when a person asks",
+            "--dry-run --format agent",
+            "`--size-ok` on your own",
+            "never a pass",
+            "checkout lock held",
+            "cache_inputs: :tracked",
+            "read it but never write it",
+            "summary.reused.miss.globals",
             "summary.cache_written",
+            "`kind: error`",
+            "verdict `error`",
+            "mix juggernaut.check ID",
+            "never change tests or thresholds",
+            "## Hand over",
+            "durations_ms.wall",
             "JUGGERNAUT_ACTOR=agent:",
             "Exit 3 is never about the tests",
             "selection",
             "test_lanes: [integration: [tags: [...], paths:",
-            "test_lanes: [integration: [timeout: [multiplier:, min_ms:]]]",
             "integration_only",
             "fresh boot",
             "mix juggernaut.advise",
@@ -189,7 +271,11 @@ defmodule Juggernaut.InstallTest do
             "for_a_person",
             "## After upgrading Juggernaut",
             "read-only file",
-            "mix deps.compile juggernaut --force"
+            "mix deps.compile juggernaut --force",
+            "## Tests that run git",
+            "GIT_CEILING_DIRECTORIES",
+            "`@tag :tmp_dir`",
+            "GIT_DISCOVERY_ACROSS_FILESYSTEM"
           ] do
         assert skill =~ text, text
       end
@@ -197,6 +283,8 @@ defmodule Juggernaut.InstallTest do
       [_before, never] = String.split(skill, "## Never")
       assert never =~ "--warm-safe" and never =~ "--ack"
       assert never =~ ".juggernaut.warm_safe.json"
+      assert never =~ "Run `--full`"
+      assert never =~ "two mutation jobs at once"
     end
 
     test "skill_file/1 writes the skill when it is missing or differs, else nothing" do
@@ -243,6 +331,7 @@ defmodule Juggernaut.InstallTest do
 
       assert File.read!(Path.join(root, "AGENTS.md")) == Install.agents("# Agents\n")
       assert File.read!(skill) == Install.skill()
+      assert File.read!(skill) == File.read!("skills/juggernaut/SKILL.md")
     end
   end
 end

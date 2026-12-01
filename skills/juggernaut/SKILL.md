@@ -1,0 +1,200 @@
+---
+description: Mutation testing with Juggernaut in this Elixir project. Use after changing code under the mutated paths, before handing work over, merging or tagging a release, when a mutation run fails, exits 3 or is slow, or when asked about survivors or test strength. Picks the cheapest run that still proves the tests, sizes it before it starts, reads the result and exit code, and kills survivors with tests.
+license: MIT
+name: juggernaut
+---
+<!-- From Juggernaut (skills/juggernaut/SKILL.md). `mix juggernaut.install --agents` or `gh skill update juggernaut` replaces local edits. -->
+
+# Mutation testing with Juggernaut
+
+Mutation testing proves the tests are good. Juggernaut makes small changes (mutants) to
+the code and checks that a test fails. A survivor is behaviour no test pins down. Mutate
+the decision core (`core` in `.juggernaut.exs`) and what changed; never mutate untouched
+code again, and never weaken a gate to go green.
+
+Run every command with `JUGGERNAUT_FORMAT=agent` and `JUGGERNAUT_ACTOR=agent:<your name>`.
+When the project wraps Juggernaut in its own gate (such as `mix gates.mutation`), its
+`AGENTS.md` names the command whose verdict counts: use it for handovers and releases,
+and plain `mix juggernaut` in the edit loop.
+
+## Choose the run
+
+| When | Command | What it proves |
+| --- | --- | --- |
+| after each edit | `mix juggernaut --lane inner` (`--since HEAD`: uncommitted work only) | advisory, not a verdict: the changed clauses, one mutant per line outside core, stops at the first failure, kills not controlled |
+| before handing over or merging | `mix juggernaut` | the gate: every mutant of each file changed against `base`, and of the functions the changed test files cover, kills controlled, core survivors re-run on a fresh worker |
+| before a tag | `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` | the decision core plus the files changed since the tag: nothing reused, every boot-set mutant on a fresh boot, warm-safe declarations ignored |
+| only when a person asks | `mix juggernaut --lane release --full` | every file under `paths`: a whole-tree baseline, larger than `plan_limit` in most projects |
+
+- `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: the files
+  a core glob names, whole, and the functions of the core modules. An empty `core`, or a
+  pattern that names no file under `paths`, is exit 2. Without `--core`, `--lane
+  release` mutates only the files changed against `base`, never the whole tree.
+- `--since REF --files PATH` mutates only the clauses of those files changed since REF.
+  `--files` does not apply `exclude`, so leave excluded files out.
+- Hardening one file: `mix juggernaut --lane inner --files lib/x.ex`, then the gate.
+
+## Size it before you run it
+
+`mix juggernaut --dry-run --format agent` with the same scope lists the mutants and
+runs nothing. Its `size` gives the mutants that would run, `plan_limit`, whether the plan
+is `over` it, and an `estimate` of the wall time (`wall_ms`: `p50`, `min`, `max`) from
+the project's run history; `null` before the first run. Every run first pays 20 s to 2 min (compile, pool boot, coverage probe).
+Each mutant then costs about 50 ms of job time when the tests that reach it are known
+(`selection: tests`), 0.4 to 15 s when a test file or the whole suite must run (`file`,
+`suite`), and up to 25 s on a fresh boot (`boot`), shared across up to 8 workers.
+Survivors cost the most: a kill stops at the first failing test, but a survivor runs
+every selected test.
+
+- In the edit loop, more than a few hundred mutants means the scope is wrong: narrow it
+  with `--since HEAD` or `--files`.
+- A plan of more than `plan_limit` mutants (5,000 by default) is refused before
+  anything compiles: exit 2, with the count, the largest files (`top_files`) and the
+  estimate. Narrow the scope, or ask the person with those numbers. Never pass
+  `--size-ok` on your own. A whole tree of 19,901 mutants ran 64 minutes without
+  finishing.
+- `--budget 10m` and `--max-mutants N` leave the rest `pending`: verdict `incomplete`,
+  exit 1, never a pass. Use them to sample, not to finish.
+- `mix juggernaut.profile` shows where the last run's time went.
+
+## Keep it fast
+
+- In a long session keep `mix juggernaut --watch` (the inner lane on every save) or
+  `mix juggernaut.server` running; runs attach to its warm pool and skip the pool boot.
+- After adding a test, `mix juggernaut.check ID` re-runs that mutant alone: do not run
+  the whole file again for each test.
+- One run at a time per checkout (a lock) and per shared database. A second run exits
+  3 with `checkout lock held`: wait. `--force-unlock` only when the holder is gone.
+- The result cache is written only by a gate run on a clean, committed tree. The inner
+  lane and a gate run on a dirty tree read it but never write it; the release lane and
+  `--no-cache` neither read nor write it; a fresh clone has none. With the default
+  `cache_inputs: :tracked`, a change to a tracked file outside the code, the tests and
+  the documentation (the Markdown files at the root, `docs/`, `.github/`) drops all of
+  it; a commit that only touches the documentation keeps it. Commit, then run the gate.
+- A run that reused less than you expected says why: `summary.reused.miss.globals` is
+  what dropped the whole cache (such as `data files changed: ...`), `miss.mutants` counts
+  the misses by reason (`new`, `code`, `tests`, `coverage`, `weakened`, `boot`), and
+  `summary.cache_written` says what the run left for the next one, or why nothing.
+- Never raise timeouts, cap schedulers, set `ERL_FLAGS`, or narrow `operators` to make
+  a run fast or green.
+
+## Read the result
+
+A run that finished prints the run document (`kind: run`): read `summary.verdict`
+(`pass`, `fail`, `incomplete` or `error`) and `summary.exit_code` first. A run that could
+not start or stopped prints an error document (`kind: error`) with `exit_code` and
+`error.message` instead. Precedence is 2, 3, 1, 0: a run with a harness error exits 3
+(verdict `error`) even when mutants survived, and still lists them.
+
+| Exit | Means | Do |
+| --- | --- | --- |
+| 0 | passed (the inner lane: an advisory pass only) | still read `new_ignores`, `triage_claims`, `integration_only` and `not_scored`, and report them |
+| 1 | `fail`: `summary.failures` (rule `core`, `changed` or `no_coverage`), or `incomplete` (rule `incomplete`): mutants left `pending` | kill the survivors; re-run an incomplete scope whole or narrower |
+| 2 | usage or configuration error: nothing was scored | fix the command or `.juggernaut.exs` (flags that cannot combine, a base ref that does not resolve, an ignore warning under `strict_ignores`) |
+| 3 | infrastructure or harness error | Exit 3 is never about the tests' strength: read `error.message` (or the `harness_error` entries in `not_scored`), act on it below, report it; never change tests or thresholds for it |
+
+<!-- HOL-131: `error.category` and `error.retry` go here once they land; key the actions below on them. -->
+
+Exit 3 messages:
+
+- `checkout lock held by ...`: another run, server or watch. Wait for it.
+- `the coverage probe failed on FILE` or `tests fail with every mutant off`: the suite
+  fails with no mutant. Run `mix test FILE` alone; if it fails, the suite is red: fix
+  that first. If it passes alone, it is test isolation under Juggernaut: a test that
+  runs `ExUnit.run/0` itself (give it its own `ExUnit.configure/1`), loads a file twice
+  with `Code.require_file`, makes a named table or process on first use, or runs git
+  (see "Tests that run git").
+- `the baseline drifts on a fresh worker`: a test leaves state behind. Make it at test
+  boot, or list a supervisor whose state is meant to last in `lasting_supervisors`.
+- `worker N failed to boot (...)` naming `ecto.create` or too many connections: the
+  shared database is full.
+  Wait, or set `connections: [budget: N]`.
+- `a worker did not boot within`: host load. Run again once when the host is quiet.
+- `harness_error` entries in `not_scored`: a worker failed, or a control failed on a
+  fresh worker, so a test is flaky or depends on order. Report it with the ids.
+- The same exit 3 twice: stop and report it; do not loop.
+
+## Kill a survivor
+
+For each survivor (core first) read `diff`, `excerpt` (the function's source),
+`tests_ran` (ran with the mutant on and passed), `nearest_miss` and
+`suggested_test_file`. Write the test that tells the original from the mutant (the
+exact value, the boundary, the error raised), then run its `verify` command; exit 0
+means killed. Follow `page.next` until `page.more` is 0.
+
+- `no_coverage`: no test reaches the code. Write one, or the code is dead.
+- `"status": "timeout"` (a survivor under `timeouts: :survived`): often a loop the
+  mutant makes unbounded, and load-dependent. Run it once more on a quiet host before
+  writing a test for it.
+- `integration_only` (and `summary.counts.integration_only`): killed only by an
+  integration test (`test_lane: "integration"` on the mutant). For pure code, add the
+  unit test.
+- A mutant no input can tell apart (equivalent): rewrite the code so it cannot arise,
+  or give a reason (`# juggernaut:ignore[family] why`, or `mix juggernaut.triage ID
+  --equivalent --reason TEXT`), and say so in your handover. A claim on core code needs
+  a person's `--ack`.
+- Never delete or loosen an assertion, lower a threshold, or add to `exclude` to pass.
+
+## Warm or fresh, unit or integration
+
+- Code that runs while the app starts (selection `boot`: `Application.start`, a
+  singleton's `init/1`, config parsing, values kept in `:persistent_term` or ETS at
+  boot) is judged on a fresh boot per mutant, which is slow and sound. After changing
+  such code, `config/`, `mix.lock` or `test_helper.exs`, run the gate.
+- Code reached by casts, timers, messages or `setup_all` (selection `suite` or `file`)
+  runs whole files or the whole suite per mutant. `mix juggernaut.advise --format
+  agent` lists `seams`, code changes that let specific tests judge the code warm, and
+  `misclassified` test files: prefer a seam over a slower run.
+- Integration tests run only for the mutants the unit tests miss. They are named by
+  `test_lanes: [integration: [tags: [...], paths: [...]]]` in `.juggernaut.exs` (by
+  default the `:integration` tag and `test/integration/`).
+- Advise's word per boot-set function: `verify` (you may run `mix juggernaut.advise
+  --verify --function MOD.FUN/ARITY`), `unsafe` (it stays on a fresh boot; suggest the
+  seam), `boot_only`, `declare` (a person may declare it warm-safe), `declared`.
+
+## Tests that run git
+
+Jobs run in the sandbox, `_build/juggernaut/sandbox/`, which has no `.git`. A test that
+runs `git` without a repository of its own either fails there (`not a git repository
+... Stopping at filesystem boundary` when `_build` is a separate mount, as in a
+container), which exits 3 at the coverage probe, or reaches the project's checkout and
+answers about it instead of the sandbox. Fix the test, not the run:
+
+- Pass the repository path in: the test makes its own (`git init` in a `@tag :tmp_dir`
+  directory) and runs git there with `cd:`.
+- Set `GIT_CEILING_DIRECTORIES` above that repository, and unset inherited `GIT_DIR`,
+  `GIT_WORK_TREE` and `GIT_INDEX_FILE`, so a stray command fails instead of reaching the
+  checkout.
+- Only a test meant to read the checkout sets `GIT_DISCOVERY_ACROSS_FILESYSTEM=1` (on its
+  command, or in `env` in `.juggernaut.exs`, keeping the default `MIX_TEST_PARTITION`
+  entry), and say so in the handover.
+
+## After upgrading Juggernaut
+
+When Juggernaut is a path dependency on a read-only checkout, the first compile after
+an upgrade can fail with `could not touch "lib/juggernaut/...": read-only file
+system`. Run `mix deps.compile juggernaut --force` once with `MIX_ENV=dev` and once with
+`MIX_ENV=test`. Never make the checkout writable or edit the dependency to get past it.
+The first run after an upgrade reuses nothing (cached results are keyed on
+Juggernaut's version), so it is slower.
+
+## Never
+
+- Run `--full`, or any whole-tree run, or pass `--size-ok`, unless a person asked for it.
+- Run two mutation jobs at once on one checkout or one shared database.
+- Take exit 3 as a verdict about the tests, or an inner-lane, `--since` or capped run as
+  the gate's verdict.
+- Declare code warm-safe (`--warm-safe`), acknowledge a declaration or a triage claim
+  (`--ack`), or edit `.juggernaut.warm_safe.json` or the acks in
+  `.juggernaut.triage.json`. These are a person's decisions, and the tools refuse an
+  agent's actor.
+
+## Hand over
+
+<!-- HOL-137: `--output PATH` keeps the document on failure too; name the file in the handover once it lands. -->
+
+Report the command, lane and scope, the mutant count, `durations_ms.wall`, the verdict
+and exit code, the survivors you killed and any left (with why), every new ignore or
+triage claim, and what a person must decide: the commands advise lists under
+`for_a_person`, a `declare`, an exit 3 that keeps coming back, a release run that is
+due, or a run too large to make without asking.

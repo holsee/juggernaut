@@ -253,6 +253,9 @@ agent document as `document`.
 5. Run `mix juggernaut.advise --format agent` when runs are slow or survivors sit behind
    `suite`, `file` or `boot` selections.
 
+Scope runs to the decision core and what changed: count the mutants with `--dry-run`
+before anything bigger than an edit, and leave `--full` to a person who asks for it.
+
 Exit 3 is never a verdict about your tests: report it rather than change tests for it.
 Do not add ignore comments or triage claims to make a gate pass without saying so.
 `mix juggernaut.install --agents` writes these instructions into `AGENTS.md` and an agent

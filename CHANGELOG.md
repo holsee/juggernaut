@@ -72,6 +72,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   uncommitted files when the run started or by its end, no new result). The human summary
   has a `Cache` line with the same. A cache write also records what its inputs were, in
   `_build/juggernaut/cache/results/inputs.json`.
+- `docs/agent-guide-analysis.md`: how coding agents can use Juggernaut quickly without
+  losing what mutation testing proves. It lists every lane, scope, flag and config key with
+  what each costs and proves, and gives a cost model from recorded runs: 20 s to 2 min of
+  fixed cost per run, then 50 ms to 25 s per mutant depending on how its tests are chosen.
+  It sets out what to run after an edit, before a handover, at a merge and at a release,
+  how to read each exit code and exit 3 message, and the anti-patterns, each with the
+  incident that showed it. It also proposes wording for the release run, scoped to the
+  decision core and the files changed since the last tag rather than the whole tree, and
+  eight changes to Juggernaut.
+- The agent skill can be installed with the GitHub CLI as well:
+  `gh skill install holsee/juggernaut juggernaut` (gh 2.102 or later, a preview command)
+  installs it for Claude Code, Copilot, Cursor, Codex and the other agents gh supports.
+  The skill is now one file, `skills/juggernaut/SKILL.md`, that meets the Agent Skills
+  specification and ships in the Hex package, and `mix juggernaut.install --agents` writes
+  exactly that file. The README's "Use with an AI agent" section shows both ways.
+- The boot-set guide and the agent skill explain what happens to a test that runs git
+  under Juggernaut: the sandbox has no `.git`, so the test fails at the coverage probe
+  (exit 3) when `_build` is a separate mount, as in most containers, or else reads the
+  project's checkout instead of the sandbox. They show how to write such tests: pass the
+  repository path in, set `GIT_CEILING_DIRECTORIES`, and set
+  `GIT_DISCOVERY_ACROSS_FILESYSTEM` only where reading the checkout is the intent.
 
 ### Changed
 
@@ -91,11 +112,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Any change to the code, the tests or the config, a cache miss or a boot-set mutant boots
   the pool as before.
 - The agent skill and the `AGENTS.md` section that `mix juggernaut.install --agents`
-  writes recommend the release run on the decision core plus the files changed since the
-  last tag (`JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core`) rather than
-  `--full`, sizing a run with `--dry-run` first, asking a person rather than passing
-  `--size-ok`, and reading `summary.reused.miss` and `summary.cache_written` when a run
-  reused nothing.
+  writes now keep runs fast without losing what they prove. Mutation is scoped to the
+  decision core and what changed. Before a tag, the release run is the decision core plus
+  the files changed since the last tag
+  (`JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core`); `--full` is left to
+  a person who asks for it. A run bigger than an edit is sized with `--dry-run` first, and
+  a plan over `plan_limit` goes to a person rather than running with `--size-ok`. The
+  skill explains what each run costs, which runs read and write the result cache, what
+  drops it and how to read why a run missed it (`summary.reused.miss`,
+  `summary.cache_written`), what each exit code and exit 3 message means and what to do
+  about it, where an exit 3 puts its message (the run document with verdict `error`, or
+  an error document), that a capped run is never a pass, and what to report in a
+  handover. The README and the agent output guide say the same in brief. Run
+  `mix juggernaut.install --agents` again to get the new skill.
 
 ### Fixed
 

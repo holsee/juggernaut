@@ -107,7 +107,7 @@ defmodule Juggernaut.MixProject do
         "GitHub" => @source_url,
         "Changelog" => "https://hexdocs.pm/juggernaut/changelog.html"
       },
-      files: ~w(lib .formatter.exs mix.exs README.md LICENSE NOTICE CHANGELOG.md)
+      files: ~w(lib skills .formatter.exs mix.exs README.md LICENSE NOTICE CHANGELOG.md)
     ]
   end
 
