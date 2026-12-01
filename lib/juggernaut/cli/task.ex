@@ -36,4 +36,14 @@ defmodule Juggernaut.CLI.Task do
 
   @doc "Runs the task with parsed options and positional arguments."
   @callback execute(opts :: keyword(), args :: [String.t()], ctx()) :: outcome()
+
+  @doc """
+  Called with the parsed options after an error the task ended with has been reported on
+  stdout and stderr (`Juggernaut.CLI.report/2`), so the task can keep it where its
+  documents go: `mix juggernaut` writes it to `--output`. An error in the options
+  themselves comes before any options are parsed and is not passed.
+  """
+  @callback report_error(opts :: keyword(), Error.t()) :: :ok
+
+  @optional_callbacks report_error: 2
 end

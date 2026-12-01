@@ -69,6 +69,9 @@ All tasks share these rules:
 - Errors print `error: <message>` on stderr (then `hint: <hint>` when the error carries
   one) in every format; when the requested format is `agent` or `json`, the error
   document of §5.2 goes to stdout as well, so a caller that drops stdout still sees why.
+  A task that writes its document to a file (`mix juggernaut --output`) writes the error
+  there too (`Juggernaut.CLI.Task.report_error/2`), so a caller that reads only the file
+  sees it.
 - `--run RUN` accepts a run id, `latest` (default) or `latest~N`.
 - Mutant id arguments accept a full short id, its hash part alone, or any unique hex prefix
   of 4 or more characters (§6). Ambiguous or unknown: exit 2, listing candidates.
@@ -115,7 +118,7 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 | `--seed N` | random, recorded | ExUnit seed for every job and the baseline. |
 | `--watch` | off | Start or attach to the server, run the inner lane on each saved change under `paths`/`test_paths` until interrupted (§12). |
 | `--page N`, `--per-page N` | 1, 20 | Pagination of survivors in `human`/`agent`/`markdown` output. Never a silent cap: the output says `N more, see --page 2`. |
-| `--output PATH` | | Also write the chosen format's document to PATH. |
+| `--output PATH` | | Also write the chosen format's document to PATH; when the run ends in an error (exit 2 or 3 after the options are read), the error in that format instead (the error document in `agent` and `json`, an `::error` annotation in `github`, the `error:` and `hint:` lines otherwise), replacing what an earlier run left there. |
 | `--strict-ignores` | config | Ignore warnings (§8.3) become exit 2 before any mutant runs. |
 | `--no-server` | off | Never attach to a running server. |
 | `--force-unlock` | off | Remove the checkout lock first, whoever holds it (§7.1), and say whose it was. For a run or server whose container was removed before its lock went stale. `mix juggernaut.server` takes it too. |

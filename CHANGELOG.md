@@ -25,6 +25,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   gate that reads the report file instead, saw the exit code and nothing else. Every
   format now also prints `error: <message>` on stderr; stdout still holds the one
   document.
+- `mix juggernaut --output PATH` wrote the file only when the run finished, so a run that
+  ended in an error (exit 2 or 3) left the previous run's document there, or none, and a
+  CI gate reading the file could not tell why it failed. The error is now written to PATH
+  in the requested format: the error document in `agent` and `json`, an `::error`
+  annotation in `github`, and the `error:` and `hint:` lines in `human` and `markdown`.
 
 ## [0.4.1] - 2026-11-28
 

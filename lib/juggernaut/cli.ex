@@ -16,6 +16,7 @@ defmodule Juggernaut.CLI do
   alias Juggernaut.CLI.ExitCode
   alias Juggernaut.CLI.Options
   alias Juggernaut.Error
+  alias Juggernaut.View.Github
 
   @formats [:human, :agent, :json, :markdown, :github]
 
@@ -49,7 +50,7 @@ defmodule Juggernaut.CLI do
       {:ok, opts, args} ->
         opts
         |> execute(task, args, ctx)
-        |> finish(Keyword.get(opts, :format, :human))
+        |> finish(task, opts)
     end
   end
 
@@ -71,9 +72,14 @@ defmodule Juggernaut.CLI do
        })}
   end
 
-  defp finish(:ok, _format), do: 0
-  defp finish({:ok, code}, _format) when code in 0..3, do: code
-  defp finish({:error, %Error{} = error}, format), do: report(error, format)
+  defp finish(:ok, _task, _opts), do: 0
+  defp finish({:ok, code}, _task, _opts) when code in 0..3, do: code
+
+  defp finish({:error, %Error{} = error}, task, opts) do
+    code = report(error, Keyword.get(opts, :format, :human))
+    if function_exported?(task, :report_error, 2), do: task.report_error(opts, error)
+    code
+  end
 
   defp help(task) do
     name = Mix.Task.task_name(task)
@@ -91,13 +97,33 @@ defmodule Juggernaut.CLI do
       Mix.shell().info(Jason.encode!(error_document(error, code)))
     end
 
-    Mix.shell().error("error: " <> error.message)
-    hint(error.details)
+    shell = Mix.shell()
+    Enum.each(error_lines(error), &shell.error/1)
     code
   end
 
-  defp hint(%{hint: hint}) when is_binary(hint), do: Mix.shell().error("hint: " <> hint)
-  defp hint(_details), do: :ok
+  @doc "The stderr lines of `error`: `error: <message>`, then `hint: <hint>` when it has one."
+  @spec error_lines(Error.t()) :: [String.t()]
+  def error_lines(%Error{} = error), do: ["error: " <> error.message | hint(error.details)]
+
+  defp hint(%{hint: hint}) when is_binary(hint), do: ["hint: " <> hint]
+  defp hint(_details), do: []
+
+  @doc """
+  `error` as a file in `format` holds it (`mix juggernaut --output`): the error document
+  in `agent` and `json`, one error annotation in `github`, and the stderr lines
+  (`error_lines/1`) in `human` and `markdown`.
+  """
+  @spec error_output(Error.t(), atom()) :: iodata()
+  def error_output(%Error{} = error, format) when format in [:agent, :json],
+    do: [Jason.encode!(error_document(error, ExitCode.of(error))), ?\n]
+
+  def error_output(%Error{} = error, :github) do
+    text = error |> error_lines() |> Enum.join("\n")
+    ["::error title=Juggernaut error::", Github.escape_data(text), ?\n]
+  end
+
+  def error_output(%Error{} = error, _text), do: Enum.map(error_lines(error), &[&1, ?\n])
 
   @doc "The agent/JSON error document (see the agent output guide), keys in a stable order."
   @spec error_document(Error.t(), ExitCode.t()) :: Jason.OrderedObject.t()

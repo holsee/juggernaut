@@ -7,7 +7,9 @@ defmodule Mix.Tasks.JuggernautTasksTest do
   alias Juggernaut.Fixtures
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Lock
   alias Juggernaut.Store.Runs
+  alias Juggernaut.View.Github
   alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Check
   alias Mix.Tasks.Juggernaut.Explain
@@ -34,9 +36,15 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     @impl true
     def cli,
       do: [
-        options: [format: Juggernaut.CLI.format_option([:human, :agent, :json])],
+        options: [
+          format: Juggernaut.CLI.format_option([:human, :agent, :json]),
+          output: [type: :string, value: "PATH", doc: "Also write the error to PATH."]
+        ],
         positional: {0, 0}
       ]
+
+    @impl true
+    def report_error(opts, error), do: RunTask.report_error(opts, error)
 
     @impl true
     def execute(_opts, [], _ctx) do
@@ -215,6 +223,70 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert RunTask.write_output(path, fn -> ["{", "}"] end) == :ok
       assert File.read!(path) == "{}"
       assert RunTask.write_output(nil, fn -> flunk("rendered") end) == :ok
+    end
+
+    test "a finished run writes the document stdout holds", %{ctx: ctx} do
+      path = Path.join(ctx.root, "run.json")
+      assert CLI.run(RunTask, ["--full", "--format", "agent", "--output", path], ctx) == 0
+      assert [json] = infos()
+      assert File.read!(path) == json <> "\n"
+      assert Jason.decode!(json)["summary"]["verdict"] == "pass"
+    end
+
+    test "an infrastructure error replaces the file with the error document", %{ctx: ctx} do
+      path = Path.join(ctx.root, "run.json")
+      File.write!(path, "the previous run's document")
+      # Another run, alive on this host, holds the checkout lock: exit 3.
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      {:ok, _lock} = Lock.acquire(store, "another-run")
+
+      for format <- ~w(agent json) do
+        assert CLI.run(RunTask, ["--full", "--format", format, "--output", path], ctx) == 3
+        assert [json] = infos()
+        assert [_error] = errors()
+        assert File.read!(path) == json <> "\n"
+
+        assert %{"kind" => "error", "exit_code" => 3, "error" => %{"type" => "infrastructure"}} =
+                 Jason.decode!(json)
+      end
+    end
+
+    test "a configuration error is written too, as the stderr lines in a text format", %{
+      ctx: ctx
+    } do
+      path = Path.join(ctx.root, "run.md")
+      File.write!(Path.join(ctx.root, ".juggernaut.exs"), "[workers: 0]")
+
+      for format <- ~w(human markdown) do
+        assert CLI.run(RunTask, ["--format", format, "--output", path], ctx) == 2
+        assert [message] = errors()
+        assert File.read!(path) == message <> "\n"
+      end
+    end
+
+    test "in the github format the error is an error annotation", %{ctx: ctx} do
+      path = Path.join(ctx.root, "annotations.txt")
+      File.write!(Path.join(ctx.root, ".juggernaut.exs"), "[workers: 0]")
+      assert CLI.run(RunTask, ["--format", "github", "--output", path], ctx) == 2
+      assert [message] = errors()
+      assert File.read!(path) =~ ~r/\A::error title=Juggernaut error::error: .+\n\z/
+      assert File.read!(path) =~ Github.escape_data(message)
+    end
+
+    test "a hint is written after the error", %{ctx: ctx} do
+      path = Path.join(ctx.root, "out.txt")
+      assert CLI.run(__MODULE__.ProbeFailingTask, ["--output", path], ctx) == 3
+      assert [error, hint] = errors()
+      assert File.read!(path) == error <> "\n" <> hint <> "\n"
+    end
+
+    test "an --output path that cannot be written is said once, not written again", %{ctx: ctx} do
+      path = Path.join([ctx.root, "missing", "run.json"])
+      assert CLI.run(RunTask, ["--full", "--format", "agent", "--output", path], ctx) == 3
+      assert [message] = errors()
+      assert message =~ "error: cannot write #{path}"
+      refute File.exists?(path)
     end
   end
 

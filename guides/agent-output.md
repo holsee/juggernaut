@@ -157,7 +157,9 @@ A usage, configuration or infrastructure error is a document of its own, on stdo
 
 `type` is `usage`, `config` (both exit 2) or `infrastructure` (exit 3); any further keys
 of `error` are details, sorted by name. The message is also printed on stderr as
-`error: <message>`, so a caller that keeps only stderr still sees it.
+`error: <message>`, so a caller that keeps only stderr still sees it. With `--output PATH`,
+`mix juggernaut` writes the same document to PATH, replacing what an earlier run left there,
+so a gate that reads the file rather than stdout sees the error too.
 
 A coverage probe that fails (exit 3) has `phase` `probe`, the `file` and `worker`, and a
 `reason`: `tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`.

@@ -4,7 +4,8 @@ defmodule Juggernaut.Acceptance.FailedRunTest do
   `plain_lib` with a test that passes in a git checkout but fails in the sandbox, which
   has no `.git` (it reads the commit with `git rev-parse`), so the coverage probe stops
   the run. The run uses `--format json --output PATH`, as a CI gate does: the error names
-  the failing test and its failure on stderr as well as in the JSON document on stdout.
+  the failing test and its failure on stderr as well as in the JSON document on stdout
+  and in the `--output` file.
   Its history line and run file carry the error and the phases it got through, so
   `profile` and `report` can show where its time went.
   """
@@ -73,7 +74,12 @@ defmodule Juggernaut.Acceptance.FailedRunTest do
     assert [%{"test" => _test, "message" => message}] = error["failures"]
     assert message =~ "not a git repository"
     assert error["hint"] =~ "sandbox"
-    refute File.exists?(context.output)
+  end
+
+  test "--output holds the same error document, so a gate that reads the file sees why",
+       context do
+    assert {3, [json], _err} = context.run
+    assert File.read!(context.output) == json <> "\n"
   end
 
   test "its history line says why and how far it got", context do

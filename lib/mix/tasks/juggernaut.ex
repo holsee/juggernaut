@@ -57,7 +57,11 @@ defmodule Mix.Tasks.Juggernaut do
       ],
       page: [type: :pos_integer, default: 1, doc: "Page of survivors to show."],
       per_page: [type: :pos_integer, default: 20, doc: "Survivors per page."],
-      output: [type: :string, value: "PATH", doc: "Also write the document to PATH."],
+      output: [
+        type: :string,
+        value: "PATH",
+        doc: "Also write the document to PATH (the error, when the run ends in one)."
+      ],
       strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
       watch: [
         type: :boolean,
@@ -302,6 +306,26 @@ defmodule Mix.Tasks.Juggernaut do
       after
         Agent.stop(sink)
       end
+    end
+  end
+
+  @doc """
+  Writes an error the run ended with to `--output` in the requested format
+  (`Juggernaut.CLI.error_output/2`), replacing what an earlier run left there, so a caller
+  that reads the file rather than stdout or stderr sees why. An error about the
+  `--output` path itself is not written again; a second failure to write is a warning on
+  stderr, after the error.
+  """
+  @impl Juggernaut.CLI.Task
+  def report_error(opts, %Error{} = error) do
+    path = opts[:output]
+    render = fn -> CLI.error_output(error, Keyword.get(opts, :format, :human)) end
+
+    with false <- is_nil(path) or error.details[:path] == path,
+         {:error, failed} <- write_output(path, render) do
+      Mix.shell().error("warning: " <> failed.message)
+    else
+      _written_or_none -> :ok
     end
   end
 
