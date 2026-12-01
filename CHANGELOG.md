@@ -195,6 +195,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - For contributors: `mix juggernaut` and `mix juggernaut.check` are tested attached to
   a server whose jobs run a fake task: the job's exit code is theirs, and `--no-server`
   keeps a check off the server.
+- For contributors: with the tests and seams above, a release-lane self-run of each of
+  those files alone scores triage.ex 100, sandbox.ex 100, warm_safe.ex 100,
+  pool/vm.ex 100, server/client.ex 99.2, schemata/poison.ex 98.0,
+  schemata/compile.ex 96.6, mix/tasks/juggernaut.server.ex 95.5, pool/worker.ex 92.8,
+  pool.ex 86.7 and server.ex 82.0, against the 80 every file is held to. The 0.5.0
+  release run gave them 27.7 to 70: run together on a fresh store, these files lost the
+  workers' sandbox part way through, and most of their mutants ended in harness errors
+  rather than verdicts.
 
 ### Fixed
 
