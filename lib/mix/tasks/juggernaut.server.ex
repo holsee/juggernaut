@@ -157,6 +157,7 @@ defmodule Mix.Tasks.Juggernaut.Server do
   # A watch can wait longer than any idle timeout for the next save: the server it serves
   # must not stop under it.
   defp watch_idle(opts) do
+    # juggernaut:ignore[map_keyword] --idle-timeout has a default, so opts always holds it
     if opts[:watch], do: Keyword.put(opts, :idle_timeout, 0), else: opts
   end
 

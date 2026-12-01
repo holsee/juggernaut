@@ -271,4 +271,83 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
       {:error, :closed} -> []
     end
   end
+
+  describe "the task's own work (HOL-152)" do
+    test "server_opts/2 maps the flags and the context onto the server's options" do
+      ctx = %{root: "/r", env: %{"A" => "1"}, deps_path: "/d", worker_opts: [x: 1], tty: true}
+
+      assert ServerTask.server_opts([idle_timeout: 5, workers: 3, force_unlock: true], ctx) == [
+               root: "/r",
+               env: %{"A" => "1"},
+               idle_timeout_ms: 5,
+               workers: 3,
+               force_unlock: true,
+               deps_path: "/d",
+               worker_opts: [x: 1]
+             ]
+
+      assert ServerTask.server_opts([], %{root: "/r", env: %{}}) == [
+               root: "/r",
+               env: %{},
+               idle_timeout_ms: nil,
+               workers: nil,
+               force_unlock: false
+             ]
+    end
+
+    test "a second server's refusal names the running one's address", %{ctx: ctx} do
+      {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+      %{"port" => port, "os_pid" => os_pid} = Server.status(server)
+
+      assert CLI.run(ServerTask, [], ctx) == 2
+
+      assert_received {:mix_shell, :error,
+                       ["error: a server is already running for this checkout on " <> address]}
+
+      assert address == "127.0.0.1:#{port} (os pid #{os_pid})"
+      Server.stop(server)
+    end
+
+    test "--status and --stop report a dropped connection as an error, exit 3",
+         %{ctx: ctx} do
+      for flag <- ["--status", "--stop"] do
+        listen = dropping(ctx.root)
+        assert CLI.run(ServerTask, [flag], ctx) == 3
+        assert_received {:mix_shell, :error, ["error: lost the server connection: " <> _]}
+        :gen_tcp.close(listen)
+      end
+    end
+
+    test "without --watch the server serves until its idle timeout", %{ctx: ctx} do
+      assert CLI.run(ServerTask, ["--idle-timeout", "50ms"], ctx) == 0
+      assert ["Juggernaut server on 127.0.0.1:" <> _] = infos()
+      assert Client.address(ctx.root) == :none
+    end
+
+    test "a server that stopped abnormally is a retryable server error" do
+      ref = make_ref()
+      send(self(), {:DOWN, ref, :process, self(), :killed})
+
+      assert {:error, error} = ServerTask.await(ref)
+      assert {error.category, error.retry, error.details} == {"server", true, %{}}
+    end
+  end
+
+  # A server for `root` that takes one request, then drops the connection.
+  defp dropping(root) do
+    {:ok, listen} = :gen_tcp.listen(0, Protocol.socket_opts() ++ [ip: {127, 0, 0, 1}])
+    {:ok, port} = :inet.port(listen)
+    {address, token} = Server.files(root)
+    File.mkdir_p!(Path.dirname(address))
+    File.write!(address, Jason.encode!(%{port: port}))
+    File.write!(token, "secret")
+
+    spawn_link(fn ->
+      {:ok, socket} = :gen_tcp.accept(listen)
+      {:ok, _request} = :gen_tcp.recv(socket, 0)
+      :ok = :gen_tcp.close(socket)
+    end)
+
+    listen
+  end
 end

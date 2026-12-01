@@ -187,6 +187,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   server running a fake task, and read address files that name no server.
   `lib/juggernaut/server/client.ex` scored 52.3 in a release-lane self-run of the file
   alone.
+- For contributors: `mix juggernaut.server`'s tests pin the server options its flags
+  give, the refusal naming a running server, `--status` and `--stop` over a dropped
+  connection, a server without `--watch` serving until its idle timeout, and the error
+  of a server that stopped abnormally. `lib/mix/tasks/juggernaut.server.ex` scored 65.5
+  in a release-lane self-run of the file alone.
 
 ### Fixed
 
