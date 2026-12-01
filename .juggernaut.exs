@@ -1,5 +1,5 @@
 # Juggernaut testing itself (DESIGN.md §16). The decision core is held to 100%, the rest to
-# 80%. Code that runs inside workers (Juggernaut.Peer.*) is never mutated.
+# 80%. Code that runs inside workers (Juggernaut.Peer.*) is never mutated: see exclude.
 [
   core: [
     Juggernaut.Config.Schema,
@@ -11,6 +11,13 @@
     Juggernaut.Cache.Weakening,
     Juggernaut.Plan.Hunks
   ],
+  # Juggernaut.Peer.* runs inside each worker's peer, loaded from Juggernaut's own beams before
+  # the project (Peer.Boot.park/1), and Peer.Reload reloads only modules loaded from the
+  # sandbox. So the sandbox's metamutant copies of these modules never run there: their
+  # mutants could not be judged (a run on peer/formatter.ex and peer/test_output.ex left 267
+  # of 271 without coverage), and a mutant that did run would change the harness under its
+  # own job. Their tests run unmutated in the test suite.
+  exclude: ["lib/juggernaut/peer/**"],
   # JUGGERNAUT_SELF_RUN makes test_helper.exs leave three groups out in workers: the
   # :fixture tests build fixture projects and pools of their own under shared build paths,
   # so they neither fit a mutant job nor run safely on several workers at once; the

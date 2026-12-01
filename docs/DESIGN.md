@@ -2581,6 +2581,11 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
   `TestPaths.unique_tmp/1` both put the partition in the path (ExUnit's `@tag :tmp_dir`
   is one path for every worker, emptied when the test starts; the first self-run had 20
   harness errors from two workers sharing `plan_test`'s git repo).
+  `exclude` holds `lib/juggernaut/peer/**` (0.5.0, HOL-143): a worker loads `Peer.*` from
+  Juggernaut's own beams before the project (`Peer.Boot.park/1`) and `Peer.Reload` reloads only
+  what it loaded from the sandbox, so their metamutants never run in a job (a run on two of
+  them left 267 of 271 mutants without coverage); before, only a comment said so.
+  `Juggernaut.SelfRunConfigTest` keeps every worker-side module excluded.
 
 ## 17. Slice plan
 

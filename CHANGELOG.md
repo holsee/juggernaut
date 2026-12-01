@@ -135,6 +135,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   self-run gate, because its only tests were fixture tests the self-run leaves out; it
   now scores 98.2, its survivors killed by tests and each mutant no input can tell apart
   given its reason beside the code.
+- For contributors: Juggernaut's self-run excludes `lib/juggernaut/peer/**`, the code that
+  runs inside workers. Only a comment kept it out before, so a release-scope self-run
+  planned 1,021 mutants there that could never run: the worker loads those modules from
+  Juggernaut's own beams, not from the sandbox. A test keeps every worker-side module
+  excluded.
 
 ### Fixed
 
