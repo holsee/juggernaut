@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A coverage probe that fails says why in its error's details: the `reason`
+  (`tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`) and, for
+  failing tests, `tests` (the failing tests) and `failures` (the first five, each with its
+  failure message, cut at 2 000 characters), so an agent or a CI gate can read them from
+  the agent and JSON error document. A `hint` says where those tests ran: in the sandbox, a
+  copy of the project without `.git`, so a test that passes in the checkout but fails there
+  (one that runs `git`, say) depends on something the copy lacks. The human format prints
+  it after the error as `hint: ...`.
+
 ### Fixed
 
 - With `--format agent` or `--format json`, an error (exit 2 or 3) was printed only as the

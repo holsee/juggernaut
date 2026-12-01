@@ -159,6 +159,14 @@ A usage, configuration or infrastructure error is a document of its own, on stdo
 of `error` are details, sorted by name. The message is also printed on stderr as
 `error: <message>`, so a caller that keeps only stderr still sees it.
 
+A coverage probe that fails (exit 3) has `phase` `probe`, the `file` and `worker`, and a
+`reason`: `tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`.
+For `tests_failed`, `tests` lists the failing tests and `failures` the first five with
+their failure messages (`test`, `message`, each message cut at 2 000 characters), and
+`hint` says where they ran: the probe runs the tests in the sandbox, a copy of the project
+without `.git`, so a test that passes in the checkout but fails there depends on
+something the copy lacks (git, a file outside the mirrored paths).
+
 ## The event stream
 
 `--stream` writes one JSON object per line as the run goes. Each has `v` (1), `event`,

@@ -11,7 +11,12 @@ defmodule Juggernaut.Coverage.Probe do
 
   A probe job must pass: a test that fails, a job that cannot complete (harness error,
   deadline passed, dead peer) or a worker error stops the probe with an infrastructure
-  error (exit 3), since the coverage of a broken job would be wrong. A job whose run
+  error (exit 3), since the coverage of a broken job would be wrong. The error's details
+  name the file, the worker and the `reason` (`tests_failed`, `harness_error`, `timeout`,
+  `worker_down` or `worker_error`); failing tests add the tests and their failure
+  messages (`Juggernaut.Failures.details/1`) and a `hint`: the probe runs the tests in
+  the sandbox, a copy of the project without `.git`, so a test that passes in the
+  checkout but fails here depends on something the copy lacks. A job whose run
   drifted has recycled its worker, which is reported; its hits stand, since they were
   recorded before the drift was seen.
 
@@ -34,6 +39,10 @@ defmodule Juggernaut.Coverage.Probe do
   alias Juggernaut.Failures
   alias Juggernaut.Peer.Switch
   alias Juggernaut.Pool.Worker
+
+  @sandbox_hint "the probe runs the tests in the sandbox (_build/juggernaut/sandbox), a " <>
+                  "copy of the project without .git: a test that passes in the checkout " <>
+                  "but fails there depends on something the copy lacks"
 
   @type id :: {module(), atom()}
   @type file_result :: %{
@@ -74,7 +83,7 @@ defmodule Juggernaut.Coverage.Probe do
     |> Enum.reduce_while({:ok, %{}}, fn {file, n}, {:ok, acc} ->
       case run_file(pid, file, Map.fetch!(files, file), n < last, opts) do
         {:ok, result} -> {:cont, {:ok, Map.put(acc, file, Map.put(result, :worker, index))}}
-        {:error, message} -> {:halt, {:error, probe_error(file, index, message)}}
+        {:error, failure} -> {:halt, {:error, probe_error(file, index, failure)}}
       end
     end)
   end
@@ -104,7 +113,9 @@ defmodule Juggernaut.Coverage.Probe do
     pid |> Worker.run(job, deadline_ms) |> message()
   end
 
-  defp message({:error, %Error{message: message}}), do: {:error, message}
+  defp message({:error, %Error{message: message}}),
+    do: {:error, {message, %{reason: "worker_error"}}}
+
   defp message(ok), do: ok
 
   # A job that entered holding earlier jobs' state runs again on a fresh worker.
@@ -140,7 +151,7 @@ defmodule Juggernaut.Coverage.Probe do
   end
 
   @doc false
-  @spec file_result(String.t(), map()) :: {:ok, map()} | {:error, String.t()}
+  @spec file_result(String.t(), map()) :: {:ok, map()} | {:error, {String.t(), map()}}
   def file_result(file, %{status: :ok, counts: %{failed: 0} = counts} = result) do
     {:ok,
      %{
@@ -155,25 +166,34 @@ defmodule Juggernaut.Coverage.Probe do
     failing = Enum.filter(outcomes, &(&1.state in [:failed, :invalid]))
     failed = Enum.map(failing, & &1.id)
 
-    {:error,
-     "tests fail during the probe: #{inspect(failed, limit: 10)}" <> Failures.first(failing)}
+    message =
+      "tests fail during the probe: #{inspect(failed, limit: 10)}" <> Failures.first(failing)
+
+    details =
+      failing
+      |> Failures.details()
+      |> Map.merge(%{reason: "tests_failed", hint: @sandbox_hint})
+
+    {:error, {message, details}}
   end
 
-  def file_result(_file, %{status: :harness_error, message: message}), do: {:error, message}
-  def file_result(_file, %{status: :timeout}), do: {:error, "the probe job passed its deadline"}
+  def file_result(_file, %{status: :harness_error, message: message}),
+    do: {:error, {message, %{reason: "harness_error"}}}
+
+  def file_result(_file, %{status: :timeout}),
+    do: {:error, {"the probe job passed its deadline", %{reason: "timeout"}}}
 
   def file_result(_file, %{status: :down, reason: reason}),
-    do: {:error, "the worker died during the probe job: #{reason}"}
+    do: {:error, {"the worker died during the probe job: #{reason}", %{reason: "worker_down"}}}
 
   defp owed({site, :job}, file), do: {site, {:file, file}}
   defp owed(hit, _file), do: hit
 
-  defp probe_error(file, index, message) do
-    Error.infrastructure("the coverage probe failed on #{file} (worker #{index}): #{message}", %{
-      phase: "probe",
-      file: file,
-      worker: index
-    })
+  defp probe_error(file, index, {message, details}) do
+    Error.infrastructure(
+      "the coverage probe failed on #{file} (worker #{index}): #{message}",
+      Map.merge(details, %{phase: "probe", file: file, worker: index})
+    )
   end
 
   @doc """

@@ -56,35 +56,78 @@ defmodule Juggernaut.Coverage.ProbeTest do
         outcomes: [%{id: {A, :"test 1"}, state: :failed}, %{id: {A, :"test 2"}, state: :passed}]
       }
 
-      assert Probe.file_result("f", failed) ==
-               {:error, "tests fail during the probe: [{A, :\"test 1\"}]"}
+      assert {:error, {message, details}} = Probe.file_result("f", failed)
+      assert message == "tests fail during the probe: [{A, :\"test 1\"}]"
+      assert details.reason == "tests_failed"
+      assert details.tests == [~s({A, :"test 1"})]
+      assert details.failures == []
+      assert details.hint =~ "sandbox"
+      assert details.hint =~ "without .git"
 
-      # With the failure recorded, the error says why, on one line.
+      # With the failure recorded, the error says why, on one line, and the details keep
+      # the message as ExUnit wrote it.
       why = %{kind: :error, exception: ExUnit.AssertionError, message: "Assertion\n  failed"}
       [first | rest] = failed.outcomes
+      outcomes = [Map.put(first, :failure, why) | rest]
 
-      assert Probe.file_result("f", %{failed | outcomes: [Map.put(first, :failure, why) | rest]}) ==
-               {:error,
-                "tests fail during the probe: [{A, :\"test 1\"}]; " <>
-                  "first failure, {A, :\"test 1\"}: Assertion failed"}
+      assert {:error, {message, details}} = Probe.file_result("f", %{failed | outcomes: outcomes})
+
+      assert message ==
+               "tests fail during the probe: [{A, :\"test 1\"}]; " <>
+                 "first failure, {A, :\"test 1\"}: Assertion failed"
+
+      assert details.failures == [%{test: ~s({A, :"test 1"}), message: "Assertion\n  failed"}]
 
       # An invalid test (its setup_all failed) counts as failing; at most 10 are named.
       ids = for n <- 1..11, do: {A, :"test #{n}"}
       outcomes = Enum.map(ids, &%{id: &1, state: :invalid})
 
-      assert Probe.file_result("f", %{failed | outcomes: outcomes}) ==
-               {:error, "tests fail during the probe: #{inspect(ids, limit: 10)}"}
+      assert {:error, {message, details}} = Probe.file_result("f", %{failed | outcomes: outcomes})
+      assert message == "tests fail during the probe: #{inspect(ids, limit: 10)}"
+      assert length(details.tests) == 11
 
       assert inspect(ids, limit: 10) =~ ", ...]"
 
       assert Probe.file_result("f", %{status: :harness_error, message: "boom"}) ==
-               {:error, "boom"}
+               {:error, {"boom", %{reason: "harness_error"}}}
 
       assert Probe.file_result("f", %{status: :timeout}) ==
-               {:error, "the probe job passed its deadline"}
+               {:error, {"the probe job passed its deadline", %{reason: "timeout"}}}
 
       assert Probe.file_result("f", %{status: :down, reason: ":killed"}) ==
-               {:error, "the worker died during the probe job: :killed"}
+               {:error,
+                {"the worker died during the probe job: :killed", %{reason: "worker_down"}}}
+    end
+
+    test "failing tests stop the probe with their failures in the error's details" do
+      why = %{
+        kind: :error,
+        exception: ExUnit.AssertionError,
+        message: "fatal: not a git repository"
+      }
+
+      job = %{
+        status: :ok,
+        counts: %{failed: 1, run: 1},
+        outcomes: [%{id: {B, :"test 3"}, state: :failed, failure: why}]
+      }
+
+      worker = fake_worker([{:ok, job}])
+
+      assert {:error,
+              %Juggernaut.Error{type: :infrastructure, message: message, details: details}} =
+               Probe.run([{1, worker}], Map.take(@files, ["test/b_test.exs"]))
+
+      assert message =~ "the coverage probe failed on test/b_test.exs (worker 1): tests fail"
+      assert message =~ "fatal: not a git repository"
+
+      assert %{phase: "probe", file: "test/b_test.exs", worker: 1, reason: "tests_failed"} =
+               details
+
+      assert details.tests == [~s({B, :"test 3"})]
+
+      assert [%{test: ~s({B, :"test 3"}), message: "fatal: not a git repository"}] =
+               details.failures
     end
   end
 
@@ -107,6 +150,7 @@ defmodule Juggernaut.Coverage.ProbeTest do
              "the coverage probe failed on test/b_test.exs (worker 1): worker 1 failed to boot"
 
     assert details.phase == "probe"
+    assert details.reason == "worker_error"
   end
 
   # A fake worker: answers each request with the next reply and tells the test what it
