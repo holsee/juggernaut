@@ -133,6 +133,56 @@ compile).
 The earlier gate run at `ec27357` measured 890 tests, 159 files and 1,458 functions
 (256 above 4, highest 11.0) in 300 s.
 
+## 0.5.0: the cache across commits, runs without a pool, the size guard
+
+Measured on branch `feat/scope-and-speed` (HOL-129, HOL-130, HOL-132) in the
+`juggernaut-dev` image, one heavy job at a time on the host, from git archives of each
+project's `main` with Juggernaut as a path dependency; walls are from each run's record.
+
+### A commit that only touches the changelog (HOL-130)
+
+Two gate runs per setting, with a commit between them that only adds a `CHANGELOG.md`
+line, on notbrain:
+
+| Scope | `cache_inputs` | Run 2 reused | Run 2 wall | Note |
+| --- | --- | ---: | ---: | --- |
+| `lib/notbrain/protected.ex` (17 mutants) | `:all_tracked` (the 0.4 default) | 0 / 17 | 17.8 s (probe 6.3 s) | `miss.globals`: `data files changed: CHANGELOG.md` |
+| `lib/notbrain/protected.ex` (17 mutants) | `:tracked` (the 0.5 default) | 17 / 17 | 11.2 s (probe 40 ms, mutants 0) | repeated once, the same |
+| `--core` (3,225 mutants, 3,193 cacheable) | `:tracked` | 3,193 / 3,193 | 18.0 s, against 141.7 s cold | 11.2 s with HOL-132 as well |
+
+Under the 0.4 default every user-facing commit, which adds a changelog line, dropped the
+whole cache, so reuse never carried from one commit to the next.
+
+### A run the cache answers whole boots no pool (HOL-132)
+
+| Project and scope | Mutants | Before (pool booted) | After (no pool) | Saving |
+| --- | ---: | --- | --- | --- |
+| Juggernaut self-run, `--core --files lib/juggernaut/plan/hunks.ex`, rerun at the same commit | 1,796 | 11.59 s (pool_boot 9.68 s, probe 1.12 s) | 1.56 s (compile 0.44 s, probe 0.93 s) | 10.0 s (87%) |
+| notbrain `--core`, rerun at the same commit | 3,225 (3,193 cached) | 17.9 s (pool_boot 9.7 s, probe 5.5 s) | 11.6 s (probe 8.9 s) | 6.3 s (35%) |
+| notbrain `--core`, after a changelog-only commit | 3,225 (3,193 cached) | 18.0 s | 11.2 s | 6.8 s (38%) |
+
+The self-run's cold run of the same scope took 47.1 s. On notbrain the probe without a
+pool (the cache lookup) was about 3 s slower than the pooled probe; the cold run in the
+same container was also 45 s slower in its mutants phase than usual, and on the self-run
+the probe without a pool was the faster (0.93 s against 1.12 s), so it is read as host
+load [E: not separated].
+
+### The size guard (HOL-129)
+
+`mix juggernaut --full --format agent` with the default `plan_limit` (5,000), each
+project's own run history copied in:
+
+| Project | Plan | Refused (exit 2) in | Estimate [E] given |
+| --- | ---: | ---: | --- |
+| notbrain | 19,766 mutants | 7.5 s | 1 min 56 s to 28 min 48 s (p50 1 min 59 s), from 4 runs |
+| notbot | 30,440 mutants | 9.3 s | 3 min 25 s to 54 min 15 s, from 4 runs |
+| notcomputer | 31,835 mutants | 13.5 s | 4 min 05 s to 11 min 37 s, from 3 runs |
+
+The same notbrain plan had run 64 minutes unbounded without finishing, above the top of
+its estimate: the history holds core runs (4 to 6 ms per job), and a whole tree reaches
+more code through processes, so the estimate understates it. `--dry-run --full` printed
+the same estimate and `over plan_limit` (exit 0, 5.0 s on notbrain).
+
 ## `lasting_servers` on notcomputer (`00492a3`)
 
 notcomputer's cold core gate (`mix gates.mutation` on its 10 core files, `_build/juggernaut`
