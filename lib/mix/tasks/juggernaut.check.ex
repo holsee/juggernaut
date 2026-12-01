@@ -66,7 +66,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   @impl Juggernaut.CLI.Task
   def execute(opts, ids, ctx) do
-    format = Keyword.get(opts, :format, :human)
+    format = opts[:format]
 
     if RunTask.attach?(opts, ctx),
       do: attached(opts, ids, format, ctx),
@@ -74,7 +74,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
   end
 
   defp attached(opts, ids, format, ctx) do
-    case Client.attach("check", Map.get(ctx, :argv, []), ctx) do
+    case Client.attach("check", ctx.argv, ctx) do
       {:attached, code} -> {:ok, code}
       :none -> standalone(opts, ids, format, ctx)
       {:error, _error} = error -> error

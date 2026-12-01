@@ -478,7 +478,9 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       [line, "exit 0"] = :human |> Check.report(checked, :killed) |> String.split("\n")
       refute line =~ "survivor"
 
-      document = Jason.decode!(Check.report(:agent, checked, :survived))
+      text = Check.report(:agent, checked, :survived)
+      assert String.starts_with?(text, ~s({"format":1,"kind":"check","exit_code":1,))
+      document = Jason.decode!(text)
       assert document["exit_code"] == 1
 
       assert [%{"status" => "killed", "kill_kind" => "timeout", "survivor" => true}] =

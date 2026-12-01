@@ -171,7 +171,7 @@ defmodule Mix.Tasks.Juggernaut do
     do: opts[:server] != false and !opts[:dry_run] and not Map.has_key?(ctx, :pool)
 
   defp attached(opts, args, ctx) do
-    case Client.attach("run", Map.get(ctx, :argv, []), ctx) do
+    case Client.attach("run", ctx.argv, ctx) do
       {:attached, code} -> {:ok, code}
       :none -> standalone(opts, args, ctx)
       {:error, _error} = error -> error
@@ -274,17 +274,20 @@ defmodule Mix.Tasks.Juggernaut do
     end
   end
 
+  @doc false
   # The inner lane's default scope is the changed clauses (`--since base`), not files.
-  defp lane_scope(%{kind: :changed, ref: nil} = scope, opts, config) do
+  @spec lane_scope(Juggernaut.Run.scope(), keyword(), Juggernaut.Config.t()) ::
+          Juggernaut.Run.scope()
+  def lane_scope(%{kind: :changed, ref: nil} = scope, opts, config) do
     if opts[:lane] == :inner and !opts[:changed],
       do: %{scope | kind: :since, ref: config.base},
       else: scope
   end
 
-  defp lane_scope(scope, _opts, _config), do: scope
+  def lane_scope(scope, _opts, _config), do: scope
 
   defp dry_run(opts, scope, config, ctx) do
-    lane = Keyword.get(opts, :lane, :gate)
+    lane = opts[:lane]
     strict? = opts[:strict_ignores] || config.strict_ignores
 
     with {:ok, plan} <- Plan.resolve(config, scope, Map.get(ctx, :plan_opts, [])),
@@ -293,40 +296,16 @@ defmodule Mix.Tasks.Juggernaut do
       history = History.read(Store.root(ctx.root)).records
       size = DryRun.size(inventory, config.plan_limit, history)
       input = %{lane: lane, scope: plan.scope, inventory: inventory, size: size}
-      DryRun.print(input, Keyword.get(opts, :format, :human))
+      DryRun.print(input, opts[:format])
     end
   end
 
   defp run(opts, scope, config, ctx) do
-    format = Keyword.get(opts, :format, :human)
+    format = opts[:format]
 
     with :ok <- check_stream(format, opts[:stream]) do
-      lane = Keyword.get(opts, :lane, :gate)
       {:ok, sink} = Agent.start_link(fn -> new_output(format, opts, config, ctx) end)
-
-      request =
-        %{
-          root: ctx.root,
-          env: ctx.env,
-          config: config,
-          lane: lane,
-          scope: scope,
-          argv: Map.get(ctx, :argv, []),
-          seed: opts[:seed],
-          workers: opts[:workers],
-          max_mutants: opts[:max_mutants],
-          budget_ms: opts[:budget],
-          fail_fast: Keyword.get(opts, :fail_fast, lane == :inner),
-          strict_ignores: opts[:strict_ignores],
-          cache: Keyword.get(opts, :cache, true),
-          plan_opts: Map.get(ctx, :plan_opts, []),
-          deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
-          worker_opts: Map.get(ctx, :worker_opts, []),
-          force_unlock: opts[:force_unlock],
-          size_ok: opts[:size_ok],
-          on_event: &event(sink, &1, ctx)
-        }
-        |> put_pool(ctx)
+      request = opts |> request(scope, config, ctx) |> Map.put(:on_event, &event(sink, &1, ctx))
 
       try do
         with {:ok, run} <- Engine.run(request),
@@ -343,6 +322,38 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   @doc """
+  The `Juggernaut.Engine.run/1` request of the parsed options `opts` (`CLI.run/3` has
+  filled their defaults) in `ctx`, less its `:on_event`. An option not given is `nil`,
+  which the engine reads as not given (`--fail-fast` then follows the lane).
+  """
+  @spec request(keyword(), Juggernaut.Run.scope(), Juggernaut.Config.t(), map()) :: map()
+  def request(opts, scope, config, ctx) do
+    put_pool(
+      %{
+        root: ctx.root,
+        env: ctx.env,
+        config: config,
+        lane: opts[:lane],
+        scope: scope,
+        argv: ctx.argv,
+        seed: opts[:seed],
+        workers: opts[:workers],
+        max_mutants: opts[:max_mutants],
+        budget_ms: opts[:budget],
+        fail_fast: opts[:fail_fast],
+        strict_ignores: opts[:strict_ignores],
+        cache: opts[:cache],
+        plan_opts: ctx[:plan_opts],
+        deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
+        worker_opts: ctx[:worker_opts],
+        force_unlock: opts[:force_unlock],
+        size_ok: opts[:size_ok]
+      },
+      ctx
+    )
+  end
+
+  @doc """
   Writes an error the run ended with to `--output` in the requested format
   (`Juggernaut.CLI.error_output/2`), replacing what an earlier run left there, so a caller
   that reads the file rather than stdout or stderr sees why. An error about the
@@ -352,7 +363,7 @@ defmodule Mix.Tasks.Juggernaut do
   @impl Juggernaut.CLI.Task
   def report_error(opts, %Error{} = error) do
     path = opts[:output]
-    render = fn -> CLI.error_output(error, Keyword.get(opts, :format, :human)) end
+    render = fn -> CLI.error_output(error, opts[:format]) end
 
     with false <- is_nil(path) or error.details[:path] == path,
          {:error, failed} <- write_output(path, render) do
@@ -476,7 +487,7 @@ defmodule Mix.Tasks.Juggernaut do
       files != [] and other ->
         {:error, Error.usage("files cannot be combined with --#{other}")}
 
-      files != [] and opts[:since] ->
+      opts[:since] ->
         {:ok, %{kind: :since, ref: opts[:since], files: files, core: core}}
 
       files != [] ->
@@ -484,9 +495,6 @@ defmodule Mix.Tasks.Juggernaut do
 
       opts[:full] ->
         {:ok, %{kind: :full, ref: nil, files: [], core: core}}
-
-      opts[:since] ->
-        {:ok, %{kind: :since, ref: opts[:since], files: [], core: core}}
 
       true ->
         {:ok, %{kind: :changed, ref: nil, files: [], core: core}}
