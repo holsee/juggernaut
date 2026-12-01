@@ -30,6 +30,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   CI gate reading the file could not tell why it failed. The error is now written to PATH
   in the requested format: the error document in `agent` and `json`, an `::error`
   annotation in `github`, and the `error:` and `hint:` lines in `human` and `markdown`.
+- A run that finished with harness errors (exit 3) said why only in the stdout document and
+  `--output`, so a caller reading stderr saw exit 3 and nothing else, and the survivors of
+  the same run were hidden behind it. Such a run now ends, in every format and with
+  `--stream`, with stderr lines naming each mutant that hit a harness error with the first
+  line of its reason (the first ten; `not_scored` in the agent document lists all), then
+  the survivors' counts and whether the thresholds fail on them too.
 
 ## [0.4.1] - 2026-11-28
 

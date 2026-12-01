@@ -62,6 +62,51 @@ defmodule Juggernaut.View.LiveTest do
     end
   end
 
+  describe "a run that ends with harness errors" do
+    defp harness_run(n \\ 1), do: Fixtures.harness_run(n, version: "0.0.0-test")
+
+    defp finish(run, opts \\ @opts) do
+      {writes, _live} = Live.handle(Live.new(opts), {:run_finished, run}, 41_230)
+      writes
+    end
+
+    test "names each harness error and its reason on stderr, and still counts the survivors" do
+      writes = finish(harness_run())
+      assert [{:stdout, summary} | _] = writes
+      assert IO.iodata_to_binary(summary) =~ "Verdict   ERROR  exit 3"
+
+      assert to([{:run_finished, writes}], :stderr) == """
+             error: 1 mutant hit a harness error, so the run exits 3; this is not a verdict on the tests:
+               Client.retry/2:integer:77ab012 at lib/demo/client.ex:122: test fails without the mutant: test/demo/client_test.exs:12 (refused)
+             survivors: 1 survived, 1 with no coverage; they are reported as in any run, and the thresholds fail on them too
+             """
+    end
+
+    test "lists ten, then says how many more and where every one is" do
+      stderr = 12 |> harness_run() |> finish() |> then(&to([{:run_finished, &1}], :stderr))
+
+      assert stderr =~ "error: 12 mutants hit a harness error, so the run exits 3"
+      assert length(Regex.scan(~r/^  Client\.retry/m, stderr)) == 10
+      assert stderr =~ "  ... and 2 more: not_scored in the agent document lists every one\n"
+    end
+
+    test "says the thresholds pass when only the harness errors stand in the way" do
+      run = harness_run()
+      run = %{run | summary: %{run.summary | failures: []}}
+      stderr = to([{:run_finished, finish(run)}], :stderr)
+      assert stderr =~ "survivors: 1 survived, 1 with no coverage; the thresholds pass on them\n"
+    end
+
+    test "on a terminal the lines come after the progress line is cleared" do
+      assert [{:stderr, "\r\e[2K"}, {:stdout, _summary}, {:stderr, _lines}] =
+               finish(harness_run(), Keyword.put(@opts, :tty, true))
+    end
+
+    test "a run with no harness error adds nothing on stderr" do
+      assert [{:stdout, _summary}] = finish(run())
+    end
+  end
+
   describe "on a terminal" do
     test "redraws one progress line, clearing it before other output" do
       writes = feed(Keyword.put(@opts, :tty, true))

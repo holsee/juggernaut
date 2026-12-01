@@ -19,7 +19,10 @@ the rest. Strings are UTF-8 (invalid bytes are replaced with U+FFFD).
 | 3 | Infrastructure or harness error. Never a verdict about your tests. |
 
 When several apply, the precedence is 2, then 3, then 1, then 0: a run with any harness
-error exits 3 even when mutants survived, and its survivors are still reported.
+error exits 3 even when mutants survived, and its survivors are still reported. In every
+format, and with `--stream`, such a run ends with lines on stderr that name each mutant
+that hit a harness error (the first ten; `not_scored` lists all) with its reason, then the
+survivors' counts and whether the thresholds fail on them too.
 
 ## A run (`mix juggernaut`)
 

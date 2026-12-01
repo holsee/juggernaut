@@ -88,7 +88,12 @@ All tasks share these rules:
 | 3 | Infrastructure or harness error. Never a verdict. | lock held, an unwritable `--output` path, any exception a task raises (reported as `internal error:` in the requested format), worker boot failed after retries, flaky baseline, selected-tests count mismatch, peer call exception, control failed on a fresh worker, sandbox compile failed outside mutants |
 
 Precedence when several apply: 2, then 3, then 1, then 0. A run with any `harness_error`
-mutant exits 3 even if other mutants survived; its survivors are still reported.
+mutant exits 3 even if other mutants survived; its survivors are still reported. Its
+last stderr lines, in every format and with `--stream` (`View.Live.harness_errors/1`),
+say so: `error: N mutants hit a harness error, so the run exits 3; ...`, then each of the
+first ten (`  <id> at <file>:<line>: <first line of its reason>`, the rest counted), then
+`survivors: S survived, C with no coverage; ...` and whether the thresholds fail on them,
+so exit 3 never hides the survivors.
 
 ### `mix juggernaut`
 

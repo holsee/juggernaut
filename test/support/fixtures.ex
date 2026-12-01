@@ -55,6 +55,39 @@ defmodule Juggernaut.Fixtures do
   end
 
   @doc """
+  `run/1` ended by `n` harness errors (exit 3): its pending mutant, and `n - 1` more like
+  it, failed with a reason of two lines. Its other mutants keep their outcomes, so the
+  survivor and the no-coverage mutant are still there, and the `changed` rule still fails.
+  """
+  @spec harness_run(pos_integer(), keyword()) :: Run.t()
+  def harness_run(n \\ 1, opts \\ []) do
+    run = run(opts)
+    [_, _, _, _, _, pending] = run.mutants
+
+    extra =
+      for k <- 2..n//1,
+          do: %{pending | id: "Client.retry/2:integer:#{k}0000a#{k}", key: "key-#{k}"}
+
+    reason = "test fails without the mutant: test/demo/client_test.exs:12 (refused)\nmore"
+
+    results =
+      Map.new([pending | extra], fn mutant ->
+        {mutant.id, %Result{mutant_id: mutant.id, status: :harness_error, reason: reason}}
+      end)
+
+    counts = %{run.summary.counts | pending: 0, harness_error: n, mutants: 5 + n}
+    failures = Enum.reject(run.summary.failures, &(&1.rule == :incomplete))
+    summary = %{run.summary | verdict: :error, exit_code: 3, counts: counts, failures: failures}
+
+    %{
+      run
+      | mutants: run.mutants ++ extra,
+        results: Map.merge(run.results, results),
+        summary: summary
+    }
+  end
+
+  @doc """
   A later run of the same code as `run/0`, for comparisons: the core relational kill now
   survives (the blocking class; its test now passes), the backoff survivor is killed by an
   exception in its client test (the recorded killer), the boolean timeout kill now comes
