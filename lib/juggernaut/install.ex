@@ -104,7 +104,8 @@ defmodule Juggernaut.Install do
   def gitignore(contents) do
     ignored? =
       contents
-      |> String.split(["\r\n", "\n"])
+      # A CRLF line keeps its "\r" here; `String.trim/1` drops it.
+      |> String.split("\n")
       |> Enum.any?(&Regex.match?(@build_ignored, String.trim(&1)))
 
     if ignored?,

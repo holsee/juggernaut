@@ -11,6 +11,19 @@ defmodule Juggernaut.InstallTest do
   end
 
   describe "config_file/1" do
+    test "writes every converted call once, however many there are, and no empty list" do
+      raw = for n <- 1..60, do: {Module.concat(["Mod#{n}"]), :fun, 1}
+      # Past `inspect`'s default limit (200 items, nested ones included) for each list.
+      skip = for n <- 1..100, do: {Module.concat(["Skip#{n}"]), :fun}
+
+      opts = evaluate(Install.config_file(raw_calls: raw ++ raw, skip_calls: skip ++ skip))
+      assert opts[:raw_calls] == raw
+      assert opts[:skip_calls] == skip
+
+      refute Install.config_file(raw_calls: raw) =~ "skip_calls"
+      refute Install.config_file(skip_calls: skip) =~ "raw_calls"
+    end
+
     test "the default file is formatted and loads as a valid config" do
       contents = Install.config_file()
       assert contents == IO.iodata_to_binary(Code.format_string!(contents)) <> "\n"
@@ -81,6 +94,10 @@ defmodule Juggernaut.InstallTest do
                {:ok, "deps\n\n# Juggernaut run data.\n/_build/juggernaut/\n"}
 
       assert Install.gitignore("") == {:ok, "\n# Juggernaut run data.\n/_build/juggernaut/\n"}
+    end
+
+    test "reads a .gitignore with CRLF line endings" do
+      assert Install.gitignore("/deps/\r\n/_build/\r\n") == :unchanged
     end
 
     test "leaves the file alone when _build or the run data is already ignored" do

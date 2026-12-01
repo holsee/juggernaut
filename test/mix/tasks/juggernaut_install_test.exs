@@ -8,6 +8,70 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
 
   defp install(igniter, argv \\ []), do: Igniter.compose_task(igniter, "juggernaut.install", argv)
 
+  @mix_exs """
+  defmodule Test.MixProject do
+    use Mix.Project
+    def project, do: [app: :test, version: "0.1.0", deps: []]
+  end
+  """
+
+  # A project whose files are on disk but not yet loaded into the igniter, as in a real
+  # run (`test_project/1` loads every file up front): the installer must find its test
+  # files itself. Only `mix.exs` and `files` exist.
+  defp unloaded_project(files) do
+    Igniter.new()
+    |> Igniter.assign(:test_mode?, true)
+    |> Igniter.assign(:test_files, Map.put(files, "mix.exs", @mix_exs))
+  end
+
+  defp notices(igniter), do: igniter.notices
+
+  test "the install example names the agent guidance" do
+    assert Mix.Tasks.Juggernaut.Install.info([], nil).example ==
+             "mix igniter.install juggernaut --agents"
+  end
+
+  test "without --from-mutare an existing .mutare.exs is not converted" do
+    mutare = "[call_routes: [{Ecto.Query, :from, :raw}]]\n"
+
+    test_project(files: %{".mutare.exs" => mutare})
+    |> install()
+    |> assert_creates(".juggernaut.exs", Install.config_file())
+  end
+
+  test "a project with no .gitignore gets one holding only the run data directory" do
+    unloaded_project(%{})
+    |> install()
+    |> assert_creates(".gitignore", "# Juggernaut run data.\n/_build/juggernaut/\n")
+  end
+
+  test "tags outside the test files do not count" do
+    files = %{
+      "lib/tagged.ex" => "# @moduletag :external\n",
+      "test/support/case.ex" => "# @moduletag :db\n",
+      "bench/load_test.exs" => "# @moduletag :network\n"
+    }
+
+    igniter = test_project(files: files) |> install()
+    assert_creates(igniter, ".juggernaut.exs", Install.config_file())
+    refute Enum.any?(notices(igniter), &(&1 =~ "test_lanes"))
+  end
+
+  test "test files tagged only :integration need no notice" do
+    igniter =
+      test_project(
+        files: %{"test/api_test.exs" => "defmodule ApiTest do\n  @tag :integration\nend\n"}
+      )
+      |> install()
+
+    assert_creates(igniter, ".juggernaut.exs", Install.config_file())
+    refute Enum.any?(notices(igniter), &(&1 =~ "test_lanes"))
+  end
+
+  test "test files with no integration tags need no notice" do
+    refute test_project() |> install() |> notices() |> Enum.any?(&(&1 =~ "test_lanes"))
+  end
+
   test "creates .juggernaut.exs with the defaults" do
     test_project()
     |> install()
@@ -66,7 +130,9 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
     |> install()
     |> assert_creates(".juggernaut.exs", Install.config_file(integration_tags: [:db, :external]))
     |> assert_has_notice(
-      &(&1 =~ "test_lanes: the test files tag integration tests with :db, :external")
+      &(&1 ==
+          "test_lanes: the test files tag integration tests with :db, :external; " <>
+            "those tests run only for the mutants the unit tests leave alive")
     )
   end
 
