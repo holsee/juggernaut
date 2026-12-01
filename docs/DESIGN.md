@@ -66,8 +66,21 @@ All tasks share these rules:
   A `JUGGERNAUT_FORMAT` naming a known format that a task does not offer (for example
   `agent` for `history`) is ignored by that task, so one setting serves every task; an
   unknown value is a usage error naming the variable.
-- Errors print `error: <message>` on stderr, or, when the requested format is `agent` or
-  `json`, the error document of §5.2 on stdout.
+- Errors print `error: <message>` on stderr (then `hint: <hint>` when the error carries
+  one) in every format; when the requested format is `agent` or `json`, the error
+  document of §5.2 goes to stdout as well, so a caller that drops stdout still sees why.
+  A task that writes its document to a file (`mix juggernaut --output`) writes the error
+  there too (`Juggernaut.CLI.Task.report_error/2`), so a caller that reads only the file
+  sees it.
+- Every error has a `category` (a stable name for its cause) and `retry` (whether running
+  the same command again, with nothing changed, can help), in the error document after
+  `message`; an exit 3 prints them on stderr as `category: <category>; a retry can help`
+  (or `...; a retry will not help until the cause is fixed`) after the error and its hint.
+  Each place that builds an infrastructure error names both (`Juggernaut.Error`, checked
+  over `lib/` by `error_sites_test`); one whose message or output says the database ran
+  out of connections is `database`, retryable, wherever it was raised. A run ending with
+  harness errors carries them as `summary.error` and on each `not_scored` entry (§5.2).
+  The categories and their `retry` are listed in the agent output guide.
 - `--run RUN` accepts a run id, `latest` (default) or `latest~N`.
 - Mutant id arguments accept a full short id, its hash part alone, or any unique hex prefix
   of 4 or more characters (§6). Ambiguous or unknown: exit 2, listing candidates.
@@ -84,7 +97,12 @@ All tasks share these rules:
 | 3 | Infrastructure or harness error. Never a verdict. | lock held, an unwritable `--output` path, any exception a task raises (reported as `internal error:` in the requested format), worker boot failed after retries, flaky baseline, selected-tests count mismatch, peer call exception, control failed on a fresh worker, sandbox compile failed outside mutants |
 
 Precedence when several apply: 2, then 3, then 1, then 0. A run with any `harness_error`
-mutant exits 3 even if other mutants survived; its survivors are still reported.
+mutant exits 3 even if other mutants survived; its survivors are still reported. Its
+last stderr lines, in every format and with `--stream` (`View.Live.harness_errors/1`),
+say so: `error: N mutants hit a harness error, so the run exits 3; ...`, then each of the
+first ten (`  <id> at <file>:<line>: <first line of its reason>`, the rest counted), then
+`survivors: S survived, C with no coverage; ...` and whether the thresholds fail on them,
+so exit 3 never hides the survivors.
 
 ### `mix juggernaut`
 
@@ -114,7 +132,7 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 | `--seed N` | random, recorded | ExUnit seed for every job and the baseline. |
 | `--watch` | off | Start or attach to the server, run the inner lane on each saved change under `paths`/`test_paths` until interrupted (§12). |
 | `--page N`, `--per-page N` | 1, 20 | Pagination of survivors in `human`/`agent`/`markdown` output. Never a silent cap: the output says `N more, see --page 2`. |
-| `--output PATH` | | Also write the chosen format's document to PATH. |
+| `--output PATH` | | Also write the chosen format's document to PATH; when the run ends in an error (exit 2 or 3 after the options are read), the error in that format instead (the error document in `agent` and `json`, an `::error` annotation in `github`, the `error:` and `hint:` lines otherwise), replacing what an earlier run left there. |
 | `--strict-ignores` | config | Ignore warnings (§8.3) become exit 2 before any mutant runs. |
 | `--no-server` | off | Never attach to a running server. |
 | `--force-unlock` | off | Remove the checkout lock first, whoever holds it (§7.1), and say whose it was. For a run or server whose container was removed before its lock went stale. `mix juggernaut.server` takes it too. |
@@ -445,7 +463,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
 | `test_lanes` | keyword | E1, E3: `integration`: `tags` (atoms; a test with one set, by `@tag`, `@describetag` or `@moduletag`, to anything but `false` or `nil`), `paths` (globs of test files) and `timeout` (`multiplier`, `min_ms`; a key left out is the top-level `timeout`'s). Every other test is a unit test. A mutant runs its unit tests first and its integration tests only when they all pass (§10.6). `tags: [], paths: []` turns the lane off. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
-| `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start, each retried 4 times before exit 3. `:test_alias` = the string steps of the project's `test` alias other than `test` (a Phoenix project: `ecto.create --quiet`, `ecto.migrate --quiet`); a function alias gives none (E4: notbot's is `&test/1`, so notbot lists its steps). |
+| `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start, each retried 4 times before exit 3. `:test_alias` = the string steps of the project's `test` alias other than `test` (a Phoenix project: `ecto.create --quiet`, `ecto.migrate --quiet`); a function alias gives none (E4: notbot's is `&test/1`, so notbot lists its steps). The databases these steps create per partition are kept after the run, to be reused by the next (0.5.0: Juggernaut names the partition but cannot know how a project's databases are dropped, and dropping them would make every run create and migrate them again); a throwaway checkout drops them itself, as the configuration guide shows. |
 | `lasting_supervisors` | list of atoms | F0 (B1). Registered supervisors under which tests may leave state that is meant to last: a pool started on first use (`Req.FinchSupervisor`), sessions or watchers the app keeps (notbot: `Notbot.Sessions.Supervisor`, `Notbot.Computers.WatcherSupervisor`). Their subtrees are not drift (§10.5); a supervisor not running is ignored. |
 | `lasting_servers` | list of modules | Project servers (workers of the app's tree whose module is one of these) whose state tests change but no later test reads: state keyed by each test's own fresh ids, a debug ring. They are left out of the snapshot (§10.5), so their state is never residue: a probe job that changed it does not recycle its worker, and a survivor found after it is not run again on a fresh worker. A memo must never be listed: a value it kept can spare a mutant (`Mix.Tasks.JuggernautLastingServersRunTest`). |
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
@@ -580,7 +598,12 @@ removed within format 1; new keys may be added.
   (`true` for a `killed` mutant of kill kind `timeout` under `timeouts: :survived`, whose
   human line says so).
 - Errors (exit 2/3) emit `{"format":1,"kind":"error","exit_code":2,"error":{"type":"config",
-  "message":"...","file":".juggernaut.exs"}}`.
+  "message":"...","category":"config","retry":false,"file":".juggernaut.exs"}}`.
+- 0.5.0: `summary.error` (after `advisory`) is `null`, or for a run that ends with harness
+  errors `{"category", "retry", "message"}` (`View.harness_error/2`: the category the
+  harness errors share by `Error.reason_category/1`, else `harness_error`; `retry` only
+  when each can pass). Each `not_scored` entry adds `category` and `retry` after `reason`
+  (`null` but for a harness error), and the `check` document `error` after `exit_code`.
 - E7: `summary` also holds `new_ignores`, `triage_claims` (each `id`, `core`, `acked`,
   `state`: `applies`, `unacked` or `lapsed`, `reason`, `by`), `weakening` (each `kind`,
   `file`, `detail`, `commit`: tests weakened since a cached result's commit) after
@@ -1558,7 +1581,20 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
 
 A job past its deadline (`deadline_ms + slack_ms`, slack 2 s) returns `%{status:
 :timeout}`; a peer that dies during a job returns `%{status: :down, reason}`; both
-recycle the worker (§10.7 maps them to kill kinds in E6).
+recycle the worker (§10.7 maps them to kill kinds in E6). 0.5.0: before stopping a
+peer past its deadline the worker asks it what it was running (`Peer.Runner.running/1`,
+2 s to answer): the formatter keeps the tests and modules started and not finished
+in a named ETS table the job owns, deleted when the run ends so the health check never
+sees it. The timeout result then carries `running` and `running_modules`, and a probe
+timeout names the test that hung (or its module, outside its tests). ExUnit's own
+per-test timeout names a test that hangs in its body; the deadline is what catches a test
+with a longer `@tag timeout` and a hang in `setup_all` or `on_exit`.
+Each job also gives its tests an IO device (`Peer.TestOutput`, 0.5.0) as the group leader
+ExUnit's processes inherit: it passes every request on unchanged and keeps what each test
+wrote (found by the process label ExUnit gives a test process, or through `$callers`), and
+the formatter puts the last 4 000 bytes in a failure as `output`, which the probe and
+baseline errors carry. Output outside the group leader (a port's or an OS command's own
+stderr, Logger) is not seen. The device and the running table go before the health check.
 
 Baseline and probe:
 
@@ -2145,7 +2181,10 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   in all three (core reconfirmations recycle workers, which a warm pool does not avoid).
 - Not done: `server/server.json` is not re-checked against a running pid beyond a
   connection attempt (a stale file is treated as no server); the client does not
-  reconnect if the server stops mid-job (exit 3); `--watch` queues runs of the inner
+  reconnect if the server stops mid-job (exit 3: since 0.5.0 `Client.attach/3` returns
+  the error, category `server`, and the task reports it as any other, with the error
+  document on stdout in `agent` and `json` and in `--output`; a watch prints it and keeps
+  watching); `--watch` queues runs of the inner
   lane's default scope (`--since base`), not of the exact changed files; a running job
   is not cancelled when its client disconnects (it may be mid-way through the pool; a
   waiting one is dropped and those behind it are told their new positions);

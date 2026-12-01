@@ -57,11 +57,22 @@ defmodule Juggernaut.Peer.Boot do
   alias Juggernaut.Peer.Runner
   alias Juggernaut.Peer.Snapshot
   alias Juggernaut.Peer.Switch
+  alias Juggernaut.Peer.TestOutput
 
   @state_key {__MODULE__, :state}
   @parked_key {__MODULE__, :parked}
   @keeper :juggernaut_boot_keeper
-  @peer_modules [Footprint, Formatter, Health, Recorder, Reload, Runner, Snapshot, Switch]
+  @peer_modules [
+    Footprint,
+    Formatter,
+    Health,
+    Recorder,
+    Reload,
+    Runner,
+    Snapshot,
+    Switch,
+    TestOutput
+  ]
 
   # The tags ExUnit sets on every test (and on doctests), which say nothing of its lane.
   @exunit_tags [:file, :line, :module, :test, :async, :registered, :describe, :describe_line] ++

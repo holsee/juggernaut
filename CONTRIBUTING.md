@@ -20,6 +20,12 @@ fixture's database), and passes `JUGGERNAUT_ACTOR` through. The CRAP gate (`mix
 gates.crap`, under `gates/`, never shipped) fails any function above 12 and reports those
 above the ideal of 4.
 
+The `:db` fixture tests and their workers create databases in `nbdev-db` named after the
+checkout (`jg_fixture_ecto_test_<checkout>_*`), kept for the next run. A worktree you
+remove leaves them behind; drop them with the command in the configuration guide
+([worker databases](guides/configuration.md#worker-databases-outlast-the-run)), prefix
+`jg_fixture_ecto_test_<checkout>`.
+
 Dependencies and the behaviour relied on are recorded in
 [docs/dependencies](docs/dependencies/README.md); the design every builder follows is
 [docs/DESIGN.md](docs/DESIGN.md).

@@ -178,6 +178,35 @@ defmodule Juggernaut.View do
   def survivor_status(%Result{status: :killed, kill_kind: :timeout}, :survived), do: :timeout
   def survivor_status(_result, _timeouts), do: nil
 
+  @doc """
+  What kind of exit 3 the harness errors among `mutants` make (`nil` when there are
+  none): the category they share (`Juggernaut.Error.reason_category/1`), else
+  `harness_error`; `retry`, whether a retry can help each of them; and a message that
+  counts them. The agent summary and the `check` document carry it as `error`.
+  """
+  @spec harness_error([Mutant.t()], %{String.t() => Result.t()}) ::
+          %{category: String.t(), retry: boolean(), message: String.t()} | nil
+  def harness_error(mutants, results) do
+    kinds =
+      for %Mutant{id: id} <- mutants,
+          %Result{status: :harness_error, reason: reason} <- [results[id]],
+          do: Error.reason_category(reason)
+
+    case kinds do
+      [] ->
+        nil
+
+      kinds ->
+        categories = kinds |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+
+        %{
+          category: if(match?([_one], categories), do: hd(categories), else: "harness_error"),
+          retry: Enum.all?(kinds, &elem(&1, 1)),
+          message: "#{count(length(kinds), "mutant", "mutants")} hit a harness error"
+        }
+    end
+  end
+
   @doc "One page of `items` and where it sits. A page past the end is empty."
   @spec page([term()], pos_integer(), pos_integer()) :: {[term()], page()}
   def page(items, page, per_page) do

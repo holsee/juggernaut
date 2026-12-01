@@ -228,8 +228,11 @@ defmodule Juggernaut.ServerTest do
     assert error =~ "a server is already running for this checkout on 127.0.0.1:"
 
     # A run that does not attach meets the server's lock.
-    assert {3, [json], []} = context.no_server
-    assert Jason.decode!(json)["error"]["message"] =~ "lock"
+    assert {3, [json], ["error: " <> message, "category: lock; a retry can help"]} =
+             context.no_server
+
+    assert Jason.decode!(json)["error"]["message"] == message
+    assert message =~ "lock"
   end
 
   test "every request needs the token", context do
@@ -237,6 +240,7 @@ defmodule Juggernaut.ServerTest do
   end
 
   test "refuse_env is checked on each client's variable names", context do
+    # An attached job's stderr, the error line with it, goes to the test's progress.
     assert {2, [json], []} = context.refused
     assert Jason.decode!(json)["error"]["message"] =~ "ANTHROPIC_API_KEY"
     refute json =~ "sk-x"

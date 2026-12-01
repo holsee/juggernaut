@@ -176,7 +176,11 @@ defmodule Mix.Tasks.Juggernaut.Server do
         :ok
 
       {:DOWN, ^ref, :process, _pid, reason} ->
-        {:error, Error.infrastructure("the server stopped: #{inspect(reason)}")}
+        {:error,
+         Error.infrastructure("the server stopped: #{inspect(reason)}", %{
+           category: "server",
+           retry: true
+         })}
     end
   end
 

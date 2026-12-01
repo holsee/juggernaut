@@ -102,7 +102,11 @@ defmodule Juggernaut.WarmSafe do
         :ok
 
       {:error, reason} ->
-        {:error, Error.infrastructure("cannot write #{@file_name}: #{inspect(reason)}")}
+        {:error,
+         Error.infrastructure("cannot write #{@file_name}: #{inspect(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
     end
   end
 
@@ -384,7 +388,11 @@ defmodule Juggernaut.WarmSafe do
         :ok
 
       {:error, reason} ->
-        {:error, Error.infrastructure("cannot write the verified pairs: #{inspect(reason)}")}
+        {:error,
+         Error.infrastructure("cannot write the verified pairs: #{inspect(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
     end
   end
 

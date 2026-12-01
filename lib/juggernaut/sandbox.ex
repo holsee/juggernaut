@@ -143,7 +143,12 @@ defmodule Juggernaut.Sandbox do
       "git cannot list the files of #{root}, which has a .git (#{reason}); " <>
         "the sandbox would miss files the app reads at run time. Make git work there " <>
         "(for a worktree, its gitdir must be reachable)",
-      %{phase: "compile", root: root}
+      %{
+        category: "sandbox",
+        retry: false,
+        phase: "compile",
+        root: root
+      }
     )
   end
 

@@ -35,6 +35,7 @@ defmodule Juggernaut.Store.LockTest do
              Lock.acquire(dir, "run-2", opts(os_pid: "200"))
 
     assert error.message =~ "checkout lock held by OS pid 100 on box (run run-1"
+    assert {error.category, error.retry} == {"lock", true}
     assert error.details.holder["run_id"] == "run-1"
   end
 

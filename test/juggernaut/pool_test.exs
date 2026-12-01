@@ -190,6 +190,8 @@ defmodule Juggernaut.PoolTest do
       assert error.message == "worker 2 failed to boot (setup): ecto.create failed"
       assert error.details.stage == :setup
       assert error.details.worker == 2
+      # The project failed to start: it fails again until fixed.
+      assert {error.category, error.retry} == {"pool", false}
       assert String.starts_with?(error.details.output, "line 11\n")
 
       assert %{message: "worker 1 failed to boot (peer): the peer did not start: :enoent"} =
@@ -199,10 +201,22 @@ defmodule Juggernaut.PoolTest do
                lost = Worker.boot_error(1, {:call, {:exit, :noconnection}}, "")
 
       assert lost.details.lost == :down
+      # The peer did not answer, as on a loaded host: a retry can help.
+      assert {lost.category, lost.retry} == {"pool", true}
       refute Map.has_key?(error.details, :lost)
 
       hung = Worker.boot_error(1, {:call, {:exit, {:timeout, {:peer, :call, []}}}}, "")
       assert hung.details.lost == :timeout
+
+      # A project whose database ran out of connections may start next time.
+      db =
+        Worker.boot_error(
+          3,
+          %{stage: :app, message: "start failed"},
+          "FATAL 53300 (too_many_connections)"
+        )
+
+      assert {db.category, db.retry} == {"database", true}
     end
   end
 end

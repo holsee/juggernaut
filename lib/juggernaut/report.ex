@@ -84,7 +84,11 @@ defmodule Juggernaut.Report do
 
       {:error, reason} ->
         {:error,
-         Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{path: path})}
+         Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{
+           category: "filesystem",
+           retry: false,
+           path: path
+         })}
     end
   end
 end

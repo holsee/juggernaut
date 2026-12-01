@@ -177,7 +177,12 @@ defmodule Juggernaut.Cache do
   end
 
   defp write_error(path, reason),
-    do: {:error, Error.infrastructure("cannot write #{path}: #{inspect(reason)}")}
+    do:
+      {:error,
+       Error.infrastructure("cannot write #{path}: #{inspect(reason)}", %{
+         category: "filesystem",
+         retry: false
+       })}
 
   @doc "The commits the entries of `cache` were recorded at."
   @spec commits(t()) :: [String.t()]

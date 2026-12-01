@@ -341,7 +341,13 @@ defmodule Juggernaut.Schemata.Compile do
 
   defp harness(message, output) do
     tail = output |> String.split("\n") |> Enum.take(-40) |> Enum.join("\n")
-    {:error, Error.infrastructure("#{message}:\n#{tail}", %{phase: "compile"})}
+
+    {:error,
+     Error.infrastructure("#{message}:\n#{tail}", %{
+       category: "compile",
+       retry: false,
+       phase: "compile"
+     })}
   end
 
   defp normalise(diagnostic, sandbox) do

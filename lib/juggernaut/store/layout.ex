@@ -57,7 +57,7 @@ defmodule Juggernaut.Store.Layout do
          Error.infrastructure(
            "#{root} is not a store of layout #{@version} (#{describe(found)}); " <>
              "Juggernaut.Store.Layout.ensure/1 prepares it",
-           %{path: root}
+           %{category: "filesystem", retry: false, path: root}
          )}
     end
   end
@@ -70,7 +70,7 @@ defmodule Juggernaut.Store.Layout do
 
   defp infrastructure({:error, reason}, root) do
     message = "cannot prepare #{root}: #{:file.format_error(reason)}"
-    {:error, Error.infrastructure(message, %{path: root})}
+    {:error, Error.infrastructure(message, %{category: "filesystem", retry: false, path: root})}
   end
 
   defp current_version(root) do

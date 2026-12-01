@@ -7,6 +7,63 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A coverage probe that fails says why in its error's details: the `reason`
+  (`tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`) and, for
+  failing tests, `tests` (the failing tests) and `failures` (the first five, each with its
+  failure message, cut at 2 000 characters), so an agent or a CI gate can read them from
+  the agent and JSON error document. A `hint` says where those tests ran: in the sandbox, a
+  copy of the project without `.git`, so a test that passes in the checkout but fails there
+  (one that runs `git`, say) depends on something the copy lacks. The human format prints
+  it after the error as `hint: ...`.
+- Every error says what kind of failure it is and whether running the same command again
+  can help: `category` and `retry` in the agent and JSON error document, and for an exit 3
+  a `category: <category>; a retry can help` (or `will not help until the cause is fixed`)
+  line on stderr. The categories are `lock`, `probe`, `baseline`, `pool`, `database`,
+  `compile`, `sandbox`, `filesystem`, `server` and `internal` (exit 3), and `usage` and
+  `config` (exit 2); the agent output guide lists when each is retryable. A database that
+  ran out of connections is `database`, retryable, wherever it happened. A run that ends
+  with harness errors has `summary.error` (`category`, `retry`, `message`; `null` for other
+  runs), each `not_scored` entry its own `category` and `retry`, and `mix juggernaut.check`
+  an `error` object of the same shape.
+- The configuration guide says what becomes of the workers' test databases: each worker's
+  partition gets one from the project's setup steps, and Juggernaut keeps them for the next
+  run rather than dropping them. A throwaway checkout, such as a CI clone with a partition
+  of its own, should drop them when it ends; the guide gives the command for PostgreSQL.
+- A coverage probe job that passes its deadline names the test that was running when it
+  hit (`running` in the error's details, and in its message), or the test module when it
+  hung outside its tests (in `setup_all` or `on_exit`). Before, the error named the test
+  file only. The worker asks the stopped job's VM what it was running before it stops it.
+- A failing test's own output (what it printed, as a command's message often is) goes with
+  its failure: a probe or baseline error's `failures` entries carry `output`, the last 4 000
+  bytes of what that test wrote, and the error message adds its first line (`it wrote:
+  ...`). Output that bypasses the test's group leader, such as an OS command's own stderr
+  (`System.cmd/3` without `stderr_to_stdout: true`), is not captured.
+
+### Fixed
+
+- With `--format agent` or `--format json`, an error (exit 2 or 3) was printed only as the
+  JSON document on stdout, so a caller that kept stderr and dropped stdout, such as a CI
+  gate that reads the report file instead, saw the exit code and nothing else. Every
+  format now also prints `error: <message>` on stderr; stdout still holds the one
+  document.
+- `mix juggernaut --output PATH` wrote the file only when the run finished, so a run that
+  ended in an error (exit 2 or 3) left the previous run's document there, or none, and a
+  CI gate reading the file could not tell why it failed. The error is now written to PATH
+  in the requested format: the error document in `agent` and `json`, an `::error`
+  annotation in `github`, and the `error:` and `hint:` lines in `human` and `markdown`.
+- A run that finished with harness errors (exit 3) said why only in the stdout document and
+  `--output`, so a caller reading stderr saw exit 3 and nothing else, and the survivors of
+  the same run were hidden behind it. Such a run now ends, in every format and with
+  `--stream`, with stderr lines naming each mutant that hit a harness error with the first
+  line of its reason (the first ten; `not_scored` in the agent document lists all), then
+  the survivors' counts and whether the thresholds fail on them too.
+- A run or check attached to `mix juggernaut.server` whose connection dropped printed only
+  an `error:` line on stderr, with no error document on stdout in the agent and JSON
+  formats and nothing in `--output`. It is now reported as every other error is: exit 3,
+  category `server`, retryable. A watch prints it and keeps watching.
+
 ## [0.4.1] - 2026-11-28
 
 The 0.4.0 package on Hex was built after the v0.4.0 tag, from the README refresh below, so it

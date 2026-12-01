@@ -43,7 +43,9 @@ defmodule Mix.Tasks.JuggernautRunTest do
       progress: fn line -> send(parent, {:progress, line}) end
     }
 
-    full = run(Mix.Tasks.Juggernaut, ~w(--full --workers 2 --format agent --seed 7), ctx)
+    output = Path.join(root, "mutation.json")
+    argv = ~w(--full --workers 2 --format agent --seed 7 --output) ++ [output]
+    full = run(Mix.Tasks.Juggernaut, argv, ctx)
     progress = drain(:progress)
     {:ok, recorded} = Runs.load(Store.root(root), {:latest, 0})
     killers = Juggernaut.Engine.killers(Store.root(root))
@@ -55,6 +57,7 @@ defmodule Mix.Tasks.JuggernautRunTest do
       root: root,
       ctx: ctx,
       full: full,
+      output: output,
       progress: progress,
       recorded: recorded,
       killers: killers,
@@ -141,6 +144,9 @@ defmodule Mix.Tasks.JuggernautRunTest do
     assert document["page"]["total"] == 42 and document["page"]["more"] == 22
     assert document["page"]["next"] =~ "--page 2"
     assert hd(document["survivors"])["core"] == true
+
+    # A failed gate writes its document to --output as well: exit 1 is a verdict.
+    assert File.read!(context.output) == hd(out) <> "\n"
   end
 
   test "every kill passed its control and the run is recorded", context do

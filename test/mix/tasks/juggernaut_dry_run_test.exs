@@ -121,7 +121,9 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
 
     test "the agent format reports an ignore error as the error document", %{tmp_dir: dir} do
       dir = project(dir, "defmodule A do\n  def f, do: 1 # juggernaut:ignore\nend\n")
-      assert {2, [json], []} = run(~w(--dry-run --full --format agent), dir)
+
+      assert {2, [json], ["error: invalid ignore comments:" <> _issues]} =
+               run(~w(--dry-run --full --format agent), dir)
 
       assert %{"kind" => "error", "error" => %{"type" => "usage", "issues" => [issue]}} =
                Jason.decode!(json)

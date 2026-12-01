@@ -73,6 +73,9 @@ defmodule Juggernaut.Pool.Worker do
   alias Juggernaut.Pool.PeerReports
   alias Juggernaut.Sandbox
 
+  # How long a peer past its deadline has to say what it was running.
+  @running_ms 2_000
+
   @opts NimbleOptions.new!(
           index: [type: {:or, [:pos_integer, {:in, [:boot]}]}, required: true],
           sandbox: [type: :string, required: true],
@@ -127,10 +130,17 @@ defmodule Juggernaut.Pool.Worker do
   @doc false
   @spec not_ready(term(), timeout()) :: Error.t()
   def not_ready({:timeout, _call}, timeout),
-    do: Error.infrastructure("a worker did not boot within #{timeout} ms", %{phase: "pool"})
+    do:
+      Error.infrastructure("a worker did not boot within #{timeout} ms", %{
+        category: "pool",
+        retry: true,
+        phase: "pool"
+      })
 
   def not_ready(reason, _timeout) do
     Error.infrastructure("a worker is not running: #{inspect(reason, limit: 20)}", %{
+      category: "pool",
+      retry: true,
       phase: "pool"
     })
   end
@@ -154,8 +164,10 @@ defmodule Juggernaut.Pool.Worker do
 
   @doc """
   Runs `job` (`Juggernaut.Peer.Runner`) with a deadline of `deadline_ms` plus the slack.
-  `{:ok, result}` carries the runner's result, or `%{status: :timeout}` past the deadline,
-  or `%{status: :down, reason: reason}` when the peer died during the job.
+  `{:ok, result}` carries the runner's result, or `%{status: :timeout}` past the deadline
+  (with `running` and `running_modules`, what the peer was still running, when it said:
+  `Juggernaut.Peer.Runner.running/1`), or `%{status: :down, reason: reason}` when the
+  peer died during the job.
   """
   @spec run(GenServer.server(), map(), pos_integer()) :: {:ok, map()} | {:error, Error.t()}
   def run(worker, job, deadline_ms),
@@ -474,7 +486,15 @@ defmodule Juggernaut.Pool.Worker do
   def boot_error(index, reason, output) do
     {stage, message} = boot_reason(reason)
     tail = output |> String.split("\n") |> Enum.take(-30) |> Enum.join("\n")
-    details = %{worker: index, stage: stage, output: tail}
+    # The peer that did not start or answer (a loaded host) may next time; a project that
+    # fails to start fails again, unless its database ran out of connections (`Error`).
+    details = %{
+      category: "pool",
+      retry: stage == :peer,
+      worker: index,
+      stage: stage,
+      output: tail
+    }
 
     # A boot call lost to a deadline or a dead peer says which (`lost/1`).
     details =
@@ -507,9 +527,21 @@ defmodule Juggernaut.Pool.Worker do
          {:ok, result} <- call(state.peer, Runner, :run_job, [job], deadline_ms) do
       {result, cover_export(state)}
     else
-      {:error, {:call, reason}} -> {lost(reason), stop_peer(state)}
+      {:error, {:call, reason}} ->
+        {reason |> lost() |> Map.merge(running(state, reason)), stop_peer(state)}
     end
   end
+
+  # A job past its deadline: the tests and modules the peer was still running
+  # (`Runner.running/1`), asked before the peer is stopped; nothing when it cannot say.
+  defp running(state, {:exit, {:timeout, _call}}) do
+    case call(state.peer, Runner, :running, [], @running_ms) do
+      {:ok, %{running: _tests} = running} -> running
+      _no_answer -> %{}
+    end
+  end
+
+  defp running(_state, _reason), do: %{}
 
   # A job that measures its footprint has the worker's call counting armed first, in a
   # call of its own, so arming (once per worker) never counts against the job's deadline.

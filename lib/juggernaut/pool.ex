@@ -174,6 +174,12 @@ defmodule Juggernaut.Pool do
   end
 
   defp partition_error(message, detail) do
-    {:error, Error.infrastructure(message, %{phase: "pool", partitions: inspect(detail)})}
+    {:error,
+     Error.infrastructure(message, %{
+       category: "pool",
+       retry: false,
+       phase: "pool",
+       partitions: inspect(detail)
+     })}
   end
 end

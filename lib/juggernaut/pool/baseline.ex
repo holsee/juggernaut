@@ -154,7 +154,14 @@ defmodule Juggernaut.Pool.Baseline do
 
     if broken == [],
       do: :ok,
-      else: baseline_error("the baseline could not run on every worker", broken)
+      else:
+        baseline_error(
+          "the baseline could not run on every worker",
+          broken,
+          "",
+          # A deadline passed or a worker died: a loaded host, which a retry can outlast.
+          Enum.all?(broken, fn {_index, _run, why} -> why in [:timeout, :down] end)
+        )
   end
 
   defp drift(results) do
@@ -166,7 +173,14 @@ defmodule Juggernaut.Pool.Baseline do
       :ok
     else
       message = "the baseline drifts on a fresh worker: " <> Enum.join(drifted, " | ")
-      {:error, Error.infrastructure(message, %{phase: "baseline", tests: message})}
+
+      {:error,
+       Error.infrastructure(message, %{
+         category: "baseline",
+         retry: false,
+         phase: "baseline",
+         tests: message
+       })}
     end
   end
 
@@ -200,7 +214,8 @@ defmodule Juggernaut.Pool.Baseline do
         failing_error(
           "tests fail with every mutant off",
           failing,
-          Enum.map(failing, &elem(&1, 1))
+          Enum.map(failing, &elem(&1, 1)),
+          false
         )
 
       flaky != [] ->
@@ -209,7 +224,8 @@ defmodule Juggernaut.Pool.Baseline do
         failing_error(
           "flaky baseline: tests failed, then passed",
           flaky,
-          first_failures(results, flaky)
+          first_failures(results, flaky),
+          true
         )
 
       true ->
@@ -227,14 +243,17 @@ defmodule Juggernaut.Pool.Baseline do
   end
 
   # Failing tests as `{worker, test id}`, then why the first of `outcomes` failed.
-  defp failing_error(message, pairs, outcomes) do
+  defp failing_error(message, pairs, outcomes, retry) do
     detail = for {index, outcome} <- pairs, do: {index, outcome.id}
-    baseline_error(message, detail, Failures.first(outcomes))
+    baseline_error(message, detail, Failures.first(outcomes), retry)
   end
 
-  defp baseline_error(message, detail, why \\ "") do
+  # A flaky baseline is retried as a whole: it may pass, but its flaky tests stay flaky.
+  defp baseline_error(message, detail, why, retry) do
     {:error,
      Error.infrastructure("#{message}: #{inspect(detail, limit: 20)}" <> why, %{
+       category: "baseline",
+       retry: retry,
        phase: "baseline",
        tests: inspect(detail, limit: 50)
      })}

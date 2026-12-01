@@ -118,7 +118,11 @@ defmodule Juggernaut.Coverage.Index do
         :ok
 
       {:error, reason} ->
-        {:error, Error.infrastructure("cannot write #{path}: #{inspect(reason)}")}
+        {:error,
+         Error.infrastructure("cannot write #{path}: #{inspect(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
     end
   end
 

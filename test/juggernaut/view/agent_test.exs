@@ -45,6 +45,7 @@ defmodule Juggernaut.View.AgentTest do
              "verdict",
              "exit_code",
              "advisory",
+             "error",
              "lane",
              "scope",
              "commit",
@@ -181,6 +182,25 @@ defmodule Juggernaut.View.AgentTest do
 
     assert id == first.id
     assert Enum.all?(doc["not_scored"], &(&1["file"] && &1["line"] && &1["function"]))
+  end
+
+  test "a run that ends with harness errors says what kind they are and if a retry can help" do
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(Fixtures.harness_run(), [])))
+
+    assert doc["summary"]["error"] == %{
+             "category" => "control",
+             "retry" => false,
+             "message" => "1 mutant hit a harness error"
+           }
+
+    assert [%{"status" => "harness_error", "category" => "control", "retry" => false}] =
+             doc["not_scored"]
+  end
+
+  test "any other run has no error, and a mutant left unrun no category" do
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), [])))
+    assert Map.fetch!(doc["summary"], "error") == nil
+    assert [%{"status" => "pending", "category" => nil, "retry" => nil}] = doc["not_scored"]
   end
 
   test "claims and weakening findings keep their keys in order" do

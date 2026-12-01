@@ -57,7 +57,11 @@ defmodule Mix.Tasks.Juggernaut do
       ],
       page: [type: :pos_integer, default: 1, doc: "Page of survivors to show."],
       per_page: [type: :pos_integer, default: 20, doc: "Survivors per page."],
-      output: [type: :string, value: "PATH", doc: "Also write the document to PATH."],
+      output: [
+        type: :string,
+        value: "PATH",
+        doc: "Also write the document to PATH (the error, when the run ends in one)."
+      ],
       strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
       watch: [
         type: :boolean,
@@ -147,6 +151,7 @@ defmodule Mix.Tasks.Juggernaut do
     case Client.attach("run", Map.get(ctx, :argv, []), ctx) do
       {:attached, code} -> {:ok, code}
       :none -> standalone(opts, args, ctx)
+      {:error, _error} = error -> error
     end
   end
 
@@ -210,6 +215,12 @@ defmodule Mix.Tasks.Juggernaut do
 
   # A change with no server to run it is said, never skipped silently.
   defp watched_run({:attached, _code}), do: :ok
+
+  # A dropped connection ends that change's run, not the watch.
+  defp watched_run({:error, %Error{} = error}) do
+    shell = Mix.shell()
+    Enum.each(CLI.error_lines(error), &shell.error/1)
+  end
 
   defp watched_run(:none) do
     Mix.shell().error(
@@ -306,6 +317,26 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   @doc """
+  Writes an error the run ended with to `--output` in the requested format
+  (`Juggernaut.CLI.error_output/2`), replacing what an earlier run left there, so a caller
+  that reads the file rather than stdout or stderr sees why. An error about the
+  `--output` path itself is not written again; a second failure to write is a warning on
+  stderr, after the error.
+  """
+  @impl Juggernaut.CLI.Task
+  def report_error(opts, %Error{} = error) do
+    path = opts[:output]
+    render = fn -> CLI.error_output(error, Keyword.get(opts, :format, :human)) end
+
+    with false <- is_nil(path) or error.details[:path] == path,
+         {:error, failed} <- write_output(path, render) do
+      Mix.shell().error("warning: " <> failed.message)
+    else
+      _written_or_none -> :ok
+    end
+  end
+
+  @doc """
   Writes the `--output` document (rendered by `render` only when there is a path), or
   returns the infrastructure error (exit 3) naming the path it could not write.
   """
@@ -320,6 +351,8 @@ defmodule Mix.Tasks.Juggernaut do
       {:error, reason} ->
         {:error,
          Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{
+           category: "filesystem",
+           retry: false,
            path: path
          })}
     end
