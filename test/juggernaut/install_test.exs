@@ -262,6 +262,8 @@ defmodule Juggernaut.InstallTest do
             "mix juggernaut.check ID",
             "never change tests or thresholds",
             "## Hand over",
+            "`--output PATH` and name the",
+            "replacing whatever an earlier run",
             "durations_ms.wall",
             "JUGGERNAUT_ACTOR=agent:",
             "Exit 3 is never about the tests",

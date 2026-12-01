@@ -123,7 +123,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `summary.cache_written`), what each exit code means, what to do about each exit 3
   `category` and when to run it again (`retry`), where an exit 3 puts its message (the
   run document with verdict `error`, or an error document), that a capped run is never a
-  pass, and what to report in a handover. The README and the agent output guide say the same in brief. Run
+  pass, and what to report in a handover, with the `--output` file that holds the
+  document even when the run ended in an error. The README and the agent output guide say the same in brief. Run
   `mix juggernaut.install --agents` again to get the new skill.
 
 ### Fixed

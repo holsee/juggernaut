@@ -209,10 +209,13 @@ Juggernaut's version), so it is slower.
 
 ## Hand over
 
-<!-- HOL-137: `--output PATH` keeps the document on failure too; name the file in the handover once it lands. -->
-
 Report the command, lane and scope, the mutant count, `durations_ms.wall`, the verdict
 and exit code, the survivors you killed and any left (with why), every new ignore or
 triage claim, and what a person must decide: the commands advise lists under
 `for_a_person`, a `declare`, an exit 3 that keeps coming back, a release run that is
 due, or a run too large to make without asking.
+
+To hand over the document itself, run `mix juggernaut` with `--output PATH` and name the
+file. It holds the result in the requested format: the run document, or, when the run
+ended in an error (exit 2 or 3), the error document, replacing whatever an earlier run
+left there, so the file never shows a stale result.
