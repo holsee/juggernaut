@@ -176,11 +176,15 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       refute message =~ "sk-secret"
     end
 
-    test "scope flags cannot be combined, with each other or with files", %{ctx: ctx} do
+    test "scope flags cannot be combined, with each other or with files (but --since)", %{
+      ctx: ctx
+    } do
       assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --since main), ctx) == 2
       assert errors() == ["error: --since and --full cannot be combined"]
       assert CLI.run(Mix.Tasks.Juggernaut, ~w(lib/a.ex --full), ctx) == 2
       assert errors() == ["error: files cannot be combined with --full"]
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--files lib/a.ex --changed), ctx) == 2
+      assert errors() == ["error: --changed and --files cannot be combined"]
     end
 
     test "a run with nothing to mutate passes and is recorded", %{ctx: ctx} do
@@ -335,8 +339,11 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert Task.scope([files: ["a.ex"], core: true], ["b.ex"]) ==
                {:ok, %{kind: :files, ref: nil, files: ["a.ex", "b.ex"], core: true}}
 
-      assert {:error, %{message: "files cannot be combined with --since"}} =
-               Task.scope([since: "v1"], ["b.ex"])
+      assert Task.scope([since: "v1", files: ["a.ex"]], ["b.ex"]) ==
+               scope.(%{kind: :since, ref: "v1", files: ["a.ex", "b.ex"]})
+
+      assert {:error, %{message: "files cannot be combined with --changed"}} =
+               Task.scope([changed: true], ["b.ex"])
     end
   end
 

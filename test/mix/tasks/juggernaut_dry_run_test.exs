@@ -167,5 +167,24 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
       assert_received {:git, ["merge-base", "main", "HEAD"]}
       assert_received {:git, ["diff", "-U0" | _rest]}
     end
+
+    test "--since with files diffs only those files", %{tmp_dir: dir} do
+      File.mkdir_p!(Path.join(dir, "lib"))
+      File.write!(Path.join(dir, "lib/a.ex"), "defmodule A do\n  def f(x), do: x + 1\nend\n")
+      parent = self()
+
+      git = fn args, _root ->
+        send(parent, {:git, args})
+        if hd(args) == "merge-base", do: {:ok, "abc123\n"}, else: {:ok, ""}
+      end
+
+      assert {0, [output], []} =
+               run(~w(--dry-run --since v1 lib/a.ex), dir, %{plan_opts: [git: git]})
+
+      assert output =~ "scope since (v1), 0 files"
+      assert_received {:git, ["merge-base", "v1", "HEAD"]}
+      assert_received {:git, ["diff" | args]}
+      assert List.last(args) == ":(literal)lib/a.ex"
+    end
   end
 end

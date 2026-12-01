@@ -219,6 +219,7 @@ mix juggernaut                          # gate: functions in files changed vs ba
 mix juggernaut --full                   # every file under paths
 mix juggernaut --files lib/my_app/billing.ex
 mix juggernaut --since HEAD~3           # only the clauses changed since a ref
+mix juggernaut --since main --files lib/my_app/billing.ex   # only its clauses changed since main
 JUGGERNAUT_BASE=v0.3.0 mix juggernaut --lane release --core   # files changed since a tag, plus the core
 mix juggernaut --lane inner             # fast, advisory: changed clauses, fail fast, no control re-runs
 mix juggernaut --lane release --full    # everything, nothing reused

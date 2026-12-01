@@ -120,6 +120,41 @@ defmodule Juggernaut.PlanTest do
       assert Enum.any?(inventory.mutants, &(&1.file == "lib/new.ex" and &1.function == {:f, 1}))
     end
 
+    test "--since with files: only the changed clauses of the named files", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {"lib/skip.ex", @a},
+          {".juggernaut.exs", ~S|[exclude: ["lib/skip.ex"]]|}
+        ])
+
+      for path <- ["lib/a.ex", "lib/b.ex", "lib/skip.ex"],
+          do: File.write!(Path.join(dir, path), String.replace(@a, "x * 2", "x * 3"))
+
+      File.write!(Path.join(dir, "lib/new.ex"), @a)
+      File.write!(Path.join(dir, "lib/other.ex"), @a)
+
+      # Named files are taken as --files takes them: globs, and exclude does not apply.
+      scope = %{kind: :since, ref: "HEAD", files: ["lib/a.ex", "lib/skip.ex", "lib/n*.ex"]}
+      assert {:ok, plan} = Plan.resolve(config, scope)
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: MapSet.new([5])},
+               %{path: "lib/new.ex", lines: :all},
+               %{path: "lib/skip.ex", lines: MapSet.new([5])}
+             ]
+
+      assert {:error, %Error{type: :usage, message: message}} =
+               Plan.resolve(config, %{scope | files: ["lib/none.ex"]})
+
+      assert message =~ "lib/none.ex"
+
+      # A named file with no change since the ref gives nothing.
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "b"])
+      assert {:ok, %{files: []}} = Plan.resolve(config, %{scope | files: ["lib/b.ex"]})
+    end
+
     test "--since and --changed read the same whatever the user's diff config says",
          %{tmp_dir: dir} do
       config = repo(dir, [{"lib/a.ex", @a}, {"lib/café.ex", @a}])

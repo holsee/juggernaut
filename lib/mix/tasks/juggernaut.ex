@@ -23,7 +23,11 @@ defmodule Mix.Tasks.Juggernaut do
         type: :boolean,
         doc: "Every function in files changed vs the merge base of `base` and HEAD (the default)."
       ],
-      since: [type: :string, value: "REF", doc: "Only function clauses changed since REF."],
+      since: [
+        type: :string,
+        value: "REF",
+        doc: "Only function clauses changed since REF (with `--files`, in those files only)."
+      ],
       full: [type: :boolean, doc: "Every file under `paths`."],
       core: [
         type: :boolean,
@@ -83,17 +87,19 @@ defmodule Mix.Tasks.Juggernaut do
     ],
     aliases: [],
     positional: {0, :infinity},
-    exclusive: [[:changed, :since, :full, :files]]
+    # `--since` with `--files` intersects the two (`scope/2`).
+    exclusive: [[:changed, :since, :full], [:changed, :full, :files]]
   ]
 
   @moduledoc """
   Runs mutation testing and gates on the result.
 
-      mix juggernaut [--changed | --since REF | --full | --files PATH...] [options]
+      mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [options]
 
   With no scope flag, mutates every function in the files changed against `base`
   (`.juggernaut.exs`, default `main`; `JUGGERNAUT_BASE` overrides). Files may also be
-  given as positional arguments.
+  given as positional arguments. `--since REF` with files mutates only the clauses of
+  those files changed since REF. `--core` adds the decision core to any scope.
 
   ## Examples
 
@@ -408,22 +414,35 @@ defmodule Mix.Tasks.Juggernaut do
 
   @doc """
   The scope asked for: `%{kind: :changed | :since | :full | :files, ref: ref | nil,
-  files: [path], core: boolean}`. Positional files join `--files` and cannot be combined
-  with another scope flag. The `:changed` ref is filled from the config's `base` later.
+  files: [path], core: boolean}`. Positional files join `--files`; with `--since` they
+  narrow it to the changed clauses of those files, and they cannot be combined with
+  `--changed` or `--full`. The `:changed` ref is filled from the config's `base` later.
   `core` (`--core`) adds the configured core to any of them.
   """
   @spec scope(keyword(), [String.t()]) :: {:ok, Juggernaut.Run.scope()} | {:error, Error.t()}
   def scope(opts, args) do
     files = Keyword.get(opts, :files, []) ++ args
-    other = Enum.find([:changed, :since, :full], &opts[&1])
+    other = Enum.find([:changed, :full], &opts[&1])
     core = opts[:core] == true
 
     cond do
-      files != [] and other -> {:error, Error.usage("files cannot be combined with --#{other}")}
-      files != [] -> {:ok, %{kind: :files, ref: nil, files: files, core: core}}
-      opts[:full] -> {:ok, %{kind: :full, ref: nil, files: [], core: core}}
-      opts[:since] -> {:ok, %{kind: :since, ref: opts[:since], files: [], core: core}}
-      true -> {:ok, %{kind: :changed, ref: nil, files: [], core: core}}
+      files != [] and other ->
+        {:error, Error.usage("files cannot be combined with --#{other}")}
+
+      files != [] and opts[:since] ->
+        {:ok, %{kind: :since, ref: opts[:since], files: files, core: core}}
+
+      files != [] ->
+        {:ok, %{kind: :files, ref: nil, files: files, core: core}}
+
+      opts[:full] ->
+        {:ok, %{kind: :full, ref: nil, files: [], core: core}}
+
+      opts[:since] ->
+        {:ok, %{kind: :since, ref: opts[:since], files: [], core: core}}
+
+      true ->
+        {:ok, %{kind: :changed, ref: nil, files: [], core: core}}
     end
   end
 end

@@ -16,6 +16,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   modules' functions when the file holds others too). An empty `core`, or a pattern that
   names no file under `paths`, is a usage error rather than a run that quietly added
   nothing. The agent document, the stream and `--dry-run` show `scope.core`.
+- `--since REF` combines with `--files` (or files given as arguments): only the clauses
+  of those files changed since REF are mutated. Before, the two could not be combined, so
+  a wrapper had to run the wider scope and filter the report.
 
 ## [0.4.1] - 2026-11-28
 

@@ -12,7 +12,8 @@ defmodule Juggernaut.Plan do
       (or the given ref) and `HEAD`, committed or not, plus untracked files, whole;
     * `:since` - only the function clauses whose lines changed since the merge base of
       the ref and `HEAD` (`git diff -U0`, `Juggernaut.Plan.Hunks`), plus untracked files
-      whole.
+      whole; with `files` named too, only those files (`--since REF --files PATH`:
+      the two intersect).
 
   With `core: true` (`--core`) the files the `core` patterns name are added to any of
   these (`core_files/1`); a file both select keeps the wider selection.
@@ -188,22 +189,38 @@ defmodule Juggernaut.Plan do
     end
   end
 
+  # With files named too (`--since REF --files PATH`), only those files, as `--files`
+  # names them (`exclude` does not apply), and only their changed clauses.
   defp since(scope, config, git) do
-    with {:ok, base} <- Git.merge_base(git, config.root, scope.ref || config.base),
-         {:ok, diff} <- Git.diff(git, config.root, base, config.paths),
+    with {:ok, only} <- since_files(scope, config),
+         {:ok, base} <- Git.merge_base(git, config.root, scope.ref || config.base),
+         {:ok, diff} <- Git.diff(git, config.root, base, diff_paths(only, config)),
          {:ok, untracked} <- Git.untracked(git, config.root) do
-      new = for path <- untracked, in_scope?(path, config), do: %{path: path, lines: :all}
+      new = for path <- untracked, kept?(only, path, config), do: %{path: path, lines: :all}
 
       changed =
         for {path, lines} <- Hunks.parse(diff),
             MapSet.size(lines) > 0,
-            in_scope?(path, config),
+            kept?(only, path, config),
             path not in untracked,
             do: %{path: path, lines: lines}
 
       {:ok, new ++ changed, scope}
     end
   end
+
+  defp since_files(%{files: []}, _config), do: {:ok, :paths}
+
+  defp since_files(scope, config) do
+    with {:ok, files, _scope} <- named(scope, config),
+         do: {:ok, MapSet.new(files, & &1.path)}
+  end
+
+  defp diff_paths(:paths, config), do: config.paths
+  defp diff_paths(only, _config), do: Enum.map(Enum.sort(only), &(":(literal)" <> &1))
+
+  defp kept?(:paths, path, config), do: in_scope?(path, config)
+  defp kept?(only, path, _config), do: MapSet.member?(only, path)
 
   defp sources(config) do
     config.paths
