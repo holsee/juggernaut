@@ -1,9 +1,13 @@
 defmodule Juggernaut.PlanTest do
   use Juggernaut.UnitCase, async: true
 
+  alias Juggernaut.Cache.Footprint
   alias Juggernaut.Config
+  alias Juggernaut.Coverage.Index
   alias Juggernaut.Error
   alias Juggernaut.Plan
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
 
   @moduletag :tmp
 
@@ -122,7 +126,7 @@ defmodule Juggernaut.PlanTest do
           {".juggernaut.exs", ~S|[exclude: ["lib/skip.ex"]]|}
         ])
 
-      index = %Juggernaut.Coverage.Index{
+      index = %Index{
         files: %{
           # g/1 of lib/a.ex, and f/1 of an excluded file, which stays out.
           "test/a_test.exs" => %{
@@ -459,6 +463,199 @@ defmodule Juggernaut.PlanTest do
       assert Plan.core?(patterns, "lib/x.ex", Shop.Exact)
       refute Plan.core?(patterns, "lib/x.ex", Shop.Exactly)
       refute Plan.core?(patterns, "lib/x.ex", nil)
+    end
+  end
+
+  describe "core_files/1" do
+    @multi """
+    defmodule Shop.Cart do
+      def total(x) do
+        x +
+          1
+      end
+    end
+
+    defmodule Shop.Edge do
+      def edge(x), do: x - 1
+    end
+    """
+
+    test "an empty core is a usage error naming --core", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}])
+      assert {:error, %Error{} = error} = Plan.core_files(config)
+
+      assert error.message ==
+               "--core adds the core, but `core` in .juggernaut.exs names no file or module"
+
+      assert error.details == %{option: "--core"}
+    end
+
+    test "each glob adds what it matches; a file both select is whole, once", %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [{"lib/a.ex", @a}, {"lib/b.ex", @a}, {"lib/shop.ex", @multi}, {"lib/none.ex", @a}],
+          ~S|[core: ["lib/a.ex", "lib/b.ex", "lib/shop.ex", Shop.Cart]]|
+        )
+
+      assert {:ok, files} = Plan.core_files(config)
+
+      assert Enum.sort_by(files, & &1.path) == [
+               %{path: "lib/a.ex", lines: :all},
+               %{path: "lib/b.ex", lines: :all},
+               %{path: "lib/shop.ex", lines: :all}
+             ]
+    end
+
+    test "a module pattern takes the lines of every clause of its module, and no other file",
+         %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [
+            {"lib/shop.ex", @multi},
+            {"lib/a.ex", @a},
+            {"lib/bad.ex", "defmodule Bad do\n  def f(, do: 1\n"}
+          ],
+          ~S|[core: [Shop.Cart]]|
+        )
+
+      assert {:ok, [%{path: "lib/shop.ex", lines: lines}]} = Plan.core_files(config)
+      assert lines == MapSet.new(2..5)
+    end
+
+    test "unmatched patterns are named, globs first, in one usage error", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}], ~S|[core: [Shop.Gone, "lib/gone/**"]]|)
+      assert {:error, %Error{} = error} = Plan.core_files(config)
+
+      assert error.message ==
+               ~S|--core: no source file under paths (less exclude) matches the core patterns "lib/gone/**", Shop.Gone|
+
+      assert error.details == %{option: "--core", patterns: [~S|"lib/gone/**"|, "Shop.Gone"]}
+
+      config = project(dir, [{"lib/a.ex", @a}], ~S|[core: [Shop.Gone]]|)
+      assert {:error, %Error{} = error} = Plan.core_files(config)
+
+      assert error.message ==
+               "--core: no source file under paths (less exclude) matches the core pattern Shop.Gone"
+    end
+
+    test "--since and a module pattern in one file join their lines", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/shop.ex", @multi},
+          {".juggernaut.exs", ~S|[core: [Shop.Cart]]|}
+        ])
+
+      File.write!(Path.join(dir, "lib/shop.ex"), String.replace(@multi, "x - 1", "x - 2"))
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :since, ref: "HEAD", files: [], core: true})
+
+      assert plan.files == [%{path: "lib/shop.ex", lines: MapSet.new([2, 3, 4, 5, 9])}]
+    end
+  end
+
+  describe "--changed and the tests it covers" do
+    test "a changed test file under a configured test path gives its conventional source",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"spec/a_test.exs", "test"},
+          {".juggernaut.exs", ~S|[test_paths: ["spec"]]|}
+        ])
+
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "spec/a_test.exs"), "weakened")
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "weaken"])
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :changed, ref: "main", files: []})
+      assert plan.files == [%{path: "lib/a.ex", lines: :all}]
+    end
+
+    test "reads the coverage index on disk for the functions a changed test ran",
+         %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}, {"test/a_test.exs", "test"}])
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "test/a_test.exs"), "weakened")
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "weaken"])
+
+      index = %Index{
+        globals: "g",
+        key_sets: %{},
+        files: %{
+          "test/a_test.exs" => %{
+            hit_functions: %{"lib/a.ex" => [Footprint.key(A, :g, 1)]}
+          }
+        }
+      }
+
+      path = dir |> Store.root() |> Layout.coverage_index_file()
+      :ok = Index.write(path, index)
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :changed, ref: "main", files: []})
+      assert plan.files == [%{path: "lib/a.ex", lines: MapSet.new(4..6)}]
+    end
+  end
+
+  describe "--since through a fake git" do
+    defp fake_git(diff, untracked) do
+      fn
+        ["merge-base" | _], _root -> {:ok, "base\n"}
+        ["diff" | _], _root -> {:ok, diff}
+        ["ls-files" | _], _root -> {:ok, Enum.join(untracked, <<0>>)}
+      end
+    end
+
+    test "a file whose hunks touch no line, and files outside the scope, are left out",
+         %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}, {"lib/b.ex", @a}], ~S|[exclude: ["lib/b.ex"]]|)
+
+      diff = """
+      diff --git a/lib/a.ex b/lib/a.ex
+      --- a/lib/a.ex
+      +++ b/lib/a.ex
+      @@ -3 +x @@
+      -  x
+      diff --git a/lib/b.ex b/lib/b.ex
+      --- a/lib/b.ex
+      +++ b/lib/b.ex
+      @@ -5 +5 @@
+      -x
+      +y
+      diff --git a/test/a_test.exs b/test/a_test.exs
+      --- a/test/a_test.exs
+      +++ b/test/a_test.exs
+      @@ -1 +1 @@
+      -x
+      +y
+      """
+
+      git = fake_git(diff, ["lib/new.ex", "notes.txt"])
+      File.write!(Path.join(dir, "lib/new.ex"), @a)
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :since, ref: "x", files: []}, git: git)
+
+      # lib/a.ex has a hunk whose new side names no line.
+      assert plan.files == [%{path: "lib/new.ex", lines: :all}]
+    end
+
+    test "an untracked file the diff also names is planned once, whole", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}])
+
+      diff = """
+      diff --git a/lib/a.ex b/lib/a.ex
+      --- a/lib/a.ex
+      +++ b/lib/a.ex
+      @@ -5 +5 @@
+      -x
+      +y
+      """
+
+      git = fake_git(diff, ["lib/a.ex"])
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :since, ref: "x", files: []}, git: git)
+      assert plan.files == [%{path: "lib/a.ex", lines: :all}]
     end
   end
 end

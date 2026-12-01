@@ -106,8 +106,8 @@ defmodule Juggernaut.Plan do
     by_module =
       for {path, found} <- scanned,
           path not in by_glob,
+          # A nil (no core module in the file) is filtered out by the match.
           lines = core_lines(found, modules),
-          lines != nil,
           do: %{path: path, lines: lines}
 
     unmatched =
@@ -193,7 +193,8 @@ defmodule Juggernaut.Plan do
     with {:ok, base} <- Git.merge_base(git, config.root, ref),
          {:ok, changed} <- Git.changed_files(git, config.root, base),
          {:ok, untracked} <- Git.untracked(git, config.root) do
-      paths = (changed ++ untracked) |> Enum.uniq() |> Enum.filter(&in_scope?(&1, config))
+      # `union/2` groups by path, so a file both changed and untracked is planned once.
+      paths = Enum.filter(changed ++ untracked, &in_scope?(&1, config))
       {:ok, union(whole(paths), tested(changed, config, opts)), %{scope | ref: ref}}
     end
   end
@@ -246,7 +247,7 @@ defmodule Juggernaut.Plan do
   end
 
   defp diff_paths(:paths, config), do: config.paths
-  defp diff_paths(only, _config), do: Enum.map(Enum.sort(only), &(":(literal)" <> &1))
+  defp diff_paths(only, _config), do: Enum.map(only, &(":(literal)" <> &1))
 
   defp kept?(:paths, path, config), do: in_scope?(path, config)
   defp kept?(only, path, _config), do: MapSet.member?(only, path)

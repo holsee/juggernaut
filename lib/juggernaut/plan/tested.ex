@@ -61,7 +61,7 @@ defmodule Juggernaut.Plan.Tested do
 
       dir ->
         relative = test |> Path.relative_to(dir) |> String.replace_suffix("_test.exs", ".ex")
-        Enum.map(paths, &Path.join(String.trim_trailing(&1, "/"), relative))
+        Enum.map(paths, &Path.join(&1, relative))
     end
   end
 
@@ -95,6 +95,6 @@ defmodule Juggernaut.Plan.Tested do
     end
   end
 
-  defp under?(file, dirs),
-    do: Enum.any?(dirs, &(file == &1 or String.starts_with?(file, &1 <> "/")))
+  # A file under one of `dirs` (each given without its trailing slash).
+  defp under?(file, dirs), do: Enum.any?(dirs, &String.starts_with?(file, &1 <> "/"))
 end
