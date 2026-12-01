@@ -182,4 +182,49 @@ defmodule Juggernaut.View.HumanTest do
 
     refute text(Human.summary(Fixtures.run(), [])) =~ "Weakened"
   end
+
+  describe "the Cache line" do
+    defp cache_line(miss, written) do
+      run = Fixtures.run()
+
+      summary = %{
+        run.summary
+        | reused: Map.put(run.summary.reused, :miss, miss),
+          cache_written: written
+      }
+
+      output = text(Human.summary(%{run | summary: summary}, []))
+
+      case Regex.run(~r/^Cache +(.*)$/m, output) do
+        [_, line] -> line
+        nil -> nil
+      end
+    end
+
+    @nothing %{written: false, entries: 0, reason: "no new result to record"}
+
+    test "says why nothing was reused and what was missed, then what was written" do
+      miss = %{globals: "data files changed: personas/chief.md", mutants: %{new: 2}}
+
+      assert cache_line(miss, %{written: true, entries: 1, reason: nil}) ==
+               "nothing reused: data files changed: personas/chief.md; missed: 2 new · wrote 1 result"
+
+      assert cache_line(%{globals: nil, mutants: %{code: 3}}, %{
+               written: true,
+               entries: 3,
+               reason: nil
+             }) ==
+               "missed: 3 code · wrote 3 results"
+
+      assert cache_line(%{globals: "nothing has been cached yet", mutants: %{}}, @nothing) ==
+               "nothing reused: nothing has been cached yet · wrote nothing: no new result to record"
+    end
+
+    test "a run that missed nothing says only what it wrote; one that read no cache, nothing" do
+      assert cache_line(%{globals: nil, mutants: %{}}, @nothing) ==
+               "wrote nothing: no new result to record"
+
+      assert cache_line(nil, nil) == nil
+    end
+  end
 end
