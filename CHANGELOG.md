@@ -144,6 +144,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   sort and key order of what is written, a write that fails, an ambiguous id and an ack
   by no name. `lib/juggernaut/triage.ex` scored 79.4 in a release-lane self-run of the
   file alone; a filter its `for` already applied is gone.
+- For contributors: a pool worker starts, calls and stops its VM through
+  `Juggernaut.Pool.Vm` (an OTP `:peer`, the default of a new `:vm` worker option), so the
+  worker's own tests run its whole life, from boot to recycle, spares and held workers,
+  on a fake in the test VM (`Juggernaut.FakeVm`), while the fixture tests keep booting
+  real peers. `lib/juggernaut/pool/worker.ex` scored 17.5 in a release-lane self-run of
+  the file alone, 610 of its 773 mutants with no test the self-run runs.
 
 ### Fixed
 
