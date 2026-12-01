@@ -132,4 +132,70 @@ defmodule Juggernaut.Plan.SizeTest do
       assert {:error, _} = Size.check(inventory, 6, max_mutants: 7)
     end
   end
+
+  describe "the estimate's sampling, exactly" do
+    defp counts_record(counts, mutants_ms) do
+      %{record(0, mutants_ms) | "counts" => counts}
+    end
+
+    test "every job that gave a verdict or a harness error counts, less reused ones" do
+      for status <- ["killed", "survived", "timeout", "harness_error"] do
+        estimate = Size.estimate([counts_record(%{status => 4, "reused" => 2}, 1_000)], 0)
+        assert estimate.per_mutant_ms.p50 == 500, status
+      end
+    end
+
+    test "a run of one job lasting 1 ms is a sample" do
+      assert %{per_mutant_ms: %{p50: 1}} = Size.estimate([record(1, 1)], 10)
+    end
+
+    test "per-job and wall figures are rounded, not truncated" do
+      # 5 ms over 2 jobs: 2.5 ms a job, 7.5 ms for 3 mutants.
+      estimate = Size.estimate([record(2, 5)], 3)
+      assert estimate.per_mutant_ms == %{p50: 3, min: 3, max: 3}
+      assert estimate.wall_ms == %{p50: 12_008, min: 12_008, max: 12_008}
+    end
+
+    test "the p50 of an even number of runs is the lower middle" do
+      estimate = Size.estimate([record(100, 1_000), record(100, 3_000)], 0)
+      assert estimate.per_mutant_ms == %{p50: 10, min: 10, max: 30}
+    end
+
+    test "a record whose phases are not a list is no sample" do
+      assert Size.estimate([%{record(1, 100) | "phases" => "garbled"}], 10) == nil
+    end
+  end
+
+  describe "the refusal's text, exactly" do
+    test "the count and limit, the largest files, the estimate, then what to do" do
+      inventory = inventory([{"lib/a.ex", 4}, {"lib/b.ex", 3}])
+
+      assert {:error, %Error{message: message}} =
+               Size.check(inventory, 6, history: fn -> [record(100, 1_000)] end)
+
+      assert message ==
+               Enum.join(
+                 [
+                   "the plan has 7 mutants, more than plan_limit (6)",
+                   "  largest files: lib/a.ex (4), lib/b.ex (3)",
+                   "  estimate [E] from 1 recorded run: 12.1 s to 12.1 s (p50 12.1 s): 10 ms to " <>
+                     "10 ms per mutant (p50 10 ms) plus 12.0 s before the first; more where the " <>
+                     "tests reach the code through processes",
+                   "Narrow the scope (--since REF, --files PATH, --core), or pass --size-ok to " <>
+                     "run it anyway (plan_limit in .juggernaut.exs sets the limit)."
+                 ],
+                 "\n"
+               )
+    end
+
+    test "an estimate from several runs names them in the plural" do
+      text =
+        [record(100, 1_000), record(100, 2_000)] |> Size.estimate(1_000) |> Size.estimate_text()
+
+      assert text ==
+               "estimate [E] from 2 recorded runs: 22.0 s to 32.0 s (p50 22.0 s): 10 ms to 20 ms " <>
+                 "per mutant (p50 10 ms) plus 12.0 s before the first; more where the tests reach " <>
+                 "the code through processes"
+    end
+  end
 end

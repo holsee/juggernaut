@@ -129,6 +129,7 @@ defmodule Juggernaut.Plan.Size do
   """
   @spec check(%{mutants: [Juggernaut.Mutant.t()]}, pos_integer() | :none, keyword()) ::
           :ok | {:error, Error.t()}
+  # juggernaut:ignore[clause_drop] the cond below passes it too, since numbers sort before atoms
   def check(_inventory, :none, _opts), do: :ok
 
   def check(inventory, limit, opts) do
