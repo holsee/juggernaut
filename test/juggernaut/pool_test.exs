@@ -32,11 +32,13 @@ defmodule Juggernaut.PoolTest do
         2 => info(%{}, ["app_test", "other_jg2"])
       }
 
-      assert {:error, %Juggernaut.Error{message: message, details: %{phase: "pool"}}} =
+      assert {:error, %Juggernaut.Error{message: message} = error} =
                Pool.check_partitions(infos, %{})
 
       assert message =~ "workers share a database"
       assert message =~ ~s([{"app_test", [1, 2]}])
+      assert {error.type, error.category, error.retry} == {:infrastructure, "pool", false}
+      assert error.details == %{phase: "pool", partitions: ~s([{"app_test", [1, 2]}])}
     end
   end
 
