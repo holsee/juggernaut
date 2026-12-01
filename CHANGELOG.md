@@ -155,6 +155,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that fails, restarts up to the pool size, and the options passed through to each
   worker. `lib/juggernaut/pool.ex` scored 63.5 in a release-lane self-run of the file
   alone.
+- For contributors: the sandbox's tests run git's own listing in a repository and outside
+  one, keep build, dependency and git directories out, mirror into the default sandbox
+  and pin the unreadable-repository error. `lib/juggernaut/sandbox.ex` scored 75.4 in a
+  release-lane self-run of the file alone; a sort and a trim the sync already did are
+  gone.
 
 ### Fixed
 

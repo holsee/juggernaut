@@ -360,4 +360,72 @@ defmodule Juggernaut.SandboxTest do
       assert MixExs.rewrite("defmodule (", "/r") == "defmodule ("
     end
   end
+
+  describe "the files git lists (HOL-145)" do
+    defp git!(root, args) do
+      {_out, 0} = System.cmd("git", args, cd: root, stderr_to_stdout: true)
+      :ok
+    end
+
+    test "in a repository, git's own listing brings tracked and untracked files along",
+         %{root: root, sandbox: sandbox} do
+      git!(root, ["init", "--quiet"])
+      write(root, "personas/chief.md", "# chief\n")
+      write(root, "notes/ignored.txt", "ignored\n")
+      write(root, ".gitignore", "notes/\n")
+      git!(root, ["add", "personas/chief.md"])
+
+      assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox)
+      assert "personas/chief.md" in report.written
+      assert ".gitignore" in report.written
+      refute Enum.any?(report.written, &String.starts_with?(&1, "notes/"))
+    end
+
+    test "outside any repository only the fixed inputs and directories are mirrored",
+         %{root: root, sandbox: sandbox} do
+      write(root, "personas/chief.md", "# chief\n")
+
+      assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox)
+      refute "personas/chief.md" in report.written
+      assert "mix.exs" in report.written
+    end
+
+    test "build, dependency and git directories are never mirrored from the listing",
+         %{root: root, sandbox: sandbox} do
+      for rel <-
+            ~w(deps/x/mix.exs _build/test/x.beam .git/HEAD node_modules/x/a.js lib/.elixir_ls/x),
+          do: write(root, rel, "x\n")
+
+      listed =
+        ~w(deps/x/mix.exs _build/test/x.beam .git/HEAD node_modules/x/a.js lib/.elixir_ls/x)
+
+      git = fn _args, _dir -> {:ok, Enum.join(listed, <<0>>) <> <<0>>} end
+
+      assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox, git: git)
+      assert Enum.filter(report.written, &(&1 in listed)) == []
+    end
+
+    test "the sandbox is the project's own mirror unless given", %{root: root} do
+      no_repo = fn _args, _dir -> {:error, "fatal: not a git repository"} end
+
+      assert {:ok, _report} = Sandbox.sync(root, git: no_repo)
+      assert File.read!(Path.join(Sandbox.dir(root), "lib/a.ex")) == "defmodule A do\nend\n"
+    end
+
+    test "a repository git cannot read is a sandbox error with the root and the fix",
+         %{root: root, sandbox: sandbox} do
+      write(root, ".git", "gitdir: /elsewhere\n")
+      broken = fn _args, _dir -> {:error, "fatal: no"} end
+
+      assert {:error, error} = Sandbox.sync(root, sandbox: sandbox, git: broken)
+
+      assert error.message ==
+               "git cannot list the files of #{root}, which has a .git (fatal: no); " <>
+                 "the sandbox would miss files the app reads at run time. Make git work " <>
+                 "there (for a worktree, its gitdir must be reachable)"
+
+      assert {error.category, error.retry} == {"sandbox", false}
+      assert error.details == %{phase: "compile", root: root}
+    end
+  end
 end

@@ -57,7 +57,7 @@ defmodule Juggernaut.Sandbox do
         {:error, _reason} -> []
       end
 
-    Sync.run(deps, deps_dir(sandbox), dirs: Enum.sort(names), skip: ["_build"], prune: false)
+    Sync.run(deps, deps_dir(sandbox), dirs: names, skip: ["_build"], prune: false)
   end
 
   # The format of the sandbox's build. 2: compiled with the project config loaded (0.2.1);
@@ -108,6 +108,7 @@ defmodule Juggernaut.Sandbox do
     with {:ok, listed} <- project_files(git, root) do
       Sync.run(root, Keyword.get(opts, :sandbox, dir(root)),
         dirs: dirs(opts[:paths]),
+        # juggernaut:ignore[operand_swap] Sync.run/3 takes its inputs as a set
         files: @files ++ listed,
         overrides: opts[:overrides]
       )
@@ -128,8 +129,9 @@ defmodule Juggernaut.Sandbox do
   # the root is left to git, which may rightly stop before it (a mount boundary).
   defp project_files(git, root) do
     case git.(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root) do
+      # The empty name after the last NUL is no regular file, so Sync.run/3 drops it.
       {:ok, out} ->
-        {:ok, out |> String.split(<<0>>, trim: true) |> Enum.reject(&skipped?/1)}
+        {:ok, out |> String.split(<<0>>) |> Enum.reject(&skipped?/1)}
 
       {:error, reason} ->
         if File.exists?(Path.join(root, ".git")),
