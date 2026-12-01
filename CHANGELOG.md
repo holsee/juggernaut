@@ -59,6 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cached) a rerun at the same commit took 11.6 s against 17.9 s, the 9.7 s pool boot gone.
   Any change to the code, the tests or the config, a cache miss or a boot-set mutant boots
   the pool as before.
+- The agent skill and the `AGENTS.md` section that `mix juggernaut.install --agents`
+  writes recommend the release run on the decision core plus the files changed since the
+  last tag (`JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core`) rather than
+  `--full`, sizing a run with `--dry-run` first, asking a person rather than passing
+  `--size-ok`, and reading `summary.reused.miss` and `summary.cache_written` when a run
+  reused nothing.
 
 ## [0.4.1] - 2026-11-28
 

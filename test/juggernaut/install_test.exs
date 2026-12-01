@@ -144,7 +144,8 @@ defmodule Juggernaut.InstallTest do
       assert section =~ "<!-- juggernaut:start -->"
       assert String.ends_with?(section, "<!-- juggernaut:end -->")
       assert section =~ "mix juggernaut --lane inner"
-      assert section =~ "--lane release --full"
+      assert section =~ "--lane release --core"
+      assert section =~ "never pass `--size-ok` yourself"
       assert section =~ "mix juggernaut.advise --format agent"
       assert section =~ Install.skill_path()
       assert section =~ "mix juggernaut.check ID --format agent"
@@ -169,7 +170,11 @@ defmodule Juggernaut.InstallTest do
       for text <- [
             "--lane inner",
             "before handing over or merging",
-            "--lane release --full",
+            "--lane release --core",
+            "--dry-run",
+            "Never pass `--size-ok` on your own",
+            "summary.reused.miss",
+            "summary.cache_written",
             "JUGGERNAUT_ACTOR=agent:",
             "Exit 3 is never about the tests",
             "selection",
