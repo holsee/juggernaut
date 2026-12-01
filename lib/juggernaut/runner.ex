@@ -38,6 +38,7 @@ defmodule Juggernaut.Runner do
   after a recycle) takes no more jobs; jobs left with no worker are `harness_error`.
   """
 
+  alias Juggernaut.Failures
   alias Juggernaut.Pool.Worker
   alias Juggernaut.Result
   alias Juggernaut.Runner.BootLane
@@ -685,7 +686,7 @@ defmodule Juggernaut.Runner do
       :passed ->
         {verdict, runs, :passed}
 
-      {:failed, _test} ->
+      {:failed, _test, _result} ->
         recycle!(pid, "the control failed: the job's tests fail without the mutant", opts)
 
         case control_run(runs, job, pid, opts) do
@@ -699,19 +700,67 @@ defmodule Juggernaut.Runner do
             {:ok, again, again_runs} = attempt(job, pid, opts, nil, @retries)
             {again, again_runs, :recovered}
 
-          {:failed, test} ->
-            {control_failed(verdict, test, opts[:inventory]), runs, :failed}
+          {:failed, test, result} ->
+            {control_failed(verdict, test, result, opts[:inventory]), runs, :failed}
         end
     end
   end
 
-  defp control_failed(verdict, test, inventory),
-    do: %{
-      verdict
-      | status: :harness_error,
-        kill_kind: nil,
-        reason: "test fails without the mutant: " <> failing_test(test, inventory)
+  # The control's failure, recorded with the result: why the run failed without the
+  # mutant (its failing tests and their failures, what it ran past its deadline, how its
+  # worker died), so a control failure says why, not only that it failed (HOL-159).
+  defp control_failed(verdict, test, result, inventory) do
+    why = control_failure(result, inventory)
+    reason = "test fails without the mutant: " <> failing_test(test, inventory)
+
+    Map.merge(verdict, %{
+      status: :harness_error,
+      kill_kind: nil,
+      reason: if(why["message"] == "", do: reason, else: reason <> "; " <> why["message"]),
+      control_failure: why
+    })
+  end
+
+  defp control_failure(%{status: :ok, outcomes: outcomes}, inventory) do
+    failed = Enum.filter(outcomes, &(&1.state in [:failed, :invalid]))
+    named = Failures.details(failed, &failing_test(&1, inventory))
+
+    why(
+      "ok",
+      failed |> Failures.first() |> String.replace_prefix("; ", ""),
+      named.tests,
+      named.failures,
+      []
+    )
+  end
+
+  defp control_failure(%{status: :timeout} = result, inventory) do
+    running = Enum.map(Map.get(result, :running, []), &failing_test(&1, inventory))
+
+    message =
+      if running == [],
+        do: "the control passed its deadline",
+        else: "the control passed its deadline while running " <> Enum.join(running, ", ")
+
+    why("timeout", message, [], [], running)
+  end
+
+  defp control_failure(%{status: :down} = result, _inventory),
+    do: why("down", "the control's worker died: #{result.reason}", [], [], [])
+
+  defp control_failure(result, _inventory),
+    do: why(to_string(result.status), Map.get(result, :message) || "", [], [], [])
+
+  defp why(status, message, tests, failures, running) do
+    %{
+      "status" => status,
+      "message" => message,
+      "tests" => tests,
+      "failures" =>
+        Enum.map(failures, &Map.new(&1, fn {key, value} -> {to_string(key), value} end)),
+      "running" => running
     }
+  end
 
   defp first_line(message),
     do: message |> to_string() |> String.split("\n", parts: 2) |> hd() |> String.slice(0, 300)
@@ -723,7 +772,7 @@ defmodule Juggernaut.Runner do
   # same tests and seed, so the same order, and every mutant off: a kill that an earlier
   # test of the run caused (state it leaked) fails here too and is never scored. The last
   # run is narrowed to the tests the kill reported (`control_runs/1`). `:passed`, or
-  # `{:failed, the first failing test or nil}`.
+  # `{:failed, the first failing test or nil, the run's result}`.
   defp control_run(runs, job, pid, opts) do
     runs
     |> control_runs()
@@ -732,7 +781,7 @@ defmodule Juggernaut.Runner do
 
       case result do
         %{status: :ok, counts: %{failed: 0}} -> {:cont, :passed}
-        failed -> {:halt, {:failed, failed_test(failed)}}
+        failed -> {:halt, {:failed, failed_test(failed), failed}}
       end
     end)
   end
@@ -787,7 +836,8 @@ defmodule Juggernaut.Runner do
       duration_ms: duration_ms,
       worker: index,
       control: control,
-      reason: reason(verdict, job)
+      reason: reason(verdict, job),
+      control_failure: Map.get(verdict, :control_failure)
     }
   end
 

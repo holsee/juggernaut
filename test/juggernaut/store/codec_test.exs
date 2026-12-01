@@ -89,6 +89,25 @@ defmodule Juggernaut.Store.CodecTest do
     end
   end
 
+  test "a control failure round trips; older results have none" do
+    why = %{
+      "status" => "timeout",
+      "message" => "the control passed its deadline while running test/a_test.exs:3",
+      "tests" => [],
+      "failures" => [],
+      "running" => ["test/a_test.exs:3"]
+    }
+
+    result = %Juggernaut.Result{mutant_id: "m", status: :harness_error, control_failure: why}
+    assert Codec.encode(result)["control_failure"] == why
+    assert round_trip(:result, result) == result
+    older = result |> Codec.encode() |> Map.delete("control_failure")
+    assert {:ok, %{control_failure: nil}} = Codec.decode(:result, older)
+
+    assert {:error, _message} =
+             Codec.decode(:result, Map.put(Codec.encode(result), "control_failure", "late"))
+  end
+
   test "a run's boot-set record round trips; older runs have none" do
     lane = %{
       boot_set: 9,

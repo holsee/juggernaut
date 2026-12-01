@@ -97,7 +97,7 @@ defmodule Juggernaut.View.ExplainTest do
       assert Enum.map(mutant.values, &elem(&1, 0)) ==
                ~w(id status core file line column function operator variant diff excerpt
                   selection selection_reason tests_ran nearest_miss suggested_test_file verify key kill_kind
-                  test_lane killed_by duration_ms reused_from control reason ignore triage)
+                  test_lane killed_by duration_ms reused_from control reason control_failure ignore triage)
 
       assert mutant["status"] == "killed"
       assert mutant["kill_kind"] == "assertion"

@@ -46,12 +46,12 @@ defmodule Juggernaut.Failures do
   defp wrote(_failure), do: ""
 
   @doc """
-  The failing `outcomes` as error details: `tests`, the ids of the first 50 (inspected),
-  and `failures`, `%{test, message}` for the first 5 whose failure has a message (a test
+  The failing `outcomes` as error details: `tests`, the ids of the first 50 (named by
+  `name`, inspected by default), and `failures`, `%{test, message}` for the first 5 whose failure has a message (a test
   that never ran its body, such as one whose `setup_all` failed, may have none), each with
   `output` when the test wrote any.
   """
-  @spec details([map()]) :: %{
+  @spec details([map()], (term() -> String.t())) :: %{
           tests: [String.t()],
           failures: [
             %{
@@ -61,17 +61,17 @@ defmodule Juggernaut.Failures do
             }
           ]
         }
-  def details(outcomes) do
+  def details(outcomes, name \\ &inspect/1) do
     failures =
       for %{id: id, failure: %{message: message} = failure} <- outcomes do
         with_output(
-          %{test: inspect(id), message: String.slice(message, 0, @message_limit)},
+          %{test: name.(id), message: String.slice(message, 0, @message_limit)},
           failure
         )
       end
 
     %{
-      tests: outcomes |> Enum.take(@listed) |> Enum.map(&inspect(&1.id)),
+      tests: outcomes |> Enum.take(@listed) |> Enum.map(&name.(&1.id)),
       failures: Enum.take(failures, @shown)
     }
   end

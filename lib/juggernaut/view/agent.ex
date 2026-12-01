@@ -147,6 +147,7 @@ defmodule Juggernaut.View.Agent do
       {"reason", result.reason},
       {"killed_by", result.killed_by && result.killed_by.id},
       {"control", result.control},
+      {"control_failure", result.control_failure},
       {"tests_ran", Enum.map(result.tests, &test_outcome/1)},
       {"duration_ms", result.duration_ms},
       {"verify", View.verify_command(mutant.id, :agent)}
@@ -189,7 +190,7 @@ defmodule Juggernaut.View.Agent do
         {"function", Mutant.mfa(mutant)},
         {"operator", mutant.operator},
         {"reason", result.reason}
-        | kind(result)
+        | kind(result) ++ [{"control_failure", result.control_failure}]
       ])
     end
   end

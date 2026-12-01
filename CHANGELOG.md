@@ -150,6 +150,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A kill whose control failed (a harness error, category `control`) said only "test
+  fails without the mutant" and the test, or "the job's tests" when the control never
+  finished, so a flaky test could not be told from a slow one. The reason now says why
+  (the first failure and what the test wrote, the deadline passed and the tests it was
+  running, or how the worker died), and `control_failure` in `not_scored`, `check` and
+  `explain`, and in the run record, gives the failing tests and their failures.
 - A sandbox that loses files part way through a run stops the run: after the first job
   that leaves any file of its last sync missing, a harness error names them (category
   `sandbox`) and the rest of the run is reported as not run. Before, every later worker

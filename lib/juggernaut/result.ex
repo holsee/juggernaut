@@ -28,6 +28,7 @@ defmodule Juggernaut.Result do
     :reused_from,
     :control,
     :reason,
+    :control_failure,
     selection: :none,
     tests: [],
     duration_ms: 0,
@@ -76,6 +77,7 @@ defmodule Juggernaut.Result do
           worker: non_neg_integer() | :boot | nil,
           reused_from: String.t() | nil,
           control: control() | nil,
+          control_failure: map() | nil,
           reason: String.t() | nil,
           boots: [%{atom() => non_neg_integer()}]
         }

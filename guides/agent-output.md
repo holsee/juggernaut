@@ -152,8 +152,15 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
 
 - `not_scored` lists every mutant that could not be judged (`harness_error`,
   `compile_error`, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
-  `function`, `operator`, `reason`, and `category` and `retry` (see [Errors](#errors);
-  `null` but for a harness error). It is never paged.
+  `function`, `operator`, `reason`, `category` and `retry` (see [Errors](#errors);
+  `null` but for a harness error), and `control_failure`. It is never paged.
+- `control_failure` says why a kill's control failed (category `control`; `null` for
+  any other mutant): the control run's `status` (`ok` when its tests ran and failed,
+  `timeout` when it passed its deadline, `down` when its worker died), a one-line
+  `message`, the failing `tests`, their `failures` (`test`, `message`, and `output`, what
+  the test wrote itself), and `running`, the tests it was running at its deadline. The
+  reason carries the same message. `mix juggernaut.check` and `mix juggernaut.explain`
+  give each mutant's `control_failure` too.
 - `integration_only` lists every mutant that only an integration test killed (`id`,
   `core`, `file`, `line`, `function`, `operator`, `variant`, `killed_by`): a change no
   unit test catches. It is never paged.
@@ -168,8 +175,8 @@ Every task that offers `--format agent` writes the same envelope, `{"format": 1,
 | Task | `kind` | Contents |
 | --- | --- | --- |
 | `mix juggernaut --dry-run` | `plan` | the mutants a run would make, by file and operator, and `size`: the mutants that would run, `plan_limit`, whether the plan is `over` it, and an `estimate` [E] of the run's time from the run history (`runs`, `per_mutant_ms`, `fixed_ms`, `wall_ms`, each range with `p50`, `min` and `max`; `null` with no recorded run) |
-| `mix juggernaut.check ID...` | `check` | `exit_code`, `error` (as `summary.error`) and `mutants`: each mutant with its status, `kill_kind`, `test_lane`, `killed_by`, `control`, the tests that ran, `duration_ms`, `verify`, and `survivor` (whether the gate counts it as one) |
-| `mix juggernaut.explain ID` | `explain` | `run_id` and `mutant`: the survivor object above plus `key`, `kill_kind`, `test_lane`, `killed_by`, `duration_ms`, `reused_from`, `control`, `reason`, `ignore` and `triage` |
+| `mix juggernaut.check ID...` | `check` | `exit_code`, `error` (as `summary.error`) and `mutants`: each mutant with its status, `kill_kind`, `test_lane`, `killed_by`, `control`, `control_failure`, the tests that ran, `duration_ms`, `verify`, and `survivor` (whether the gate counts it as one) |
+| `mix juggernaut.explain ID` | `explain` | `run_id` and `mutant`: the survivor object above plus `key`, `kill_kind`, `test_lane`, `killed_by`, `duration_ms`, `reused_from`, `control`, `reason`, `control_failure`, `ignore` and `triage` |
 | `mix juggernaut.survivors` | `survivors` | a recorded run's survivors, grouped and paged |
 | `mix juggernaut.history` | `history` | one entry per recorded run |
 | `mix juggernaut.profile` | `profile` | where a run's time went |

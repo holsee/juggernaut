@@ -98,6 +98,7 @@ defmodule Juggernaut.Store.Codec do
       "reused_from" => r.reused_from,
       "control" => str(r.control),
       "reason" => r.reason,
+      "control_failure" => r.control_failure,
       "boots" => Enum.map(r.boots, &boot_clocks/1)
     }
   end
@@ -220,6 +221,7 @@ defmodule Juggernaut.Store.Codec do
       reused_from: opt(m, "reused_from", :string),
       control: atom!(m["control"], Result.controls()),
       reason: opt(m, "reason", :string),
+      control_failure: opt(m, "control_failure", :map),
       boots: Enum.map(list(m, "boots"), &boot_clocks!/1)
     }
   end

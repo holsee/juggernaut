@@ -205,6 +205,23 @@ defmodule Juggernaut.View.AgentTest do
              doc["not_scored"]
   end
 
+  test "a control failure goes with its mutant in not_scored" do
+    run = Fixtures.harness_run()
+    {id, result} = Enum.find(run.results, fn {_id, r} -> r.status == :harness_error end)
+
+    why = %{
+      "status" => "ok",
+      "message" => "first failure",
+      "tests" => ["t:1"],
+      "failures" => [],
+      "running" => []
+    }
+
+    run = %{run | results: Map.put(run.results, id, %{result | control_failure: why})}
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run, [])))
+    assert [%{"id" => ^id, "control_failure" => ^why}] = doc["not_scored"]
+  end
+
   test "any other run has no error, and a mutant left unrun no category" do
     doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), [])))
     assert Map.fetch!(doc["summary"], "error") == nil

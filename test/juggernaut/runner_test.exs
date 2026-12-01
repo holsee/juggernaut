@@ -309,7 +309,85 @@ defmodule Juggernaut.RunnerTest do
 
     assert result.status == :harness_error and result.kill_kind == nil
     assert result.control == :failed
-    assert result.reason == "test fails without the mutant: test/t_test.exs:3"
+
+    assert result.reason ==
+             "test fails without the mutant: test/t_test.exs:3; first failure, " <>
+               "{T, :\"test a\"}: failed"
+
+    assert result.control_failure == %{
+             "status" => "ok",
+             "message" => "first failure, {T, :\"test a\"}: failed",
+             "tests" => ["test/t_test.exs:3", "test/t_test.exs:7"],
+             "failures" => [
+               %{"test" => "test/t_test.exs:3", "message" => "failed"},
+               %{"test" => "test/t_test.exs:7", "message" => "failed"}
+             ],
+             "running" => []
+           }
+  end
+
+  test "a control's failing test keeps what it wrote, cut to its last 4 000 bytes" do
+    long = String.duplicate("x", 5_000) <> "end"
+
+    fun = fn request ->
+      ran(
+        for id <- Enum.sort(request.only_test_ids) do
+          failed = outcome(id, :failed)
+
+          %{
+            failed
+            | failure: Map.put(failed.failure, :output, "fatal: not a git repository\n" <> long)
+          }
+        end
+      )
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.reason =~ "; it wrote: fatal: not a git repository"
+    [first | _rest] = result.control_failure["failures"]
+    assert first["output"] == "fatal: not a git repository\n" <> long
+  end
+
+  test "a control that passes its deadline says so, and what it was running" do
+    fun = fn
+      %{switch: 0} -> %{status: :timeout, running: [@b], running_modules: [T]}
+      _mutant -> %{status: :timeout}
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.status == :harness_error and result.control == :failed
+
+    assert result.reason ==
+             "test fails without the mutant: the job's tests; the control passed its " <>
+               "deadline while running test/t_test.exs:7"
+
+    assert result.control_failure == %{
+             "status" => "timeout",
+             "message" => "the control passed its deadline while running test/t_test.exs:7",
+             "tests" => [],
+             "failures" => [],
+             "running" => ["test/t_test.exs:7"]
+           }
+  end
+
+  test "a control whose worker dies says how" do
+    fun = fn
+      %{switch: 0} -> %{status: :down, reason: ":killed"}
+      _mutant -> %{status: :timeout}
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.reason ==
+             "test fails without the mutant: the job's tests; the control's worker died: :killed"
+
+    assert result.control_failure["status"] == "down"
+    assert result.control_failure["message"] == "the control's worker died: :killed"
   end
 
   test "a kill with no killing test controls with the job's tests" do
@@ -342,7 +420,10 @@ defmodule Juggernaut.RunnerTest do
 
     assert [{:w1, 4, [@a, @b]}, {:w1, 0, [@a, @b]}, {:w1, 0, [@a, @b]}] = requests()
     assert result.status == :harness_error and result.control == :failed
-    assert result.reason == "test fails without the mutant: test/t_test.exs:7"
+
+    assert result.reason ==
+             "test fails without the mutant: test/t_test.exs:7; first failure, " <>
+               "{T, :\"test b\"}: failed"
   end
 
   test "a kill in the rest after a strike controls the strike, then the rest" do

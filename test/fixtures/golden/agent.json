@@ -191,7 +191,8 @@
       "operator": "integer",
       "reason": null,
       "category": null,
-      "retry": null
+      "retry": null,
+      "control_failure": null
     }
   ],
   "integration_only": [
