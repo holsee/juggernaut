@@ -91,27 +91,45 @@ not start or stopped prints an error document (`kind: error`) with `exit_code` a
 | 0 | passed (the inner lane: an advisory pass only) | still read `new_ignores`, `triage_claims`, `integration_only` and `not_scored`, and report them |
 | 1 | `fail`: `summary.failures` (rule `core`, `changed` or `no_coverage`), or `incomplete` (rule `incomplete`): mutants left `pending` | kill the survivors; re-run an incomplete scope whole or narrower |
 | 2 | usage or configuration error: nothing was scored | fix the command or `.juggernaut.exs` (flags that cannot combine, a base ref that does not resolve, an ignore warning under `strict_ignores`) |
-| 3 | infrastructure or harness error | Exit 3 is never about the tests' strength: read `error.message` (or the `harness_error` entries in `not_scored`), act on it below, report it; never change tests or thresholds for it |
+| 3 | infrastructure or harness error | Exit 3 is never about the tests' strength: read `error.category`, `error.retry` and `error.message` (or `summary.error` and the `harness_error` entries in `not_scored`), act on them below, report it; never change tests or thresholds for it |
 
-<!-- HOL-131: `error.category` and `error.retry` go here once they land; key the actions below on them. -->
+Every exit 3 says what kind it is and whether running the same command again, with
+nothing changed, can help: `error.category` and `error.retry` in an error document,
+`summary.error` (`category`, `retry`, `message`) in the run document of a run that
+finished with harness errors, and on stderr a line `category: <category>; a retry can
+help` (or `...; a retry will not help until the cause is fixed`). `retry: true`: run it
+again once, when the host is quiet. `retry: false`: it fails again until the cause is
+fixed, so do not re-run it; act on it below and report it. By `category`:
 
-Exit 3 messages:
-
-- `checkout lock held by ...`: another run, server or watch. Wait for it.
-- `the coverage probe failed on FILE` or `tests fail with every mutant off`: the suite
-  fails with no mutant. Run `mix test FILE` alone; if it fails, the suite is red: fix
-  that first. If it passes alone, it is test isolation under Juggernaut: a test that
-  runs `ExUnit.run/0` itself (give it its own `ExUnit.configure/1`), loads a file twice
-  with `Code.require_file`, makes a named table or process on first use, or runs git
-  (see "Tests that run git").
-- `the baseline drifts on a fresh worker`: a test leaves state behind. Make it at test
-  boot, or list a supervisor whose state is meant to last in `lasting_supervisors`.
-- `worker N failed to boot (...)` naming `ecto.create` or too many connections: the
-  shared database is full.
-  Wait, or set `connections: [budget: N]`.
-- `a worker did not boot within`: host load. Run again once when the host is quiet.
-- `harness_error` entries in `not_scored`: a worker failed, or a control failed on a
-  fresh worker, so a test is flaky or depends on order. Report it with the ids.
+- `lock`: `checkout lock held by ...`, another run, server or watch. Wait for it, then
+  run again. `--force-unlock` only when the holder is gone.
+- `probe` (`the coverage probe failed on FILE`) or `baseline` (`tests fail with every
+  mutant off`): the suite fails with no mutant. A probe error's `failures` gives the
+  failing tests with their messages and what each wrote (`output`), and `hint` where
+  they ran; a baseline error names the first in its message. Run
+  `mix test FILE` alone; if it fails, the suite is red: fix that first. If it passes
+  alone, it is test isolation under Juggernaut: a test that runs `ExUnit.run/0` itself
+  (give it its own `ExUnit.configure/1`), loads a file twice with `Code.require_file`,
+  makes a named table or process on first use, or runs git (see "Tests that run git").
+  A probe `reason` of `timeout` names the test that hung in `running`; it,
+  `worker_down` and `worker_error` are retryable, as is a flaky baseline.
+- `baseline`, `the baseline drifts on a fresh worker`: a test leaves state behind. Make
+  it at test boot, or list a supervisor whose state is meant to last in
+  `lasting_supervisors`.
+- `database`: the shared database ran out of connections. Wait for other runs, or set
+  `connections: [budget: N]`.
+- `pool`: with `retry: true` (`a worker did not boot within`, a worker that stopped
+  answering), host load: run again once when the host is quiet. With `retry: false`, the
+  project did not start in a worker (`worker N failed to boot`, with its `output`) or the
+  workers share a database or an environment: fix that.
+- `sandbox`: git cannot list the checkout's files. For a worktree, its gitdir must be
+  reachable (in a container, run from a clone).
+- `compile`, `filesystem`: the sandbox compile failed outside the mutants, or a file
+  could not be written. `server`: the connection to `mix juggernaut.server` dropped; run
+  again. `internal`: a bug in Juggernaut; report it with the message.
+- In a finished run, each `not_scored` harness error has its own `category`: `control`
+  (a test fails without the mutant on a fresh worker, so it is flaky or depends on
+  order), `pool`, `database` or `harness_error`. Report them with the ids.
 - The same exit 3 twice: stop and report it; do not loop.
 
 ## Kill a survivor

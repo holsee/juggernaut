@@ -120,10 +120,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   a plan over `plan_limit` goes to a person rather than running with `--size-ok`. The
   skill explains what each run costs, which runs read and write the result cache, what
   drops it and how to read why a run missed it (`summary.reused.miss`,
-  `summary.cache_written`), what each exit code and exit 3 message means and what to do
-  about it, where an exit 3 puts its message (the run document with verdict `error`, or
-  an error document), that a capped run is never a pass, and what to report in a
-  handover. The README and the agent output guide say the same in brief. Run
+  `summary.cache_written`), what each exit code means, what to do about each exit 3
+  `category` and when to run it again (`retry`), where an exit 3 puts its message (the
+  run document with verdict `error`, or an error document), that a capped run is never a
+  pass, and what to report in a handover. The README and the agent output guide say the same in brief. Run
   `mix juggernaut.install --agents` again to get the new skill.
 
 ### Fixed
