@@ -166,6 +166,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with no live mutant, and the first ten errors of a failure outside the mutants.
   `lib/juggernaut/schemata/poison.ex` scored 77.6 in a release-lane self-run of the file
   alone; dedup, sort and a switch-0 filter that changed nothing are gone.
+- For contributors: the warm-safe declarations' tests pin each malformed file's message,
+  the sort and key order written, write errors, the declaration and ack written, which
+  names parse, which warm results make pairs, the evidence's counts and lists, and the
+  recorded pairs read back whole or dropped. `lib/juggernaut/warm_safe.ex` scored 78.0
+  in a release-lane self-run of the file alone; filters a `for` already applied are
+  gone, and a recorded pair decodes as a list of one or none.
 
 ### Fixed
 

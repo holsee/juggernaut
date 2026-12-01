@@ -105,6 +105,7 @@ defmodule Juggernaut.WarmSafe do
         {:error,
          Error.infrastructure("cannot write #{@file_name}: #{inspect(reason)}", %{
            category: "filesystem",
+           # juggernaut:ignore[atom] false is the default, stated as every error states it
            retry: false
          })}
     end
@@ -213,9 +214,9 @@ defmodule Juggernaut.WarmSafe do
   def settled(%__MODULE__{entries: entries}, _lane, mutants, hashes) do
     core = for %Mutant{core?: true} = m <- mutants, into: MapSet.new(), do: function_key(m)
 
+    # A match in a `for` is a filter too: a file with no hashes (nil) is left out.
     for entry <- entries,
         file_hashes = Map.get(hashes, entry["file"]),
-        file_hashes != nil,
         current = Footprint.resolve(file_hashes, entry["function"]),
         state(entry, current, MapSet.member?(core, entry["function"])) == :applies,
         into: MapSet.new(),
@@ -246,6 +247,7 @@ defmodule Juggernaut.WarmSafe do
       String.contains?(text, "|") ->
         text
 
+      # juggernaut:ignore[regex:laziness] a lazy count before a literal or an anchor matches alike
       match = Regex.run(~r/\A((?:[A-Z][\w]*\.)*[A-Z][\w]*)\.([^.\/\s]+)\/(\d+)\z/, text) ->
         [_all, module, fun, arity] = match
         "Elixir.#{module}|#{fun}/#{arity}"
@@ -267,13 +269,13 @@ defmodule Juggernaut.WarmSafe do
   `nil` without one), as `pairs/2`.
   """
   @spec pairs_of([Mutant.t()], %{String.t() => Result.t()}, map() | nil, String.t()) :: [pair()]
-  def pairs_of(mutants, results, %{warm: warm}, source) when map_size(warm) > 0 do
+  def pairs_of(mutants, results, %{warm: warm}, source) do
     by_id = Map.new(mutants, &{&1.id, &1})
 
+    # The match on by_id is a filter: a warm result whose mutant the run lacks is left out.
     for {id, %{status: warm_status, hash: hash}} <- warm,
         warm_status in [:killed, :survived],
         mutant = by_id[id],
-        mutant != nil,
         %Result{selection: :boot, status: fresh} <- [results[id]],
         fresh in [:killed, :survived] do
       %{
@@ -342,35 +344,34 @@ defmodule Juggernaut.WarmSafe do
   def read_verified(store) do
     case Store.read_json(verified_file(store)) do
       {:ok, %{"format" => @format, "pairs" => pairs}} when is_list(pairs) ->
-        for pair <- pairs, {:ok, decoded} <- [decode_pair(pair)], do: decoded
+        Enum.flat_map(pairs, &decode_pair/1)
 
       _missing_or_other ->
         []
     end
   end
 
+  # A recorded pair as a list of one, or none when it is not one.
   defp decode_pair(%{"id" => id, "function" => f, "file" => file, "hash" => hash} = pair)
        when is_binary(id) and is_binary(f) and is_binary(file) and is_binary(hash) do
-    with {:ok, warm} <- outcome(pair["warm"]),
-         {:ok, fresh} <- outcome(pair["fresh"]) do
-      {:ok,
-       %{
-         id: id,
-         function: f,
-         file: file,
-         hash: hash,
-         warm: warm,
-         fresh: fresh,
-         source: pair["source"] || "verify"
-       }}
+    for warm <- outcome(pair["warm"]), fresh <- outcome(pair["fresh"]) do
+      %{
+        id: id,
+        function: f,
+        file: file,
+        hash: hash,
+        warm: warm,
+        fresh: fresh,
+        source: pair["source"] || "verify"
+      }
     end
   end
 
-  defp decode_pair(_pair), do: :error
+  defp decode_pair(_pair), do: []
 
-  defp outcome("killed"), do: {:ok, :killed}
-  defp outcome("survived"), do: {:ok, :survived}
-  defp outcome(_other), do: :error
+  defp outcome("killed"), do: [:killed]
+  defp outcome("survived"), do: [:survived]
+  defp outcome(_other), do: []
 
   @doc "Records `pairs` under `store`, over those recorded before (`merge/2`)."
   @spec write_verified(Path.t(), [pair()]) :: :ok | {:error, Error.t()}
@@ -391,6 +392,7 @@ defmodule Juggernaut.WarmSafe do
         {:error,
          Error.infrastructure("cannot write the verified pairs: #{inspect(reason)}", %{
            category: "filesystem",
+           # juggernaut:ignore[atom] false is the default, stated as every error states it
            retry: false
          })}
     end
