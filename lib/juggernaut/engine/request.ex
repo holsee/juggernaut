@@ -50,6 +50,12 @@ defmodule Juggernaut.Engine.Request do
     size_ok: [
       type: :boolean,
       doc: "Run a plan larger than `plan_limit` (`--size-ok`; false)."
+    ],
+    harness: [
+      type: :atom,
+      doc:
+        "The module that compiles, boots the pool and runs the jobs " <>
+          "(`Juggernaut.Engine.Harness`, the default; a test gives a fake)."
     ]
   ]
 

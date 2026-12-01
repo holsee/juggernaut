@@ -127,6 +127,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   document even when the run ended in an error. The README and the agent output guide
   say the same in brief. Run `mix juggernaut.install --agents` again to get the new
   skill.
+- For contributors: the engine reaches the sandbox compile, the pool, the coverage probe,
+  the baseline, the jobs and the boot lane's held workers through
+  `Juggernaut.Engine.Harness`, which a request's `:harness` can replace, so the engine's own
+  tests drive whole runs in one process with a fake (`Juggernaut.FakeHarness`) while the
+  fixture tests keep running the real one. `lib/juggernaut/engine.ex` scored 28.8 in the
+  self-run gate, because its only tests were fixture tests the self-run leaves out; it
+  now scores 98.2, its survivors killed by tests and each mutant no input can tell apart
+  given its reason beside the code.
 
 ### Fixed
 
