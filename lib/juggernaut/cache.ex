@@ -66,6 +66,12 @@ defmodule Juggernaut.Cache do
   """
   @type miss :: :new | :boot | :weakened | :code | :tests | :coverage
 
+  @misses [:new, :boot, :weakened, :code, :tests, :coverage]
+
+  @doc "Every reason an entry may not stand (`t:miss/0`)."
+  @spec misses() :: [miss()]
+  def misses, do: @misses
+
   @doc "How a run uses the cache: `:read_write`, `:read` or `:off` (see the module doc)."
   @spec mode(Juggernaut.Run.lane(), boolean(), boolean()) :: mode()
   def mode(:release, _config?, _flag?), do: :off
@@ -81,15 +87,24 @@ defmodule Juggernaut.Cache do
   digest of the data files (`data_digest/2` of `cache_inputs`).
   """
   @spec globals(Path.t(), String.t() | nil, String.t(), String.t()) :: String.t()
-  def globals(root, fingerprint, index_globals, data) do
-    priv =
-      root
-      |> Path.join("priv/**/*")
-      # `Path.wildcard/2` returns its matches sorted.
-      |> Path.wildcard(match_dot: true)
-      |> Enum.filter(&File.regular?/1)
-      |> Enum.map(&{Path.relative_to(&1, root), Footprint.sha(File.read!(&1))})
+  def globals(root, fingerprint, index_globals, data),
+    do: globals_of(fingerprint, index_globals, priv(root), data)
 
+  @doc "Each file under `root`'s `priv/` with the SHA-256 of its content, sorted by path."
+  @spec priv(Path.t()) :: [{String.t(), String.t()}]
+  def priv(root) do
+    root
+    |> Path.join("priv/**/*")
+    # `Path.wildcard/2` returns its matches sorted.
+    |> Path.wildcard(match_dot: true)
+    |> Enum.filter(&File.regular?/1)
+    |> Enum.map(&{Path.relative_to(&1, root), Footprint.sha(File.read!(&1))})
+  end
+
+  @doc "`globals/4` from the `priv/` hashes (`priv/1`) already read."
+  @spec globals_of(String.t() | nil, String.t(), [{String.t(), String.t()}], String.t()) ::
+          String.t()
+  def globals_of(fingerprint, index_globals, priv, data) do
     # Strings and lists only (no maps), so the encoding is stable.
     Footprint.sha(:erlang.term_to_binary({fingerprint, index_globals, priv, data}))
   end
@@ -100,17 +115,25 @@ defmodule Juggernaut.Cache do
   results rest on, such as data a test reads at run time.
   """
   @spec data_digest(Path.t(), [String.t()]) :: String.t()
-  def data_digest(root, files) do
-    hashes =
-      Enum.map(files, fn file ->
-        case File.read(Path.join(root, file)) do
-          {:ok, content} -> {file, Footprint.sha(content)}
-          {:error, _reason} -> {file, "missing"}
-        end
-      end)
+  def data_digest(root, files), do: root |> data_hashes(files) |> digest()
 
-    Footprint.sha(:erlang.term_to_binary(hashes))
+  @doc """
+  Each of `files` (relative to `root`) with the SHA-256 of its content, or `"missing"`:
+  what `data_digest/2` digests, kept so a run can say which data file changed.
+  """
+  @spec data_hashes(Path.t(), [String.t()]) :: [{String.t(), String.t()}]
+  def data_hashes(root, files) do
+    Enum.map(files, fn file ->
+      case File.read(Path.join(root, file)) do
+        {:ok, content} -> {file, Footprint.sha(content)}
+        {:error, _reason} -> {file, "missing"}
+      end
+    end)
   end
+
+  @doc "The digest of `data_hashes/2`."
+  @spec digest([{String.t(), String.t()}]) :: String.t()
+  def digest(hashes), do: Footprint.sha(:erlang.term_to_binary(hashes))
 
   @doc """
   The cache in the directory `path` for `globals`: the shards of `files` (the source

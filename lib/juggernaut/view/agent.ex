@@ -20,6 +20,7 @@ defmodule Juggernaut.View.Agent do
   Options: see `Juggernaut.View`.
   """
 
+  alias Juggernaut.Cache
   alias Juggernaut.Error
   alias Juggernaut.Mutant
   alias Juggernaut.Result
@@ -80,6 +81,7 @@ defmodule Juggernaut.View.Agent do
       {"weakening", Enum.map(summary.weakening, &weakening/1)},
       {"durations_ms", durations(run, summary)},
       {"reused", reused(summary.reused)},
+      {"cache_written", cache_written(summary.cache_written)},
       {"recycles", length(run.recycles)}
     ])
   end
@@ -161,7 +163,12 @@ defmodule Juggernaut.View.Agent do
   end
 
   defp scope(%Run{scope: scope} = run) do
-    JSON.object([{"kind", scope.kind}, {"base", scope.ref}, {"files", mutated_files(run)}])
+    JSON.object([
+      {"kind", scope.kind},
+      {"base", scope.ref},
+      {"files", mutated_files(run)},
+      {"core", Map.get(scope, :core, false)}
+    ])
   end
 
   # The files with mutants, whatever the scope (only a `--files` scope lists files).
@@ -259,7 +266,30 @@ defmodule Juggernaut.View.Agent do
     JSON.object([
       {"results", reused.results},
       {"recorded_ms", reused.recorded_ms},
-      {"basis", @reuse_basis}
+      {"basis", @reuse_basis},
+      {"miss", miss(Map.get(reused, :miss))}
+    ])
+  end
+
+  defp miss(nil), do: nil
+
+  defp miss(miss) do
+    mutants =
+      for reason <- Cache.misses(),
+          count = Map.get(miss.mutants, reason),
+          count,
+          do: {Atom.to_string(reason), count}
+
+    JSON.object([{"globals", miss.globals}, {"mutants", JSON.object(mutants)}])
+  end
+
+  defp cache_written(nil), do: nil
+
+  defp cache_written(written) do
+    JSON.object([
+      {"written", written.written},
+      {"entries", written.entries},
+      {"reason", written.reason}
     ])
   end
 

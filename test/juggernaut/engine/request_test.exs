@@ -6,7 +6,7 @@ defmodule Juggernaut.Engine.RequestTest do
   alias Juggernaut.Error
 
   @moduletag :tmp
-  @scope %{kind: :full, ref: nil, files: []}
+  @scope %{kind: :full, ref: nil, files: [], core: false}
 
   setup %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
@@ -21,6 +21,15 @@ defmodule Juggernaut.Engine.RequestTest do
   test "a complete request passes, without its nil values", c do
     assert {:ok, valid} = Request.validate(request(c, %{seed: nil, workers: 2}), :run)
     assert valid == request(c, %{workers: 2})
+  end
+
+  test "size_ok is a boolean of a run; a check takes none", c do
+    assert {:ok, %{size_ok: true}} = Request.validate(request(c, %{size_ok: true}), :run)
+    assert {:error, %Error{type: :usage}} = Request.validate(request(c, %{size_ok: 1}), :run)
+
+    check = c |> request(%{size_ok: true, ids: ["a"]}) |> Map.drop([:lane, :scope])
+    assert {:error, %Error{type: :usage, message: message}} = Request.validate(check, :check)
+    assert message =~ "size_ok"
   end
 
   test "a missing required key is a usage error naming it", c do
@@ -56,8 +65,8 @@ defmodule Juggernaut.Engine.RequestTest do
     assert scope_message =~ ":kind in [:changed, :since, :files, :full]"
   end
 
-  test "a scope with only its kind gets ref nil and no files", c do
-    assert {:ok, %{scope: %{kind: :full, ref: nil, files: []}}} =
+  test "a scope with only its kind gets ref nil, no files and no core", c do
+    assert {:ok, %{scope: %{kind: :full, ref: nil, files: [], core: false}}} =
              Request.validate(request(c, %{scope: %{kind: :full}}), :run)
 
     assert {:ok, %{scope: %{kind: :since, ref: "main", files: []}}} =
@@ -65,6 +74,11 @@ defmodule Juggernaut.Engine.RequestTest do
   end
 
   test "a scope's ref must be a string or nil and its files a list of strings", c do
+    assert {:error, %Error{type: :usage, message: core_message}} =
+             Request.validate(request(c, %{scope: %{kind: :full, core: "yes"}}), :run)
+
+    assert core_message =~ ":core"
+
     assert {:error, %Error{type: :usage, message: ref_message}} =
              Request.validate(request(c, %{scope: %{kind: :since, ref: :main}}), :run)
 

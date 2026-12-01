@@ -429,7 +429,7 @@ defmodule Juggernaut.View do
   def count(1, singular, _plural), do: "1 " <> singular
   def count(n, _singular, plural), do: "#{n} " <> plural
 
-  @doc "The scope of a run for people: `changed vs main (2 files)`, `full`, ..."
+  @doc "The scope of a run for people: `changed vs main (2 files)`, `full`, `full + core`, ..."
   @spec scope(Run.t()) :: String.t()
   def scope(%Run{scope: scope}) do
     base =
@@ -439,11 +439,19 @@ defmodule Juggernaut.View do
         %{kind: kind} -> Atom.to_string(kind)
       end
 
-    case scope.files do
-      [] -> base
-      files -> base <> " (" <> count(length(files), "file", "files") <> ")"
-    end
+    files =
+      case scope.files do
+        [] -> ""
+        files -> " (" <> count(length(files), "file", "files") <> ")"
+      end
+
+    base <> files <> core_text(scope)
   end
+
+  @doc "` + core` for a scope that adds the core (`--core`), else empty."
+  @spec core_text(map()) :: String.t()
+  def core_text(%{core: true}), do: " + core"
+  def core_text(_scope), do: ""
 
   @doc """
   The reuse note: how many results were reused and the run time recorded for them. Time

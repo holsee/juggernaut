@@ -30,6 +30,19 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
   setup_all do
     root = FixtureProject.copy!("plain_lib", "cache_plain_lib", git: true)
 
+    # A test file whose every test is excluded is never probed, so the index never holds
+    # it: a run the cache answers must not take it for stale (HOL-132).
+    File.write!(Path.join(root, "test/plain_lib/skipped_test.exs"), """
+    defmodule PlainLib.SkippedTest do
+      use ExUnit.Case, async: true
+      @moduletag :skip
+      test "never runs", do: assert(PlainLib.Core.limit() == 10)
+    end
+    """)
+
+    git!(root, ["add", "."])
+    git!(root, ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "skipped test"])
+
     cover = PoolHelpers.cover_root!("cache_plain_lib")
     Mix.shell(Mix.Shell.Process)
     Telemetry.attach_forwarder("cache-run-test", self())
@@ -262,6 +275,50 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
              context.lookups
 
     assert hits == map_size(entries(context))
+  end
+
+  test "a run the cache answers whole boots no pool (HOL-132)", context do
+    first = context.first.summary["durations_ms"]["phases"]
+    second = context.second.summary["durations_ms"]["phases"]
+
+    assert Map.has_key?(first, "pool_boot")
+    refute Map.has_key?(second, "pool_boot")
+    refute Map.has_key?(second, "mutants")
+    assert Map.has_key?(second, "probe")
+    assert second["probe"] < first["pool_boot"] + first["probe"]
+    assert File.exists?(Layout.coverage_warm_file(Store.root(context.root)))
+  end
+
+  test "each run says why the cache missed and what it wrote, or why nothing", context do
+    first = context.first.summary
+    entries = map_size(entries(context))
+
+    assert first["reused"]["miss"]["globals"] == "nothing has been cached yet"
+    assert first["reused"]["miss"]["mutants"]["new"] > 0
+    assert first["cache_written"] == %{"written" => true, "entries" => entries, "reason" => nil}
+
+    second = context.second.summary
+    assert second["reused"]["miss"] == %{"globals" => nil, "mutants" => %{}}
+
+    assert second["cache_written"] == %{
+             "written" => false,
+             "entries" => 0,
+             "reason" => "every result came from the cache"
+           }
+
+    assert context.inner.summary["cache_written"]["reason"] ==
+             "the inner lane only reads the cache"
+
+    assert context.no_cache.summary["reused"]["miss"] == nil
+    assert context.no_cache.summary["cache_written"]["reason"] == "--no-cache"
+
+    assert context.release.summary["cache_written"]["reason"] ==
+             "the release lane neither reads nor writes the cache"
+
+    assert context.edited.summary["reused"]["miss"]["mutants"]["code"] > 0
+
+    assert context.dirtied.summary["cache_written"]["reason"] =~
+             "the tree changed during the run: uncommitted changes in lib/plain_lib/core.ex"
   end
 
   test "writing the cache is a phase of its own, inside the recorded wall (E5-3)", context do

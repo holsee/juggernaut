@@ -1,0 +1,61 @@
+defmodule Juggernaut.Cache.InputsTest do
+  use Juggernaut.UnitCase, async: true
+
+  alias Juggernaut.Cache.Inputs
+
+  @moduletag :tmp
+
+  defp inputs(opts \\ []) do
+    Inputs.new(
+      Keyword.get(opts, :globals, "g1"),
+      Keyword.get(opts, :config, "fp"),
+      Keyword.get(opts, :index, "ig"),
+      Keyword.get(opts, :priv, [{"priv/repo/seeds.exs", String.duplicate("a", 64)}]),
+      Keyword.get(opts, :data, [{"data/a.txt", String.duplicate("b", 64)}])
+    )
+  end
+
+  test "keeps a short hash of each file" do
+    assert %{priv: %{"priv/repo/seeds.exs" => "aaaaaaaaaaaaaaaa"}} = inputs()
+  end
+
+  test "round trips through the cache directory; anything else reads as none",
+       %{tmp_dir: dir} do
+    assert Inputs.read(dir) == nil
+    assert Inputs.write(dir, inputs()) == :ok
+    assert Inputs.read(dir) == inputs()
+
+    File.write!(Inputs.file(dir), ~s({"format": 2, "globals": "g"}))
+    assert Inputs.read(dir) == nil
+    File.write!(Inputs.file(dir), ~s({"format": 1, "globals": "g", "priv": 3}))
+    assert %{globals: "g", priv: %{}, data: %{}, config: nil} = Inputs.read(dir)
+  end
+
+  describe "changed/2" do
+    test "says nothing when the globals are the same, and so when there were none" do
+      assert Inputs.changed(inputs(), inputs()) == nil
+      assert Inputs.changed(nil, inputs()) == "nothing has been cached yet"
+    end
+
+    test "names each part that changed, and the files" do
+      previous = inputs()
+
+      assert Inputs.changed(previous, inputs(globals: "g2", config: "fp2")) ==
+               "the configuration changed (.juggernaut.exs, Juggernaut, Elixir, OTP or mix.lock)"
+
+      assert Inputs.changed(previous, inputs(globals: "g2", index: "ig2")) ==
+               "mix.lock, config/ or the test support changed"
+
+      assert Inputs.changed(previous, inputs(globals: "g2", priv: [])) ==
+               "priv/ changed: priv/repo/seeds.exs"
+
+      data = for i <- 1..7, do: {"data/#{i}.txt", "c"}
+
+      assert Inputs.changed(previous, inputs(globals: "g2", data: data)) ==
+               "data files changed: data/1.txt, data/2.txt, data/3.txt, data/4.txt, " <>
+                 "data/5.txt and 3 more"
+
+      assert Inputs.changed(previous, inputs(globals: "g2")) == "the cache inputs changed"
+    end
+  end
+end

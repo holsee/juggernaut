@@ -55,9 +55,10 @@ defmodule Juggernaut.Run do
 
   @type lane :: :inner | :gate | :release
   @type scope :: %{
-          kind: :changed | :since | :files | :full,
-          ref: String.t() | nil,
-          files: [String.t()]
+          required(:kind) => :changed | :since | :files | :full,
+          required(:ref) => String.t() | nil,
+          required(:files) => [String.t()],
+          optional(:core) => boolean()
         }
 
   @type t :: %__MODULE__{

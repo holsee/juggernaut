@@ -31,7 +31,8 @@ defmodule Juggernaut.Fixtures do
           scope: %{
             kind: :changed,
             ref: "main",
-            files: ["lib/demo/grant.ex", "lib/demo/client.ex"]
+            files: ["lib/demo/grant.ex", "lib/demo/client.ex"],
+            core: false
           },
           commit: "84d4297",
           dirty?: true,
@@ -508,7 +509,17 @@ defmodule Juggernaut.Fixtures do
         }
       ],
       triage_claims: [],
-      reused: %{results: 1, recorded_ms: 3020},
+      reused: %{
+        results: 1,
+        recorded_ms: 3020,
+        miss: %{globals: nil, mutants: %{new: 3, code: 1}}
+      },
+      cache_written: %{
+        written: false,
+        entries: 0,
+        reason:
+          "the tree was not clean when the run started: uncommitted changes in lib/demo/client.ex"
+      },
       wall_ms: 41_230
     }
   end

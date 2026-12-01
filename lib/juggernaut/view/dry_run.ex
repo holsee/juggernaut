@@ -6,24 +6,52 @@ defmodule Juggernaut.View.DryRun do
 
   `human` is a table; `agent` and `json` are one JSON document, keys in a stable order:
 
-      {"format":1,"kind":"plan","lane":"gate","scope":{"kind":"full","ref":null},
+      {"format":1,"kind":"plan","lane":"gate","scope":{"kind":"full","ref":null,"core":false},
        "counts":{"files":2,"mutants":40,"ignored":3,"compile_time":1},
        "by_file":[{"file":"lib/a.ex","mutants":30,"ignored":3,"compile_time":1,
                    "by_operator":{"integer":12,...}}],
-       "by_operator":{"integer":20,...},"warnings":[...]}
+       "by_operator":{"integer":20,...},"warnings":[...],
+       "size":{"mutants":37,"plan_limit":5000,"over":false,
+               "estimate":{"runs":3,"per_mutant_ms":{"p50":30,"min":12,"max":90},
+                           "fixed_ms":21000,"wall_ms":{"p50":22110,"min":21444,"max":24330}}}}
 
   Operators are listed in registry order. Ignored mutants are counted under their
   operator and in `ignored`; `mutants` counts every mutant, ignored included.
+
+  `size` is the size guard's view of the plan (`Juggernaut.Plan.Size`): the mutants a
+  run would run (not ignored), `plan_limit` (`"none"` when unset), whether the plan is
+  `over` it (a run then needs `--size-ok`), and the estimate [E] from the run history
+  (`null` with no recorded run to estimate from).
   """
 
   alias Jason.OrderedObject
   alias Juggernaut.Operators.Registry
+  alias Juggernaut.Plan.Size
+  alias Juggernaut.View
 
   @type input :: %{
           lane: atom(),
           scope: Juggernaut.Run.scope(),
-          inventory: Juggernaut.Plan.inventory()
+          inventory: Juggernaut.Plan.inventory(),
+          size: size()
         }
+
+  @typedoc "The size guard's view of a plan (`size/3`)."
+  @type size :: %{
+          mutants: non_neg_integer(),
+          plan_limit: pos_integer() | :none,
+          estimate: Size.estimate() | nil
+        }
+
+  @doc """
+  The `size` of a dry run: the mutants of `inventory` that would run, `limit`
+  (`plan_limit`) and the estimate from the history `records` (oldest first).
+  """
+  @spec size(Juggernaut.Plan.inventory(), pos_integer() | :none, [map()]) :: size()
+  def size(inventory, limit, records) do
+    mutants = Size.mutants(inventory)
+    %{mutants: mutants, plan_limit: limit, estimate: Size.estimate(records, mutants)}
+  end
 
   @doc """
   Prints the inventory on stdout in `format`: `agent` and `json` print the JSON
@@ -38,19 +66,60 @@ defmodule Juggernaut.View.DryRun do
 
   @doc "The inventory as a JSON-ready ordered document."
   @spec document(input()) :: OrderedObject.t()
-  def document(%{lane: lane, scope: scope, inventory: inventory}) do
+  def document(%{lane: lane, scope: scope, inventory: inventory} = input) do
     files = rows(inventory)
 
     OrderedObject.new([
       {"format", 1},
       {"kind", "plan"},
       {"lane", Atom.to_string(lane)},
-      {"scope", OrderedObject.new([{"kind", Atom.to_string(scope.kind)}, {"ref", scope.ref}])},
+      {"scope",
+       OrderedObject.new([
+         {"kind", Atom.to_string(scope.kind)},
+         {"ref", scope.ref},
+         {"core", Map.get(scope, :core, false)}
+       ])},
       {"counts", counts_document(counts(inventory, files))},
       {"by_file", Enum.map(files, &file_document/1)},
       {"by_operator", operators(inventory.mutants)},
-      {"warnings", Enum.map(inventory.warnings, &issue_document/1)}
+      {"warnings", Enum.map(inventory.warnings, &issue_document/1)},
+      {"size", size_document(input.size)}
     ])
+  end
+
+  defp size_document(size) do
+    OrderedObject.new([
+      {"mutants", size.mutants},
+      {"plan_limit", if(size.plan_limit == :none, do: "none", else: size.plan_limit)},
+      {"over", over?(size)},
+      {"estimate", estimate_document(size.estimate)}
+    ])
+  end
+
+  defp estimate_document(nil), do: nil
+
+  defp estimate_document(estimate) do
+    OrderedObject.new([
+      {"runs", estimate.runs},
+      {"per_mutant_ms", range_document(estimate.per_mutant_ms)},
+      {"fixed_ms", estimate.fixed_ms},
+      {"wall_ms", range_document(estimate.wall_ms)}
+    ])
+  end
+
+  defp range_document(range),
+    do: OrderedObject.new([{"p50", range.p50}, {"min", range.min}, {"max", range.max}])
+
+  defp over?(%{plan_limit: :none}), do: false
+  defp over?(%{mutants: mutants, plan_limit: limit}), do: mutants > limit
+
+  defp size_lines(size) do
+    over =
+      if over?(size),
+        do: ["over plan_limit (#{size.plan_limit}): a run needs --size-ok or a narrower scope"],
+        else: []
+
+    [Size.estimate_text(size.estimate) | over]
   end
 
   defp counts_document(counts) do
@@ -81,15 +150,16 @@ defmodule Juggernaut.View.DryRun do
 
   @doc "The inventory as human-readable text."
   @spec human(input()) :: String.t()
-  def human(%{lane: lane, scope: scope, inventory: inventory}) do
+  def human(%{lane: lane, scope: scope, inventory: inventory} = input) do
     files = rows(inventory)
     counts = counts(inventory, files)
 
-    header = [
-      "Dry run: #{lane} lane, scope #{scope_text(scope)}, #{counts.files} files",
-      "#{counts.mutants} mutants (#{counts.ignored} ignored), " <>
-        "#{counts.compile_time} compile-time sites not mutated"
-    ]
+    header =
+      [
+        "Dry run: #{lane} lane, scope #{scope_text(scope)}, #{counts.files} files",
+        "#{counts.mutants} mutants (#{counts.ignored} ignored), " <>
+          "#{counts.compile_time} compile-time sites not mutated"
+      ] ++ size_lines(input.size)
 
     sections = [
       table(
@@ -107,8 +177,10 @@ defmodule Juggernaut.View.DryRun do
       "\n\n" <> (sections |> Enum.reject(&(&1 == "")) |> Enum.join("\n\n"))
   end
 
-  defp scope_text(%{kind: kind, ref: nil}), do: Atom.to_string(kind)
-  defp scope_text(%{kind: kind, ref: ref}), do: "#{kind} (#{ref})"
+  defp scope_text(scope), do: kind_text(scope) <> View.core_text(scope)
+
+  defp kind_text(%{kind: kind, ref: nil}), do: Atom.to_string(kind)
+  defp kind_text(%{kind: kind, ref: ref}), do: "#{kind} (#{ref})"
 
   defp rows(inventory) do
     by_file = Enum.group_by(inventory.mutants, & &1.file)

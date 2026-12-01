@@ -282,6 +282,9 @@ defmodule Juggernaut.ViewTest do
     assert View.scope(%{run | scope: %{kind: :since, ref: "v1", files: []}}) == "since v1"
     assert View.scope(%{run | scope: %{kind: :full, ref: nil, files: []}}) == "full"
 
+    assert View.scope(%{run | scope: %{kind: :since, ref: "v1", files: ["a.ex"], core: true}}) ==
+             "since v1 (1 file) + core"
+
     assert View.scope(%{run | scope: %{kind: :files, ref: nil, files: ["a.ex"]}}) ==
              "files (1 file)"
   end

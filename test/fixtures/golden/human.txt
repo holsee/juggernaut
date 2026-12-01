@@ -27,6 +27,7 @@ Score     run 50.0% · core 100.0% (threshold 100) · changed threshold 80 per f
             lib/demo/grant.ex   100.0%  core
 Timings   wall 41.2 s (measured): config 12 ms · plan 210 ms · compile 3.1 s · pool_boot 2.6 s · probe 9.8 s · mutants 24.9 s · report 60 ms
 Reused    1 result (recorded run time 3.0 s; from the recorded durations of the reused results, not measured in this run)
+Cache     missed: 3 new, 1 code · wrote nothing: the tree was not clean when the run started: uncommitted changes in lib/demo/client.ex
 Ignores   new: lib/demo/client.ex:130 mutare:ignore[string] log text
 Verdict   INCOMPLETE  exit 1
   - changed: lib/demo/client.ex scored 0.0%, threshold 80

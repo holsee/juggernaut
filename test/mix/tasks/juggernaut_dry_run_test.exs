@@ -3,6 +3,8 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
   use Juggernaut.UnitCase, async: false
 
   alias Juggernaut.CLI
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
 
   @fixture Path.expand("../../fixtures/plain_lib", __DIR__)
 
@@ -31,6 +33,7 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
     assert output == """
            Dry run: gate lane, scope full, 4 files
            72 mutants (3 ignored), 3 compile-time sites not mutated
+           estimate [E]: no recorded run to estimate from
 
            file                     mutants  ignored  compile-time
            lib/plain_lib/core.ex         25        0             3
@@ -62,7 +65,7 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
     document = Jason.decode!(json, objects: :ordered_objects)
 
     assert Enum.map(document.values, &elem(&1, 0)) ==
-             ~w(format kind lane scope counts by_file by_operator warnings)
+             ~w(format kind lane scope counts by_file by_operator warnings size)
 
     assert document["kind"] == "plan"
 
@@ -79,11 +82,62 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
     assert text["by_operator"]["string"] == 8
   end
 
+  test "--core adds the core files to a named file, and says so in both formats" do
+    assert {0, [output], []} = run(~w(--dry-run --core lib/plain_lib/lookup.ex))
+    assert output =~ "Dry run: gate lane, scope files + core, 2 files"
+    assert output =~ ~r/lib\/plain_lib\/core\.ex\s+25/
+    assert output =~ ~r/lib\/plain_lib\/lookup\.ex\s+9/
+
+    assert {0, [json], []} =
+             run(~w(--dry-run --core --files lib/plain_lib/lookup.ex --format agent))
+
+    assert %{"scope" => %{"kind" => "files", "core" => true}} = Jason.decode!(json)
+  end
+
   test "the inner lane keeps one mutant per line outside core files" do
     assert {0, [output], []} = run(~w(--dry-run --full --lane inner))
     assert output =~ "37 mutants (3 ignored)"
     assert output =~ ~r/lib\/plain_lib\/core\.ex\s+25/
     assert output =~ ~r/lib\/plain_lib\/text\.ex\s+10\s+3/
+  end
+
+  describe "size" do
+    @describetag :tmp
+
+    test "estimates from the history and says when the plan is over plan_limit",
+         %{tmp_dir: dir} do
+      File.mkdir_p!(Path.join(dir, "lib"))
+      File.write!(Path.join(dir, "lib/a.ex"), "defmodule A do\n  def f(x), do: x + 1\nend\n")
+      File.write!(Path.join(dir, ".juggernaut.exs"), "[plan_limit: 2]")
+
+      record = %{
+        "format" => 1,
+        "run_id" => "20261201T000000Z-0001",
+        "error" => nil,
+        "counts" => %{"killed" => 10},
+        "phases" => [%{"name" => "probe", "ms" => 2_000}, %{"name" => "mutants", "ms" => 500}]
+      }
+
+      history = Layout.history_file(Store.root(dir))
+      File.mkdir_p!(Path.dirname(history))
+      File.write!(history, Jason.encode!(record) <> "\n")
+
+      assert {0, [output], []} = run(~w(--dry-run --full), dir)
+      assert output =~ "estimate [E] from 1 recorded run: 2."
+      assert output =~ "50 ms to 50 ms per mutant"
+      assert output =~ "over plan_limit (2): a run needs --size-ok or a narrower scope"
+
+      assert {0, [json], []} = run(~w(--dry-run --full --format agent), dir)
+      size = Jason.decode!(json)["size"]
+      assert %{"plan_limit" => 2, "over" => true, "mutants" => mutants} = size
+      assert mutants > 2
+      assert size["estimate"]["per_mutant_ms"] == %{"p50" => 50, "min" => 50, "max" => 50}
+      assert size["estimate"]["wall_ms"]["p50"] == 2_000 + 50 * mutants
+
+      File.write!(Path.join(dir, ".juggernaut.exs"), "[plan_limit: :none]")
+      assert {0, [json], []} = run(~w(--dry-run --full --format agent), dir)
+      assert %{"plan_limit" => "none", "over" => false} = Jason.decode!(json)["size"]
+    end
   end
 
   describe "ignore problems" do
@@ -156,6 +210,25 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
       assert output =~ "scope since (main)"
       assert_received {:git, ["merge-base", "main", "HEAD"]}
       assert_received {:git, ["diff", "-U0" | _rest]}
+    end
+
+    test "--since with files diffs only those files", %{tmp_dir: dir} do
+      File.mkdir_p!(Path.join(dir, "lib"))
+      File.write!(Path.join(dir, "lib/a.ex"), "defmodule A do\n  def f(x), do: x + 1\nend\n")
+      parent = self()
+
+      git = fn args, _root ->
+        send(parent, {:git, args})
+        if hd(args) == "merge-base", do: {:ok, "abc123\n"}, else: {:ok, ""}
+      end
+
+      assert {0, [output], []} =
+               run(~w(--dry-run --since v1 lib/a.ex), dir, %{plan_opts: [git: git]})
+
+      assert output =~ "scope since (v1), 0 files"
+      assert_received {:git, ["merge-base", "v1", "HEAD"]}
+      assert_received {:git, ["diff" | args]}
+      assert List.last(args) == ":(literal)lib/a.ex"
     end
   end
 end

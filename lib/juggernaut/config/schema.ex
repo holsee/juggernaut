@@ -10,6 +10,13 @@ defmodule Juggernaut.Config.Schema do
               doc: "Source roots to mutate (`.ex` files). Each must exist."
             ],
             exclude: [type: {:list, :string}, default: [], doc: "File globs never mutated."],
+            plan_limit: [
+              type: {:or, [:pos_integer, {:in, [:none]}]},
+              default: 5_000,
+              doc:
+                "The most mutants a run plans without `--size-ok`; `:none` sets no limit " <>
+                  "(`Juggernaut.Plan.Size`)."
+            ],
             test_paths: [
               type: {:or, [{:in, [:project]}, {:list, :string}]},
               default: :project,
@@ -203,11 +210,12 @@ defmodule Juggernaut.Config.Schema do
             ],
             cache: [type: :boolean, default: true, doc: "Per-mutant result cache."],
             cache_inputs: [
-              type: {:or, [{:in, [:tracked]}, {:list, :string}]},
+              type: {:or, [{:in, [:tracked, :all_tracked]}, {:list, :string}]},
               default: :tracked,
               doc:
                 "Files outside `paths` and the test paths that cached results rest on: " <>
-                  "`:tracked` (every git-tracked file) or a list of globs."
+                  "`:tracked` (every git-tracked file but the documentation: root `*.md`, " <>
+                  "`docs/**`, `.github/**`), `:all_tracked` (every one) or a list of globs."
             ],
             refuse_env: [
               type: {:custom, __MODULE__, :refuse_env, []},

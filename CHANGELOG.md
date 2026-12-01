@@ -40,6 +40,62 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bytes of what that test wrote, and the error message adds its first line (`it wrote:
   ...`). Output that bypasses the test's group leader, such as an OS command's own stderr
   (`System.cmd/3` without `stderr_to_stdout: true`), is not captured.
+- `mix juggernaut --core` adds the decision core (`core` in `.juggernaut.exs`) to any
+  scope, so a release run on the core plus the files changed since the last tag is one
+  command: `JUGGERNAUT_BASE=v0.4.1 mix juggernaut --lane release --core`. A core glob adds
+  its files whole; a module pattern adds the file that holds the module (only the core
+  modules' functions when the file holds others too). An empty `core`, or a pattern that
+  names no file under `paths`, is a usage error rather than a run that quietly added
+  nothing. The agent document, the stream and `--dry-run` show `scope.core`.
+- The default `--changed` scope also takes the functions that each test file changed
+  since the base (edited or deleted) covered when it was last probed, from the coverage
+  index, so a commit that only weakens a test runs again the code it guarded and the gate
+  catches it; before, such a commit planned no mutant and passed. A test file the index
+  does not know (a fresh clone has no index) gives its conventional source file whole
+  (`test/a/b_test.exs` gives `lib/a/b.ex`).
+- `--since REF` combines with `--files` (or files given as arguments): only the clauses
+  of those files changed since REF are mutated. Before, the two could not be combined, so
+  a wrapper had to run the wider scope and filter the report.
+- A size guard: a plan of more mutants than `plan_limit` (a new `.juggernaut.exs` key,
+  default 5,000) is refused before anything compiles, with exit 2, the count, the five
+  largest files and an estimate of the run's time from the run history; `--size-ok` runs
+  it anyway, as does `--max-mutants N` within the limit, and `plan_limit: :none` turns
+  the guard off. Whole-tree plans of 19,901 to 31,877 mutants had run unbounded for an
+  hour; the largest gate runs measured hold 1,665 to 3,193. `--dry-run` prints the same
+  estimate (`size` in its agent document). `plan_limit` is not part of the config
+  fingerprint, so changing it keeps cached results.
+- Every run says why its cache missed and what it wrote. `summary.reused.miss` gives
+  `globals`, what changed since the cache was written when nothing was reused at all
+  (such as `data files changed: CHANGELOG.md`), and `mutants`, the misses by reason
+  (`new`, `code`, `tests`, `coverage`, `weakened`, `boot`). `summary.cache_written` gives
+  `written`, `entries` and the `reason` nothing was written (the lane, `--no-cache`, the
+  uncommitted files when the run started or by its end, no new result). The human summary
+  has a `Cache` line with the same. A cache write also records what its inputs were, in
+  `_build/juggernaut/cache/results/inputs.json`.
+
+### Changed
+
+- `cache_inputs: :tracked`, the default, no longer counts the documentation: Markdown
+  files at the project root (`CHANGELOG.md`, `README.md`, `AGENTS.md`), `docs/**` and
+  `.github/**`. A commit that only adds a changelog line, as every user-facing commit
+  does, no longer drops every cached result, and a modified doc no longer keeps a gate run
+  from writing the cache. Markdown elsewhere, such as `personas/*.md`, still counts. If a
+  test reads a root Markdown file or something under `docs/`, set
+  `cache_inputs: :all_tracked`, the previous default.
+- A run whose results all come from the cache boots no pool: it reads the test inventory
+  and the boot set from the last runs at the same code, tests and config
+  (`_build/juggernaut/coverage/warm.etf`), takes its selections from a coverage index
+  that needs no probe, and looks the cache up before any worker starts. It has no
+  `pool_boot` or `mutants` phase. On notbrain's decision core (3,225 mutants, 3,193
+  cached) a rerun at the same commit took 11.6 s against 17.9 s, the 9.7 s pool boot gone.
+  Any change to the code, the tests or the config, a cache miss or a boot-set mutant boots
+  the pool as before.
+- The agent skill and the `AGENTS.md` section that `mix juggernaut.install --agents`
+  writes recommend the release run on the decision core plus the files changed since the
+  last tag (`JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core`) rather than
+  `--full`, sizing a run with `--dry-run` first, asking a person rather than passing
+  `--size-ok`, and reading `summary.reused.miss` and `summary.cache_written` when a run
+  reused nothing.
 
 ### Fixed
 

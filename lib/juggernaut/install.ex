@@ -148,10 +148,13 @@ defmodule Juggernaut.Install do
     `#{@skill}` has the detail.
 
     - Lanes: `mix juggernaut --lane inner` after each edit (changed clauses, fail fast,
-      advisory); `mix juggernaut` (the gate) before handing work over; `mix juggernaut
-      --lane release --full` before a tag or after changing what runs at app start
-      (`config/`, `mix.lock`, `Application.start`, `test_helper.exs`): it boots every
-      boot-set mutant fresh and reuses nothing.
+      advisory); `mix juggernaut` (the gate) before handing work over;
+      `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` before a tag or
+      after changing what runs at app start (`config/`, `mix.lock`, `Application.start`,
+      `test_helper.exs`): the core plus the changed files, every boot-set mutant fresh,
+      nothing reused. `--full` only when a person asks.
+    - Size a run first with `--dry-run`; a plan over `plan_limit` (5,000) is refused
+      with exit 2: narrow it or ask a person, never pass `--size-ok` yourself.
     - Read `summary` first. Each survivor has a diff, the function's source, the tests that
       ran and a `verify` command; `not_scored` lists what could not be judged, with why.
     - Kill a survivor with a test that tells the two versions apart, then run its `verify`
@@ -200,11 +203,20 @@ defmodule Juggernaut.Install do
     | --- | --- | --- |
     | after each edit | `mix juggernaut --lane inner` | changed clauses only, stops at the first failure, reads the cache, no controls: fast, advisory |
     | before handing over or merging | `mix juggernaut` | the gate: changed files whole, kills controlled, core survivors re-run on a fresh worker |
-    | before a tag, or after changing what runs at app start | `mix juggernaut --lane release --full` | nothing reused, every boot-set mutant on a fresh boot, warm-safe declarations ignored |
+    | before a tag, or after changing what runs at app start | `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` | the decision core plus the files changed since the tag: nothing reused, every boot-set mutant on a fresh boot, warm-safe declarations ignored |
+
+    `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope. `--full`
+    (the whole tree) only when a person asks for it.
 
     For speed: keep `mix juggernaut --watch` (or `mix juggernaut.server`) running in a long
-    session, scope runs (`--files PATH`, `--since REF`), and keep the cache on. A run cut
-    by `--max-mutants` or `--budget` leaves mutants `not run`: that is not a pass.
+    session, scope runs (`--files PATH`, `--since REF`, or both: the changed clauses of
+    those files), and keep the cache on. A run cut by `--max-mutants` or `--budget` leaves
+    mutants `not run`: that is not a pass.
+
+    Size a run before it starts when it is more than an edit: `mix juggernaut --dry-run`
+    prints the mutant count and an estimate of the time from the run history. A plan of
+    more than `plan_limit` mutants (5,000 by default) is refused with exit 2 and its size:
+    narrow the scope, or ask a person. Never pass `--size-ok` on your own.
 
     ## Read the output
 
@@ -222,6 +234,10 @@ defmodule Juggernaut.Install do
        mutant). They count as killed, but no unit test catches them: for pure code, add
        the unit test.
     5. `not_scored` and `page.next`: nothing is cut silently.
+    6. A slow run that reused nothing: `summary.reused.miss` says why (`globals`: what
+       changed since the cache was written; `mutants`: misses by reason), and
+       `summary.cache_written` what the run left for the next one, or why nothing (results
+       are written only by a gate run on a clean, committed tree).
 
     ## Kill a survivor
 

@@ -104,6 +104,66 @@ defmodule Juggernaut.PlanTest do
       assert plan.scope.ref == "main"
     end
 
+    test "--changed adds the functions a changed or deleted test covered when last probed",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {"lib/c.ex", @a},
+          {"lib/skip.ex", @a},
+          {"lib/whole.ex", @a},
+          {"test/a_test.exs", "a"},
+          {"test/b_test.exs", "b"},
+          {"test/gone_test.exs", "gone"},
+          {"test/old_test.exs", "old"},
+          {"test/same_test.exs", "same"},
+          {"test/support/helper.ex", "h"},
+          {".juggernaut.exs", ~S|[exclude: ["lib/skip.ex"]]|}
+        ])
+
+      index = %Juggernaut.Coverage.Index{
+        files: %{
+          # g/1 of lib/a.ex, and f/1 of an excluded file, which stays out.
+          "test/a_test.exs" => %{
+            hit_functions: %{"lib/a.ex" => ["Elixir.A|g/1"], "lib/skip.ex" => ["Elixir.A|f/1"]}
+          },
+          "test/gone_test.exs" => %{hit_functions: %{"lib/c.ex" => ["Elixir.A|f/1"]}},
+          # A record from before functions were kept: its sources whole.
+          "test/old_test.exs" => %{hit_sources: ["lib/whole.ex"]},
+          "test/same_test.exs" => %{hit_functions: %{"lib/a.ex" => ["Elixir.A|f/1"]}}
+        }
+      }
+
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "test/a_test.exs"), "weakened")
+      File.write!(Path.join(dir, "test/old_test.exs"), "weakened")
+      File.write!(Path.join(dir, "test/support/helper.ex"), "changed")
+      git!(dir, ["rm", "-q", "test/gone_test.exs"])
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "tests"])
+      # Unknown to the index: its conventional source, lib/b.ex, whole.
+      File.write!(Path.join(dir, "test/b_test.exs"), "weakened")
+
+      scope = %{kind: :changed, ref: nil, files: []}
+      assert {:ok, plan} = Plan.resolve(config, scope, index: index)
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: MapSet.new([4, 5, 6])},
+               %{path: "lib/b.ex", lines: :all},
+               %{path: "lib/c.ex", lines: MapSet.new([2])},
+               %{path: "lib/whole.ex", lines: :all}
+             ]
+
+      # A changed source file stays whole.
+      File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x + 1", "x + 2"))
+      assert {:ok, plan} = Plan.resolve(config, scope, index: index)
+      assert %{path: "lib/a.ex", lines: :all} in plan.files
+
+      # With no index, only the conventional sources.
+      assert {:ok, plan} = Plan.resolve(config, scope, index: nil)
+      assert paths(plan) == ["lib/a.ex", "lib/b.ex"]
+    end
+
     test "--since: only the clauses whose lines changed, plus untracked files", %{tmp_dir: dir} do
       config = repo(dir, [{"lib/a.ex", @a}])
       File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x * 2", "x * 3"))
@@ -118,6 +178,41 @@ defmodule Juggernaut.PlanTest do
       assert a != []
       assert Enum.all?(a, &(&1.function == {:g, 1}))
       assert Enum.any?(inventory.mutants, &(&1.file == "lib/new.ex" and &1.function == {:f, 1}))
+    end
+
+    test "--since with files: only the changed clauses of the named files", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {"lib/skip.ex", @a},
+          {".juggernaut.exs", ~S|[exclude: ["lib/skip.ex"]]|}
+        ])
+
+      for path <- ["lib/a.ex", "lib/b.ex", "lib/skip.ex"],
+          do: File.write!(Path.join(dir, path), String.replace(@a, "x * 2", "x * 3"))
+
+      File.write!(Path.join(dir, "lib/new.ex"), @a)
+      File.write!(Path.join(dir, "lib/other.ex"), @a)
+
+      # Named files are taken as --files takes them: globs, and exclude does not apply.
+      scope = %{kind: :since, ref: "HEAD", files: ["lib/a.ex", "lib/skip.ex", "lib/n*.ex"]}
+      assert {:ok, plan} = Plan.resolve(config, scope)
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: MapSet.new([5])},
+               %{path: "lib/new.ex", lines: :all},
+               %{path: "lib/skip.ex", lines: MapSet.new([5])}
+             ]
+
+      assert {:error, %Error{type: :usage, message: message}} =
+               Plan.resolve(config, %{scope | files: ["lib/none.ex"]})
+
+      assert message =~ "lib/none.ex"
+
+      # A named file with no change since the ref gives nothing.
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "b"])
+      assert {:ok, %{files: []}} = Plan.resolve(config, %{scope | files: ["lib/b.ex"]})
     end
 
     test "--since and --changed read the same whatever the user's diff config says",
@@ -169,6 +264,123 @@ defmodule Juggernaut.PlanTest do
 
       assert {:ok, plan} = Plan.resolve(config, %{kind: :changed, ref: "HEAD", files: []})
       assert paths(plan) == ["lib/a.ex", "lib/new.ex"]
+    end
+  end
+
+  describe "resolve/3 with --core" do
+    @mixed """
+    defmodule Shop.Edge do
+      def edge(x), do: x - 1
+    end
+
+    defmodule Shop.Cart do
+      def total(x), do: x + 1
+    end
+    """
+
+    test "adds every file a core glob names, and the core modules' clauses of a mixed file",
+         %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [
+            {"lib/core/a.ex", @a},
+            {"lib/core/skip.ex", @a},
+            {"lib/mixed.ex", @mixed},
+            {"lib/other.ex", @a}
+          ],
+          ~S|[core: ["lib/core/**", Shop.Cart], exclude: ["lib/core/skip.ex"]]|
+        )
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/other.ex"], core: true})
+
+      assert [
+               %{path: "lib/core/a.ex", lines: :all},
+               %{path: "lib/mixed.ex", lines: lines},
+               %{path: "lib/other.ex", lines: :all}
+             ] = plan.files
+
+      assert lines == MapSet.new([6])
+      assert plan.scope.core
+
+      {:ok, inventory} = Plan.inventory(plan, config, :gate)
+      mixed = Enum.filter(inventory.mutants, &(&1.file == "lib/mixed.ex"))
+      assert mixed != [] and Enum.all?(mixed, &(&1.module == Shop.Cart))
+    end
+
+    test "a file whose every module is core is whole; a module pattern with .* takes submodules",
+         %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [{"lib/mixed.ex", @mixed}, {"lib/a.ex", @a}],
+          ~S|[core: ["Shop.*"]]|
+        )
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: [], core: true})
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: :all},
+               %{path: "lib/mixed.ex", lines: :all}
+             ]
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"], core: true})
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: :all},
+               %{path: "lib/mixed.ex", lines: :all}
+             ]
+    end
+
+    test "joins the changed clauses of --since: a core file is whole", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {".juggernaut.exs", ~S|[core: ["lib/b.ex"]]|}
+        ])
+
+      for path <- ["lib/a.ex", "lib/b.ex"],
+          do: File.write!(Path.join(dir, path), String.replace(@a, "x * 2", "x * 3"))
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :since, ref: "HEAD", files: [], core: true})
+
+      assert plan.files == [
+               %{path: "lib/a.ex", lines: MapSet.new([5])},
+               %{path: "lib/b.ex", lines: :all}
+             ]
+    end
+
+    test "is a usage error when core is empty or a pattern names no source file",
+         %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}])
+      scope = %{kind: :full, ref: nil, files: [], core: true}
+
+      assert {:error, %Error{type: :usage, message: message}} = Plan.resolve(config, scope)
+      assert message =~ "--core"
+      assert message =~ "core"
+
+      File.write!(
+        Path.join(dir, ".juggernaut.exs"),
+        ~S|[core: ["lib/gone/**", Shop.Gone, "A"], exclude: ["lib/a.ex"]]|
+      )
+
+      {:ok, config} = Config.load(dir, %{})
+      assert {:error, %Error{type: :usage, message: message}} = Plan.resolve(config, scope)
+      assert message =~ ~S|"lib/gone/**"|
+      assert message =~ "Shop.Gone"
+      # lib/a.ex defines A, but it is excluded.
+      assert message =~ ~S|"A"|
+    end
+
+    test "without core: true the core is not added", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}, {"lib/b.ex", @a}], ~S|[core: ["lib/b.ex"]]|)
+
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"]})
+      assert paths(plan) == ["lib/a.ex"]
     end
   end
 

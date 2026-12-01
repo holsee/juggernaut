@@ -12,6 +12,8 @@ defmodule Mix.Tasks.Juggernaut do
   alias Juggernaut.Plan
   alias Juggernaut.Server
   alias Juggernaut.Server.Client
+  alias Juggernaut.Store
+  alias Juggernaut.Store.History
   alias Juggernaut.View.DryRun
   alias Juggernaut.Watch
 
@@ -21,10 +23,22 @@ defmodule Mix.Tasks.Juggernaut do
     options: [
       changed: [
         type: :boolean,
-        doc: "Every function in files changed vs the merge base of `base` and HEAD (the default)."
+        doc:
+          "Every function in files changed vs the merge base of `base` and HEAD, and the " <>
+            "functions the test files changed since then covered (the default)."
       ],
-      since: [type: :string, value: "REF", doc: "Only function clauses changed since REF."],
+      since: [
+        type: :string,
+        value: "REF",
+        doc: "Only function clauses changed since REF (with `--files`, in those files only)."
+      ],
       full: [type: :boolean, doc: "Every file under `paths`."],
+      core: [
+        type: :boolean,
+        doc:
+          "Also every file the `core` of `.juggernaut.exs` names, whole (only the core " <>
+            "modules of a file that holds others); combines with any scope."
+      ],
       files: [
         type: :string,
         keep: true,
@@ -50,7 +64,14 @@ defmodule Mix.Tasks.Juggernaut do
       budget: [type: :duration, doc: "Stop dispatching after this long (90s, 5m, 1h)."],
       workers: [type: :pos_integer, doc: "Pool size for this run."],
       cache: [type: :boolean, default: true, doc: "Do not read or write the result cache."],
-      dry_run: [type: :boolean, doc: "List the planned mutants only; run nothing."],
+      dry_run: [
+        type: :boolean,
+        doc: "List the planned mutants and an estimate of the run's time; run nothing."
+      ],
+      size_ok: [
+        type: :boolean,
+        doc: "Run a plan of more mutants than `plan_limit` (`.juggernaut.exs`, default 5000)."
+      ],
       seed: [
         type: :non_neg_integer,
         doc: "ExUnit seed for every job (random and recorded if absent)."
@@ -81,17 +102,19 @@ defmodule Mix.Tasks.Juggernaut do
     ],
     aliases: [],
     positional: {0, :infinity},
-    exclusive: [[:changed, :since, :full, :files]]
+    # `--since` with `--files` intersects the two (`scope/2`).
+    exclusive: [[:changed, :since, :full], [:changed, :full, :files]]
   ]
 
   @moduledoc """
   Runs mutation testing and gates on the result.
 
-      mix juggernaut [--changed | --since REF | --full | --files PATH...] [options]
+      mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [options]
 
   With no scope flag, mutates every function in the files changed against `base`
   (`.juggernaut.exs`, default `main`; `JUGGERNAUT_BASE` overrides). Files may also be
-  given as positional arguments.
+  given as positional arguments. `--since REF` with files mutates only the clauses of
+  those files changed since REF. `--core` adds the decision core to any scope.
 
   ## Examples
 
@@ -254,7 +277,7 @@ defmodule Mix.Tasks.Juggernaut do
   # The inner lane's default scope is the changed clauses (`--since base`), not files.
   defp lane_scope(%{kind: :changed, ref: nil} = scope, opts, config) do
     if opts[:lane] == :inner and !opts[:changed],
-      do: %{kind: :since, ref: config.base, files: []},
+      do: %{scope | kind: :since, ref: config.base},
       else: scope
   end
 
@@ -267,7 +290,9 @@ defmodule Mix.Tasks.Juggernaut do
     with {:ok, plan} <- Plan.resolve(config, scope, Map.get(ctx, :plan_opts, [])),
          {:ok, inventory} <- Plan.inventory(plan, config, lane),
          :ok <- Engine.check_ignores(inventory, strict?) do
-      input = %{lane: lane, scope: plan.scope, inventory: inventory}
+      history = History.read(Store.root(ctx.root)).records
+      size = DryRun.size(inventory, config.plan_limit, history)
+      input = %{lane: lane, scope: plan.scope, inventory: inventory, size: size}
       DryRun.print(input, Keyword.get(opts, :format, :human))
     end
   end
@@ -298,6 +323,7 @@ defmodule Mix.Tasks.Juggernaut do
           deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
           worker_opts: Map.get(ctx, :worker_opts, []),
           force_unlock: opts[:force_unlock],
+          size_ok: opts[:size_ok],
           on_event: &event(sink, &1, ctx)
         }
         |> put_pool(ctx)
@@ -435,20 +461,35 @@ defmodule Mix.Tasks.Juggernaut do
 
   @doc """
   The scope asked for: `%{kind: :changed | :since | :full | :files, ref: ref | nil,
-  files: [path]}`. Positional files join `--files` and cannot be combined with another
-  scope flag. The `:changed` ref is filled from the config's `base` later.
+  files: [path], core: boolean}`. Positional files join `--files`; with `--since` they
+  narrow it to the changed clauses of those files, and they cannot be combined with
+  `--changed` or `--full`. The `:changed` ref is filled from the config's `base` later.
+  `core` (`--core`) adds the configured core to any of them.
   """
   @spec scope(keyword(), [String.t()]) :: {:ok, Juggernaut.Run.scope()} | {:error, Error.t()}
   def scope(opts, args) do
     files = Keyword.get(opts, :files, []) ++ args
-    other = Enum.find([:changed, :since, :full], &opts[&1])
+    other = Enum.find([:changed, :full], &opts[&1])
+    core = opts[:core] == true
 
     cond do
-      files != [] and other -> {:error, Error.usage("files cannot be combined with --#{other}")}
-      files != [] -> {:ok, %{kind: :files, ref: nil, files: files}}
-      opts[:full] -> {:ok, %{kind: :full, ref: nil, files: []}}
-      opts[:since] -> {:ok, %{kind: :since, ref: opts[:since], files: []}}
-      true -> {:ok, %{kind: :changed, ref: nil, files: []}}
+      files != [] and other ->
+        {:error, Error.usage("files cannot be combined with --#{other}")}
+
+      files != [] and opts[:since] ->
+        {:ok, %{kind: :since, ref: opts[:since], files: files, core: core}}
+
+      files != [] ->
+        {:ok, %{kind: :files, ref: nil, files: files, core: core}}
+
+      opts[:full] ->
+        {:ok, %{kind: :full, ref: nil, files: [], core: core}}
+
+      opts[:since] ->
+        {:ok, %{kind: :since, ref: opts[:since], files: [], core: core}}
+
+      true ->
+        {:ok, %{kind: :changed, ref: nil, files: [], core: core}}
     end
   end
 end

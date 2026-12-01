@@ -152,6 +152,10 @@ defmodule Juggernaut.Store.Layout do
   @spec coverage_index_file(Path.t()) :: Path.t()
   def coverage_index_file(root), do: Path.join([root, "coverage", "index.etf"])
 
+  @doc "`coverage/warm.etf`: the boot info of the last runs (`Juggernaut.Coverage.Warm`)."
+  @spec coverage_warm_file(Path.t()) :: Path.t()
+  def coverage_warm_file(root), do: Path.join([root, "coverage", "warm.etf"])
+
   @doc "`cache/results/`: the per-mutant result cache, sharded by file (`Juggernaut.Cache.Shard`)."
   @spec cache_file(Path.t()) :: Path.t()
   def cache_file(root), do: Path.join([root, "cache", "results"])

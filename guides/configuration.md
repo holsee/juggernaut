@@ -28,6 +28,7 @@ defaults, so you only write the keys you change.
 [
   paths: ["lib"],
   exclude: [],
+  plan_limit: 5_000,
   test_paths: :project,
   core: [],
   thresholds: [core: 100, changed: 80, per: :file],
@@ -64,6 +65,7 @@ defaults, so you only write the keys you change.
 | --- | --- | --- |
 | `paths` | `["lib"]` | Source roots to mutate (`.ex` files only). Each must be an existing directory, and the list may not be empty. |
 | `exclude` | `[]` | File globs that are never mutated. |
+| `plan_limit` | `5_000` | The size guard: a run whose plan holds more mutants than this (ignored ones left out) stops before anything compiles, with exit 2, the count, the largest files and an estimate of the run's time from the run history; `--size-ok` runs it anyway, and so does `--max-mutants N` with N within the limit. `:none` sets no limit. `mix juggernaut --dry-run` prints the same estimate. The default sits above the largest gate runs measured (1,665 to 3,193 mutants, the decision cores of three Phoenix projects and of Juggernaut) and well under a whole tree (19,901 to 31,877 in the same projects, one of which ran for an hour unbounded). Changing it keeps cached results. |
 | `test_paths` | `:project` | Where the tests are. `:project` uses the Mix project's `:test_paths`; otherwise a list of directories. |
 | `operators` | `:default` | Which operator families run: `:default` and `:all` are every family; otherwise a non-empty list of family names (such as `:relational`) and categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). An unknown name is an error listing the valid ones. The families are the modules under `Juggernaut.Operators`. |
 | `raw_calls` | `[]` | Calls whose arguments are never mutated: `{Mod, :fun}`, `{Mod, :fun, arity}` or `{Mod, :fun, arity, [positions]}` (zero-based argument positions; all of them when none are listed). `Mod` or `:fun` may be `:*`. A local call matches when the module is imported or `use`d. Use it for macros such as `Ecto.Query.from/2`, whose arguments are a query language rather than Elixir. |
@@ -76,7 +78,7 @@ defaults, so you only write the keys you change.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `core` | `[]` | What is held to `thresholds.core`: file globs (`"lib/my_app/auth/**"`) and module patterns, either a module (`MyApp.Billing`) or a string ending in `.*` (`"MyApp.Billing.*"`, its submodules). |
+| `core` | `[]` | What is held to `thresholds.core`: file globs (`"lib/my_app/auth/**"`) and module patterns, either a module (`MyApp.Billing`) or a string ending in `.*` (`"MyApp.Billing.*"`, its submodules). `mix juggernaut --core` adds these files to any scope. |
 | `thresholds` | `[core: 100, changed: 80, per: :file]` | `core` (0..100) is the minimum score of core mutants; `changed` (0..100) the minimum elsewhere; `per` applies `changed` to each non-core file on its own (`:file`) or to the whole run (`:run`). |
 | `no_coverage` | `:count` | A mutant no test reaches: `:count` scores it as not killed; `:fail` also fails the gate. |
 | `timeouts` | `:killed` | How a kill only by timeout is scored: `:killed`, or `:survived` to count it as a survivor. |
@@ -146,7 +148,7 @@ integration test kills is reported apart (it still counts as killed). `tags: [],
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `cache` | `true` | The per-mutant result cache: a mutant whose function, tests and inputs are unchanged reuses its earlier result. |
-| `cache_inputs` | `:tracked` | Files outside `paths` and the test paths that cached results rest on. `:tracked` is every git-tracked file (except those and the triage file); a list of globs narrows it, for a project whose tests read only known data files. |
+| `cache_inputs` | `:tracked` | Files outside `paths` and the test paths that cached results rest on: a change to one drops every cached result, and a modified one keeps a gate run from writing the cache. `:tracked` is every git-tracked file except those, the triage file and the documentation: the Markdown files at the root (`*.md`, such as `CHANGELOG.md`, `README.md` and `AGENTS.md`), `docs/**` and `.github/**`. `:all_tracked` keeps the documentation in (the default before 0.5.0): use it when a test reads one of those files, as a test that checks a copy of `STANDARDS.md` does. A list of globs narrows it further, for a project whose tests read only known data files. Markdown elsewhere (`personas/*.md`) stays an input under `:tracked`. |
 | `refuse_env` | `:secrets` | Environment variable name patterns that make a run refuse to start (exit 2). Only the names are printed, never the values. `:secrets` matches, case-insensitively, names containing `API_KEY`, `API-KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_` or `AWS_`. A list of regex strings replaces it; `[]` refuses nothing. Only set, non-empty variables count. |
 
 ## Environment variables
@@ -161,7 +163,8 @@ integration test kills is reported apart (it still counts as killed). `tags: [],
 
 Each run records a SHA-256 over the validated options (nested keyword lists sorted, so
 formatting and key order do not matter), Juggernaut's code, the Elixir and OTP versions
-and `mix.lock`. A cached result is reused only under the same fingerprint, so changing
+and `mix.lock`. `plan_limit` is left out: it decides whether a run starts, not how
+a mutant is judged. A cached result is reused only under the same fingerprint, so changing
 the configuration, upgrading a dependency or upgrading Juggernaut re-runs the mutants.
 
 ## An example

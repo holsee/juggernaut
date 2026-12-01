@@ -47,7 +47,8 @@ tells you whether a test would notice if it were wrong.
 - **The same verdicts.** Paired mutant by mutant against Mutare on 2,002 mutants: no
   blocking differences.
 - **Reuses what has not changed.** A second run of the same commit reused all 1,732
-  results and halved the wall time; the warm server keeps the pool booted between runs.
+  results and halved the wall time; since 0.5.0 a run the cache answers whole boots no
+  pool at all, and the warm server keeps the pool booted between runs.
 - **Built for coding agents.** `--format agent` is one compact JSON document with each
   survivor's diff, source, the tests that ran and the command that re-checks it.
   `mix juggernaut.install --agents` writes the agent's instructions and skill.
@@ -217,22 +218,41 @@ mutates inside `when`, *patterns* inside patterns.
 ## Run
 
 ```sh
-mix juggernaut                          # gate: functions in files changed vs base
+mix juggernaut                          # gate: functions in files changed vs base, and the code changed tests cover
 mix juggernaut --full                   # every file under paths
 mix juggernaut --files lib/my_app/billing.ex
 mix juggernaut --since HEAD~3           # only the clauses changed since a ref
+mix juggernaut --since main --files lib/my_app/billing.ex   # only its clauses changed since main
+JUGGERNAUT_BASE=v0.3.0 mix juggernaut --lane release --core   # files changed since a tag, plus the core
 mix juggernaut --lane inner             # fast, advisory: changed clauses, fail fast, no control re-runs
 mix juggernaut --lane release --full    # everything, nothing reused
-mix juggernaut --dry-run --full         # list the mutants; run nothing
+mix juggernaut --dry-run --full         # list the mutants and estimate the time; run nothing
 ```
+
+The default scope also takes the functions that each test file changed since the base
+covered when it was last probed (from the coverage index), so a commit that weakens a
+test without touching the code still runs the code it guarded. A test file the index does
+not know, as in a fresh clone, gives its conventional source file (`test/a/b_test.exs`
+gives `lib/a/b.ex`).
+
+`--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
+core glob names, whole, and the core modules' functions (the whole file when every module
+in it is core). A release run on the core plus the files changed since the last tag is
+one command. It is a usage error when `core` is empty or one of its patterns names no file
+under `paths` (less `exclude`).
 
 Lanes: `inner` for the edit loop (advisory, reads the cache), `gate` (the default: every
 operator, kills re-checked without the mutant, core survivors re-checked on a fresh
 worker, cache read and written on a clean committed tree), `release` (no reuse).
 
+A plan of more than `plan_limit` mutants (default 5,000) is refused before anything
+compiles, with exit 2, the count, the largest files and an estimate of the time from your
+run history; narrow the scope, or pass `--size-ok` to run it anyway. `--dry-run` prints
+the same estimate.
+
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache`, `--seed N`, `--page N`
-and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`. `mix help
+and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`. `mix help
 juggernaut` lists them all; every task takes `--help`.
 
 Output formats (`--format`, or `JUGGERNAUT_FORMAT`):
@@ -367,7 +387,9 @@ commit, dirty-tree hash, config fingerprint, actor, phase clocks, counts), `runs
 (every mutant and result of a run), `cache/` (reusable results), `coverage/`, `sandbox/`
 (the mirror the mutants are compiled in; your working tree is never written) and
 `server/`. Runs and phases emit `:telemetry` events under `[:juggernaut, ...]`
-(`Juggernaut.Telemetry`).
+(`Juggernaut.Telemetry`). Every run says why its cache missed (`summary.reused.miss`) and what
+it wrote (`summary.cache_written`); a commit that only touches the documentation (root
+`*.md`, `docs/`, `.github/`) keeps the cache.
 
 ## Licence
 

@@ -9,22 +9,34 @@ defmodule Juggernaut.Plan do
     * `:files` - the named files or globs, whole (`exclude` does not apply to files
       named on purpose); a name that matches nothing is a usage error;
     * `:changed` - every `.ex` file under `paths` changed since the merge base of `base`
-      (or the given ref) and `HEAD`, committed or not, plus untracked files, whole;
+      (or the given ref) and `HEAD`, committed or not, plus untracked files, whole; and
+      the functions that the test files changed since then covered when last probed
+      (`Juggernaut.Plan.Tested`), so a weakened test is caught;
     * `:since` - only the function clauses whose lines changed since the merge base of
       the ref and `HEAD` (`git diff -U0`, `Juggernaut.Plan.Hunks`), plus untracked files
-      whole.
+      whole; with `files` named too, only those files (`--since REF --files PATH`:
+      the two intersect).
+
+  With `core: true` (`--core`) the files the `core` patterns name are added to any of
+  these (`core_files/1`); a file both select keeps the wider selection.
 
   A scope that needs git fails with a usage error when git cannot answer (exit 2).
   """
 
   alias Juggernaut.Config
+  alias Juggernaut.Coverage.Index
   alias Juggernaut.Error
   alias Juggernaut.Mutator
+  alias Juggernaut.Mutator.ModuleScan
   alias Juggernaut.Operators.Catalog
+  alias Juggernaut.Parallel
   alias Juggernaut.Plan.Git
   alias Juggernaut.Plan.Glob
   alias Juggernaut.Plan.Hunks
+  alias Juggernaut.Plan.Tested
   alias Juggernaut.Routing
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
 
   @type file_plan :: %{path: String.t(), lines: :all | MapSet.t(pos_integer())}
   @type t :: %{scope: Juggernaut.Run.scope(), files: [file_plan()]}
@@ -38,21 +50,128 @@ defmodule Juggernaut.Plan do
 
   @doc """
   The files and lines `scope` covers. `opts`: `:git`, the git runner (default
-  `Juggernaut.Plan.Git.run/2`).
+  `Juggernaut.Plan.Git.run/2`), and `:index`, the coverage index (default: the one under
+  the project's store, read only when a test file changed).
   """
   @spec resolve(Config.t(), Juggernaut.Run.scope(), keyword()) :: {:ok, t()} | {:error, Error.t()}
   def resolve(%Config{} = config, scope, opts \\ []) do
     git = Keyword.get(opts, :git, &Git.run/2)
 
-    with {:ok, files, scope} <- files(scope, config, git) do
+    with {:ok, files, scope} <- files(scope, config, git, opts),
+         {:ok, files} <- with_core(files, scope, config) do
       {:ok, %{scope: scope, files: Enum.sort_by(files, & &1.path)}}
     end
   end
 
-  defp files(%{kind: :full} = scope, config, _git), do: {:ok, whole(sources(config)), scope}
-  defp files(%{kind: :files} = scope, config, _git), do: named(scope, config)
-  defp files(%{kind: :changed} = scope, config, git), do: changed(scope, config, git)
-  defp files(%{kind: :since} = scope, config, git), do: since(scope, config, git)
+  # `--core` adds the core's files to whatever the scope chose; a file both name keeps
+  # the wider selection.
+  defp with_core(files, %{core: true}, config) do
+    with {:ok, core} <- core_files(config), do: {:ok, union(files, core)}
+  end
+
+  defp with_core(files, _scope, _config), do: {:ok, files}
+
+  defp union(left, right) do
+    (left ++ right)
+    |> Enum.group_by(& &1.path, & &1.lines)
+    |> Enum.map(fn {path, lines} -> %{path: path, lines: Enum.reduce(lines, &join_lines/2)} end)
+  end
+
+  defp join_lines(:all, _lines), do: :all
+  defp join_lines(_lines, :all), do: :all
+  defp join_lines(left, right), do: MapSet.union(left, right)
+
+  @doc """
+  The files `core` names among the `.ex` files under `paths` (less `exclude`, as for
+  `--full`): a file a core glob matches, whole; a file holding a module a module pattern
+  matches, whole when every module in it is core, else only the clauses of its core
+  modules. An empty `core`, or a pattern that names no such file, is a usage error: a
+  `--core` run that added nothing would look like a run of the core.
+  """
+  @spec core_files(Config.t()) :: {:ok, [file_plan()]} | {:error, Error.t()}
+  def core_files(%Config{core: []}) do
+    {:error,
+     Error.usage(
+       "--core adds the core, but `core` in .juggernaut.exs names no file or module",
+       %{option: "--core"}
+     )}
+  end
+
+  def core_files(%Config{} = config) do
+    {globs, modules} = Enum.split_with(config.core, &file_pattern?/1)
+    sources = sources(config)
+    scanned = if modules == [], do: [], else: Parallel.map(sources, &scan(config.root, &1))
+    by_glob = for path <- sources, Enum.any?(globs, &Glob.match?(&1, path)), do: path
+
+    by_module =
+      for {path, found} <- scanned,
+          path not in by_glob,
+          lines = core_lines(found, modules),
+          lines != nil,
+          do: %{path: path, lines: lines}
+
+    unmatched =
+      Enum.reject(globs, fn glob -> Enum.any?(sources, &Glob.match?(glob, &1)) end) ++
+        Enum.reject(modules, &defined?(&1, scanned))
+
+    if unmatched == [],
+      do: {:ok, whole(by_glob) ++ by_module},
+      else: {:error, unmatched_error(unmatched)}
+  end
+
+  defp defined?(pattern, scanned),
+    do:
+      Enum.any?(scanned, fn {_path, found} ->
+        Enum.any?(found, &core?([pattern], nil, &1.module))
+      end)
+
+  defp unmatched_error(patterns) do
+    noun = if length(patterns) == 1, do: "pattern", else: "patterns"
+    names = Enum.map(patterns, &inspect/1)
+
+    Error.usage(
+      "--core: no source file under paths (less exclude) matches the core #{noun} " <>
+        Enum.join(names, ", "),
+      %{option: "--core", patterns: names}
+    )
+  end
+
+  defp file_pattern?(pattern), do: is_binary(pattern) and not module_pattern?(pattern)
+
+  # Each module of the file at `path` with the lines of its clauses; none when it does
+  # not parse (the inventory reports that, if the file is planned at all).
+  defp scan(root, path) do
+    with {:ok, source} <- File.read(Path.join(root, path)),
+         {:ok, ast} <- Sourceror.parse_string(source) do
+      {path, Enum.map(ModuleScan.modules(ast), &%{module: &1.module, lines: clause_lines(&1)})}
+    else
+      _unreadable -> {path, []}
+    end
+  end
+
+  defp clause_lines(info) do
+    for clause <- info.clauses,
+        line <- clause.first_line..clause.last_line//1,
+        into: MapSet.new(),
+        do: line
+  end
+
+  # `:all` when every module of a file is core, the core modules' clause lines when some
+  # are, nil when none is.
+  defp core_lines(found, modules) do
+    case Enum.split_with(found, &core?(modules, nil, &1.module)) do
+      {[], _none} -> nil
+      {_core, []} -> :all
+      {core, _other} -> core |> Enum.map(& &1.lines) |> Enum.reduce(MapSet.new(), &MapSet.union/2)
+    end
+  end
+
+  defp files(%{kind: :full} = scope, config, _git, _opts),
+    do: {:ok, whole(sources(config)), scope}
+
+  defp files(%{kind: :files} = scope, config, _git, _opts), do: named(scope, config)
+  defp files(%{kind: :changed} = scope, config, git, opts), do: changed(scope, config, git, opts)
+  defp files(%{kind: :since} = scope, config, git, _opts), do: since(scope, config, git)
 
   defp whole(paths), do: Enum.map(paths, &%{path: &1, lines: :all})
 
@@ -68,33 +187,69 @@ defmodule Juggernaut.Plan do
     end)
   end
 
-  defp changed(scope, config, git) do
+  defp changed(scope, config, git, opts) do
     ref = scope.ref || config.base
 
     with {:ok, base} <- Git.merge_base(git, config.root, ref),
          {:ok, changed} <- Git.changed_files(git, config.root, base),
          {:ok, untracked} <- Git.untracked(git, config.root) do
       paths = (changed ++ untracked) |> Enum.uniq() |> Enum.filter(&in_scope?(&1, config))
-      {:ok, whole(paths), %{scope | ref: ref}}
+      {:ok, union(whole(paths), tested(changed, config, opts)), %{scope | ref: ref}}
     end
   end
 
+  # The code the changed (edited or deleted) test files cover (`Juggernaut.Plan.Tested`).
+  # The coverage index is read only when a test file changed.
+  defp tested(changed, config, opts) do
+    test_paths = test_paths(config)
+
+    case Tested.test_files(changed, test_paths) do
+      [] ->
+        []
+
+      tests ->
+        index = Keyword.get_lazy(opts, :index, fn -> read_index(config.root) end)
+        Tested.files(tests, config, test_paths, index, &in_scope?(&1, config))
+    end
+  end
+
+  defp read_index(root), do: root |> Store.root() |> Layout.coverage_index_file() |> Index.read()
+
+  defp test_paths(%Config{test_paths: :project}), do: ["test"]
+  defp test_paths(%Config{test_paths: paths}), do: paths
+
+  # With files named too (`--since REF --files PATH`), only those files, as `--files`
+  # names them (`exclude` does not apply), and only their changed clauses.
   defp since(scope, config, git) do
-    with {:ok, base} <- Git.merge_base(git, config.root, scope.ref || config.base),
-         {:ok, diff} <- Git.diff(git, config.root, base, config.paths),
+    with {:ok, only} <- since_files(scope, config),
+         {:ok, base} <- Git.merge_base(git, config.root, scope.ref || config.base),
+         {:ok, diff} <- Git.diff(git, config.root, base, diff_paths(only, config)),
          {:ok, untracked} <- Git.untracked(git, config.root) do
-      new = for path <- untracked, in_scope?(path, config), do: %{path: path, lines: :all}
+      new = for path <- untracked, kept?(only, path, config), do: %{path: path, lines: :all}
 
       changed =
         for {path, lines} <- Hunks.parse(diff),
             MapSet.size(lines) > 0,
-            in_scope?(path, config),
+            kept?(only, path, config),
             path not in untracked,
             do: %{path: path, lines: lines}
 
       {:ok, new ++ changed, scope}
     end
   end
+
+  defp since_files(%{files: []}, _config), do: {:ok, :paths}
+
+  defp since_files(scope, config) do
+    with {:ok, files, _scope} <- named(scope, config),
+         do: {:ok, MapSet.new(files, & &1.path)}
+  end
+
+  defp diff_paths(:paths, config), do: config.paths
+  defp diff_paths(only, _config), do: Enum.map(Enum.sort(only), &(":(literal)" <> &1))
+
+  defp kept?(:paths, path, config), do: in_scope?(path, config)
+  defp kept?(only, path, _config), do: MapSet.member?(only, path)
 
   defp sources(config) do
     config.paths

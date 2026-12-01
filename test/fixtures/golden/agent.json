@@ -11,7 +11,8 @@
     "scope": {
       "kind": "changed",
       "base": "main",
-      "files": 2
+      "files": 2,
+      "core": false
     },
     "commit": "84d4297",
     "dirty": true,
@@ -94,7 +95,19 @@
     "reused": {
       "results": 1,
       "recorded_ms": 3020,
-      "basis": "recorded durations of the reused results"
+      "basis": "recorded durations of the reused results",
+      "miss": {
+        "globals": null,
+        "mutants": {
+          "new": 3,
+          "code": 1
+        }
+      }
+    },
+    "cache_written": {
+      "written": false,
+      "entries": 0,
+      "reason": "the tree was not clean when the run started: uncommitted changes in lib/demo/client.ex"
     },
     "recycles": 2
   },

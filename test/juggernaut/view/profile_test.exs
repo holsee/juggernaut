@@ -133,7 +133,12 @@ defmodule Juggernaut.View.ProfileTest do
       assert [%{selection: :tests, jobs: 2, p50: 18, p90: 31, p99: 31, max: 31, total: 49}] =
                profile.selection
 
-      assert profile.reused == %{results: 1, recorded_ms: 3020}
+      assert profile.reused == %{
+               results: 1,
+               recorded_ms: 3020,
+               miss: %{globals: nil, mutants: %{new: 3, code: 1}}
+             }
+
       assert profile.fallbacks == []
       assert profile.misses == []
     end

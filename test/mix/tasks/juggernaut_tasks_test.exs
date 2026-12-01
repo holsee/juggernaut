@@ -321,11 +321,15 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       refute message =~ "sk-secret"
     end
 
-    test "scope flags cannot be combined, with each other or with files", %{ctx: ctx} do
+    test "scope flags cannot be combined, with each other or with files (but --since)", %{
+      ctx: ctx
+    } do
       assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --since main), ctx) == 2
       assert errors() == ["error: --since and --full cannot be combined"]
       assert CLI.run(Mix.Tasks.Juggernaut, ~w(lib/a.ex --full), ctx) == 2
       assert errors() == ["error: files cannot be combined with --full"]
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--files lib/a.ex --changed), ctx) == 2
+      assert errors() == ["error: --changed and --files cannot be combined"]
     end
 
     test "a run with nothing to mutate passes and is recorded", %{ctx: ctx} do
@@ -334,6 +338,22 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       summary = Jason.decode!(json)["summary"]
       assert summary["verdict"] == "pass" and summary["counts"]["mutants"] == 0
       assert [_run] = Runs.list(Store.root(ctx.root))
+    end
+
+    test "a plan over plan_limit is exit 2 with its size, and no run is recorded", %{ctx: ctx} do
+      File.write!(Path.join(ctx.root, "lib/a.ex"), "defmodule A do\n  def f(x), do: x + 1\nend\n")
+      File.write!(Path.join(ctx.root, ".juggernaut.exs"), "[plan_limit: 1]")
+
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --format agent), ctx) == 2
+      assert [json] = infos()
+      assert %{"kind" => "error", "exit_code" => 2, "error" => error} = Jason.decode!(json)
+      assert error["type"] == "usage"
+      assert error["message"] =~ "more than plan_limit (1)"
+      assert error["plan_limit"] == 1
+      assert [%{"file" => "lib/a.ex", "mutants" => mutants}] = error["top_files"]
+      assert error["mutants"] == mutants and mutants > 1
+      assert error["estimate"] == nil
+      assert Runs.list(Store.root(ctx.root)) == []
     end
 
     test "check needs a recorded run to find its ids in", %{ctx: ctx} do
@@ -496,16 +516,21 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
     test "scope/2 reads the scope flags and positional files", %{ctx: _ctx} do
       alias Mix.Tasks.Juggernaut, as: Task
-      assert Task.scope([], []) == {:ok, %{kind: :changed, ref: nil, files: []}}
-      assert Task.scope([changed: true], []) == {:ok, %{kind: :changed, ref: nil, files: []}}
-      assert Task.scope([since: "v1"], []) == {:ok, %{kind: :since, ref: "v1", files: []}}
-      assert Task.scope([full: true], []) == {:ok, %{kind: :full, ref: nil, files: []}}
+      scope = &{:ok, Map.merge(%{ref: nil, files: [], core: false}, &1)}
+      assert Task.scope([], []) == scope.(%{kind: :changed})
+      assert Task.scope([changed: true], []) == scope.(%{kind: :changed})
+      assert Task.scope([since: "v1"], []) == scope.(%{kind: :since, ref: "v1"})
+      assert Task.scope([full: true], []) == scope.(%{kind: :full})
+      assert Task.scope([full: true, core: true], []) == scope.(%{kind: :full, core: true})
 
-      assert Task.scope([files: ["a.ex"]], ["b.ex"]) ==
-               {:ok, %{kind: :files, ref: nil, files: ["a.ex", "b.ex"]}}
+      assert Task.scope([files: ["a.ex"], core: true], ["b.ex"]) ==
+               {:ok, %{kind: :files, ref: nil, files: ["a.ex", "b.ex"], core: true}}
 
-      assert {:error, %{message: "files cannot be combined with --since"}} =
-               Task.scope([since: "v1"], ["b.ex"])
+      assert Task.scope([since: "v1", files: ["a.ex"]], ["b.ex"]) ==
+               scope.(%{kind: :since, ref: "v1", files: ["a.ex", "b.ex"]})
+
+      assert {:error, %{message: "files cannot be combined with --changed"}} =
+               Task.scope([changed: true], ["b.ex"])
     end
   end
 
