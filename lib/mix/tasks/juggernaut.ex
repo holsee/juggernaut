@@ -12,6 +12,8 @@ defmodule Mix.Tasks.Juggernaut do
   alias Juggernaut.Plan
   alias Juggernaut.Server
   alias Juggernaut.Server.Client
+  alias Juggernaut.Store
+  alias Juggernaut.Store.History
   alias Juggernaut.View.DryRun
   alias Juggernaut.Watch
 
@@ -60,7 +62,14 @@ defmodule Mix.Tasks.Juggernaut do
       budget: [type: :duration, doc: "Stop dispatching after this long (90s, 5m, 1h)."],
       workers: [type: :pos_integer, doc: "Pool size for this run."],
       cache: [type: :boolean, default: true, doc: "Do not read or write the result cache."],
-      dry_run: [type: :boolean, doc: "List the planned mutants only; run nothing."],
+      dry_run: [
+        type: :boolean,
+        doc: "List the planned mutants and an estimate of the run's time; run nothing."
+      ],
+      size_ok: [
+        type: :boolean,
+        doc: "Run a plan of more mutants than `plan_limit` (`.juggernaut.exs`, default 5000)."
+      ],
       seed: [
         type: :non_neg_integer,
         doc: "ExUnit seed for every job (random and recorded if absent)."
@@ -268,7 +277,9 @@ defmodule Mix.Tasks.Juggernaut do
     with {:ok, plan} <- Plan.resolve(config, scope, Map.get(ctx, :plan_opts, [])),
          {:ok, inventory} <- Plan.inventory(plan, config, lane),
          :ok <- Engine.check_ignores(inventory, strict?) do
-      input = %{lane: lane, scope: plan.scope, inventory: inventory}
+      history = History.read(Store.root(ctx.root)).records
+      size = DryRun.size(inventory, config.plan_limit, history)
+      input = %{lane: lane, scope: plan.scope, inventory: inventory, size: size}
       DryRun.print(input, Keyword.get(opts, :format, :human))
     end
   end
@@ -299,6 +310,7 @@ defmodule Mix.Tasks.Juggernaut do
           deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
           worker_opts: Map.get(ctx, :worker_opts, []),
           force_unlock: opts[:force_unlock],
+          size_ok: opts[:size_ok],
           on_event: &event(sink, &1, ctx)
         }
         |> put_pool(ctx)

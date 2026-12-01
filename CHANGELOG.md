@@ -19,6 +19,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--since REF` combines with `--files` (or files given as arguments): only the clauses
   of those files changed since REF are mutated. Before, the two could not be combined, so
   a wrapper had to run the wider scope and filter the report.
+- A size guard: a plan of more mutants than `plan_limit` (a new `.juggernaut.exs` key,
+  default 5,000) is refused before anything compiles, with exit 2, the count, the five
+  largest files and an estimate of the run's time from the run history; `--size-ok` runs
+  it anyway, as does `--max-mutants N` within the limit, and `plan_limit: :none` turns
+  the guard off. Whole-tree plans of 19,901 to 31,877 mutants had run unbounded for an
+  hour; the largest gate runs measured hold 1,665 to 3,193. `--dry-run` prints the same
+  estimate (`size` in its agent document). `plan_limit` is not part of the config
+  fingerprint, so changing it keeps cached results.
 
 ## [0.4.1] - 2026-11-28
 

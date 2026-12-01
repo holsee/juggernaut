@@ -195,6 +195,22 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert [_run] = Runs.list(Store.root(ctx.root))
     end
 
+    test "a plan over plan_limit is exit 2 with its size, and no run is recorded", %{ctx: ctx} do
+      File.write!(Path.join(ctx.root, "lib/a.ex"), "defmodule A do\n  def f(x), do: x + 1\nend\n")
+      File.write!(Path.join(ctx.root, ".juggernaut.exs"), "[plan_limit: 1]")
+
+      assert CLI.run(Mix.Tasks.Juggernaut, ~w(--full --format agent), ctx) == 2
+      assert [json] = infos()
+      assert %{"kind" => "error", "exit_code" => 2, "error" => error} = Jason.decode!(json)
+      assert error["type"] == "usage"
+      assert error["message"] =~ "more than plan_limit (1)"
+      assert error["plan_limit"] == 1
+      assert [%{"file" => "lib/a.ex", "mutants" => mutants}] = error["top_files"]
+      assert error["mutants"] == mutants and mutants > 1
+      assert error["estimate"] == nil
+      assert Runs.list(Store.root(ctx.root)) == []
+    end
+
     test "check needs a recorded run to find its ids in", %{ctx: ctx} do
       assert CLI.run(Check, ["4be1c09"], ctx) == 2
 

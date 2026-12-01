@@ -46,6 +46,10 @@ defmodule Juggernaut.Engine.Request do
     force_unlock: [
       type: :boolean,
       doc: "Remove the checkout lock first, whoever holds it (`--force-unlock`; false)."
+    ],
+    size_ok: [
+      type: :boolean,
+      doc: "Run a plan larger than `plan_limit` (`--size-ok`; false)."
     ]
   ]
 
@@ -79,7 +83,13 @@ defmodule Juggernaut.Engine.Request do
                         doc: "The mutant ids to check."
                       ]
                     ] ++
-                    Keyword.drop(@optional, [:record?, :reconfirm?, :inventory_filter, :cache])
+                    Keyword.drop(@optional, [
+                      :record?,
+                      :reconfirm?,
+                      :inventory_filter,
+                      :cache,
+                      :size_ok
+                    ])
                 )
 
   @moduledoc """

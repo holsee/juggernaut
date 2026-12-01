@@ -28,6 +28,7 @@ defaults, so you only write the keys you change.
 [
   paths: ["lib"],
   exclude: [],
+  plan_limit: 5_000,
   test_paths: :project,
   core: [],
   thresholds: [core: 100, changed: 80, per: :file],
@@ -64,6 +65,7 @@ defaults, so you only write the keys you change.
 | --- | --- | --- |
 | `paths` | `["lib"]` | Source roots to mutate (`.ex` files only). Each must be an existing directory, and the list may not be empty. |
 | `exclude` | `[]` | File globs that are never mutated. |
+| `plan_limit` | `5_000` | The size guard: a run whose plan holds more mutants than this (ignored ones left out) stops before anything compiles, with exit 2, the count, the largest files and an estimate of the run's time from the run history; `--size-ok` runs it anyway, and so does `--max-mutants N` with N within the limit. `:none` sets no limit. `mix juggernaut --dry-run` prints the same estimate. The default sits above the largest gate runs measured (1,665 to 3,193 mutants, the decision cores of three Phoenix projects and of Juggernaut) and well under a whole tree (19,901 to 31,877 in the same projects, one of which ran for an hour unbounded). Changing it keeps cached results. |
 | `test_paths` | `:project` | Where the tests are. `:project` uses the Mix project's `:test_paths`; otherwise a list of directories. |
 | `operators` | `:default` | Which operator families run: `:default` and `:all` are every family; otherwise a non-empty list of family names (such as `:relational`) and categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). An unknown name is an error listing the valid ones. The families are the modules under `Juggernaut.Operators`. |
 | `raw_calls` | `[]` | Calls whose arguments are never mutated: `{Mod, :fun}`, `{Mod, :fun, arity}` or `{Mod, :fun, arity, [positions]}` (zero-based argument positions; all of them when none are listed). `Mod` or `:fun` may be `:*`. A local call matches when the module is imported or `use`d. Use it for macros such as `Ecto.Query.from/2`, whose arguments are a query language rather than Elixir. |
@@ -135,7 +137,8 @@ integration test kills is reported apart (it still counts as killed). `tags: [],
 
 Each run records a SHA-256 over the validated options (nested keyword lists sorted, so
 formatting and key order do not matter), Juggernaut's code, the Elixir and OTP versions
-and `mix.lock`. A cached result is reused only under the same fingerprint, so changing
+and `mix.lock`. `plan_limit` is left out: it decides whether a run starts, not how
+a mutant is judged. A cached result is reused only under the same fingerprint, so changing
 the configuration, upgrading a dependency or upgrading Juggernaut re-runs the mutants.
 
 ## An example

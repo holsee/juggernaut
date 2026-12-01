@@ -10,6 +10,13 @@ defmodule Juggernaut.Config.Schema do
               doc: "Source roots to mutate (`.ex` files). Each must exist."
             ],
             exclude: [type: {:list, :string}, default: [], doc: "File globs never mutated."],
+            plan_limit: [
+              type: {:or, [:pos_integer, {:in, [:none]}]},
+              default: 5_000,
+              doc:
+                "The most mutants a run plans without `--size-ok`; `:none` sets no limit " <>
+                  "(`Juggernaut.Plan.Size`)."
+            ],
             test_paths: [
               type: {:or, [{:in, [:project]}, {:list, :string}]},
               default: :project,

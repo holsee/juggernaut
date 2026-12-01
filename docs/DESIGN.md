@@ -111,7 +111,8 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [--
 | `--budget DURATION` | none | `90s`, `5m`, `1h`. Stop dispatching when elapsed. Same outcome as `--max-mutants`. |
 | `--workers N` | config | Pool size for this run. |
 | `--no-cache` | off | Do not read or write the result cache (release lane implies it). |
-| `--dry-run` | off | Plan and mutate only: list mutants (counts by file, operator, ignored, compile-time sites), no sandbox compile, no workers. Exit 0, or 2 on a plan error (a file that does not parse, an ignore error, an ignore warning under `strict_ignores`, git unavailable for a git scope). `human` prints tables; `agent` and `json` print `{"format":1,"kind":"plan","lane","scope","counts":{"files","mutants","ignored","compile_time"},"by_file":[...],"by_operator":{...},"warnings":[...]}` (keys in that order, operators in registry order). |
+| `--size-ok` | off | Run a plan larger than `plan_limit` (§4). Without it such a plan is exit 2, a usage error whose details are `mutants`, `plan_limit`, `top_files` (`file`, `mutants`) and `estimate` (below, or null). |
+| `--dry-run` | off | Plan and mutate only: list mutants (counts by file, operator, ignored, compile-time sites), no sandbox compile, no workers. Exit 0, or 2 on a plan error (a file that does not parse, an ignore error, an ignore warning under `strict_ignores`, git unavailable for a git scope). `human` prints tables; `agent` and `json` print `{"format":1,"kind":"plan","lane","scope","counts":{"files","mutants","ignored","compile_time"},"by_file":[...],"by_operator":{...},"warnings":[...],"size":{"mutants","plan_limit","over","estimate"}}` (keys in that order, operators in registry order). `size` (0.5.0) is the size guard's view: the mutants that would run, `plan_limit` (`"none"` when unset), whether the plan is `over` it, and the estimate [E] from `history/runs.ndjson` (`Juggernaut.Plan.Size`): of up to 20 recent runs that ran a job and ended without an infrastructure error, each run's wall per job (`mutants` plus `boot_lane` phases over the jobs it ran, reused results left out) and fixed phases (`prepare` to `probe`); the estimate is `fixed + mutants × per-job` at their p50, with the lowest and highest (`runs`, `per_mutant_ms`, `fixed_ms`, `wall_ms`, each range `p50`/`min`/`max`), or null with no such run. It carries the selection mix and pool size of the runs it comes from, which is why it is a range and marked [E]. The human text prints it as `estimate [E] ...` and, when over, `over plan_limit (N): a run needs --size-ok or a narrower scope`. A plan does not refuse in a dry run. |
 | `--seed N` | random, recorded | ExUnit seed for every job and the baseline. |
 | `--watch` | off | Start or attach to the server, run the inner lane on each saved change under `paths`/`test_paths` until interrupted (§12). |
 | `--page N`, `--per-page N` | 1, 20 | Pagination of survivors in `human`/`agent`/`markdown` output. Never a silent cap: the output says `N more, see --page 2`. |
@@ -397,6 +398,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 [
   paths: ["lib"],
   exclude: [],
+  plan_limit: 5_000,
   test_paths: :project,             # the Mix project's :test_paths
   core: [],
   thresholds: [core: 100, changed: 80, per: :file],
@@ -428,6 +430,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | --- | --- | --- |
 | `paths` | list of strings | Source roots to mutate (`.ex` only). Must exist. |
 | `exclude` | list of globs | Files never mutated. |
+| `plan_limit` | pos int or `:none` | The size guard (0.5.0, HOL-129; `Juggernaut.Plan.Size`): a run whose plan holds more mutants that would run (not ignored) than this is refused with exit 2 after the plan, before the compile, naming the count, the five largest files and an estimate from the run history, unless `--size-ok`, or `--max-mutants N` with N within the limit. `:none` sets none. Default 5,000: the largest runs meant as a gate that were measured hold 1,665 to 3,193 mutants (the cores of the three projects and of Juggernaut, an eight-file adoption), and whole-tree plans 19,901 (notbrain), 30,620 (notbot) and 31,877 (notcomputer); one of those ran unbounded for an hour. 5,000 leaves room above the first for a release scope (core plus the files changed since a tag) and sits well under the second. Not in the fingerprint: it decides whether a run starts, not how a mutant is judged. |
 | `test_paths` | `:project` or list | Where tests are. |
 | `core` | list | File globs (`"lib/a/b.ex"`, `"lib/core/**"`) or module patterns (`MyApp.Core`, `"MyApp.Core.*"`). A pattern matching nothing is a warning. |
 | `thresholds` | keyword | `core` 0..100 (default 100), `changed` 0..100 (80), `per` `:file` (each non-core file on its own, as notbot's gate) or `:run`. |
@@ -457,7 +460,8 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
 sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
 `JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
-mutants run, not how one is judged, so it never invalidates cached results.
+mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`
+is left out of the fingerprint for the same reason.
 
 Loading (E1): a file that does not evaluate (syntax error, raise, throw, exit) is also a
 config error; a `paths` entry that is not a directory is `:paths entry "src" does not exist`.

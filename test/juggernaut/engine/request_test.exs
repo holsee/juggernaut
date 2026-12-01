@@ -23,6 +23,15 @@ defmodule Juggernaut.Engine.RequestTest do
     assert valid == request(c, %{workers: 2})
   end
 
+  test "size_ok is a boolean of a run; a check takes none", c do
+    assert {:ok, %{size_ok: true}} = Request.validate(request(c, %{size_ok: true}), :run)
+    assert {:error, %Error{type: :usage}} = Request.validate(request(c, %{size_ok: 1}), :run)
+
+    check = c |> request(%{size_ok: true, ids: ["a"]}) |> Map.drop([:lane, :scope])
+    assert {:error, %Error{type: :usage, message: message}} = Request.validate(check, :check)
+    assert message =~ "size_ok"
+  end
+
   test "a missing required key is a usage error naming it", c do
     assert {:error, %Error{type: :usage, message: message}} =
              Request.validate(Map.delete(request(c), :lane), :run)

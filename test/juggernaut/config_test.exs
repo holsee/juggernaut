@@ -287,6 +287,16 @@ defmodule Juggernaut.ConfigTest do
       assert b.fingerprint == c.fingerprint
     end
 
+    test "is not changed by plan_limit, which only decides whether a run starts",
+         %{tmp_dir: dir} do
+      {:ok, a} = load(project(dir, "[]"))
+      {:ok, b} = load(project(dir, "[plan_limit: 10]"))
+      {:ok, c} = load(project(dir, "[plan_limit: :none]"))
+      assert a.plan_limit == 5_000 and b.plan_limit == 10 and c.plan_limit == :none
+      assert a.fingerprint == b.fingerprint and b.fingerprint == c.fingerprint
+      assert error_message(dir, "[plan_limit: 0]") =~ "plan_limit"
+    end
+
     test "a project without mix.lock still has a fingerprint", %{tmp_dir: dir} do
       File.mkdir_p!(Path.join(dir, "lib"))
       assert {:ok, config} = load(dir)

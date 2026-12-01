@@ -12,8 +12,9 @@ defmodule Juggernaut.Engine do
        no telemetry span; its events follow `run_started`;
     1. `:plan` and `:mutate` - the scope's files and their mutants
        (`Juggernaut.Plan`); ignore errors (and, under `strict_ignores`, warnings) stop
-       the run with exit 2; ignored mutants are results already, and so are those
-       whose triage claim applies (`equivalent`, `Juggernaut.Engine.Reuse`);
+       the run with exit 2; so does a plan of more mutants than `plan_limit` unless
+       `--size-ok` (`Juggernaut.Plan.Size`); ignored mutants are results already, and so
+       are those whose triage claim applies (`equivalent`, `Juggernaut.Engine.Reuse`);
     2. `:compile` - the metamutants built and compiled in the sandbox
        (`Juggernaut.Schemata`); mutants that do not compile are `compile_error`;
     3. `:pool_boot` - the warm pool (`Juggernaut.Pool`), sized by the config and
@@ -64,6 +65,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.MutantId
   alias Juggernaut.Phase
   alias Juggernaut.Plan
+  alias Juggernaut.Plan.Size
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Baseline
   alias Juggernaut.Pool.Env
@@ -224,6 +226,7 @@ defmodule Juggernaut.Engine do
         inventory_filter: &{:ok, &1},
         lock?: true,
         force_unlock: false,
+        size_ok: false,
         warm_safe: true
       },
       request
@@ -294,9 +297,20 @@ defmodule Juggernaut.Engine do
 
   defp inventory(plan, config, lane, request) do
     with {:ok, inventory} <- Plan.inventory(plan, config, lane),
-         :ok <- check_ignores(inventory, request.strict_ignores || config.strict_ignores) do
-      request.inventory_filter.(inventory)
+         :ok <- check_ignores(inventory, request.strict_ignores || config.strict_ignores),
+         {:ok, inventory} <- request.inventory_filter.(inventory),
+         :ok <- check_size(inventory, request) do
+      {:ok, inventory}
     end
+  end
+
+  # The size guard (`plan_limit`): a plan larger than it is refused unless `--size-ok`.
+  defp check_size(inventory, request) do
+    Size.check(inventory, request.config.plan_limit,
+      size_ok: request.size_ok,
+      max_mutants: request.max_mutants,
+      history: fn -> History.read(Store.root(request.root)).records end
+    )
   end
 
   @doc """

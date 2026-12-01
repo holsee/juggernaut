@@ -223,7 +223,7 @@ mix juggernaut --since main --files lib/my_app/billing.ex   # only its clauses c
 JUGGERNAUT_BASE=v0.3.0 mix juggernaut --lane release --core   # files changed since a tag, plus the core
 mix juggernaut --lane inner             # fast, advisory: changed clauses, fail fast, no control re-runs
 mix juggernaut --lane release --full    # everything, nothing reused
-mix juggernaut --dry-run --full         # list the mutants; run nothing
+mix juggernaut --dry-run --full         # list the mutants and estimate the time; run nothing
 ```
 
 `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
@@ -236,9 +236,14 @@ Lanes: `inner` for the edit loop (advisory, reads the cache), `gate` (the defaul
 operator, kills re-checked without the mutant, core survivors re-checked on a fresh
 worker, cache read and written on a clean committed tree), `release` (no reuse).
 
+A plan of more than `plan_limit` mutants (default 5,000) is refused before anything
+compiles, with exit 2, the count, the largest files and an estimate of the time from your
+run history; narrow the scope, or pass `--size-ok` to run it anyway. `--dry-run` prints
+the same estimate.
+
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache`, `--seed N`, `--page N`
-and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`. `mix help
+and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`. `mix help
 juggernaut` lists them all; every task takes `--help`.
 
 Output formats (`--format`, or `JUGGERNAUT_FORMAT`):
