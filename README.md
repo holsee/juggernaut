@@ -326,6 +326,11 @@ run). The loop:
    `suite`, `file` or `boot` selections: its `seams` and `misclassified` say what to
    change; `next` holds the commands an agent may run, `for_a_person` those it must not.
 
+Scope runs to the decision core and what changed. Before anything bigger than an edit,
+count the mutants with `--dry-run`; before a tag, run `--lane release` on the core files and
+the files changed since the last tag, and leave `--full` (every file) to a person who asks
+for it. A run cut by `--budget` or `--max-mutants` is `incomplete`, never a pass.
+
 Exit 3 is never a verdict about your tests: report it rather than change tests for it.
 Do not add ignore comments or triage claims to make a gate pass without saying so; both
 are listed in every summary for the people who review it.

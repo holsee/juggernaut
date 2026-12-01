@@ -19,6 +19,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   decision core and the files changed since the last tag rather than the whole tree, and
   eight changes to Juggernaut.
 
+### Changed
+
+- The agent skill and `AGENTS.md` section that `mix juggernaut.install --agents` writes
+  now keep runs fast without losing what they prove. Mutation is scoped to the decision
+  core and what changed. A run bigger than an edit is sized with `--dry-run` first, and
+  above about 5,000 mutants the agent asks a person. Before a tag, the release lane runs
+  on the core files and the files changed since the last tag; `--full` is left to a
+  person who asks for it. The skill explains what each run costs, when the result cache
+  is written and what drops it, what each exit code and exit 3 message means and what to
+  do about it, that a capped run is never a pass, and what to report in a handover. The
+  README and the agent output guide say the same in brief. Run
+  `mix juggernaut.install --agents` again to get the new skill.
+
 ## [0.4.1] - 2026-11-28
 
 The 0.4.0 package on Hex was built after the v0.4.0 tag, from the README refresh below, so it

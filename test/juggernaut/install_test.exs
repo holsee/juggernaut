@@ -139,12 +139,16 @@ defmodule Juggernaut.InstallTest do
       assert Install.agents(updated) == updated
     end
 
-    test "the section tells agents the loop, the exit codes and never to acknowledge" do
+    test "the section tells agents the runs, the scope, the exit codes and never to ack" do
       section = Install.agents_section()
       assert section =~ "<!-- juggernaut:start -->"
       assert String.ends_with?(section, "<!-- juggernaut:end -->")
       assert section =~ "mix juggernaut --lane inner"
-      assert section =~ "--lane release --full"
+      assert section =~ "mix juggernaut --lane release"
+      assert section =~ "changed since the last tag"
+      assert section =~ "`--full` mutates every file"
+      assert section =~ "after `--dry-run`"
+      assert section =~ "a capped run is not a pass"
       assert section =~ "mix juggernaut.advise --format agent"
       assert section =~ Install.skill_path()
       assert section =~ "mix juggernaut.check ID --format agent"
@@ -163,18 +167,27 @@ defmodule Juggernaut.InstallTest do
       assert body =~ "mix juggernaut.install --agents"
     end
 
-    test "it teaches the lanes, the output, warm or fresh, and what an agent never does" do
+    test "it teaches the runs, sizing, the output, warm or fresh, and what an agent never does" do
       skill = Install.skill()
 
       for text <- [
             "--lane inner",
             "before handing over or merging",
-            "--lane release --full",
+            "before a tag",
+            "--lane release --files",
+            "only when a person asks",
+            "--dry-run --format agent",
+            "never a pass",
+            "checkout lock held",
+            "cache_inputs: :tracked",
+            "mix juggernaut.check ID",
+            "never change tests or thresholds",
+            "## Hand over",
+            "durations_ms.wall",
             "JUGGERNAUT_ACTOR=agent:",
             "Exit 3 is never about the tests",
             "selection",
             "test_lanes: [integration: [tags: [...], paths:",
-            "test_lanes: [integration: [timeout: [multiplier:, min_ms:]]]",
             "integration_only",
             "fresh boot",
             "mix juggernaut.advise",
@@ -192,6 +205,8 @@ defmodule Juggernaut.InstallTest do
       [_before, never] = String.split(skill, "## Never")
       assert never =~ "--warm-safe" and never =~ "--ack"
       assert never =~ ".juggernaut.warm_safe.json"
+      assert never =~ "Run `--full`"
+      assert never =~ "two mutation jobs at once"
     end
 
     test "skill_file/1 writes the skill when it is missing or differs, else nothing" do
