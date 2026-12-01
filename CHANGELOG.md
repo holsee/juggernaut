@@ -192,6 +192,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   connection, a server without `--watch` serving until its idle timeout, and the error
   of a server that stopped abnormally. `lib/mix/tasks/juggernaut.server.ex` scored 65.5
   in a release-lane self-run of the file alone.
+- For contributors: `mix juggernaut` and `mix juggernaut.check` are tested attached to
+  a server whose jobs run a fake task: the job's exit code is theirs, and `--no-server`
+  keeps a check off the server.
 
 ### Fixed
 

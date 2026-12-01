@@ -305,6 +305,7 @@ defmodule Mix.Tasks.Juggernaut do
 
     with :ok <- check_stream(format, opts[:stream]) do
       {:ok, sink} = Agent.start_link(fn -> new_output(format, opts, config, ctx) end)
+      # juggernaut:ignore[map_keyword] request/4 never puts :on_event, so put and put_new are one
       request = opts |> request(scope, config, ctx) |> Map.put(:on_event, &event(sink, &1, ctx))
 
       try do
