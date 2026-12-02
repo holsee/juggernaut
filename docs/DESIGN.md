@@ -946,7 +946,11 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   as named from the root. Before, `Path.relative_to/2` kept such a match absolute and the
   hash read it rejoined to the root, so it hashed `"missing"` whatever it held. A glob
   that leaves the repository (or, without git, the project) is a config error (exit 2)
-  when the run starts: it is also a `git status` pathspec, which git refuses there.
+  when the run starts: it is also a `git status` pathspec, which git refuses there. Only
+  the literal prefix (up to the last `/` before the first wildcard) is expanded, the
+  pattern is kept as written, and a `..` in the pattern (`{../x,lib}/*`, `lib/*/../..`)
+  is refused: where it leads cannot be told before matching (review F8: `Path.expand/2`
+  read `{..` as a directory, so such a glob passed the check and matched outside).
 - The footprint is measured in the worker with call counting in a trace session of its
   own (deps:trace-call-count), armed once per worker, for jobs of runs that may write.
   It is every function of the project's own modules (sources under the sandbox, kept

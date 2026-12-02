@@ -235,9 +235,35 @@ defmodule Juggernaut.Engine.Reuse do
     root = Path.expand(request.root)
 
     globs
-    |> Enum.flat_map(&Path.wildcard(Path.expand(&1, root), match_dot: true))
+    |> Enum.flat_map(&Path.wildcard(expanded(&1, root), match_dot: true))
     |> Enum.filter(&File.regular?/1)
     |> Enum.map(&Path.relative_to(&1, root, force: true))
+  end
+
+  # A glob with its literal prefix (up to the last `/` before the first wildcard) expanded
+  # from `root`, and its pattern kept as written: `Path.expand/2` would read `{..` as a
+  # directory.
+  defp expanded(glob, root) do
+    case split(glob) do
+      {literal, ""} -> Path.expand(literal, root)
+      {literal, pattern} -> Path.join(Path.expand(literal, root), pattern)
+    end
+  end
+
+  defp split(glob) do
+    case :binary.match(glob, ["*", "?", "[", "{"]) do
+      :nomatch ->
+        {glob, ""}
+
+      {at, _length} ->
+        cut =
+          case :binary.matches(binary_part(glob, 0, at), "/") do
+            [] -> 0
+            slashes -> slashes |> List.last() |> elem(0) |> Kernel.+(1)
+          end
+
+        {binary_part(glob, 0, cut), binary_part(glob, cut, byte_size(glob) - cut)}
+    end
   end
 
   # The build inputs of a path dependency: what can change it as compiled, not its docs
@@ -314,29 +340,44 @@ defmodule Juggernaut.Engine.Reuse do
 
   defp within?(path, dir), do: under?(path, [dir])
 
-  # :ok, or the config error of `cache_inputs` globs that leave the repository: git could
-  # not say whether those files are committed, and a file it cannot read hashes the same
+  # :ok, or the config error of `cache_inputs` globs that leave the repository (or use `..`
+  # after a wildcard, so where they lead cannot be told before matching): git could not
+  # say whether those files are committed, and a file it cannot read hashes the same
   # whatever it holds.
   defp inside_repository(%{config: %{cache_inputs: globs}} = request) when is_list(globs) do
-    root = Path.expand(request.root)
-    top = top(request)
-
-    case Enum.reject(globs, &within?(Path.expand(&1, root), top)) do
+    case leaving(globs, request) do
       [] ->
         :ok
 
       outside ->
         {:error,
          Error.config(
-           "#{Loader.file_name()}: cache_inputs names files outside the " <>
-             "git repository (#{Enum.map_join(outside, ", ", &inspect/1)}); git cannot " <>
-             "tell whether they are committed, so name files inside it",
+           "#{Loader.file_name()}: " <>
+             outside_message(outside) <>
+             "; git cannot tell whether they are committed, so name files inside it",
            %{file: Loader.file_name(), cache_inputs: outside}
          )}
     end
   end
 
   defp inside_repository(_tracked), do: :ok
+
+  defp leaving(globs, request) do
+    root = Path.expand(request.root)
+    top = top(request)
+
+    Enum.reject(globs, fn glob ->
+      {literal, pattern} = split(glob)
+      not dotdot?(pattern) and within?(Path.expand(literal, root), top)
+    end)
+  end
+
+  defp dotdot?(pattern), do: ".." in String.split(pattern, ["/", "{", "}", ","])
+
+  defp outside_message(globs),
+    do:
+      "cache_inputs names files outside the git repository, or uses .. after a wildcard " <>
+        "(#{Enum.map_join(globs, ", ", &inspect/1)})"
 
   defp trimmed(dirs), do: Enum.map(dirs, &String.trim_trailing(&1, "/"))
 

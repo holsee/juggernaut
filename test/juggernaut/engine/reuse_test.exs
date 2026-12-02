@@ -720,7 +720,11 @@ more"}))) ==
       {shared, spec} = shared!(ctx)
       git = repo_git(cdup: {:ok, "../\n"})
 
-      for glob <- ["#{spec}/lib/*.ex", Path.join(shared, "lib/*.ex")] do
+      for glob <- [
+            "#{spec}/lib/*.ex",
+            Path.join(shared, "lib/*.ex"),
+            "#{spec}/{lib,none}/*.ex"
+          ] do
         config = %{ctx.config | cache_inputs: [glob]}
         request = request(ctx, :gate, git, config: config)
         assert Reuse.data_files(request, ["test"]) == ["#{spec}/lib/shared.ex"]
@@ -735,7 +739,14 @@ more"}))) ==
       write!(ctx.root, "data/limit.txt", "5\n")
 
       for cdup <- [{:ok, "\n"}, {:error, "fatal: not a git repository"}],
-          glob <- ["#{spec}/lib/*.ex", Path.join(shared, "lib/*.ex"), "data/../../x/*"],
+          glob <- [
+            "#{spec}/lib/*.ex",
+            Path.join(shared, "lib/*.ex"),
+            "data/../../x/*",
+            # `..` after a wildcard: where it leads cannot be told before matching (F8).
+            "{../../x,lib}/*.txt",
+            "lib/*/../../../x/*"
+          ],
           lane <- [:gate, :release] do
         config = %{ctx.config | cache_inputs: ["data/*.txt", glob]}
         request = request(ctx, lane, repo_git(cdup: cdup), config: config)
@@ -744,9 +755,9 @@ more"}))) ==
                  Reuse.start(request, ["test"])
 
         assert message ==
-                 ".juggernaut.exs: cache_inputs names files outside the git repository " <>
-                   "(#{inspect(glob)}); git cannot tell whether they are committed, so " <>
-                   "name files inside it"
+                 ".juggernaut.exs: cache_inputs names files outside the git repository, or " <>
+                   "uses .. after a wildcard (#{inspect(glob)}); git cannot tell whether " <>
+                   "they are committed, so name files inside it"
       end
 
       # Every glob that leaves it is named, and kept in the details.

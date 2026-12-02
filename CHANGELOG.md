@@ -31,7 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   such as `"../shared/lib/**/*"`, now hashes the files it matches. Before, each match
   hashed as `missing` whatever it held, so changing it never dropped the cache. A glob
   that leaves the repository now stops the run with exit 2 (category `config`) instead
-  of being ignored the same way.
+  of being ignored the same way, and so does one that uses `..` after a wildcard (such as
+  `"{../../x,lib}/*.txt"`), since where it leads cannot be told before matching. Only a
+  glob's literal prefix, up to its first wildcard, is resolved from the project root.
 
 ## [0.5.1] - 2026-12-02
 
