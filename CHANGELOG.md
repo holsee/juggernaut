@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   run that does not use the cache (`--no-cache`, the release lane, `cache: false`) warns
   of such a glob and goes on. Only a glob's literal prefix, up to its first wildcard, is
   resolved from the project root.
+- A warning about a whole file, such as `.juggernaut.exs`, names the file alone in the
+  live output (`(.juggernaut.exs)`), not with an empty line number after a colon.
 
 ## [0.5.1] - 2026-12-02
 
