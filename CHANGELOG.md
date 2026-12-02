@@ -10,8 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - An `unproven` mutant status: a mutant that was not decided, with the reason why. It is
-  counted (`counts.unproven` in the agent and JSON documents), not scored, and fails no
-  rule yet.
+  counted (`counts.unproven` in the agent document), not scored, and fails no rule
+  yet.
+- The `bisect` key sets poison isolation's compile budget per file (default 32, as
+  before): the compiles spent finding the mutants of a file that do not compile, after which
+  those not proven either way are `unproven`. The README and the configuration guide
+  describe the budget. Changing it keeps cached results.
 
 ### Fixed
 

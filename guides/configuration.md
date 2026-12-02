@@ -44,6 +44,7 @@ defaults, so you only write the keys you change.
   raw_calls: [],
   skip_calls: [],
   arid_calls: [],
+  bisect: 32,
   timeout: [multiplier: 3.0, min_ms: 1_000],
   test_lanes: [
     integration: [tags: [:integration], paths: ["test/integration/**"], timeout: []]
@@ -71,6 +72,7 @@ defaults, so you only write the keys you change.
 | `raw_calls` | `[]` | Calls whose arguments are never mutated: `{Mod, :fun}`, `{Mod, :fun, arity}` or `{Mod, :fun, arity, [positions]}` (zero-based argument positions; all of them when none are listed). `Mod` or `:fun` may be `:*`. A local call matches when the module is imported or `use`d. Use it for macros such as `Ecto.Query.from/2`, whose arguments are a query language rather than Elixir. |
 | `skip_calls` | `[]` | `{Mod, :fun}` or `{Mod, :fun, arity}`: the call itself, its arguments and whatever is piped into it are never mutated. |
 | `arid_calls` | `[]` | Extra calls that the fast `inner` lane skips, outside core code. It already skips `Logger`, `IO` and `:telemetry` calls and treats the message of `raise/1,2` as raw. |
+| `bisect` | `32` | The compile budget of poison isolation, in compiles per file. All of a file's mutants are compiled at once; when that fails and the errors cannot be pinned on mutants, the file's mutants are compiled in groups to find the ones that do not compile. A mutant proven not to compile is `compile_error`. Those not yet proven either way when the budget runs out are `unproven`: they are not scored and fail no rule yet. Each of these compiles costs about as much as compiling the file's dependents, so a larger budget makes such a file slower to build. The usual cause is a macro's own language, such as an Ecto query, being mutated: list that macro in `raw_calls` rather than raising the budget. Changing it keeps cached results. |
 | `ignore_prefixes` | `["juggernaut:ignore", "mutare:ignore"]` | Comment prefixes read as ignore directives (see the README). |
 | `strict_ignores` | `false` | When `true`, an ignore warning (an ignore comment that cannot apply, such as an empty filter) is a usage error (exit 2). |
 
@@ -168,9 +170,10 @@ integration test kills is reported apart (it still counts as killed). `tags: [],
 
 Each run records a SHA-256 over the validated options (nested keyword lists sorted, so
 formatting and key order do not matter), Juggernaut's code, the Elixir and OTP versions
-and `mix.lock`. `plan_limit` is left out: it decides whether a run starts, not how
-a mutant is judged. A cached result is reused only under the same fingerprint, so changing
-the configuration, upgrading a dependency or upgrading Juggernaut re-runs the mutants.
+and `mix.lock`. `plan_limit` and `bisect` are left out: they decide whether a run starts,
+or which mutants are proven to compile, not how a mutant is judged. A cached result is
+reused only under the same fingerprint, so changing the configuration, upgrading a
+dependency or upgrading Juggernaut re-runs the mutants.
 
 ## An example
 

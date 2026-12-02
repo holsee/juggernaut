@@ -189,6 +189,8 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert opts[:sandbox] == Path.join(dir, "_build/juggernaut/sandbox")
       assert opts[:deps_path] == Path.join(dir, "deps")
       assert opts[:paths] == ["lib"]
+      # The compile budget of poison isolation is the config's `bisect`.
+      assert opts[:bisect] == run_config(dir).bisect
 
       [pool_opts] = one_call(:start_pool)
       assert pool_opts[:size] >= 1

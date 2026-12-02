@@ -250,6 +250,14 @@ compiles, with exit 2, the count, the largest files and an estimate of the time 
 run history; narrow the scope, or pass `--size-ok` to run it anyway. `--dry-run` prints
 the same estimate.
 
+Every mutant of a file is compiled at once. When that fails and the errors cannot be pinned
+on mutants, the file's mutants are compiled in groups to find those that do not compile,
+within a budget of `bisect` compiles per file (default 32). A mutant proven not to compile
+is a compile error; those not proven either way when the budget runs out are *unproven*.
+Neither is scored, though the code behind an unproven mutant was never tested. The usual
+cause is a macro's own language being mutated, such as an Ecto query: list the macro in
+`raw_calls` (see the [configuration guide](guides/configuration.md#what-to-mutate)).
+
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache`, `--seed N`, `--page N`
 and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`. `mix help

@@ -432,6 +432,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   raw_calls: [],
   skip_calls: [],
   arid_calls: [],
+  bisect: 32,
   timeout: [multiplier: 3.0, min_ms: 1_000],
   test_lanes: [integration: [tags: [:integration], paths: ["test/integration/**"], timeout: []]],
   env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],
@@ -464,6 +465,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `raw_calls` | list | `{Mod, :fun}`, `{Mod, :fun, arity}`, `{Mod, :fun, arity, [pos]}`: arguments never mutated (Mutare `:raw`). `Mod` may be `:*`. |
 | `skip_calls` | list | Same shapes without positions: the call, its arguments and its piped upstream are never mutated (Mutare `:skip`). |
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
+| `bisect` | pos int | Poison isolation's compile budget per file (§10.4; 0.5.2, HOL-171), default 32. Mutants not proven either way when it runs out are `unproven`. Not in the fingerprint: it decides which mutants are proven to compile, not how a mutant is judged. |
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
 | `test_lanes` | keyword | E1, E3: `integration`: `tags` (atoms; a test with one set, by `@tag`, `@describetag` or `@moduletag`, to anything but `false` or `nil`), `paths` (globs of test files) and `timeout` (`multiplier`, `min_ms`; a key left out is the top-level `timeout`'s). Every other test is a unit test. A mutant runs its unit tests first and its integration tests only when they all pass (§10.6). `tags: [], paths: []` turns the lane off. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
@@ -479,7 +481,7 @@ Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary
 sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
 `JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
 mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`
-is left out of the fingerprint for the same reason.
+and `bisect` are left out of the fingerprint for the same reason.
 
 Loading (E1): a file that does not evaluate (syntax error, raise, throw, exit) is also a
 config error; a `paths` entry that is not a directory is `:paths entry "src" does not exist`.

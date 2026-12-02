@@ -41,6 +41,7 @@ defmodule Juggernaut.ConfigTest do
       assert config.raw_calls == []
       assert config.skip_calls == []
       assert config.arid_calls == []
+      assert config.bisect == 32
       assert config.timeout == [multiplier: 3.0, min_ms: 1_000]
 
       assert config.test_lanes == [
@@ -295,6 +296,15 @@ defmodule Juggernaut.ConfigTest do
       assert a.plan_limit == 5_000 and b.plan_limit == 10 and c.plan_limit == :none
       assert a.fingerprint == b.fingerprint and b.fingerprint == c.fingerprint
       assert error_message(dir, "[plan_limit: 0]") =~ "plan_limit"
+    end
+
+    test "is not changed by bisect, which only decides which mutants are proven",
+         %{tmp_dir: dir} do
+      {:ok, a} = load(project(dir, "[]"))
+      {:ok, b} = load(project(dir, "[bisect: 64]"))
+      assert a.bisect == 32 and b.bisect == 64
+      assert a.fingerprint == b.fingerprint
+      assert error_message(dir, "[bisect: 0]") =~ "bisect"
     end
 
     test "a project without mix.lock still has a fingerprint", %{tmp_dir: dir} do
