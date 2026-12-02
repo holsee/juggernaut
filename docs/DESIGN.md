@@ -472,7 +472,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `lasting_servers` | list of modules | Project servers (workers of the app's tree whose module is one of these) whose state tests change but no later test reads: state keyed by each test's own fresh ids, a debug ring. They are left out of the snapshot (§10.5), so their state is never residue: a probe job that changed it does not recycle its worker, and a survivor found after it is not run again on a fresh worker. A memo must never be listed: a value it kept can spare a mutant (`Mix.Tasks.JuggernautLastingServersRunTest`). |
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
 | `cache` | boolean | Per-mutant result cache (§7.3). |
-| `cache_inputs` | `:tracked`, `:all_tracked` or list of globs | Files outside `paths` and the test paths that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but those, the triage file and the documentation (root `*.md`, `docs/**`, `.github/**`); `:all_tracked` = the same with the documentation (the 0.4 default); a list of globs narrows it, for a project whose tests read only known data files. |
+| `cache_inputs` | `:tracked`, `:all_tracked` or list of globs | Files besides the code and the tests that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but the Elixir sources under `paths` (`.ex`, `.exs`), the files under the test paths, the triage file and the documentation (root `*.md`, `docs/**`, `.github/**`); `:all_tracked` = the same with the documentation (the 0.4 default); a list of globs narrows it, for a project whose tests read only known data files. |
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
 
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
@@ -916,6 +916,10 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   nor a test, such as notbot's `personas/*.md`. The sandbox mirrors it, so a change
   reaches the tests, but no footprint hashes it; a cached verdict stood while the honest
   run failed. By default every tracked file outside `paths` and the test paths counts.
+  0.5.2 (HOL-173): so does every file under `paths` that is not an Elixir source (`.ex`,
+  `.exs`): a data file a function reads, or an EEx template compiled in with
+  `@external_resource`, is in no function hash, and until then a commit that changed one
+  reused the old verdicts. A template commit now drops the whole cache, as `priv/` does.
   0.5.0 (HOL-130) leaves the documentation out of `:tracked`: the Markdown files at the
   root (`*.md`, git's glob, which does not cross `/`), `docs/**` and `.github/**`. Every
   user-facing commit adds a CHANGELOG line, so under the 0.4 default reuse never carried

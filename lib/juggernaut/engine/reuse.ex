@@ -176,23 +176,26 @@ defmodule Juggernaut.Engine.Reuse do
   @doc """
   The files outside the code and the tests that cached results rest on (`cache_inputs`),
   relative to `request.root` and sorted: with `:all_tracked`, every file git tracks
-  except those under `paths` and `test_paths` (their functions and test files are hashed
-  one by one) and the triage file (claims apply on their own); with `:tracked` (the
-  default), the same less the documentation (the Markdown files at the root, `docs/**`,
-  `.github/**`);
-  none without git. With a list of globs, every regular file matching one.
+  except the Elixir sources (`.ex`, `.exs`) under `paths` (their functions are hashed one
+  by one), the files under `test_paths` (test files are hashed one by one, the rest is in
+  the coverage index's globals) and the triage file (claims apply on their own); with
+  `:tracked` (the default), the same less the documentation (the Markdown files at the
+  root, `docs/**`, `.github/**`); none without git. With a list of globs, every regular
+  file matching one.
   """
   @spec data_files(map(), [String.t()]) :: [String.t()]
   def data_files(%{config: %{cache_inputs: tracked}} = request, test_paths)
       when tracked in [:tracked, :all_tracked] do
     case request.git.(["ls-files", "-z"], request.root) do
       {:ok, out} ->
-        dirs = Enum.map(request.config.paths ++ test_paths, &String.trim_trailing(&1, "/"))
+        paths = trimmed(request.config.paths)
+        tests = trimmed(test_paths)
 
         out
         |> String.split(<<0>>, trim: true)
         |> Enum.reject(
-          &(&1 == Triage.file_name() or under?(&1, dirs) or (tracked == :tracked and doc?(&1)))
+          &(&1 == Triage.file_name() or (under?(&1, paths) and source?(&1)) or
+              under?(&1, tests) or (tracked == :tracked and doc?(&1)))
         )
         |> Enum.sort()
 
@@ -209,6 +212,11 @@ defmodule Juggernaut.Engine.Reuse do
     |> Enum.uniq()
     |> Enum.sort()
   end
+
+  defp trimmed(dirs), do: Enum.map(dirs, &String.trim_trailing(&1, "/"))
+
+  # An Elixir source, whose functions a footprint hashes.
+  defp source?(file), do: Path.extname(file) in [".ex", ".exs"]
 
   defp under?(file, dirs),
     do: Enum.any?(dirs, &(file == &1 or String.starts_with?(file, &1 <> "/")))

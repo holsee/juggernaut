@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A change to a file under `paths` that is not an Elixir source, such as a data file a
+  function reads or an EEx or HEEx template compiled in with `@external_resource`, now
+  drops cached results. Before, such a commit reused the old verdicts, so a run could
+  pass on results the changed file would have failed. With the default
+  `cache_inputs: :tracked` only the `.ex` and `.exs` files under `paths` are left out of
+  the data files. The cost: a commit that changes a template drops the whole cache, as a
+  change under `priv/` does.
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed
