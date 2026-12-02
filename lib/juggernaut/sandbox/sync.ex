@@ -79,8 +79,9 @@ defmodule Juggernaut.Sandbox.Sync do
 
       on_disk = if Keyword.get(opts, :prune, true), do: list(sandbox, "", skip), else: []
       deleted = stale(old, on_disk, wanted)
-      Enum.each(deleted, &guarded!(FileGuard.rm(Path.join(sandbox, &1), guard)))
+      Enum.each(deleted, &delete(&1, sandbox, guard))
       write_manifest(manifest(sandbox), Map.new(entries), cwd)
+      # juggernaut:ignore[collection_arity] built over sorted paths, reversed it is sorted
       written = Enum.reverse(written)
       {:ok, %{written: written, deleted: deleted, kept: length(entries) - length(written)}}
     end
@@ -136,15 +137,17 @@ defmodule Juggernaut.Sandbox.Sync do
   @spec hash(iodata()) :: String.t()
   def hash(content), do: :crypto.hash(:sha256, content) |> Base.encode16(case: :lower)
 
+  # A stale file goes; one under a directory a test made a link goes with the link, never
+  # through it. A file already gone is no error.
+  defp delete(rel, sandbox, guard) do
+    unlink_dirs(rel, guard)
+    guarded!(FileGuard.rm(Path.join(sandbox, rel), guard))
+  end
+
   # A refused operation stops the sync: nothing more is written.
   defp guarded!(:ok), do: :ok
   defp guarded!({:error, %Error{} = refused}), do: throw({:refused, refused})
   defp guarded!({:error, _posix}), do: :ok
-
-  @doc "The files the last sync of `sandbox` wrote or kept there, relative to it, sorted."
-  @spec files(Path.t()) :: [String.t()]
-  def files(sandbox),
-    do: sandbox |> Path.expand() |> manifest() |> read_manifest() |> Map.keys() |> Enum.sort()
 
   @doc "The manifest file of `sandbox`."
   @spec manifest(Path.t()) :: Path.t()
@@ -248,6 +251,7 @@ defmodule Juggernaut.Sandbox.Sync do
     target = Path.join(sandbox, rel)
     stat = stat(source)
     override_hash = override && hash(override)
+    # juggernaut:ignore[conditional:true, relational] with no record, unchanged_input?/3 fails
     target_kept? = old != nil and old["target"] == target_stat(target)
 
     if target_kept? and unchanged_input?(old, stat, override_hash) do
@@ -256,9 +260,11 @@ defmodule Juggernaut.Sandbox.Sync do
       unlink_dirs(rel, guard)
       content = override || content(rel, source, root)
       entry = Map.merge(%{"hash" => hash(content), "override" => override_hash}, stat)
+      # juggernaut:ignore[conditional:false] speed only: the file read gives the same answer
       held? = if target_kept?, do: old["hash"] == entry["hash"], else: holds?(target, content)
       written = if held?, do: written, else: write!(target, content, rel, written, guard)
       :ok = keep_mode(target, stat["mode"], guard)
+      # juggernaut:ignore[map_keyword] an entry made here has no "target" yet
       {{rel, Map.put(entry, "target", target_stat(target))}, written}
     end
   end
@@ -316,7 +322,9 @@ defmodule Juggernaut.Sandbox.Sync do
       {:error, reason} -> raise File.Error, reason: reason, action: "write to", path: target
     end
 
-    if before != nil and mtime(target) == before,
+    # A file that was not there has no mtime to keep apart from (nil never equals one).
+    if mtime(target) == before,
+      # juggernaut:ignore[arithmetic, integer, operand_swap] any other mtime will do, as above
       do: guarded!(FileGuard.touch(target, before - 1, guard))
 
     [rel | written]
@@ -329,11 +337,20 @@ defmodule Juggernaut.Sandbox.Sync do
     rel
     |> Path.dirname()
     |> Path.split()
-    |> Enum.reject(&(&1 == "."))
+    # A root file's directory is ".": the sandbox itself, never a link it holds.
     |> Enum.scan(guard[:root], &Path.join(&2, &1))
     |> Enum.each(fn dir ->
-      if match?({:ok, %{type: :symlink}}, File.lstat(dir)), do: guarded!(FileGuard.rm(dir, guard))
+      if match?({:ok, %{type: :symlink}}, File.lstat(dir)), do: unlinked!(dir, guard)
     end)
+  end
+
+  # Removing the link must work: a directory left a link would be written through.
+  defp unlinked!(link, guard) do
+    case FileGuard.rm(link, guard) do
+      :ok -> :ok
+      {:error, %Error{}} = refused -> guarded!(refused)
+      {:error, reason} -> raise File.Error, reason: reason, action: "remove the link", path: link
+    end
   end
 
   defp mtime(path) do

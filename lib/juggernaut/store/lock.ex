@@ -64,7 +64,8 @@ defmodule Juggernaut.Store.Lock do
   Takes the lock for `run_id`. Options: `:force` (remove any existing lock first, see the
   module doc); for tests `:os_pid`, `:host`, `:alive?` (`fn os_pid -> boolean end`),
   `:now` (a `DateTime`), `:heartbeat_ms` (the interval this holder states),
-  `:unreadable_after_ms`.
+  `:unreadable_after_ms`, `:file_guard` (the module whose write, link, rename and removal
+  the acquire uses, `Juggernaut.FileGuard` by default).
 
   Returns the lock; `replaced` holds the stale holder that was replaced (or
   `%{"unreadable" => true}` for an unreadable lock file), so the caller can warn about it.
@@ -74,6 +75,7 @@ defmodule Juggernaut.Store.Lock do
   def acquire(root, run_id, opts \\ []) do
     path = Layout.lock_file(root)
     me = identity(opts)
+    # juggernaut:ignore[list:empty] a negative integer names a temporary file as uniquely
     tmp = "#{path}.new-#{System.unique_integer([:positive])}"
 
     with :ok <- Layout.check(root),
@@ -82,7 +84,7 @@ defmodule Juggernaut.Store.Lock do
       try do
         claim(%{path: path, tmp: tmp, run_id: run_id, me: me, opts: opts}, forced, @attempts)
       after
-        FileGuard.rm(tmp, guard(tmp))
+        fs(opts).rm(tmp, guard(tmp))
       end
     end
   end
@@ -124,7 +126,7 @@ defmodule Juggernaut.Store.Lock do
   end
 
   defp write_record(tmp, run_id, me, opts) do
-    case FileGuard.write(tmp, contents(run_id, me, opts), guard(tmp)) do
+    case fs(opts).write(tmp, contents(run_id, me, opts), guard(tmp)) do
       :ok -> :ok
       {:error, reason} -> {:error, infrastructure("cannot write #{tmp}", reason)}
     end
@@ -149,15 +151,15 @@ defmodule Juggernaut.Store.Lock do
   defp claim(req, _replaced, 0), do: contended(req.path)
 
   defp claim(req, replaced, attempts) do
-    case publish(req.tmp, req.path) do
+    case publish(req) do
       :ok -> {:ok, lock(req, replaced)}
       :exists -> judge(req, File.read(req.path), attempts)
       {:error, _} = error -> error
     end
   end
 
-  defp publish(tmp, path) do
-    case FileGuard.ln(tmp, path, guard(path)) do
+  defp publish(%{tmp: tmp, path: path} = req) do
+    case fs(req.opts).ln(tmp, path, guard(path)) do
       :ok -> :ok
       {:error, :eexist} -> :exists
       {:error, reason} -> {:error, infrastructure("cannot create #{path}", reason)}
@@ -186,12 +188,12 @@ defmodule Juggernaut.Store.Lock do
   defp replace(req, bytes, holder, attempts) do
     marker = replace_marker(req.path, bytes)
 
-    case FileGuard.ln(req.tmp, marker, guard(marker)) do
+    case fs(req.opts).ln(req.tmp, marker, guard(marker)) do
       :ok ->
         try do
           swap_in(req, File.read(req.path), bytes, holder, attempts)
         after
-          FileGuard.rm(marker, guard(marker))
+          fs(req.opts).rm(marker, guard(marker))
         end
 
       {:error, :eexist} ->
@@ -212,7 +214,7 @@ defmodule Juggernaut.Store.Lock do
 
   # Still the stale record: put ours in its place. Changed or gone: judge again.
   defp swap_in(req, {:ok, bytes}, bytes, replaced, _attempts) do
-    case FileGuard.rename(req.tmp, req.path, guard(req.path)) do
+    case fs(req.opts).rename(req.tmp, req.path, guard(req.path)) do
       :ok -> {:ok, lock(req, replaced)}
       {:error, reason} -> {:error, infrastructure("cannot replace #{req.path}", reason)}
     end
@@ -223,7 +225,7 @@ defmodule Juggernaut.Store.Lock do
   # Another acquirer is replacing the same stale record, or crashed while doing so.
   defp marker_taken(req, marker, attempts) do
     if older_than?(marker, unreadable_after_ms(req.opts), req.opts) do
-      FileGuard.rm(marker, guard(marker))
+      fs(req.opts).rm(marker, guard(marker))
       claim(req, nil, attempts - 1)
     else
       contended(req.path)
@@ -336,6 +338,8 @@ defmodule Juggernaut.Store.Lock do
   @spec takeover_message(t()) :: String.t() | nil
   def takeover_message(%{replaced: %{"takeover" => message}}), do: message
   def takeover_message(_lock), do: nil
+
+  defp fs(opts), do: Keyword.get(opts, :file_guard, FileGuard)
 
   # Every lock file sits in the store root, beside the lock.
   defp guard(path), do: [root: Path.dirname(path), caller: "the checkout lock"]

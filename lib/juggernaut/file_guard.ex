@@ -192,7 +192,17 @@ defmodule Juggernaut.FileGuard do
     |> Enum.find(&match?({:ok, %{type: :symlink}}, File.lstat(&1)))
   end
 
-  defp cwd(opts), do: Keyword.get_lazy(opts, :cwd, &File.cwd!/0)
+  # The working directory: `:cwd`, else the one a test set for this process
+  # (`put_cwd/1`), else this VM's.
+  defp cwd(opts),
+    do: Keyword.get_lazy(opts, :cwd, fn -> Process.get({__MODULE__, :cwd}) || File.cwd!() end)
+
+  @doc false
+  # For tests: the working directory this process's guarded operations protect, in place
+  # of this VM's (which in a mutation worker is the live sandbox), so a test can show what
+  # a caller does when its directory holds the working directory, in a scratch one.
+  @spec put_cwd(Path.t() | nil) :: Path.t() | nil
+  def put_cwd(cwd), do: Process.put({__MODULE__, :cwd}, cwd)
 
   defp refused(target, root, caller, why) do
     Error.infrastructure(

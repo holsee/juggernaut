@@ -32,13 +32,13 @@ defmodule Juggernaut.Sandbox.Watch do
   @doc """
   Starts the watch of `:sandbox`, mirrored from the project at `:root`. Options:
   `:overrides` (the build's metamutant sources by relative path), `:paths` (default
-  `["lib"]`), `:test_paths` (default `["test"]`) and `:cwd` (for tests). It checks once at
+  `["lib"]`) and `:test_paths` (default `["test"]`). It checks once at
   start, quietly: whatever differs then was no job's doing.
   """
   @spec start_link(keyword()) :: GenServer.on_start()
   def start_link(opts) do
     sandbox = opts |> Keyword.fetch!(:sandbox) |> Path.expand()
-    GenServer.start_link(__MODULE__, Keyword.put(opts, :sandbox, sandbox), name: name(sandbox))
+    GenServer.start_link(__MODULE__, {sandbox, opts}, name: name(sandbox))
   end
 
   @doc "Stops the watch of `sandbox`, if one runs."
@@ -79,8 +79,7 @@ defmodule Juggernaut.Sandbox.Watch do
   defp whereis(sandbox), do: GenServer.whereis(name(sandbox))
 
   @impl GenServer
-  def init(opts) do
-    sandbox = Keyword.fetch!(opts, :sandbox)
+  def init({sandbox, opts}) do
     paths = Keyword.get(opts, :paths, ["lib"])
     test_paths = Keyword.get(opts, :test_paths, ["test"])
 
@@ -92,35 +91,35 @@ defmodule Juggernaut.Sandbox.Watch do
     state = %{
       root: Keyword.fetch!(opts, :root),
       sandbox: sandbox,
-      restore: [overrides: Keyword.get(opts, :overrides, %{})] ++ Keyword.take(opts, [:cwd]),
+      restore: [overrides: Keyword.get(opts, :overrides, %{})],
       boot: boot,
       others: others |> Map.keys() |> Enum.group_by(&Path.dirname/1, &Path.basename/1),
       generation: 0,
-      lost: [],
-      not_restored: []
+      lost: MapSet.new(),
+      not_restored: MapSet.new()
     }
 
-    {state, _lost} = check_now(state)
-    {:ok, %{state | lost: [], not_restored: []}}
+    {:ok, state |> check_now() |> forget()}
   end
 
   @impl GenServer
   def handle_call(:check, _from, state) do
-    {state, _lost} = check_now(state)
+    state = check_now(state)
     {:reply, state.generation, state}
   end
 
   def handle_call(:take, _from, state) do
-    {state, _lost} = check_now(state)
+    state = check_now(state)
 
     reply =
-      case state.lost do
-        [] -> :ok
-        lost -> {:lost, Enum.sort(lost), Enum.sort(state.not_restored)}
-      end
+      if MapSet.size(state.lost) == 0,
+        do: :ok,
+        else: {:lost, Enum.sort(state.lost), Enum.sort(state.not_restored)}
 
-    {:reply, reply, %{state | lost: [], not_restored: []}}
+    {:reply, reply, forget(state)}
   end
+
+  defp forget(state), do: %{state | lost: MapSet.new(), not_restored: MapSet.new()}
 
   defp check_now(state) do
     changed = for {rel, hash} <- state.boot, not holds?(state.sandbox, rel, hash), do: rel
@@ -131,14 +130,14 @@ defmodule Juggernaut.Sandbox.Watch do
     Enum.each(gone, &put_back(state, [&1]))
 
     if changed == [] and gone == [] do
-      {state, []}
+      state
     else
-      {%{
-         state
-         | generation: state.generation + 1,
-           lost: Enum.uniq(state.lost ++ changed),
-           not_restored: Enum.uniq(state.not_restored ++ not_restored)
-       }, changed}
+      %{
+        state
+        | generation: state.generation + 1,
+          lost: MapSet.union(state.lost, MapSet.new(changed)),
+          not_restored: MapSet.union(state.not_restored, MapSet.new(not_restored))
+      }
     end
   end
 

@@ -171,35 +171,33 @@ defmodule Juggernaut.Cache do
     # A file named twice is one shard; one with no entry left is written empty.
     shards = if files == :all, do: by_file, else: Map.new(files, &{&1, by_file[&1] || []})
     dir = Shard.dir(path, cache.globals)
+    guard = [root: path, caller: "the cache"]
 
-    with :ok <- mkdir(dir, path),
-         :ok <- write_shards(dir, cache.globals, shards) do
+    with :ok <- mkdir(dir, path, guard),
+         :ok <- write_shards(dir, cache.globals, shards, guard) do
       Shard.prune(path, dir)
     end
   end
 
-  defp mkdir(dir, path) do
-    case FileGuard.mkdir_p(dir, root: path, caller: "the cache") do
+  defp mkdir(dir, path, guard) do
+    case FileGuard.mkdir_p(dir, guard) do
       :ok -> :ok
       {:error, reason} -> write_error(path, reason)
     end
   end
 
   # :ok, or the error of a shard that could not be written.
-  defp write_shards(dir, globals, shards) do
+  defp write_shards(dir, globals, shards, guard) do
     shards
-    |> Parallel.map(fn {file, entries} -> write_shard(dir, globals, file, entries) end)
+    |> Parallel.map(fn {file, entries} -> write_shard(dir, globals, file, entries, guard) end)
     |> Enum.find(:ok, &(&1 != :ok))
   end
 
-  defp write_shard(dir, globals, file, entries) do
+  defp write_shard(dir, globals, file, entries, guard) do
     path = Shard.path(dir, file)
 
     with {:error, reason} <-
-           Store.write_atomic(path, Shard.encode(globals, file, Map.new(entries)),
-             root: dir,
-             caller: "the cache"
-           ),
+           Store.write_atomic(path, Shard.encode(globals, file, Map.new(entries)), guard),
          do: write_error(path, reason)
   end
 
