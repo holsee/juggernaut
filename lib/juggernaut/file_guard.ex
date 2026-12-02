@@ -25,7 +25,15 @@ defmodule Juggernaut.FileGuard do
 
   alias Juggernaut.Error
 
-  @type opts :: [root: Path.t(), caller: String.t(), project: boolean()]
+  # `:cwd` replaces the working directory a refusal protects (`cwd/1`); `:mode` is read by
+  # `write/3` alone.
+  @type opts :: [
+          root: Path.t(),
+          caller: String.t(),
+          project: boolean(),
+          cwd: Path.t(),
+          mode: non_neg_integer()
+        ]
 
   @doc "`:ok` when `target` may be touched under `opts`, else the refusal."
   @spec check(Path.t(), opts()) :: :ok | {:error, Error.t()}
