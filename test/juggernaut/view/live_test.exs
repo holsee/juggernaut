@@ -126,10 +126,33 @@ defmodule Juggernaut.View.LiveTest do
              """
     end
 
+    test "a file with no recorded reason is named without one; a long reason is cut" do
+      run = Fixtures.unproven_run()
+      long = String.duplicate("x", 400)
+
+      results =
+        Map.new(run.results, fn
+          {id, %{status: :unproven} = result} ->
+            {id, %{result | reason: if(id =~ "Client", do: nil, else: long <> "\nmore")}}
+
+          other ->
+            other
+        end)
+
+      # A file is core when any of its unproven mutants is.
+      mutants = List.update_at(run.mutants, -1, &%{&1 | core?: false})
+      run = %{run | results: results, mutants: mutants}
+
+      assert to([{:run_finished, Live.unproven(run)}], :stderr) =~
+               "  lib/demo/grant.ex (core): 2, such as: #{String.duplicate("x", 300)}\n" <>
+                 "  lib/demo/client.ex: 1\n"
+    end
+
     test "a run without one adds nothing, nor one recorded before the status" do
-      assert [] = Live.unproven(run())
       run = run()
-      assert [] = Live.unproven(%{run | summary: %{run.summary | counts: %{}}})
+      counts = Map.put(run.summary.counts, :unproven, 0)
+      assert [] = Live.unproven(%{run | summary: %{run.summary | counts: counts}})
+      assert [] = Live.unproven(run)
     end
   end
 
