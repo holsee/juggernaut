@@ -596,8 +596,8 @@ removed within format 1; new keys may be added.
   original text), `test_files` (existing test files), `ansi`, `report`, `ci`.
 - When more survivors exist than the page: `"more": N, "next": "mix juggernaut.survivors
   --run RUN --page 2 --per-page P --format agent"`.
-- R1: after `survivors`, `not_scored` lists every `harness_error`, `compile_error` and
-  `pending` mutant (`id`, `status`, `file`, `line`, `function`, `operator`, `reason`),
+- R1: after `survivors`, `not_scored` lists every `harness_error`, `compile_error`,
+  `unproven` and `pending` mutant (`id`, `status`, `file`, `line`, `function`, `operator`, `reason`),
   never paged, so an agent that gets exit 3 or an incomplete run sees which mutants and
   why. `summary.scope.files` is the number of files with mutants (as the human summary),
   not the length of the `--files` list.
@@ -630,6 +630,12 @@ removed within format 1; new keys may be added.
   instead). The `check` mutant object and the `explain` document add `test_lane` after
   `kill_kind`. The human summary has a `Lanes` row naming them, when there are any, and
   `explain` a `lane` row under the killing test.
+- Unproven (0.5.2, HOL-171): a mutant not decided (status `unproven`, with its reason;
+  poison isolation's compile budget ran out) is counted in `counts.unproven`, listed in
+  `not_scored`, and fails no rule yet. The human summary has an `Unproven` row counting them
+  per file, core files first (`View.unproven/1`), and every format ends a run that has any
+  with a stderr warning: the count, each file with its count and one reason, core files
+  first and named so (`View.Live.unproven/1`).
 
 ### 5.3 NDJSON stream (`--stream`), format 1
 
@@ -683,6 +689,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `ignored`, `equivalent` | `Ignored` | `statusReason`: the ignore or triage reason |
 | `compile_error` | `CompileError` | |
 | `harness_error` | `RuntimeError` | `statusReason`: the diagnostic |
+| `unproven` | `Pending` | `statusReason`: why it was not decided (0.5.2, HOL-171) |
 | `pending` | `Pending` | partial/streaming export, budget |
 
 Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `test_lane`

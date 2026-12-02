@@ -181,7 +181,7 @@ defmodule Juggernaut.View.Agent do
   defp not_scored(%Run{mutants: mutants, results: results}) do
     for mutant <- mutants,
         %Result{status: status} = result <- [results[mutant.id]],
-        status in [:harness_error, :compile_error, :pending] do
+        status in [:harness_error, :compile_error, :unproven, :pending] do
       JSON.object([
         {"id", mutant.id},
         {"status", status},

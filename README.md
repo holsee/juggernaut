@@ -254,9 +254,11 @@ Every mutant of a file is compiled at once. When that fails and the errors canno
 on mutants, the file's mutants are compiled in groups to find those that do not compile,
 within a budget of `bisect` compiles per file (default 32). A mutant proven not to compile
 is a compile error; those not proven either way when the budget runs out are *unproven*.
-Neither is scored, though the code behind an unproven mutant was never tested. The usual
-cause is a macro's own language being mutated, such as an Ecto query: list the macro in
-`raw_calls` (see the [configuration guide](guides/configuration.md#what-to-mutate)).
+Neither is scored, but the code behind an unproven mutant was never tested, so the summary
+counts unproven mutants per file (an `Unproven` row) and the run lists them on stderr,
+core files first, in every format. No rule fails on them yet. The usual cause is a macro's
+own language being mutated, such as an Ecto query: list the macro in `raw_calls` (see the
+[configuration guide](guides/configuration.md#what-to-mutate)).
 
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache`, `--seed N`, `--page N`
@@ -370,7 +372,7 @@ run). The loop:
    pool.
 5. If `page.more` is not 0, `page.next` is the command for the next page: nothing is cut
    silently. `not_scored` lists the mutants that could not be judged (compile or harness
-   errors, mutants left unrun) with the reason.
+   errors, unproven mutants, mutants left unrun) with the reason.
 6. `mix juggernaut.advise --format agent` when runs are slow or survivors sit behind
    `suite`, `file` or `boot` selections: its `seams` and `misclassified` say what to
    change; `next` holds the commands an agent may run, `for_a_person` those it must not.

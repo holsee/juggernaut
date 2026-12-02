@@ -46,7 +46,7 @@ defmodule Juggernaut.Schemata.Bisect do
   end
 
   defp stopped(max, nil),
-    do: "poison isolation stopped after #{max} compiles of the file's mutants"
+    do: "poison isolation stopped after #{max} compiles of the file's mutants (its bisect budget)"
 
   defp stopped(max, error), do: stopped(max, nil) <> ": " <> error
 

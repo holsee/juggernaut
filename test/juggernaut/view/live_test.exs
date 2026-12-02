@@ -108,6 +108,31 @@ defmodule Juggernaut.View.LiveTest do
     end
   end
 
+  describe "a run that ends with unproven mutants" do
+    test "counts them per file on stderr, core files first, with a reason each" do
+      run = Fixtures.unproven_run(version: "0.0.0-test")
+      {writes, _live} = Live.handle(Live.new(@opts), {:run_finished, run}, 41_230)
+      assert [{:stdout, _summary}, {:stderr, _lines}] = writes
+
+      budget =
+        "poison isolation stopped after 32 compiles of the file's mutants (its bisect budget): " <>
+          "compile error:"
+
+      assert to([{:run_finished, writes}], :stderr) == """
+             warning: 3 mutants are unproven: they were not decided, so they are not scored and no rule fails on them yet, and the code they change was not tested:
+               lib/demo/grant.ex (core): 2, such as: #{budget} lib/demo/grant.ex:7: undefined variable "o"
+               lib/demo/client.ex: 1, such as: #{budget} lib/demo/client.ex:7: undefined variable "o"
+             not_scored in the agent document lists each one with its reason
+             """
+    end
+
+    test "a run without one adds nothing, nor one recorded before the status" do
+      assert [] = Live.unproven(run())
+      run = run()
+      assert [] = Live.unproven(%{run | summary: %{run.summary | counts: %{}}})
+    end
+  end
+
   describe "on a terminal" do
     test "redraws one progress line, clearing it before other output" do
       writes = feed(Keyword.put(@opts, :tty, true))

@@ -18,6 +18,7 @@ defmodule Juggernaut.View.MTE do
   | `ignored`, `equivalent` | `Ignored`, `statusReason` the reason |
   | `compile_error` | `CompileError` |
   | `harness_error` | `RuntimeError`, `statusReason` the diagnostic |
+  | `unproven` | `Pending`, `statusReason` why it was not decided |
   | `pending`, or no result | `Pending` |
 
   Juggernaut's own fields go in one `juggernaut` object per mutant (`key`, `kill_kind`,
@@ -76,6 +77,7 @@ defmodule Juggernaut.View.MTE do
   def status(%Result{status: status}) when status in [:ignored, :equivalent], do: "Ignored"
   def status(%Result{status: :compile_error}), do: "CompileError"
   def status(%Result{status: :harness_error}), do: "RuntimeError"
+  def status(%Result{status: :unproven}), do: "Pending"
   def status(_pending), do: "Pending"
 
   defp files(run, sources) do
@@ -138,7 +140,7 @@ defmodule Juggernaut.View.MTE do
     do: result.reason || (mutant.ignore && mutant.ignore.reason) || "#{status}"
 
   defp reason(_mutant, %Result{status: status} = result)
-       when status in [:compile_error, :harness_error],
+       when status in [:compile_error, :unproven, :harness_error],
        do: result.reason
 
   defp reason(_mutant, _result), do: nil

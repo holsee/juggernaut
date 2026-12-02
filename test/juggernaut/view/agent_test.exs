@@ -205,6 +205,14 @@ defmodule Juggernaut.View.AgentTest do
              doc["not_scored"]
   end
 
+  test "an unproven mutant goes in not_scored with its reason" do
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(Fixtures.unproven_run(), [])))
+    unproven = Enum.filter(doc["not_scored"], &(&1["status"] == "unproven"))
+
+    assert length(unproven) == 3 and doc["summary"]["counts"]["unproven"] == 3
+    assert Enum.all?(unproven, &(&1["reason"] =~ "poison isolation stopped after 32 compiles"))
+  end
+
   test "a control failure goes with its mutant in not_scored" do
     run = Fixtures.harness_run()
     {id, result} = Enum.find(run.results, fn {_id, r} -> r.status == :harness_error end)

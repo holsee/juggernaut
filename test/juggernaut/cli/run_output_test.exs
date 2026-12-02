@@ -34,4 +34,17 @@ defmodule Juggernaut.CLI.RunOutputTest do
       assert [{:stdout, _event}] = finished(RunOutput.new(:agent, stream: true), Fixtures.run())
     end
   end
+
+  test "every format, --stream too, names unproven mutants on stderr when the run ends" do
+    run = Fixtures.unproven_run()
+
+    for output <- [
+          RunOutput.new(:agent, stream: true)
+          | Enum.map([:agent, :json, :markdown, :github], &RunOutput.new/1)
+        ] do
+      writes = finished(output, run)
+      assert stderr(writes) =~ "warning: 3 mutants are unproven"
+      assert stderr(writes) =~ "  lib/demo/grant.ex (core): 2, such as: poison isolation stopped"
+    end
+  end
 end

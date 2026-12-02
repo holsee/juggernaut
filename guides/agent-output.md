@@ -154,7 +154,7 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
 ### `not_scored`, `integration_only` and `page`
 
 - `not_scored` lists every mutant that could not be judged (`harness_error`,
-  `compile_error`, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
+  `compile_error`, `unproven`: not decided, with the reason why, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
   `function`, `operator`, `reason`, `category` and `retry` (see [Errors](#errors);
   `null` but for a harness error), and `control_failure`. It is never paged.
 - `control_failure` says why a kill's control failed (category `control`; `null` for

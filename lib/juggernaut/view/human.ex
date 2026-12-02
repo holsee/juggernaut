@@ -2,7 +2,9 @@ defmodule Juggernaut.View.Human do
   @moduledoc """
   The human format (design notes §5.1): survivors, each with its diff, the tests that ran
   and how to re-check it, then a summary with the counts, scores against the thresholds,
-  the measured phase times, the recorded time of reused results, new ignores, triage
+  an `Unproven` row
+  counting the mutants not decided per file (`Juggernaut.View.unproven/1`), when there are
+  any, the measured phase times, the recorded time of reused results, new ignores, triage
   claims and the gate verdict with the rules that failed. A `Lanes` row names the mutants
   killed only by integration tests (`Juggernaut.View.integration_only/2`), when there are
   any.
@@ -144,6 +146,7 @@ defmodule Juggernaut.View.Human do
       [
         header(run, summary),
         row("Mutants", counts(summary.counts)),
+        row("Unproven", unproven(View.unproven(run))),
         row("Kills", kills(summary.kill_kinds)),
         row("Lanes", integration_only(View.integration_only(run, opts))),
         row("Score", score(summary.score, opts.thresholds)),
@@ -188,6 +191,7 @@ defmodule Juggernaut.View.Human do
     ignored: "ignored",
     equivalent: "equivalent",
     compile_error: "compile error",
+    unproven: "unproven",
     harness_error: "harness error",
     pending: "pending"
   ]
@@ -200,6 +204,19 @@ defmodule Juggernaut.View.Human do
           do: "#{n} #{label}"
 
     "#{Map.get(counts, :mutants, 0)}: " <> Enum.join(listed, ", ")
+  end
+
+  # Mutants not decided, whatever the reason: counted per file, core files first, so code
+  # that was never tested does not pass unseen.
+  defp unproven([]), do: nil
+
+  defp unproven(files) do
+    total = files |> Enum.map(& &1.count) |> Enum.sum()
+
+    "#{total}, not scored: " <>
+      Enum.map_join(files, ", ", fn file ->
+        "#{file.file} #{file.count}" <> if(file.core?, do: " (core)", else: "")
+      end)
   end
 
   defp kills(kill_kinds) do

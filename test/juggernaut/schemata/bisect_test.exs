@@ -149,7 +149,8 @@ defmodule Juggernaut.Schemata.BisectTest do
     assert out.live == []
 
     assert out.excluded[proven.mutant.key].reason ==
-             "poison isolation stopped after #{first + 2} compiles of the file's mutants: " <>
+             "poison isolation stopped after #{first + 2} compiles of the file's mutants " <>
+               "(its bisect budget): " <>
                "lib/t.ex:3: boom"
 
     assert out.excluded[proven.mutant.key].status == :unproven

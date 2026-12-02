@@ -89,6 +89,41 @@ defmodule Juggernaut.Fixtures do
   end
 
   @doc """
+  `run/0` with three mutants left unproven instead of pending: the pending one in
+  `lib/demo/client.ex` and two more in the core file `lib/demo/grant.ex` (copies of its
+  relational mutant), each with a compile-budget reason naming its file.
+  """
+  @spec unproven_run(keyword()) :: Run.t()
+  def unproven_run(opts \\ []) do
+    run = run(opts)
+    [relational, _, _, _, _, pending] = run.mutants
+
+    extra =
+      for k <- 1..2,
+          do: %{relational | id: "Grant.check/2:relational:#{k}0000b#{k}", key: "grant-#{k}"}
+
+    results =
+      Map.new([pending | extra], fn mutant ->
+        reason =
+          "poison isolation stopped after 32 compiles of the file's mutants (its bisect " <>
+            "budget): compile error: #{mutant.file}:7: undefined variable \"o\"\nmore"
+
+        {mutant.id, %Result{mutant_id: mutant.id, status: :unproven, reason: reason}}
+      end)
+
+    counts = %{run.summary.counts | pending: 0, mutants: 8} |> Map.put(:unproven, 3)
+    failures = Enum.reject(run.summary.failures, &(&1.rule == :incomplete))
+    summary = %{run.summary | verdict: :fail, exit_code: 1, counts: counts, failures: failures}
+
+    %{
+      run
+      | mutants: run.mutants ++ extra,
+        results: Map.merge(run.results, results),
+        summary: summary
+    }
+  end
+
+  @doc """
   A later run of the same code as `run/0`, for comparisons: the core relational kill now
   survives (the blocking class; its test now passes), the backoff survivor is killed by an
   exception in its client test (the recorded killer), the boolean timeout kill now comes
