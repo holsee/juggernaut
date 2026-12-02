@@ -162,21 +162,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (the first failure and what the test wrote, the deadline passed and the tests it was
   running, or how the worker died), and `control_failure` in `not_scored`, `check` and
   `explain`, and in the run record, gives the failing tests and their failures.
-- A job that removes files the workers boot from (`mix.exs`, `mix.lock`, `config/`, the
-  sources, a test path's `test_helper.exs` and `support/`) no longer breaks the rest of the
-  run. After each job those files are checked and put back from a copy made when the jobs
-  started (a hard link, so Mix sees nothing changed), the job's mutant is a harness error
-  that names it and the files (category `sandbox`), and the run goes on. Only when the
-  same files go again after being put back, or cannot be put back, does the run stop, with
-  the rest reported as not run. Before, every later worker boot failed and each remaining
-  mutant was a harness error, "no worker left to run it", that named no cause. Any other
-  file a test removes, such as a scratch directory's `test/tmp/.gitkeep`, is put back
-  quietly and is no error, as in 0.4.1. A sync also refuses to write into the directory
-  it runs in, or one above it (category `sandbox`), so a dependency path that resolves
-  there can no longer empty the sandbox every worker boots from. The agent skill and the
-  agent output guide describe each `sandbox` case (git cannot list the files, a refused
-  sync, a job that removed boot files) and list `sandbox` among the `not_scored`
-  categories.
+- A job that removes or rewrites files the workers boot from (`mix.exs`, `mix.lock`,
+  `config/`, the sources, a test path's `test_helper.exs` and `support/`) no longer breaks
+  the rest of the run. The sandbox is checked against its last sync before every worker
+  boot and recycle and after every job: those files by the hash of their content, so a file
+  changed in place is caught as well as one deleted, and the others by their presence.
+  What differs is synced again from the project (with the build's metamutant sources),
+  so a recycle inside the job that damaged the sandbox boots on it whole, and a boot that
+  failed while the sandbox was put back under it boots once more. The job's mutant is a
+  harness error that names it and the files (category `sandbox`), and the run goes on.
+  Only when the same files go again after being put back, or cannot be put back, does
+  the run stop, with the rest reported as not run. Before, every later worker boot failed
+  and each remaining mutant was a harness error, "no worker left to run it", that named
+  no cause. Any other file a test removes, such as a scratch directory's
+  `test/tmp/.gitkeep`, is put back quietly and is no error, as in 0.4.1, and a directory a
+  test replaced with a link out of the sandbox is made again, never written through.
+  Nothing is kept beside the sandbox. Every file Juggernaut writes, links or deletes while
+  it runs (the sync, the store, the cache, the lock, the sandbox's build) goes through one
+  guard that refuses an empty or relative path, a path outside the directory the
+  operation may touch or reached through a link, and the working directory or anything
+  above it (category `sandbox`, naming the caller), so a mutant of Juggernaut's own code
+  run by its tests cannot write into the sandbox every worker boots from. The agent skill
+  and the agent output guide describe each `sandbox` case (git cannot list the files, a
+  refused file operation, a job that removed or changed boot files) and list `sandbox`
+  among the `not_scored` categories.
 - With `--format agent` or `--format json`, an error (exit 2 or 3) was printed only as the
   JSON document on stdout, so a caller that kept stderr and dropped stdout, such as a CI
   gate that reads the report file instead, saw the exit code and nothing else. Every

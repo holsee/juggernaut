@@ -217,7 +217,7 @@ help until the cause is fixed`) on stderr, after the error and its hint. The cat
 | `pool` | `true` when a worker did not start or answer in time, `false` when the project failed to boot or workers share an environment or a database | the pool of workers |
 | `database` | `true` | the database ran out of connections (`too_many_connections`), wherever it happened |
 | `compile` | `false` | the sandbox compile failed outside the mutants |
-| `sandbox` | `false` | git cannot list the checkout's files (for a worktree, its gitdir must be reachable), or a sync was refused because it would empty the directory this VM runs in; as a mutant's harness error, its job (or one beside it) removed files the workers boot from (below) |
+| `sandbox` | `false` | git cannot list the checkout's files (for a worktree, its gitdir must be reachable), or a file operation was refused (`<caller> refused to touch <path>: <why>`: an empty or relative path, one outside the directory it may touch or reached through a link, or the working directory or above it); as a mutant's harness error, its job (or one beside it) removed or changed files the workers boot from (below) |
 | `filesystem` | `false` | a file or directory could not be written (`--output`, the store, the cache) |
 | `server` | `true` | the connection to `mix juggernaut.server` dropped, or the server stopped |
 | `internal` | `false` | an exception in Juggernaut itself: please report it |
@@ -235,13 +235,15 @@ document.
 A `sandbox` harness error reads `the sandbox lost N files the workers boot from by the end
 of ID's job (its mutant, or a job running beside it, removed them): FILES`, and then how it
 ended. The files a worker boots from are `mix.exs`, `mix.lock`, `config/`, the source
-`paths` and, under each test path, `test_helper.exs` and `support/`. After each job they
-are put back from a copy made when the jobs started, the mutant is reported this way, and
-the run goes on (`; they were put back and the run went on`). The run stops, with the rest
-`pending`, when they could not be put back or the same files go again after being put
-back. Any other file a test removes (a scratch placeholder such as `test/tmp/.gitkeep`) is
-put back quietly and is no error, and a file gone before the jobs start, as when the
-coverage probe ran the test that removes it, is not missed.
+`paths` and, under each test path, `test_helper.exs` and `support/`; a file of them that a
+job deleted or changed in place counts. The sandbox is checked against its last sync
+before every worker boot and recycle and after every job, and what differs is synced
+again from the project; the mutant is reported this way and the run goes on (`; they
+were put back and the run went on`). The run stops, with the rest `pending`, when they
+could not be put back or the same files go again after being put back. Any other file a
+test removes (a scratch placeholder such as `test/tmp/.gitkeep`) is put back quietly and
+is no error, and so is one gone before the jobs start, as when the coverage probe ran the
+test that removes it.
 
 A coverage probe that fails (exit 3) has `phase` `probe`, the `file` and `worker`, and a
 `reason`: `tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`.

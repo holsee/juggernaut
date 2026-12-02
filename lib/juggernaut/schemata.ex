@@ -43,7 +43,8 @@ defmodule Juggernaut.Schemata do
           compiles: [
             %{status: atom(), ms: non_neg_integer(), verification?: boolean(), output: String.t()}
           ],
-          written: [String.t()]
+          written: [String.t()],
+          overrides: %{String.t() => String.t()}
         }
 
   @doc """
@@ -105,10 +106,7 @@ defmodule Juggernaut.Schemata do
   end
 
   defp loop(units, root, opts, log) do
-    overrides =
-      for unit <- units, Unit.metamutant?(unit), into: %{}, do: {unit.file, unit.rendered}
-
-    sync_opts = [overrides: overrides] ++ Keyword.take(opts, [:sandbox, :paths])
+    sync_opts = [overrides: overrides(units)] ++ Keyword.take(opts, [:sandbox, :paths])
     sandbox = Keyword.get(opts, :sandbox, Sandbox.dir(root))
     compile = Keyword.get(opts, :compile, &Compile.run/2)
 
@@ -122,6 +120,9 @@ defmodule Juggernaut.Schemata do
       next(compiled, units, root, opts, log)
     end
   end
+
+  defp overrides(units),
+    do: for(unit <- units, Unit.metamutant?(unit), into: %{}, do: {unit.file, unit.rendered})
 
   defp next(compiled, units, root, opts, log) do
     errors = if compiled.status == :error, do: Compile.errors(compiled), else: []
@@ -160,7 +161,9 @@ defmodule Juggernaut.Schemata do
       sites: units |> Enum.map(& &1.sites) |> Enum.reduce(%{}, &Map.merge/2),
       files: for(unit <- units, Unit.metamutant?(unit), do: unit.file),
       compiles: log.compiles,
-      written: log.written
+      written: log.written,
+      # What the last sync wrote for each metamutant file: a restore writes the same.
+      overrides: overrides(units)
     }
   end
 end

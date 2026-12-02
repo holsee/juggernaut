@@ -19,6 +19,7 @@ defmodule Juggernaut.Sandbox do
   """
 
   alias Juggernaut.Engine.Checkout
+  alias Juggernaut.FileGuard
   alias Juggernaut.Plan.Git
   alias Juggernaut.Sandbox.Sync
   alias Juggernaut.Store
@@ -79,59 +80,17 @@ defmodule Juggernaut.Sandbox do
     if File.read(stamp) == {:ok, @build_format} do
       :ok
     else
-      File.rm_rf!(build)
-      File.mkdir_p!(build)
-      File.write!(stamp, @build_format)
+      guard = [root: Path.expand(sandbox), caller: "the sandbox build"]
+      {:ok, _removed} = FileGuard.rm_rf(Path.expand(build), guard)
+      :ok = Store.write_atomic(Path.expand(stamp), @build_format, guard)
       :rebuilt
     end
   end
 
-  @typedoc """
-  What `integrity/2`'s check found: nothing gone; only files a boot does not need, put
-  back; or boot files gone, put back but for those listed as not restored.
-  """
-  @type check ::
-          :ok | {:restored, [String.t()]} | {:lost, [String.t()], not_restored :: [String.t()]}
-
-  @doc """
-  A check of `sandbox` for a run's jobs (HOL-157, HOL-162), made once the jobs are about
-  to start: a function asked after each job.
-
-  It keeps every file the last sync put there (`Juggernaut.Sandbox.Sync.files/1`) that is
-  there now, hard-linked into `keep_dir/1` (a copy where a link cannot be made), so a file
-  removed already, as a test's scratch placeholder the coverage probe cleaned, is never
-  missed. After each job it puts back whatever of those is gone, the link keeping the
-  file's content and mtime, so Mix sees nothing changed.
-
-  Only the files a worker boots from count as a loss (`boot_file?/3`): `mix.exs`,
-  `mix.lock`, `config/`, the source `paths` and, under each test path, `test_helper.exs`
-  and `support/`. A job that removed one of them (a mutant of code that writes or prunes
-  trees, run where the sandbox is the working directory) answers `{:lost, files,
-  not_restored}`. Any other file gone is put back quietly (`{:restored, files}`): tests
-  that tidy their own files are not at fault. Options: `:paths` (default `["lib"]`) and
-  `:test_paths` (default `["test"]`).
-  """
-  @spec integrity(Path.t(), keyword()) :: (-> check())
-  def integrity(sandbox, opts \\ []) do
-    sandbox = Path.expand(sandbox)
-    keep = keep_dir(sandbox)
-    present = Enum.filter(Sync.files(sandbox), &File.regular?(Path.join(sandbox, &1)))
-    _ = File.rm_rf(keep)
-    Enum.each(present, &put(Path.join(sandbox, &1), Path.join(keep, &1)))
-    paths = Keyword.get(opts, :paths, ["lib"])
-    test_paths = Keyword.get(opts, :test_paths, ["test"])
-    boot = present |> Enum.filter(&boot_file?(&1, paths, test_paths)) |> MapSet.new()
-    by_dir = Enum.group_by(present, &Path.dirname/1, &Path.basename/1)
-    fn -> check(sandbox, keep, by_dir, boot) end
-  end
-
-  @doc "Where `integrity/2` keeps the files of `sandbox`: `<sandbox>_keep`."
-  @spec keep_dir(Path.t()) :: Path.t()
-  def keep_dir(sandbox), do: Path.expand(sandbox) <> "_keep"
-
   @doc """
   Whether the sandbox file `rel` is one a worker boots from: `mix.exs`, `mix.lock`, a file
-  under `config/` or a source path, or a test path's `test_helper.exs` or `support/`.
+  under `config/` or a source path, or a test path's `test_helper.exs` or `support/`
+  (`Juggernaut.Sandbox.Watch` checks their content before every boot and after every job).
   """
   @spec boot_file?(String.t(), [String.t()], [String.t()]) :: boolean()
   def boot_file?(rel, paths, test_paths) do
@@ -144,57 +103,6 @@ defmodule Juggernaut.Sandbox do
     do: rel == Path.join(dir, "test_helper.exs") or under?(rel, Path.join(dir, "support"))
 
   defp under?(rel, dir), do: String.starts_with?(rel, String.trim_trailing(dir, "/") <> "/")
-
-  defp check(sandbox, keep, by_dir, boot) do
-    {boot_lost, rest_lost} = sandbox |> missing(by_dir) |> Enum.split_with(&(&1 in boot))
-    not_restored = Enum.reject(boot_lost, &restore(keep, sandbox, &1))
-    rest_back = Enum.filter(rest_lost, &restore(keep, sandbox, &1))
-
-    cond do
-      boot_lost != [] -> {:lost, boot_lost, not_restored}
-      rest_back != [] -> {:restored, rest_back}
-      true -> :ok
-    end
-  end
-
-  # One listing per directory rather than a stat per file: on 20,000 files, 83 ms a job
-  # for the stats. Sorted by path.
-  defp missing(sandbox, by_dir) do
-    by_dir
-    |> Enum.flat_map(fn {dir, names} ->
-      there =
-        case File.ls(Path.join(sandbox, dir)) do
-          {:ok, there} -> MapSet.new(there)
-          {:error, _reason} -> MapSet.new()
-        end
-
-      for name <- names, not MapSet.member?(there, name), do: rel(dir, name)
-    end)
-    |> Enum.sort()
-  end
-
-  defp rel(".", name), do: name
-  defp rel(dir, name), do: Path.join(dir, name)
-
-  defp restore(keep, sandbox, rel), do: put(Path.join(keep, rel), Path.join(sandbox, rel))
-
-  @doc false
-  # A hard link shares the file's content and mtime; where none can be made, a copy with
-  # the same mtime. True when the file is in place.
-  @spec put(Path.t(), Path.t()) :: boolean()
-  def put(from, to) do
-    File.mkdir_p(Path.dirname(to)) == :ok and (File.ln(from, to) == :ok or copy(from, to))
-  end
-
-  defp copy(from, to) do
-    with {:ok, %{mtime: mtime}} <- File.stat(from, time: :posix),
-         {:ok, _bytes} <- File.copy(from, to),
-         :ok <- File.touch(to, mtime) do
-      true
-    else
-      _failed -> false
-    end
-  end
 
   @doc "The directories mirrored whole for a project whose configured source `paths` are given."
   @spec dirs([String.t()]) :: [String.t()]

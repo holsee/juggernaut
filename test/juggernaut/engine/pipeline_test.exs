@@ -15,6 +15,7 @@ defmodule Juggernaut.Engine.PipelineTest do
   alias Juggernaut.Phase
   alias Juggernaut.Result
   alias Juggernaut.Run
+  alias Juggernaut.Sandbox.Watch
   alias Juggernaut.Store
   alias Juggernaut.Store.History
   alias Juggernaut.Store.Layout
@@ -1813,11 +1814,7 @@ defmodule Juggernaut.Engine.PipelineTest do
     test = self()
 
     FakeHarness.script(
-      # The sandbox as the compile leaves it, synced once the run's store is in place.
-      await: fn _pool ->
-        {:ok, _report} = Juggernaut.Sandbox.sync(dir, git: fn _args, _dir -> {:ok, ""} end)
-        {:ok, %{1 => FakeHarness.info()}}
-      end,
+      build: &synced_build/3,
       run_jobs: fn jobs, workers, opts ->
         check = opts[:sandbox_check]
         before = check.()
@@ -1833,6 +1830,16 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert before == :ok
     assert lost == {:lost, ["mix.exs"], []}
     assert back?
+    # The watch ends with the run, and leaves nothing beside the sandbox (HOL-166).
+    sandbox = Juggernaut.Sandbox.dir(dir)
+    assert Watch.check(sandbox) == 0
+    refute File.exists?(sandbox <> "_keep")
+  end
+
+  # The build syncs the sandbox, as the compile does, before the pool and its watch start.
+  defp synced_build(root, inputs, opts) do
+    {:ok, _report} = Juggernaut.Sandbox.sync(root, git: fn _args, _dir -> {:ok, ""} end)
+    FakeHarness.default_build(root, inputs, opts)
   end
 
   test "a file the coverage probe's tests removed is no job's loss (HOL-162)", %{tmp_dir: dir} do
@@ -1843,10 +1850,7 @@ defmodule Juggernaut.Engine.PipelineTest do
     test = self()
 
     FakeHarness.script(
-      await: fn _pool ->
-        {:ok, _report} = Juggernaut.Sandbox.sync(dir, git: fn _args, _dir -> {:ok, ""} end)
-        {:ok, %{1 => FakeHarness.info()}}
-      end,
+      build: &synced_build/3,
       # The probe runs a test that cleans its scratch directory, placeholder and all.
       coverage: fn mutants, opts ->
         File.rm_rf!(Path.dirname(gitkeep))
@@ -1861,6 +1865,7 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert {:ok, run} = Engine.run(request(dir, config))
     assert_received {:checked, :ok}
     assert run.summary.exit_code == 0
-    refute File.exists?(gitkeep)
+    # Put back quietly by the watch, before the first job.
+    assert File.exists?(gitkeep)
   end
 end

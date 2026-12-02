@@ -79,6 +79,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Runner.BootLane
   alias Juggernaut.Runner.Schedule
   alias Juggernaut.Sandbox
+  alias Juggernaut.Sandbox.Watch
   alias Juggernaut.Store
   alias Juggernaut.Store.History
   alias Juggernaut.Store.Layout
@@ -579,11 +580,37 @@ defmodule Juggernaut.Engine do
 
   # The server's warm pool (design notes §12): reused, never stopped here; its workers load
   # the beams this run's compile changed before any job (`Juggernaut.Pool.Worker.reload/1`).
-  defp pooled(build, %{request: %{pool: provider}} = state) when is_function(provider, 1) do
+  defp pooled(build, state), do: watched(build, state, fn -> pool_run(build, state) end)
+
+  # The sandbox is watched while the pool boots and the jobs run (`Juggernaut.Sandbox.Watch`):
+  # checked before every boot and after every job, and put back from the project.
+  defp watched(build, state, fun) do
+    request = state.request
+    sandbox = Sandbox.dir(request.root)
+    # A watch left by a run that crashed holds the name: it watched another build.
+    :ok = Watch.stop(sandbox)
+
+    {:ok, _watch} =
+      Watch.start_link(
+        root: Path.expand(request.root),
+        sandbox: sandbox,
+        overrides: Map.get(build, :overrides, %{}),
+        paths: request.config.paths,
+        test_paths: test_paths(request.config)
+      )
+
+    try do
+      fun.()
+    after
+      Watch.stop(sandbox)
+    end
+  end
+
+  defp pool_run(build, %{request: %{pool: provider}} = state) when is_function(provider, 1) do
     with {:ok, pool} <- provider.(state.request), do: with_pool(pool, build, state, :warm)
   end
 
-  defp pooled(build, state) do
+  defp pool_run(build, state) do
     harness = state.request.harness
 
     with {:ok, pool_opts} <- pool_options(state.request) do
@@ -871,11 +898,7 @@ defmodule Juggernaut.Engine do
       max_mutants: request.max_mutants,
       budget_ms: remaining_budget(state),
       fail_fast: fail_fast(state),
-      sandbox_check:
-        Sandbox.integrity(Sandbox.dir(request.root),
-          paths: request.config.paths,
-          test_paths: test_paths(request.config)
-        ),
+      sandbox_check: fn -> Watch.take(Sandbox.dir(request.root)) end,
       on_result: fn {result, job} ->
         unless hold? and Reconfirm.candidate?(result, job.mutant),
           do: notify_result(state, result, job.mutant)

@@ -74,6 +74,7 @@ defmodule Juggernaut.Pool.Worker do
   alias Juggernaut.Pool.Output
   alias Juggernaut.Pool.PeerReports
   alias Juggernaut.Sandbox
+  alias Juggernaut.Sandbox.Watch
 
   # How long a peer past its deadline has to say what it was running.
   @running_ms 2_000
@@ -345,28 +346,42 @@ defmodule Juggernaut.Pool.Worker do
 
   # A peer for the worker: the parked spare, or one parked now; then booted the rest of
   # the way with `overrides`.
-  defp boot(state, overrides) do
+  # The sandbox is checked first (`Juggernaut.Sandbox.Watch`): a job may have damaged it,
+  # and a recycle inside that job must not boot on it.
+  defp boot(state, overrides, again? \\ true) do
+    generation = Watch.check(state.opts.sandbox)
     spare_boots = if state.spare, do: state.spare_boots + 1, else: state.spare_boots
     {parked, state} = take_parked(state)
 
     case parked do
       {:ok, holder, peer} ->
-        resume(%{state | peer: peer, holder: holder, spare_boots: spare_boots}, overrides)
+        state = %{state | peer: peer, holder: holder, spare_boots: spare_boots}
+        resume(state, overrides, {generation, again?})
 
       {:error, reason} ->
-        failed(state, reason)
+        boot_failed(state, overrides, reason, {generation, again?})
     end
   end
 
-  defp resume(state, overrides) do
+  defp resume(state, overrides, attempt) do
     case call(state.opts, state.peer, Boot, :resume, [overrides], state.opts.boot_timeout_ms) do
       {:ok, info} ->
         cover_export(%{state | status: :ready, info: info, boots: state.boots + 1})
 
       {:error, reason} ->
-        failed(state, reason)
+        boot_failed(state, overrides, reason, attempt)
     end
   end
+
+  # A boot that failed while the sandbox was put back under it (the watch restored files
+  # since this boot checked it) boots once more, on the restored sandbox (HOL-166).
+  defp boot_failed(state, overrides, reason, {generation, true}) do
+    if Watch.check(state.opts.sandbox) != generation,
+      do: state |> stop_peer() |> boot(overrides, false),
+      else: failed(state, reason)
+  end
+
+  defp boot_failed(state, _overrides, reason, {_generation, false}), do: failed(state, reason)
 
   defp take_parked(%{spare: nil} = state), do: {await_parked(start_holder(state.opts)), state}
 
@@ -425,6 +440,9 @@ defmodule Juggernaut.Pool.Worker do
   end
 
   defp hold(worker, opts) do
+    # Parking loads the project from the sandbox: check it first.
+    _generation = Watch.check(opts.sandbox)
+
     with {:ok, peer} <- start_peer(opts),
          :ok <- cover_compile(peer, opts),
          {:ok, _parked} <- park(peer, opts) do

@@ -125,7 +125,8 @@ defmodule Juggernaut.FakeHarness do
        sites: Map.new(mutants, &{&1.switch, [&1.switch]}),
        files: Enum.map(inputs, & &1.file),
        compiles: [],
-       written: []
+       written: [],
+       overrides: %{}
      }}
   end
 

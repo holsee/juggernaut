@@ -11,6 +11,7 @@ defmodule Juggernaut.RunnerTest do
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Runner
+  alias Juggernaut.Sandbox.Watch
 
   @a {T, :"test a"}
   @b {T, :"test b"}
@@ -1102,7 +1103,7 @@ defmodule Juggernaut.RunnerTest do
   describe "a job that removes the sandbox's files (HOL-157)" do
     @describetag :tmp
 
-    # A synced sandbox of a small project, and the check a run gives its jobs.
+    # A synced sandbox of a small project, watched as a run watches it.
     defp sandbox(dir) do
       root = Path.join(dir, "project")
       sandbox = Path.join(dir, "sandbox")
@@ -1113,8 +1114,12 @@ defmodule Juggernaut.RunnerTest do
       File.write!(Path.join(root, "test/tmp/.gitkeep"), "")
       no_git = fn _args, _dir -> {:error, "fatal: not a git repository"} end
       {:ok, _report} = Juggernaut.Sandbox.sync(root, sandbox: sandbox, git: no_git)
+      start_supervised!({Watch, root: root, sandbox: sandbox})
       sandbox
     end
+
+    # The check a run gives its jobs (`Juggernaut.Engine`).
+    defp check(sandbox), do: fn -> Watch.take(sandbox) end
 
     # The mutants' jobs, of which `wipe` removes the sandbox's boot files, as a mutated
     # sync or cleanup run with the sandbox as its working directory would (HOL-157).
@@ -1133,7 +1138,7 @@ defmodule Juggernaut.RunnerTest do
          %{tmp_dir: dir} do
       sandbox = sandbox(dir)
       jobs = for i <- 1..4, do: job("m#{i}", i)
-      check = Juggernaut.Sandbox.integrity(sandbox)
+      check = check(sandbox)
       opts = Keyword.put(scripted(wiping(sandbox, [2])), :sandbox_check, check)
 
       %{results: results, stopped: stopped} = Runner.run(jobs, [{1, :w1}], opts)
@@ -1155,7 +1160,7 @@ defmodule Juggernaut.RunnerTest do
     test "the same files gone again after being put back stop the run", %{tmp_dir: dir} do
       sandbox = sandbox(dir)
       jobs = for i <- 1..5, do: job("m#{i}", i)
-      check = Juggernaut.Sandbox.integrity(sandbox)
+      check = check(sandbox)
       opts = Keyword.put(scripted(wiping(sandbox, [2, 3])), :sandbox_check, check)
 
       %{results: results, stopped: stopped} = Runner.run(jobs, [{1, :w1}], opts)
@@ -1195,7 +1200,7 @@ defmodule Juggernaut.RunnerTest do
     test "a test that tidies its own files is no one's fault: a verdict as before (HOL-162)",
          %{tmp_dir: dir} do
       sandbox = sandbox(dir)
-      check = Juggernaut.Sandbox.integrity(sandbox)
+      check = check(sandbox)
 
       # Every job's tests clean their scratch directory, placeholder and all.
       answer = fn request ->

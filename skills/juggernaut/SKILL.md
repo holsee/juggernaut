@@ -125,10 +125,11 @@ fixed, so do not re-run it; act on it below and report it. By `category`:
   project did not start in a worker (`worker N failed to boot`, with its `output`) or the
   workers share a database or an environment: fix that.
 - `sandbox`, as the run's error: git cannot list the checkout's files (for a worktree,
-  its gitdir must be reachable; in a container, run from a clone), or a sync was refused
-  because it would empty the directory this VM runs in. As a mutant's harness error in
-  `not_scored` (`the sandbox lost N files the workers boot from by the end of ID's
-  job`): that job's mutant, or one running beside it, removed files a worker boots from
+  its gitdir must be reachable; in a container, run from a clone), or a file operation
+  was refused (`<caller> refused to touch <path>: <why>`): report it, it is a bug in
+  Juggernaut or its configuration. As a mutant's harness error in `not_scored` (`the
+  sandbox lost N files the workers boot from by the end of ID's job`): that job's
+  mutant, or one running beside it, removed or changed files a worker boots from
   (`mix.exs`, `mix.lock`, `config/`, the sources, `test_helper.exs`, test `support/`).
   They were put back and the rest of the run was scored; report the mutant, whose code
   deletes files. If the same files went again, the run stopped there: the rest is
