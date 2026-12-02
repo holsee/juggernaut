@@ -196,5 +196,22 @@ defmodule Juggernaut.Sandbox.SyncTest do
       assert details.caller == "the sandbox restore"
       refute File.exists?(Path.join(ctx.sandbox, "lib/b.ex"))
     end
+
+    test "a link the guard refuses to remove stops the restore, nothing written through it",
+         ctx do
+      outside = Path.join(Path.dirname(ctx.sandbox), "outside")
+      File.mkdir_p!(outside)
+      lib = Path.join(ctx.sandbox, "lib")
+      File.rm_rf!(lib)
+      :ok = File.ln_s(outside, lib)
+
+      # The working directory is the link: the guard refuses to remove it.
+      assert {:error, %Error{category: "sandbox", details: details}} =
+               Sync.restore(ctx.root, ctx.sandbox, ["lib/b.ex"], cwd: lib)
+
+      assert details.caller == "the sandbox restore"
+      assert details.target == lib
+      assert File.ls!(outside) == []
+    end
   end
 end
