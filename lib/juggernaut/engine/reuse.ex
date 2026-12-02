@@ -47,21 +47,30 @@ defmodule Juggernaut.Engine.Reuse do
           data_hashes: [{String.t(), String.t()}],
           unwritable: String.t() | nil,
           inputs: Inputs.t() | nil,
-          miss: miss() | nil
+          miss: miss() | nil,
+          unkeyed: [String.t()],
+          warnings: [map()]
         }
 
   @typedoc """
   Why the cache did not answer (`summary.reused.miss`): `globals`, why nothing was cached
   under this run's globals (`Juggernaut.Cache.Inputs.changed/2`; nil when something
-  was), and `mutants`, the misses by `t:Juggernaut.Cache.miss/0`. Nil when the run did
-  not read the cache.
+  was), `mutants`, the misses by `t:Juggernaut.Cache.miss/0`, and `unkeyed`, the path
+  dependencies outside the git repository, which no key covers (named from the root).
+  Nil when the run did not read the cache.
   """
-  @type miss :: %{globals: String.t() | nil, mutants: %{Cache.miss() => pos_integer()}}
+  @type miss :: %{
+          globals: String.t() | nil,
+          mutants: %{Cache.miss() => pos_integer()},
+          unkeyed: [String.t()]
+        }
 
   @doc """
   The reuse state of a run of `request` (`:root`, `:config`, `:lane`, `:cache`, `:git`,
   `:path_deps`) with test paths `test_paths`, or the config error of a `cache_inputs`
-  glob that leaves the git repository or of a malformed triage file.
+  glob that leaves the git repository or of a malformed triage file. Its `warnings`
+  (`t:Juggernaut.View.Stream.event/0`) name each path dependency outside the repository
+  (`unkeyed`) in a run that uses the cache.
   """
   @spec start(map(), [String.t()]) :: {:ok, t()} | {:error, Error.t()}
   def start(request, test_paths) do
@@ -73,6 +82,8 @@ defmodule Juggernaut.Engine.Reuse do
 
       hashes =
         if mode != :off, do: Cache.data_hashes(request.root, data_files(request, test_paths))
+
+      unkeyed = if mode != :off, do: elem(path_deps(request), 1), else: []
 
       {:ok,
        %{
@@ -88,7 +99,9 @@ defmodule Juggernaut.Engine.Reuse do
          data: hashes && Cache.digest(hashes),
          data_hashes: hashes || [],
          inputs: nil,
-         miss: nil
+         miss: nil,
+         unkeyed: unkeyed,
+         warnings: Enum.map(unkeyed, &unkeyed_warning/1)
        }}
     end
   end
@@ -132,7 +145,7 @@ defmodule Juggernaut.Engine.Reuse do
   @spec clean(map(), [String.t()]) :: {:ok, String.t()} | {:dirty, String.t()}
   def clean(request, test_paths) do
     git = &request.git.(&1, request.root)
-    deps = request |> path_deps() |> Enum.flat_map(&dep_specs/1)
+    deps = request |> path_deps() |> elem(0) |> Enum.flat_map(&dep_specs/1)
     specs = inputs(request.config.paths, test_paths) ++ deps
 
     with :ok <- unchanged(git.(["status", "--porcelain", "--" | specs])),
@@ -236,23 +249,31 @@ defmodule Juggernaut.Engine.Reuse do
   # The files git tracks among the build inputs of the path dependencies inside the
   # repository.
   defp dep_files(request) do
-    for spec <- path_deps(request),
+    for spec <- elem(path_deps(request), 0),
         {:ok, out} <- [request.git.(["ls-files", "-z", "--" | dep_specs(spec)], request.root)],
         file <- String.split(out, <<0>>, trim: true),
         do: file
   end
 
-  # The pathspec from the root of each path dependency inside the project's repository,
-  # resolved by git (through symlinks, spelled as git spells it, whatever case `mix.exs`
-  # used): git can list and diff only those.
+  # The path dependencies as git places them, `{inside, outside}`: the pathspec from the
+  # root of each one inside the project's repository, resolved by git (through symlinks,
+  # spelled as git spells it, whatever case `mix.exs` used), and each other one named from
+  # the root. Git can list and diff only the first.
   defp path_deps(request) do
     root = Path.expand(request.root)
     here = located(request, root)
 
-    for dir <- Map.get(request, :path_deps, []),
-        {top, dep} <- [located(request, Path.expand(dir, root))],
-        {^top, prefix} <- [here],
-        do: pathspec(prefix, dep)
+    {inside, outside} =
+      Enum.reduce(Map.get(request, :path_deps, []), {[], []}, fn dir, {inside, outside} ->
+        dir = Path.expand(dir, root)
+
+        case {here, located(request, dir)} do
+          {{top, prefix}, {top, dep}} -> {[pathspec(prefix, dep) | inside], outside}
+          _elsewhere -> {inside, [Path.relative_to(dir, root, force: true) | outside]}
+        end
+      end)
+
+    {Enum.reverse(inside), Enum.reverse(outside)}
   end
 
   # `{top, prefix}` of the repository `dir` is in, as git resolves it, or nil.
@@ -272,6 +293,16 @@ defmodule Juggernaut.Engine.Reuse do
   # The path from the root (at `prefix` in the repository) to `dep` (at its own prefix).
   defp pathspec(prefix, dep),
     do: Path.relative_to(Path.join("/", dep), Path.join("/", prefix), force: true)
+
+  defp unkeyed_warning(dep),
+    do: %{
+      code: :path_dep_outside_repository,
+      message:
+        "the path dependency #{dep} is outside the git repository, so no cache key covers " <>
+          "it: after changing it, run with --no-cache",
+      file: nil,
+      line: nil
+    }
 
   # The top of the repository the project is in, or the project itself without git.
   defp top(request) do
@@ -392,7 +423,11 @@ defmodule Juggernaut.Engine.Reuse do
         tests: ctx.current.tests,
         weakening: Enum.map(weakened.findings, &finding/1),
         inputs: inputs,
-        miss: %{globals: globals_miss(path, inputs), mutants: outcome.stats.reasons}
+        miss: %{
+          globals: globals_miss(path, inputs),
+          mutants: outcome.stats.reasons,
+          unkeyed: reuse.unkeyed
+        }
     }
 
     {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, reuse}

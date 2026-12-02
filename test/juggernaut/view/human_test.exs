@@ -204,27 +204,47 @@ defmodule Juggernaut.View.HumanTest do
     @nothing %{written: false, entries: 0, reason: "no new result to record"}
 
     test "says why nothing was reused and what was missed, then what was written" do
-      miss = %{globals: "data files changed: personas/chief.md", mutants: %{new: 2}}
+      miss = %{
+        globals: "data files changed: personas/chief.md",
+        mutants: %{new: 2},
+        unkeyed: []
+      }
 
       assert cache_line(miss, %{written: true, entries: 1, reason: nil}) ==
                "nothing reused: data files changed: personas/chief.md; missed: 2 new · wrote 1 result"
 
-      assert cache_line(%{globals: nil, mutants: %{code: 3}}, %{
+      assert cache_line(%{globals: nil, mutants: %{code: 3}, unkeyed: []}, %{
                written: true,
                entries: 3,
                reason: nil
              }) ==
                "missed: 3 code · wrote 3 results"
 
-      assert cache_line(%{globals: "nothing has been cached yet", mutants: %{}}, @nothing) ==
+      assert cache_line(
+               %{globals: "nothing has been cached yet", mutants: %{}, unkeyed: []},
+               @nothing
+             ) ==
                "nothing reused: nothing has been cached yet · wrote nothing: no new result to record"
     end
 
     test "a run that missed nothing says only what it wrote; one that read no cache, nothing" do
-      assert cache_line(%{globals: nil, mutants: %{}}, @nothing) ==
+      assert cache_line(%{globals: nil, mutants: %{}, unkeyed: []}, @nothing) ==
                "wrote nothing: no new result to record"
 
       assert cache_line(nil, nil) == nil
+    end
+
+    test "names the path dependencies no key covers" do
+      miss = %{globals: nil, mutants: %{new: 2}, unkeyed: ["../../ext/shared", "../../ext/b"]}
+
+      assert cache_line(miss, @nothing) ==
+               "missed: 2 new; path dependencies in no key: ../../ext/shared, ../../ext/b" <>
+                 " · wrote nothing: no new result to record"
+
+      miss = %{globals: nil, mutants: %{}, unkeyed: ["../../ext/shared"]}
+
+      assert cache_line(miss, @nothing) ==
+               "path dependencies in no key: ../../ext/shared · wrote nothing: no new result to record"
     end
   end
 end

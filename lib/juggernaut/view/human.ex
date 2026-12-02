@@ -275,18 +275,21 @@ defmodule Juggernaut.View.Human do
   end
 
   defp missed(nil), do: nil
-  defp missed(%{globals: nil, mutants: mutants}) when map_size(mutants) == 0, do: nil
 
-  defp missed(%{globals: globals, mutants: mutants}) do
+  defp missed(%{globals: globals, mutants: mutants, unkeyed: unkeyed}) do
     counts =
       for reason <- Cache.misses(), n = mutants[reason], n, do: "#{n} #{reason}"
 
-    parts = [
+    [
       globals && "nothing reused: " <> globals,
-      counts != [] && "missed: " <> Enum.join(counts, ", ")
+      counts != [] && "missed: " <> Enum.join(counts, ", "),
+      unkeyed != [] && "path dependencies in no key: " <> Enum.join(unkeyed, ", ")
     ]
-
-    parts |> Enum.filter(&is_binary/1) |> Enum.join("; ")
+    |> Enum.filter(&is_binary/1)
+    |> case do
+      [] -> nil
+      parts -> Enum.join(parts, "; ")
+    end
   end
 
   defp written(nil), do: nil

@@ -280,12 +280,17 @@ defmodule Juggernaut.Store.Codec do
   defp miss(nil), do: nil
 
   defp miss(miss),
-    do: %{"globals" => miss.globals, "mutants" => string_keys(miss.mutants)}
+    do: %{
+      "globals" => miss.globals,
+      "mutants" => string_keys(miss.mutants),
+      "unkeyed" => miss.unkeyed
+    }
 
   defp miss!(m) do
     %{
       globals: opt(m, "globals", :string),
-      mutants: known_keys(get(m, "mutants", %{}, :count_map), Cache.misses())
+      mutants: known_keys(get(m, "mutants", %{}, :count_map), Cache.misses()),
+      unkeyed: get(m, "unkeyed", [], :strings)
     }
   end
 

@@ -462,7 +462,12 @@ more"}))) ==
       {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
       {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
 
-      assert reuse.miss == %{globals: "nothing has been cached yet", mutants: %{new: 2}}
+      assert reuse.miss == %{
+               globals: "nothing has been cached yet",
+               mutants: %{new: 2},
+               unkeyed: []
+             }
+
       results = results()
 
       ran =
@@ -481,7 +486,7 @@ more"}))) ==
 
       {:ok, same} = Reuse.start(request(ctx, :gate, git), ["test"])
       assert {[_, _], [], same} = Reuse.lookup(same, jobs(), lookup)
-      assert same.miss == %{globals: nil, mutants: %{}}
+      assert same.miss == %{globals: nil, mutants: %{}, unkeyed: []}
 
       write!(ctx.root, "data/limit.txt", "10\n")
       {:ok, changed} = Reuse.start(request(ctx, :gate, git), ["test"])
@@ -489,7 +494,8 @@ more"}))) ==
 
       assert changed.miss == %{
                globals: "data files changed: data/limit.txt",
-               mutants: %{new: 2}
+               mutants: %{new: 2},
+               unkeyed: []
              }
 
       # The configuration and the index's globals are named too.
@@ -654,9 +660,8 @@ more"}))) ==
       assert {:dirty, _reason} = Reuse.clean(request, ["test"])
     end
 
-    test "a path dependency outside the repository, or without git, is not asked of git",
-         ctx do
-      {shared, _spec} = shared!(ctx)
+    test "a path dependency outside the repository is named, and in no key (F4)", ctx do
+      {shared, spec} = shared!(ctx)
 
       dirty = fn specs ->
         if Enum.any?(specs, &(&1 =~ "shared")), do: {:ok, " M x\n"}, else: {:ok, ""}
@@ -671,8 +676,44 @@ more"}))) ==
         git = repo_git(where: where, status: dirty)
         request = request(ctx, :gate, git, path_deps: [shared])
         assert Reuse.data_files(request, ["test"]) == []
-        assert {:ok, %{writable?: true}} = Reuse.start(request, ["test"])
+        assert {:ok, reuse} = Reuse.start(request, ["test"])
+        assert reuse.writable?
+        assert reuse.unkeyed == [spec]
+
+        assert reuse.warnings == [
+                 %{
+                   code: :path_dep_outside_repository,
+                   message:
+                     "the path dependency #{spec} is outside the git repository, so no " <>
+                       "cache key covers it: after changing it, run with --no-cache",
+                   file: nil,
+                   line: nil
+                 }
+               ]
       end
+
+      # A run that does not use the cache has nothing to warn about.
+      git = repo_git(where: %{ctx.root => at("/r", "app/")})
+      request = request(ctx, :release, git, path_deps: [shared])
+      assert {:ok, %{unkeyed: [], warnings: []}} = Reuse.start(request, ["test"])
+    end
+
+    test "the path dependencies outside the repository are told with the cache's misses",
+         ctx do
+      {shared, spec} = shared!(ctx)
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      git = repo_git(where: %{ctx.root => at("/r", "app/")})
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git, path_deps: [shared]), ["test"])
+      {[], _jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+
+      assert reuse.miss == %{
+               globals: "nothing has been cached yet",
+               mutants: %{new: 2},
+               unkeyed: [spec]
+             }
     end
 
     test "a glob inside the repository but outside the project is hashed", ctx do
@@ -737,12 +778,15 @@ more"}))) ==
       write!(real, "README.md", "# Shared\n")
       write!(real, "test/shared_test.exs", "# a test\n")
       :ok = File.ln_s("real/shared", Path.join(top, "shared_link"))
+      outside = ctx.root <> "-outside"
+      on_exit(fn -> File.rm_rf!(outside) end)
+      write!(outside, "mix.exs", "defmodule Outside.MixProject do end\n")
       git!(top, ["init", "-q", "-b", "main"])
       git!(top, ["add", "."])
       git!(top, ["commit", "-q", "-m", "init"])
 
       {:ok, config} = Config.load(app, %{})
-      deps = [Path.join(top, "shared_link")]
+      deps = [Path.join(top, "shared_link"), outside]
 
       request = %{
         root: app,
@@ -758,6 +802,7 @@ more"}))) ==
       assert {:ok, reuse} = Reuse.start(request, ["test"])
       assert reuse.writable?
       assert Enum.map(reuse.data_hashes, &elem(&1, 0)) == files
+      assert reuse.unkeyed == [Path.relative_to(outside, app, force: true)]
 
       File.write!(Path.join(real, "lib/shared.ex"), "defmodule Shared do def limit, do: 15 end\n")
       assert {:ok, changed} = Reuse.start(request, ["test"])

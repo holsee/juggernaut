@@ -298,7 +298,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert first["cache_written"] == %{"written" => true, "entries" => entries, "reason" => nil}
 
     second = context.second.summary
-    assert second["reused"]["miss"] == %{"globals" => nil, "mutants" => %{}}
+    assert second["reused"]["miss"] == %{"globals" => nil, "mutants" => %{}, "unkeyed" => []}
 
     assert second["cache_written"] == %{
              "written" => false,

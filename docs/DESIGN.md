@@ -544,7 +544,7 @@ removed within format 1; new keys may be added.
     "durations_ms": {"wall": 41230, "phases": {"plan": 210, "sync": 95, "compile": 3120,
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
     "reused": {"results": 120, "recorded_ms": 51200, "basis": "recorded durations of the reused results",
-               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}}},
+               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}, "unkeyed": []}},
     "cache_written": {"written": false, "entries": 0, "reason": "the inner lane only reads the cache"}
   },
   "survivors": [
@@ -939,7 +939,8 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   (`mix.exs`, `mix.lock`, `lib/`, `priv/`, `config/`: not their docs or tests), named
   from the root (`../shared/lib/shared.ex`), whatever `cache_inputs` says, and
   join the clean-HEAD rule. One outside the repository cannot be listed or diffed and is
-  in no input.
+  in no input; a run that uses the cache warns of it (`path_dep_outside_repository`) and
+  names it in `summary.reused.miss.unkeyed` (review F4: it was silent).
 - `cache_inputs` globs (0.5.2, HOL-174): a glob is expanded from the root, so one that
   leaves the project but stays in the git repository (`../shared/lib/**/*`) is hashed
   as named from the root. Before, `Path.relative_to/2` kept such a match absolute and the

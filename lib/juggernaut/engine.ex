@@ -291,7 +291,11 @@ defmodule Juggernaut.Engine do
     [prepare] = state.phases
     state.request.on_event.({:phase_started, prepare.name})
     state.request.on_event.({:phase_finished, prepare})
-    Enum.each(takeover_warnings(state), &state.request.on_event.({:warning, &1}))
+
+    Enum.each(
+      takeover_warnings(state) ++ state.reuse.warnings,
+      &state.request.on_event.({:warning, &1})
+    )
 
     with {:ok, state} <- plan(state),
          {:ok, outcome, state} <- test_mutants(state.mutants, state) do

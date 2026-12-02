@@ -232,7 +232,8 @@ defmodule Juggernaut.Engine.PipelineTest do
 
       assert run.summary.reused.miss == %{
                globals: "nothing has been cached yet",
-               mutants: %{new: length(run.mutants)}
+               mutants: %{new: length(run.mutants)},
+               unkeyed: []
              }
 
       store = Store.root(dir)
@@ -335,7 +336,7 @@ defmodule Juggernaut.Engine.PipelineTest do
                reason: "every result came from the cache"
              }
 
-      assert second.summary.reused.miss == %{globals: nil, mutants: %{}}
+      assert second.summary.reused.miss == %{globals: nil, mutants: %{}, unkeyed: []}
     end
 
     test "tells its probe phase and the reuse, then each result", %{
@@ -1374,6 +1375,24 @@ defmodule Juggernaut.Engine.PipelineTest do
 
       assert reason ==
                "the tree changed during the run: uncommitted changes in vendor/dep/lib/dep.ex"
+    end
+
+    test "a path dependency outside the repository is warned of and named in the summary (F4)",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      outside = dir <> "-outside"
+      on_exit(fn -> File.rm_rf!(outside) end)
+      File.mkdir_p!(outside)
+      FakeHarness.script()
+
+      assert {:ok, run} = Engine.run(request(dir, config, %{path_deps: [outside]}))
+      named = Path.relative_to(outside, dir, force: true)
+      assert run.summary.reused.miss.unkeyed == [named]
+
+      assert {:warning, %{code: :path_dep_outside_repository, message: message}} =
+               Enum.find(events(), &match?({:warning, _warning}, &1))
+
+      assert message =~ "the path dependency #{named} is outside the git repository"
     end
 
     test "a cache that cannot be written ends the run after its cache phase", %{tmp_dir: dir} do

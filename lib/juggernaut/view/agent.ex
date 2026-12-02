@@ -281,7 +281,11 @@ defmodule Juggernaut.View.Agent do
           count,
           do: {Atom.to_string(reason), count}
 
-    JSON.object([{"globals", miss.globals}, {"mutants", JSON.object(mutants)}])
+    JSON.object([
+      {"globals", miss.globals},
+      {"mutants", JSON.object(mutants)},
+      {"unkeyed", miss.unkeyed}
+    ])
   end
 
   defp cache_written(nil), do: nil
