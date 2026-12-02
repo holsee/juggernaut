@@ -117,14 +117,16 @@ survivors' counts and whether the thresholds fail on them too.
   reused results took when they were recorded, not time measured in this run.
 - `reused.miss` says why the cache did not answer, `null` when the run did not read it
   (the release lane, `--no-cache`, `cache: false`). `globals` is why nothing was cached
-  under this run's inputs, `null` when something was: `"nothing has been cached yet"`, or
-  what changed since the cache was written, such as `"data files changed: personas/chief.md"`,
-  `"priv/ changed: ..."`, `"mix.lock, config/ or the test support changed"` or `"the
-  configuration changed (...)"`. Any of these drops every cached result. `mutants` counts
-  the jobs whose entry did not stand, by reason: `new` (no entry), `code` (a function its
-  result rests on changed), `tests` (a test file it rests on changed), `coverage` (a
-  survivor now reached by a test outside its files), `weakened` (tests weakened since its
-  commit) and `boot` (a boot-set mutant, always decided afresh).
+  under this run's inputs, `null` when something was: `"nothing has been cached yet"`; for
+  results cached with no record of their inputs (by 0.4 or earlier), `"the cache was written
+  before 0.5.0 (...)"`; or what changed since the cache was written, such as
+  `"data files changed: personas/chief.md"`, `"priv/ changed: ..."`, `"mix.lock, config/
+  or the test support changed"` or `"the configuration changed (...)"`. Any of these
+  drops every cached result. `mutants` counts the jobs whose entry did not stand, by
+  reason: `new` (no entry), `code` (a function its result rests on changed), `tests` (a
+  test file it rests on changed), `coverage` (a survivor now reached by a test outside its
+  files), `weakened` (tests weakened since its commit) and `boot` (a boot-set mutant,
+  always decided afresh).
 - `cache_written` says what the run left for the next one: `written`, the number of
   `entries`, and the `reason` it wrote none. Results are written only by a gate run that
   started and ended on a clean, committed tree, so the reason names what stopped it: the

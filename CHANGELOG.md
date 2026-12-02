@@ -71,7 +71,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `written`, `entries` and the `reason` nothing was written (the lane, `--no-cache`, the
   uncommitted files when the run started or by its end, no new result). The human summary
   has a `Cache` line with the same. A cache write also records what its inputs were, in
-  `_build/juggernaut/cache/results/inputs.json`.
+  `_build/juggernaut/cache/results/inputs.json`. The first run over a cache written by
+  0.4, which kept no such record, says the cache predates 0.5.0 rather than that nothing
+  has been cached.
 - `docs/agent-guide-analysis.md`: how coding agents can use Juggernaut quickly without
   losing what mutation testing proves. It lists every lane, scope, flag and config key with
   what each costs and proves, and gives a cost model from recorded runs: 20 s to 2 min of

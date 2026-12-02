@@ -35,6 +35,14 @@ defmodule Juggernaut.Cache.InputsTest do
     test "says nothing when the globals are the same, and so when there were none" do
       assert Inputs.changed(inputs(), inputs()) == nil
       assert Inputs.changed(nil, inputs()) == "nothing has been cached yet"
+      assert Inputs.changed(nil, inputs(), false) == "nothing has been cached yet"
+      assert Inputs.changed(inputs(), inputs(), true) == nil
+    end
+
+    test "with results cached but no record of their inputs, says they predate 0.5.0" do
+      assert Inputs.changed(nil, inputs(), true) ==
+               "the cache was written before 0.5.0 (or its inputs.json was removed), so " <>
+                 "what changed cannot be named; once after an upgrade from 0.4 this is expected"
     end
 
     test "names each part that changed, and the files" do

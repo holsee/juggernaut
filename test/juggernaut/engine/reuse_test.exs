@@ -4,6 +4,7 @@ defmodule Juggernaut.Engine.ReuseTest do
   import Juggernaut.CacheHelpers
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.Inputs
   alias Juggernaut.Config
   alias Juggernaut.Engine.Reuse
   alias Juggernaut.Run
@@ -434,6 +435,38 @@ more"}))) ==
                "the configuration changed (.juggernaut.exs, Juggernaut, Elixir, OTP or " <>
                  "mix.lock); mix.lock, config/ or the test support changed; " <>
                  "data files changed: data/limit.txt"
+    end
+
+    test "a cache written before 0.5.0 says so, not that nothing was cached (HOL-161)", ctx do
+      git = tracked_git("")
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+      ran = run(%{results.killed.mutant_id => results.killed})
+      footprints = %{results.killed.mutant_id => killed_footprint()}
+      record_ctx = Map.merge(lookup, %{config: ctx.config, footprints: footprints})
+      assert {:ok, %{written: true}} = Reuse.record(reuse, ran, jobs, record_ctx)
+
+      # 0.4 wrote the shards but no inputs.json, and 0.5 changes the configuration.
+      path = Layout.cache_file(store)
+      File.rm!(Inputs.file(path))
+      upgraded = %{lookup | fingerprint: "0.5"}
+      {:ok, after_upgrade} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[], _jobs, after_upgrade} = Reuse.lookup(after_upgrade, jobs(), upgraded)
+
+      assert after_upgrade.miss.globals ==
+               "the cache was written before 0.5.0 (or its inputs.json was removed), so " <>
+                 "what changed cannot be named; once after an upgrade from 0.4 this is expected"
+
+      # With no shard left, nothing was cached at all.
+      File.rm_rf!(path)
+      {:ok, empty} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[], _jobs, empty} = Reuse.lookup(empty, jobs(), upgraded)
+      assert empty.miss.globals == "nothing has been cached yet"
     end
   end
 end

@@ -299,7 +299,7 @@ defmodule Juggernaut.Engine.Reuse do
   defp globals_miss(path, inputs) do
     if File.dir?(Shard.dir(path, inputs.globals)),
       do: nil,
-      else: Inputs.changed(Inputs.read(path), inputs)
+      else: Inputs.changed(Inputs.read(path), inputs, Shard.cached?(path))
   end
 
   defp finding(finding) do

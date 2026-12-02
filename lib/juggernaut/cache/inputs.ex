@@ -80,12 +80,22 @@ defmodule Juggernaut.Cache.Inputs do
   @doc """
   Why the cache had nothing under the `current` inputs, given those it was last written
   under (`previous`, nil when there are none), or nil when the globals are the same.
+  `cached?` says whether the cache holds results under other globals: with no record of
+  their inputs, they were written before 0.5.0 (or the record was removed).
   """
-  @spec changed(t() | nil, t()) :: String.t() | nil
-  def changed(nil, _current), do: "nothing has been cached yet"
-  def changed(%{globals: same}, %{globals: same}), do: nil
+  @spec changed(t() | nil, t(), boolean()) :: String.t() | nil
+  def changed(previous, current, cached? \\ false)
 
-  def changed(previous, current) do
+  def changed(nil, _current, false), do: "nothing has been cached yet"
+
+  def changed(nil, _current, true),
+    do:
+      "the cache was written before 0.5.0 (or its inputs.json was removed), so what " <>
+        "changed cannot be named; once after an upgrade from 0.4 this is expected"
+
+  def changed(%{globals: same}, %{globals: same}, _cached?), do: nil
+
+  def changed(previous, current, _cached?) do
     parts =
       [
         previous.config != current.config &&

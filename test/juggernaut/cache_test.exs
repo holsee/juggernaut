@@ -318,6 +318,22 @@ defmodule Juggernaut.CacheTest do
       assert Cache.commits(cache) == ["c0ffee"]
     end
 
+    test "Shard.cached?/1 sees results under any globals, in either format", %{root: root} do
+      path = Path.join(root, "_build/juggernaut/cache/results")
+      refute Shard.cached?(path)
+      File.mkdir_p!(path)
+      File.write!(Path.join(path, "g-not-a-dir"), "")
+      refute Shard.cached?(path)
+
+      assert Cache.write(path, recorded(root, "g1")) == :ok
+      assert Shard.cached?(path)
+
+      File.rm_rf!(path)
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path <> ".json", "{}")
+      assert Shard.cached?(path)
+    end
+
     test "a file of another format is ignored", %{root: root} do
       path = Path.join(root, "results.json")
       File.write!(path, ~s({"format": 99, "globals": "g", "entries": {}}))
