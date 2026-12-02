@@ -271,7 +271,6 @@ defmodule Juggernaut.Sandbox.Sync do
       unlink_dirs(rel, guard, fs)
       content = override || content(rel, source, root)
       entry = Map.merge(%{"hash" => hash(content), "override" => override_hash}, stat)
-      # juggernaut:ignore[conditional:false] speed only: the file read gives the same answer
       held? = if target_kept?, do: old["hash"] == entry["hash"], else: holds?(target, content)
       written = if held?, do: written, else: write!(target, content, rel, written, guard)
       :ok = keep_mode(target, stat["mode"], guard)
