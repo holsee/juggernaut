@@ -309,9 +309,10 @@ more"}))) ==
       end
     end
 
-    test "files under paths that are not Elixir sources are data files (HOL-173)", ctx do
-      # A data file read at run time and an EEx template (`@external_resource`) are in no
-      # function's hash, so they rest on the data files; the test paths keep their rule.
+    test "files under paths that are not compiled sources are data files (HOL-173)", ctx do
+      # A data file read at run time, an EEx template (`@external_resource`) and an `.exs`
+      # file read with `Code.eval_file` are in no function's hash, so they rest on the data
+      # files; the test paths keep their rule.
       tracked =
         "lib/shop.ex\0lib/shop/seeds.exs\0lib/limit.txt\0lib/templates/page.html.eex\0" <>
           "lib/shop/card.html.heex\0test/fixture.txt\0test/shop_test.exs\0data/a.txt\0"
@@ -320,6 +321,7 @@ more"}))) ==
         "data/a.txt",
         "lib/limit.txt",
         "lib/shop/card.html.heex",
+        "lib/shop/seeds.exs",
         "lib/templates/page.html.eex"
       ]
 

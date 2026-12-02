@@ -184,7 +184,7 @@ defmodule Juggernaut.Engine.Reuse do
   `cache_inputs`, and every file git tracks in a path dependency inside the repository
   (`request.path_deps`; its code is in no footprint, design notes §7.3).
 
-  With `:all_tracked`, every file git tracks except the Elixir sources (`.ex`, `.exs`)
+  With `:all_tracked`, every file git tracks except the compiled Elixir sources (`.ex`)
   under `paths` (their functions are hashed one by one), the files under `test_paths`
   (test files are hashed one by one, the rest is in the coverage index's globals) and the
   triage file (claims apply on their own); with `:tracked` (the default), the same less
@@ -281,8 +281,9 @@ defmodule Juggernaut.Engine.Reuse do
 
   defp trimmed(dirs), do: Enum.map(dirs, &String.trim_trailing(&1, "/"))
 
-  # An Elixir source, whose functions a footprint hashes.
-  defp source?(file), do: Path.extname(file) in [".ex", ".exs"]
+  # A compiled Elixir source, whose functions a footprint hashes: Mix compiles only `.ex`
+  # files, so an `.exs` file under `paths` (read with `Code.eval_file`) is data.
+  defp source?(file), do: Path.extname(file) == ".ex"
 
   defp under?(file, dirs),
     do: Enum.any?(dirs, &(file == &1 or String.starts_with?(file, &1 <> "/")))

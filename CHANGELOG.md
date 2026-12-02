@@ -9,13 +9,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A change to a file under `paths` that is not an Elixir source, such as a data file a
-  function reads or an EEx or HEEx template compiled in with `@external_resource`, now
-  drops cached results. Before, such a commit reused the old verdicts, so a run could
-  pass on results the changed file would have failed. With the default
-  `cache_inputs: :tracked` only the `.ex` and `.exs` files under `paths` are left out of
-  the data files. The cost: a commit that changes a template drops the whole cache, as a
-  change under `priv/` does.
+- A change to a file under `paths` that is not a compiled Elixir source, such as a data
+  file a function reads, an `.exs` file read with `Code.eval_file`, or an EEx or HEEx
+  template compiled in with `@external_resource`, now drops cached results. Before, such
+  a commit reused the old verdicts, so a run could pass on results the changed file would
+  have failed. With the default `cache_inputs: :tracked` only the `.ex` files under
+  `paths`, which Mix compiles, are left out of the data files. The cost: a commit that
+  changes a template drops the whole cache, as a change under `priv/` does.
 - A change to a path dependency inside the project's git repository, such as
   `{:shared, path: "../shared"}` in a monorepo or an umbrella sibling, now drops cached
   results, and an uncommitted change to one keeps a gate run from writing the cache.
