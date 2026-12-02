@@ -77,7 +77,6 @@ defmodule Juggernaut.View.MTE do
   def status(%Result{status: status}) when status in [:ignored, :equivalent], do: "Ignored"
   def status(%Result{status: :compile_error}), do: "CompileError"
   def status(%Result{status: :harness_error}), do: "RuntimeError"
-  def status(%Result{status: :unproven}), do: "Pending"
   def status(_pending), do: "Pending"
 
   defp files(run, sources) do
