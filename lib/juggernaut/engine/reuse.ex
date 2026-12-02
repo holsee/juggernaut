@@ -132,7 +132,8 @@ defmodule Juggernaut.Engine.Reuse do
   @spec clean(map(), [String.t()]) :: {:ok, String.t()} | {:dirty, String.t()}
   def clean(request, test_paths) do
     git = &request.git.(&1, request.root)
-    specs = inputs(request.config.paths, test_paths) ++ path_deps(request)
+    deps = request |> path_deps() |> Enum.flat_map(&dep_specs/1)
+    specs = inputs(request.config.paths, test_paths) ++ deps
 
     with :ok <- unchanged(git.(["status", "--porcelain", "--" | specs])),
          :ok <- unchanged(git.(data_status(request.config.cache_inputs))),
@@ -181,8 +182,9 @@ defmodule Juggernaut.Engine.Reuse do
   @doc """
   The files outside the code and the tests that cached results rest on, relative to
   `request.root` (a file outside it starts with `../`) and sorted: those of
-  `cache_inputs`, and every file git tracks in a path dependency inside the repository
-  (`request.path_deps`; its code is in no footprint, design notes §7.3).
+  `cache_inputs`, and the build inputs git tracks in each path dependency inside the
+  repository (`request.path_deps`; its `mix.exs`, `mix.lock`, `lib/`, `priv/` and
+  `config/`, whose code is in no footprint, design notes §7.3).
 
   With `:all_tracked`, every file git tracks except the compiled Elixir sources (`.ex`)
   under `paths` (their functions are hashed one by one), the files under `test_paths`
@@ -225,25 +227,51 @@ defmodule Juggernaut.Engine.Reuse do
     |> Enum.map(&Path.relative_to(&1, root, force: true))
   end
 
-  # The files git tracks in the path dependencies inside the repository.
+  # The build inputs of a path dependency: what can change it as compiled, not its docs
+  # or its tests.
+  @dep_inputs ["mix.exs", "mix.lock", "lib", "priv", "config"]
+
+  defp dep_specs(spec), do: Enum.map(@dep_inputs, &(spec <> "/" <> &1))
+
+  # The files git tracks among the build inputs of the path dependencies inside the
+  # repository.
   defp dep_files(request) do
     for spec <- path_deps(request),
-        {:ok, out} <- [request.git.(["ls-files", "-z", "--", spec], request.root)],
+        {:ok, out} <- [request.git.(["ls-files", "-z", "--" | dep_specs(spec)], request.root)],
         file <- String.split(out, <<0>>, trim: true),
         do: file
   end
 
-  # The pathspec (from the root) of each path dependency inside the repository: git can
-  # list and diff only those.
+  # The pathspec from the root of each path dependency inside the project's repository,
+  # resolved by git (through symlinks, spelled as git spells it, whatever case `mix.exs`
+  # used): git can list and diff only those.
   defp path_deps(request) do
     root = Path.expand(request.root)
-    top = top(request)
+    here = located(request, root)
 
     for dir <- Map.get(request, :path_deps, []),
-        dir = Path.expand(dir, root),
-        within?(dir, top),
-        do: Path.relative_to(dir, root, force: true)
+        {top, dep} <- [located(request, Path.expand(dir, root))],
+        {^top, prefix} <- [here],
+        do: pathspec(prefix, dep)
   end
+
+  # `{top, prefix}` of the repository `dir` is in, as git resolves it, or nil.
+  defp located(request, dir) do
+    with {:ok, out} <-
+           request.git.(
+             ["-C", dir, "rev-parse", "--show-toplevel", "--show-prefix"],
+             request.root
+           ),
+         [top, prefix | _rest] <- String.split(out, "\n") do
+      {top, prefix}
+    else
+      _not_in_git -> nil
+    end
+  end
+
+  # The path from the root (at `prefix` in the repository) to `dep` (at its own prefix).
+  defp pathspec(prefix, dep),
+    do: Path.relative_to(Path.join("/", dep), Path.join("/", prefix), force: true)
 
   # The top of the repository the project is in, or the project itself without git.
   defp top(request) do

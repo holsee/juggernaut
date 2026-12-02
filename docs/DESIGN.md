@@ -931,9 +931,13 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   sources are outside `paths`, so no footprint hashes them; a change to `Shared.limit/0`
   in a sibling app reused 4 results (PASS) where a fresh run failed (75.0). The mix task
   hands the engine the directories of the project's path dependencies (`Mix.SCM.Path`,
-  umbrella siblings included, `request.path_deps`). Those inside the git repository
-  (`git rev-parse --show-cdup`) join the data files with every file git tracks in them,
-  named from the root (`../shared/lib/shared.ex`), whatever `cache_inputs` says, and
+  umbrella siblings included, `request.path_deps`). Git places each one (`git -C <dir>
+  rev-parse --show-toplevel --show-prefix`, which resolves a symlink and gives the
+  spelling git uses, so a `../Shared` on a case-insensitive disk is `shared/`, and a
+  project below the top of its repository is placed the same way). Those in the
+  project's repository join the data files with the build inputs git tracks in them
+  (`mix.exs`, `mix.lock`, `lib/`, `priv/`, `config/`: not their docs or tests), named
+  from the root (`../shared/lib/shared.ex`), whatever `cache_inputs` says, and
   join the clean-HEAD rule. One outside the repository cannot be listed or diffed and is
   in no input.
 - `cache_inputs` globs (0.5.2, HOL-174): a glob is expanded from the root, so one that

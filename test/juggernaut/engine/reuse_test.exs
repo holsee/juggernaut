@@ -6,6 +6,7 @@ defmodule Juggernaut.Engine.ReuseTest do
   alias Juggernaut.Cache
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Config
+  alias Juggernaut.Engine.Checkout
   alias Juggernaut.Engine.Reuse
   alias Juggernaut.Error
   alias Juggernaut.Run
@@ -460,6 +461,7 @@ more"}))) ==
 
       {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
       {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+
       assert reuse.miss == %{globals: "nothing has been cached yet", mutants: %{new: 2}}
       results = results()
 
@@ -544,45 +546,87 @@ more"}))) ==
       {shared, "../" <> Path.basename(shared)}
     end
 
-    # A git runner for a project `cdup` below the top of its repository, listing `files`
-    # (pathspec => NUL-separated listing) and answering `git status` of the pathspecs with
-    # `status`.
-    defp repo_git(cdup, files, status \\ fn _specs -> {:ok, ""} end) do
+    # Where git puts a directory: `{:ok, "<top>\n<prefix>\n"}` as `git -C <dir> rev-parse
+    # --show-toplevel --show-prefix` prints it.
+    defp at(top, prefix), do: {:ok, "#{top}\n#{prefix}\n"}
+
+    # A git runner for a project whose repository puts each directory (`where`, expanded
+    # directory => `at/2`) somewhere, `cdup` below the top as `git rev-parse --show-cdup`
+    # says, listing for each dependency (by its pathspec) `files`, and answering `git
+    # status` of the pathspecs with `status`.
+    defp repo_git(opts) do
+      where = Keyword.get(opts, :where, %{})
+      files = Keyword.get(opts, :files, %{})
+      status = Keyword.get(opts, :status, fn _specs -> {:ok, ""} end)
+      cdup = Keyword.get(opts, :cdup, {:ok, "\n"})
+
       fn
-        ["rev-parse", "--show-cdup"], _root -> cdup
-        ["ls-files", "-z", "--", spec], _root -> {:ok, Map.get(files, spec, "")}
-        ["status", "--porcelain", "--" | specs], _root -> status.(specs)
-        ["ls-files", "-z"], _root -> {:ok, "lib/shop.ex\0"}
-        ["ls-files", "--", "mix.exs"], _root -> {:ok, "mix.exs\n"}
-        ["status" | _], _root -> {:ok, ""}
-        ["rev-parse", "HEAD"], _root -> {:ok, "c0ffee\n"}
+        ["-C", dir, "rev-parse", "--show-toplevel", "--show-prefix"], _root ->
+          Map.get(where, dir, {:error, "fatal: not a git repository"})
+
+        ["rev-parse", "--show-cdup"], _root ->
+          cdup
+
+        ["ls-files", "-z", "--" | [first | _] = specs], _root ->
+          send(self(), {:ls_files, specs})
+          {:ok, Map.get(files, Path.dirname(first), "")}
+
+        ["status", "--porcelain", "--" | specs], _root ->
+          status.(specs)
+
+        ["ls-files", "-z"], _root ->
+          {:ok, "lib/shop.ex\0"}
+
+        ["ls-files", "--", "mix.exs"], _root ->
+          {:ok, "mix.exs\n"}
+
+        ["status" | _], _root ->
+          {:ok, ""}
+
+        ["rev-parse", "HEAD"], _root ->
+          {:ok, "c0ffee\n"}
       end
     end
 
-    test "the tracked files of a path dependency inside the repository are data files", ctx do
-      {shared, spec} = shared!(ctx)
-      git = repo_git({:ok, "../\n"}, %{spec => "#{spec}/lib/shared.ex\0#{spec}/mix.exs\0"})
-      request = request(ctx, :gate, git, path_deps: [shared])
-      files = ["#{spec}/lib/shared.ex", "#{spec}/mix.exs"]
+    # The project one level below the top of its repository, `/r/<name>`, with `shared`
+    # beside it.
+    defp sibling_git(ctx, shared, opts \\ []) do
+      where = %{ctx.root => at("/r", "app/"), shared => at("/r", "shared/")}
+      repo_git([where: where] ++ opts)
+    end
+
+    @dep_inputs ["mix.exs", "mix.lock", "lib", "priv", "config"]
+
+    test "the build inputs of a path dependency inside the repository are data files", ctx do
+      {shared, _spec} = shared!(ctx)
+      listing = "../shared/lib/shared.ex\0../shared/mix.exs\0"
+      request = request(ctx, :gate, sibling_git(ctx, shared, files: %{"../shared" => listing}))
+      request = Map.put(request, :path_deps, [shared])
+      files = ["../shared/lib/shared.ex", "../shared/mix.exs"]
       assert Reuse.data_files(request, ["test"]) == files
 
-      {:ok, before} = Reuse.start(request, ["test"])
-      assert before.writable?
-      assert Enum.map(before.data_hashes, &elem(&1, 0)) == files
-      refute Enum.any?(before.data_hashes, &(elem(&1, 1) == "missing"))
-
-      write!(shared, "lib/shared.ex", "defmodule Shared do def limit, do: 15 end\n")
-      {:ok, changed} = Reuse.start(request, ["test"])
-      assert changed.data != before.data
+      # Only what can change the compiled dependency is listed: not its docs or tests.
+      assert_received {:ls_files, specs}
+      assert specs == Enum.map(@dep_inputs, &("../shared/" <> &1))
 
       # Whatever cache_inputs names, a path dependency is code the results rest on.
       config = %{ctx.config | cache_inputs: ["none/*"]}
       assert Reuse.data_files(%{request | config: config}, ["test"]) == files
     end
 
+    test "a path dependency is named as git spells it, not as mix.exs does (F5)", ctx do
+      # `path: "../Shared"` on a case-insensitive file system: git's spelling is `shared`.
+      spelled = Path.join(Path.dirname(ctx.root), "Shared")
+      where = %{ctx.root => at("/r", "app/"), spelled => at("/r", "shared/")}
+      git = repo_git(where: where, files: %{"../shared" => "../shared/mix.exs\0"})
+      request = request(ctx, :gate, git, path_deps: [spelled])
+      assert Reuse.data_files(request, ["test"]) == ["../shared/mix.exs"]
+    end
+
     test "a path dependency inside the project is named from it", ctx do
       vendored = Path.join(ctx.root, "vendor/dep")
-      git = repo_git({:ok, "\n"}, %{"vendor/dep" => "vendor/dep/lib/dep.ex\0"})
+      where = %{ctx.root => at("/r", ""), vendored => at("/r", "vendor/dep/")}
+      git = repo_git(where: where, files: %{"vendor/dep" => "vendor/dep/lib/dep.ex\0"})
       request = request(ctx, :gate, git, path_deps: [vendored])
       assert Reuse.data_files(request, ["test"]) == ["vendor/dep/lib/dep.ex"]
 
@@ -597,13 +641,13 @@ more"}))) ==
     end
 
     test "an uncommitted change in a path dependency keeps a gate run from writing", ctx do
-      {shared, spec} = shared!(ctx)
+      {shared, _spec} = shared!(ctx)
 
       status = fn specs ->
-        if spec in specs, do: {:ok, " M shared/lib/shared.ex\n"}, else: {:ok, ""}
+        if "../shared/lib" in specs, do: {:ok, " M shared/lib/shared.ex\n"}, else: {:ok, ""}
       end
 
-      git = repo_git({:ok, "../\n"}, %{spec => "#{spec}/lib/shared.ex\0"}, status)
+      git = sibling_git(ctx, shared, status: status)
       request = request(ctx, :gate, git, path_deps: [shared])
       assert {:ok, %{writable?: false, unwritable: reason}} = Reuse.start(request, ["test"])
       assert reason =~ "uncommitted changes in shared/lib/shared.ex"
@@ -612,11 +656,19 @@ more"}))) ==
 
     test "a path dependency outside the repository, or without git, is not asked of git",
          ctx do
-      {shared, spec} = shared!(ctx)
-      dirty = fn specs -> if spec in specs, do: {:ok, " M x\n"}, else: {:ok, ""} end
+      {shared, _spec} = shared!(ctx)
 
-      for cdup <- [{:ok, "\n"}, {:error, "fatal: not a git repository"}] do
-        git = repo_git(cdup, %{spec => "#{spec}/lib/shared.ex\0"}, dirty)
+      dirty = fn specs ->
+        if Enum.any?(specs, &(&1 =~ "shared")), do: {:ok, " M x\n"}, else: {:ok, ""}
+      end
+
+      # In another repository, in none, or the project itself without git.
+      for where <- [
+            %{ctx.root => at("/r", "app/"), shared => at("/other", "")},
+            %{ctx.root => at("/r", "app/")},
+            %{}
+          ] do
+        git = repo_git(where: where, status: dirty)
         request = request(ctx, :gate, git, path_deps: [shared])
         assert Reuse.data_files(request, ["test"]) == []
         assert {:ok, %{writable?: true}} = Reuse.start(request, ["test"])
@@ -625,7 +677,7 @@ more"}))) ==
 
     test "a glob inside the repository but outside the project is hashed", ctx do
       {shared, spec} = shared!(ctx)
-      git = repo_git({:ok, "../\n"}, %{})
+      git = repo_git(cdup: {:ok, "../\n"})
 
       for glob <- ["#{spec}/lib/*.ex", Path.join(shared, "lib/*.ex")] do
         config = %{ctx.config | cache_inputs: [glob]}
@@ -645,7 +697,7 @@ more"}))) ==
           glob <- ["#{spec}/lib/*.ex", Path.join(shared, "lib/*.ex"), "data/../../x/*"],
           lane <- [:gate, :release] do
         config = %{ctx.config | cache_inputs: ["data/*.txt", glob]}
-        request = request(ctx, lane, repo_git(cdup, %{}), config: config)
+        request = request(ctx, lane, repo_git(cdup: cdup), config: config)
 
         assert {:error, %Error{type: :config, category: "config", message: message}} =
                  Reuse.start(request, ["test"])
@@ -659,15 +711,75 @@ more"}))) ==
       # Every glob that leaves it is named, and kept in the details.
       globs = ["../a/*", "../b/*"]
       config = %{ctx.config | cache_inputs: ["data/*.txt" | globs]}
-      request = request(ctx, :gate, repo_git({:ok, "\n"}, %{}), config: config)
+      request = request(ctx, :gate, repo_git([]), config: config)
       assert {:error, error} = Reuse.start(request, ["test"])
       assert error.message =~ ~s{("../a/*", "../b/*");}
       assert error.details == %{file: ".juggernaut.exs", cache_inputs: globs}
 
       # A glob that leaves a directory and comes back stays inside.
       config = %{ctx.config | cache_inputs: ["lib/../data/*.txt"]}
-      request = request(ctx, :gate, repo_git({:ok, "\n"}, %{}), config: config)
+      request = request(ctx, :gate, repo_git([]), config: config)
       assert {:ok, %{data_hashes: [{"data/limit.txt", _sha}]}} = Reuse.start(request, ["test"])
     end
+
+    test "against a real repository: the project below its top, a symlinked dependency",
+         ctx do
+      # /top/app (the project), /top/real/shared (the dependency) and /top/shared_link, a
+      # link to it, as `{:shared, path: "../shared_link"}` reaches it (F2, F10).
+      top = ctx.root <> "-repo"
+      on_exit(fn -> File.rm_rf!(top) end)
+      app = Path.join(top, "app")
+      write!(app, "mix.exs", "defmodule App.MixProject do end\n")
+      write!(app, "lib/app.ex", "defmodule App do end\n")
+      real = Path.join(top, "real/shared")
+      write!(real, "mix.exs", "defmodule Shared.MixProject do end\n")
+      write!(real, "lib/shared.ex", "defmodule Shared do def limit, do: 10 end\n")
+      write!(real, "README.md", "# Shared\n")
+      write!(real, "test/shared_test.exs", "# a test\n")
+      :ok = File.ln_s("real/shared", Path.join(top, "shared_link"))
+      git!(top, ["init", "-q", "-b", "main"])
+      git!(top, ["add", "."])
+      git!(top, ["commit", "-q", "-m", "init"])
+
+      {:ok, config} = Config.load(app, %{})
+      deps = [Path.join(top, "shared_link")]
+
+      request = %{
+        root: app,
+        config: config,
+        lane: :gate,
+        git: &Checkout.quiet/2,
+        cache: true,
+        path_deps: deps
+      }
+
+      files = ["../real/shared/lib/shared.ex", "../real/shared/mix.exs", "mix.exs"]
+      assert Reuse.data_files(request, ["test"]) == files
+      assert {:ok, reuse} = Reuse.start(request, ["test"])
+      assert reuse.writable?
+      assert Enum.map(reuse.data_hashes, &elem(&1, 0)) == files
+
+      File.write!(Path.join(real, "lib/shared.ex"), "defmodule Shared do def limit, do: 15 end\n")
+      assert {:ok, changed} = Reuse.start(request, ["test"])
+      refute changed.writable?
+      assert changed.unwritable =~ "uncommitted changes in real/shared/lib/shared.ex"
+      assert changed.data != reuse.data
+
+      # A change to its docs or tests is not a change to the dependency.
+      git!(top, ["commit", "-qam", "limit 15"])
+      File.write!(Path.join(real, "README.md"), "# Shared, again\n")
+      File.write!(Path.join(real, "test/shared_test.exs"), "# another test\n")
+      assert {:ok, %{writable?: true}} = Reuse.start(request, ["test"])
+    end
+  end
+
+  defp git!(dir, args) do
+    {_out, 0} =
+      System.cmd("git", ["-c", "user.email=t@t", "-c", "user.name=t" | args],
+        cd: dir,
+        stderr_to_stdout: true
+      )
+
+    :ok
   end
 end
