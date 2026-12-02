@@ -145,6 +145,8 @@ defmodule Juggernaut.Sandbox.Sync do
   end
 
   # A refused operation stops the sync: nothing more is written.
+  # (A caller that raises on a file error matches that first and hands the rest here: a
+  # call made only with a refusal never returns, which Dialyzer reports as a failing call.)
   defp guarded!(:ok), do: :ok
   defp guarded!({:error, %Error{} = refused}), do: throw({:refused, refused})
   defp guarded!({:error, _posix}), do: :ok
@@ -317,9 +319,11 @@ defmodule Juggernaut.Sandbox.Sync do
     before = mtime(target)
 
     case Store.write_atomic(target, content, guard) do
-      :ok -> :ok
-      {:error, %Error{}} = refused -> guarded!(refused)
-      {:error, reason} -> raise File.Error, reason: reason, action: "write to", path: target
+      {:error, reason} when is_atom(reason) ->
+        raise File.Error, reason: reason, action: "write to", path: target
+
+      written_or_refused ->
+        guarded!(written_or_refused)
     end
 
     # A file that was not there has no mtime to keep apart from (nil never equals one).
@@ -347,9 +351,11 @@ defmodule Juggernaut.Sandbox.Sync do
   # Removing the link must work: a directory left a link would be written through.
   defp unlinked!(link, guard) do
     case FileGuard.rm(link, guard) do
-      :ok -> :ok
-      {:error, %Error{}} = refused -> guarded!(refused)
-      {:error, reason} -> raise File.Error, reason: reason, action: "remove the link", path: link
+      {:error, reason} when is_atom(reason) ->
+        raise File.Error, reason: reason, action: "remove the link", path: link
+
+      removed_or_refused ->
+        guarded!(removed_or_refused)
     end
   end
 
