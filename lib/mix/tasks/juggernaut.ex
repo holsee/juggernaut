@@ -399,12 +399,12 @@ defmodule Mix.Tasks.Juggernaut do
 
   @doc """
   The directories of the project's path dependencies (`Mix.SCM.Path`, umbrella siblings
-  included), sorted, from each dependency's SCM (`scms`) and directory (`paths`); by
-  default those of the current Mix project.
+  included), from each dependency's SCM (`scms`) and directory (`paths`); by default
+  those of the current Mix project.
   """
   @spec path_deps(%{atom() => module()}, %{atom() => Path.t()}) :: [Path.t()]
   def path_deps(scms \\ Mix.Project.deps_scms(), paths \\ Mix.Project.deps_paths()),
-    do: Enum.sort(for {app, Mix.SCM.Path} <- scms, do: Map.fetch!(paths, app))
+    do: for({app, Mix.SCM.Path} <- scms, do: Map.fetch!(paths, app))
 
   @doc false
   @spec put_pool(map(), map()) :: map()
