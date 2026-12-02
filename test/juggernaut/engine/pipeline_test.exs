@@ -18,6 +18,7 @@ defmodule Juggernaut.Engine.PipelineTest do
   alias Juggernaut.Store
   alias Juggernaut.Store.History
   alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Lock
   alias Juggernaut.Store.Runs
   alias Juggernaut.TestRef
   alias Juggernaut.WarmSafe
@@ -587,12 +588,19 @@ defmodule Juggernaut.Engine.PipelineTest do
       config = project(dir)
       store = Store.root(dir)
       {:ok, _} = Layout.ensure(store)
-      File.write!(Layout.lock_file(store), "not a lock")
+      # A live holder: this host and this OS pid, which is running. An unreadable lock would
+      # do only while it is younger than 2 s, which a loaded host can outlast.
+      {:ok, _} = Lock.acquire(store, "other-run")
+      held = File.read!(Layout.lock_file(store))
       FakeHarness.script()
 
-      assert {:error, %Error{category: "lock"}} = Engine.run(request(dir, config))
+      assert {:error, %Error{category: "lock", message: message, details: details}} =
+               Engine.run(request(dir, config))
+
+      assert message =~ "checkout lock held by OS pid #{System.pid()}"
+      assert details.holder["run_id"] == "other-run"
       assert FakeHarness.calls() == []
-      assert File.read!(Layout.lock_file(store)) == "not a lock"
+      assert File.read!(Layout.lock_file(store)) == held
     end
 
     test "--force-unlock takes it over and says so once the run has started", %{tmp_dir: dir} do
