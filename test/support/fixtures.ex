@@ -131,7 +131,8 @@ defmodule Juggernaut.Fixtures do
   def harness_and_unproven_run(opts \\ []) do
     run = unproven_run(opts)
     id = "Client.retry/2:integer:77ab012"
-    result = %Result{run.results[id] | status: :harness_error, reason: "worker died"}
+    %Result{} = unproven = run.results[id]
+    result = %{unproven | status: :harness_error, reason: "worker died"}
     counts = %{run.summary.counts | unproven: 2} |> Map.put(:harness_error, 1)
 
     %{
