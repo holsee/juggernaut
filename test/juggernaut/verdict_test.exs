@@ -157,6 +157,21 @@ defmodule Juggernaut.VerdictTest do
            ]
   end
 
+  test "an unproven mutant is counted, not scored, and fails no rule", %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+
+    results = [
+      result("a", :killed, kill_kind: :assertion),
+      result("b", :unproven, reason: "the worker died by SIGKILL twice")
+    ]
+
+    summary = summarize(mutants, results, config(dir))
+
+    assert summary.verdict == :pass and summary.exit_code == 0 and summary.failures == []
+    assert summary.counts.unproven == 1 and summary.counts.mutants == 2
+    assert summary.score.core == 100.0 and summary.score.files == %{"lib/a.ex" => 100.0}
+  end
+
   test "a harness error is exit 3 whatever else failed", %{tmp_dir: dir} do
     mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex"), mutant("c", "lib/a.ex")]
     results = [result("a", :survived), result("b", :harness_error), result("c", :pending)]

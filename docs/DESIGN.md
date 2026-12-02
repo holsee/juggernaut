@@ -530,7 +530,7 @@ removed within format 1; new keys may be added.
     "commit": "84d4297", "dirty": true,
     "counts": {"mutants": 412, "killed": 380, "survived": 9, "no_coverage": 1,
                "timeout": 2, "ignored": 18, "equivalent": 1, "compile_error": 1,
-               "harness_error": 0, "pending": 0, "reused": 120},
+               "unproven": 0, "harness_error": 0, "pending": 0, "reused": 120},
     "kill_kinds": {"assertion": 301, "exception": 70, "timeout": 2, "crash": 1, "boot": 8},
     "score": {"run": 97.4, "core": 100.0,
               "files": {"lib/notbot/brain/client.ex": 83.8}},
@@ -1823,7 +1823,9 @@ Baseline and probe:
   `harness_error`, retried twice on a recycled worker first. A worker death while every
   mutant is off (a control) is a failed control (§10.8).
 - Statuses: `killed`, `survived`, `no_coverage`, `ignored`, `equivalent`,
-  `compile_error`, `harness_error`, `pending`. Score = killed / (killed + survived +
+  `compile_error`, `unproven`, `harness_error`, `pending`. `unproven`: tried but never
+  decided, with a reason saying why; not scored, and in 0.5.x it fails no rule (0.6.0
+  decides its rule). Score = killed / (killed + survived +
   no_coverage) × 100, where `timeouts: :survived` moves timeout kills to survived and
   `no_coverage: :fail` additionally fails the gate on any NoCoverage. Scores are shown
   rounded down to one decimal; rules compare the exact value.
@@ -2345,7 +2347,7 @@ functions that only send a message (to `Store.Writer`, or any pid through
 
 %Juggernaut.Result{
   mutant_id: String.t(),
-  status: :killed | :survived | :no_coverage | :ignored | :equivalent | :compile_error | :harness_error | :pending,
+  status: :killed | :survived | :no_coverage | :ignored | :equivalent | :compile_error | :unproven | :harness_error | :pending,
   kill_kind: :assertion | :exception | :timeout | :crash | :boot | nil,
   test_lane: :unit | :integration | nil,
   selection: :tests | :file | :suite | :warm_first | :boot | :reconfirm | :none,

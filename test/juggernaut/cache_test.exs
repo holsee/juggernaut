@@ -80,6 +80,7 @@ defmodule Juggernaut.CacheTest do
             :pending,
             :harness_error,
             :compile_error,
+            :unproven,
             :ignored,
             :equivalent
           ],

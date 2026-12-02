@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An `unproven` status for a mutant that was tried but never decided, with a reason that
+  says why. It is not scored and, in 0.5.x, fails no gate rule. The run summary counts it
+  (`Mutants ... N unproven`, and `unproven` in the agent and JSON `counts`).
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed

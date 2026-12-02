@@ -188,6 +188,7 @@ defmodule Juggernaut.View.Human do
     ignored: "ignored",
     equivalent: "equivalent",
     compile_error: "compile error",
+    unproven: "unproven",
     harness_error: "harness error",
     pending: "pending"
   ]
