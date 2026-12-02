@@ -250,6 +250,7 @@ defmodule Juggernaut.EngineTest do
                strict_ignores: false,
                plan_opts: [],
                deps_path: "/p/deps",
+               path_deps: [],
                worker_opts: [],
                git: &Checkout.quiet/2,
                record?: true,

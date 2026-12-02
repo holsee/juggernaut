@@ -927,6 +927,15 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   `personas/*.md` still count. `:all_tracked` is the 0.4 default, for a project whose
   tests read a root Markdown file or `docs/` (notcomputer's standards canary reads a copy
   of `STANDARDS.md`); a list of globs narrows further.
+- Path dependencies (0.5.2, HOL-174): a path dependency is not in `mix.lock` and its
+  sources are outside `paths`, so no footprint hashes them; a change to `Shared.limit/0`
+  in a sibling app reused 4 results (PASS) where a fresh run failed (75.0). The mix task
+  hands the engine the directories of the project's path dependencies (`Mix.SCM.Path`,
+  umbrella siblings included, `request.path_deps`). Those inside the git repository
+  (`git rev-parse --show-cdup`) join the data files with every file git tracks in them,
+  named from the root (`../shared/lib/shared.ex`), whatever `cache_inputs` says, and
+  join the clean-HEAD rule. One outside the repository cannot be listed or diffed and is
+  in no input.
 - The footprint is measured in the worker with call counting in a trace session of its
   own (deps:trace-call-count), armed once per worker, for jobs of runs that may write.
   It is every function of the project's own modules (sources under the sandbox, kept

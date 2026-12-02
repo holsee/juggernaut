@@ -6,10 +6,10 @@ defmodule Juggernaut.Engine.Reuse do
     * `start/2`, when the run starts: the cache mode of the lane and request
       (`Juggernaut.Cache.mode/3`), the triage file, and whether this run may write the
       cache: the gate lane with the cache on, a commit, and a tree clean under `paths`,
-      the test paths, `config/`, `priv/`, `mix.lock` and the data files of `cache_inputs`
-      (the clean-HEAD rule). Only such a run measures footprints. The digest of the data
-      files (`data_files/2`) joins the cache's globals; a run that may not write says why
-      (`unwritable`);
+      the test paths, `config/`, `priv/`, `mix.lock`, the path dependencies inside the
+      repository and the data files of `cache_inputs` (the clean-HEAD rule). Only such a
+      run measures footprints. The digest of the data files (`data_files/2`) joins the
+      cache's globals; a run that may not write says why (`unwritable`);
     * `triage/3`, before compile: the mutants whose claim applies become `equivalent`
       results and are not compiled; every claim on a mutant of the run is surfaced;
     * `lookup/5`, after the probe: the cache is loaded under the run's globals, the tests
@@ -57,8 +57,9 @@ defmodule Juggernaut.Engine.Reuse do
   @type miss :: %{globals: String.t() | nil, mutants: %{Cache.miss() => pos_integer()}}
 
   @doc """
-  The reuse state of a run of `request` (`:root`, `:config`, `:lane`, `:cache`, `:git`)
-  with test paths `test_paths`, or the config error of a malformed triage file.
+  The reuse state of a run of `request` (`:root`, `:config`, `:lane`, `:cache`, `:git`,
+  `:path_deps`) with test paths `test_paths`, or the config error of a malformed
+  triage file.
   """
   @spec start(map(), [String.t()]) :: {:ok, t()} | {:error, Error.t()}
   def start(request, test_paths) do
@@ -118,8 +119,9 @@ defmodule Juggernaut.Engine.Reuse do
 
   @doc """
   `{:ok, full commit}` when the project at `request.root` is clean under what cached
-  results rest on, else `{:dirty, reason}`. Clean means `git status` lists nothing there
-  nor among the data files of `cache_inputs` (with `:tracked`, no tracked file outside the
+  results rest on, else `{:dirty, reason}`. Clean means `git status` lists nothing there,
+  in the path dependencies inside the repository (`request.path_deps`) nor among the
+  data files of `cache_inputs` (with `:tracked`, no tracked file outside the
   documentation is modified; with `:all_tracked`, none at all) and the project's `mix.exs`
   is tracked: a project inside a directory its repository ignores (whose files git status
   never lists) is never clean. Without git, or before the first commit, it is not clean.
@@ -127,7 +129,7 @@ defmodule Juggernaut.Engine.Reuse do
   @spec clean(map(), [String.t()]) :: {:ok, String.t()} | {:dirty, String.t()}
   def clean(request, test_paths) do
     git = &request.git.(&1, request.root)
-    specs = inputs(request.config.paths, test_paths)
+    specs = inputs(request.config.paths, test_paths) ++ path_deps(request)
 
     with :ok <- unchanged(git.(["status", "--porcelain", "--" | specs])),
          :ok <- unchanged(git.(data_status(request.config.cache_inputs))),
@@ -174,18 +176,26 @@ defmodule Juggernaut.Engine.Reuse do
     do: ["status", "--porcelain", "--" | Enum.map(globs, &(":(glob)" <> &1))]
 
   @doc """
-  The files outside the code and the tests that cached results rest on (`cache_inputs`),
-  relative to `request.root` and sorted: with `:all_tracked`, every file git tracks
-  except the Elixir sources (`.ex`, `.exs`) under `paths` (their functions are hashed one
-  by one), the files under `test_paths` (test files are hashed one by one, the rest is in
-  the coverage index's globals) and the triage file (claims apply on their own); with
-  `:tracked` (the default), the same less the documentation (the Markdown files at the
-  root, `docs/**`, `.github/**`); none without git. With a list of globs, every regular
-  file matching one.
+  The files outside the code and the tests that cached results rest on, relative to
+  `request.root` (a file outside it starts with `../`) and sorted: those of
+  `cache_inputs`, and every file git tracks in a path dependency inside the repository
+  (`request.path_deps`; its code is in no footprint, design notes §7.3).
+
+  With `:all_tracked`, every file git tracks except the Elixir sources (`.ex`, `.exs`)
+  under `paths` (their functions are hashed one by one), the files under `test_paths`
+  (test files are hashed one by one, the rest is in the coverage index's globals) and the
+  triage file (claims apply on their own); with `:tracked` (the default), the same less
+  the documentation (the Markdown files at the root, `docs/**`, `.github/**`); none
+  without git. With a list of globs, every regular file matching one.
   """
   @spec data_files(map(), [String.t()]) :: [String.t()]
-  def data_files(%{config: %{cache_inputs: tracked}} = request, test_paths)
-      when tracked in [:tracked, :all_tracked] do
+  def data_files(request, test_paths) do
+    (inputs_files(request.config.cache_inputs, request, test_paths) ++ dep_files(request))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp inputs_files(tracked, request, test_paths) when tracked in [:tracked, :all_tracked] do
     case request.git.(["ls-files", "-z"], request.root) do
       {:ok, out} ->
         paths = trimmed(request.config.paths)
@@ -197,21 +207,48 @@ defmodule Juggernaut.Engine.Reuse do
           &(&1 == Triage.file_name() or (under?(&1, paths) and source?(&1)) or
               under?(&1, tests) or (tracked == :tracked and doc?(&1)))
         )
-        |> Enum.sort()
 
       {:error, _reason} ->
         []
     end
   end
 
-  def data_files(%{config: %{cache_inputs: globs}} = request, _test_paths) do
+  defp inputs_files(globs, request, _test_paths) do
     globs
     |> Enum.flat_map(&Path.wildcard(Path.join(request.root, &1), match_dot: true))
     |> Enum.filter(&File.regular?/1)
     |> Enum.map(&Path.relative_to(&1, request.root))
-    |> Enum.uniq()
-    |> Enum.sort()
   end
+
+  # The files git tracks in the path dependencies inside the repository.
+  defp dep_files(request) do
+    for spec <- path_deps(request),
+        {:ok, out} <- [request.git.(["ls-files", "-z", "--", spec], request.root)],
+        file <- String.split(out, <<0>>, trim: true),
+        do: file
+  end
+
+  # The pathspec (from the root) of each path dependency inside the repository: git can
+  # list and diff only those.
+  defp path_deps(request) do
+    root = Path.expand(request.root)
+    top = top(request)
+
+    for dir <- Map.get(request, :path_deps, []),
+        dir = Path.expand(dir, root),
+        within?(dir, top),
+        do: Path.relative_to(dir, root, force: true)
+  end
+
+  # The top of the repository the project is in, or the project itself without git.
+  defp top(request) do
+    case request.git.(["rev-parse", "--show-cdup"], request.root) do
+      {:ok, cdup} -> Path.expand(String.trim(cdup), request.root)
+      {:error, _reason} -> Path.expand(request.root)
+    end
+  end
+
+  defp within?(path, dir), do: under?(path, [dir])
 
   defp trimmed(dirs), do: Enum.map(dirs, &String.trim_trailing(&1, "/"))
 

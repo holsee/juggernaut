@@ -100,7 +100,8 @@ defmodule Juggernaut.Engine do
   (`System.get_env/0`), `:argv`, `:seed` (random), `:workers`, `:max_mutants`,
   `:budget_ms`, `:fail_fast` (default: on in the inner lane only), `:strict_ignores`,
   `:plan_opts` (`Juggernaut.Plan.resolve/3`), `:deps_path` (the project's
-  dependencies, default `deps`), `:worker_opts` (extra `Juggernaut.Pool.Worker`
+  dependencies, default `deps`), `:path_deps` (the directories of its path dependencies,
+  which the result cache rests on; default none), `:worker_opts` (extra `Juggernaut.Pool.Worker`
   options), `:git` (a git runner), `:on_event` (called with each run event of
   `t:Juggernaut.View.Stream.event/0` as it happens: `run_started`, `phase_started`,
   `phase_finished`, `plan`, `mutant`, `run_finished`), `:record?` (write the run files, default
@@ -242,6 +243,7 @@ defmodule Juggernaut.Engine do
         strict_ignores: false,
         plan_opts: [],
         deps_path: Path.join(request.root, "deps"),
+        path_deps: [],
         worker_opts: [],
         git: &Checkout.quiet/2,
         on_event: fn _event -> :ok end,
@@ -984,6 +986,7 @@ defmodule Juggernaut.Engine do
       root: request.root,
       config: request.config,
       git: request.git,
+      path_deps: request.path_deps,
       store: state.store,
       test_paths: test_paths(request.config),
       footprints: main.footprints

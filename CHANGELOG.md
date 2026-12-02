@@ -16,6 +16,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `cache_inputs: :tracked` only the `.ex` and `.exs` files under `paths` are left out of
   the data files. The cost: a commit that changes a template drops the whole cache, as a
   change under `priv/` does.
+- A change to a path dependency inside the project's git repository, such as
+  `{:shared, path: "../shared"}` in a monorepo or an umbrella sibling, now drops cached
+  results, and an uncommitted change to one keeps a gate run from writing the cache.
+  Before, such a dependency was in no cache key, so a run reused results its old code
+  made. Every file git tracks in the dependency counts, whatever `cache_inputs` says. A
+  path dependency outside the repository is still in no key: run with `--no-cache` after
+  changing one.
 
 ## [0.5.1] - 2026-12-02
 
