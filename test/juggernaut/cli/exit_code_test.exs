@@ -38,5 +38,10 @@ defmodule Juggernaut.CLI.ExitCodeTest do
       assert catch_exit(ExitCode.halt(2)) == {:shutdown, 2}
       assert catch_exit(ExitCode.halt(3)) == {:shutdown, 3}
     end
+
+    test "takes no code outside 0 to 3" do
+      assert_raise FunctionClauseError, fn -> ExitCode.halt(-1) end
+      assert_raise FunctionClauseError, fn -> ExitCode.halt(4) end
+    end
   end
 end
