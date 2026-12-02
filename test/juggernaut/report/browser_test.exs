@@ -87,6 +87,20 @@ defmodule Juggernaut.Report.BrowserTest do
     assert linked == [["4be1c09"], ["9999999"], ["5c2d7e1"], ["91aa0e2"]]
   end
 
+  test "the mutants tile counts unproven mutants with the others not scored", %{tmp_dir: dir} do
+    run = Fixtures.unproven_run()
+    options = Juggernaut.View.options!(sources: Fixtures.sources())
+    path = Path.join(dir, "unproven.html")
+
+    File.write!(
+      path,
+      Html.render(Data.build(%{run: run, previous: nil, history: [], options: options}))
+    )
+
+    assert section(dom(path, ""), "overview") =~
+             ~s(<div class="label">Mutants</div><div class="value">8</div><div class="sub">1 ignored · 3 unproven</div>)
+  end
+
   test "the kills only an integration test made are listed, and the inspector says so", %{
     path: path
   } do

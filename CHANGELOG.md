@@ -21,7 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   on stderr: the count, then each file with its count and one reason, core files named.
   The agent document lists them in `not_scored` with their reason, and the
   mutation-testing-elements report (`--format json`) gives them `Pending` with the reason as
-  `statusReason`. The compile budget's reason now names the `bisect` key.
+  `statusReason`. The dashboard's Mutants tile counts them with the other mutants not
+  scored. The compile budget's reason now names the `bisect` key.
 
 ### Changed
 
