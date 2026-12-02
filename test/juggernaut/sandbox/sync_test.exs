@@ -87,6 +87,36 @@ defmodule Juggernaut.Sandbox.SyncTest do
       assert sandbox_file(ctx, "lib/a.ex") == "defmodule Z do\nend\n"
     end
 
+    test "an input whose recorded size, mtime and mode still hold is not read again", ctx do
+      {:ok, _report} = sync(ctx)
+      path = Path.join(ctx.root, "lib/a.ex")
+      %{mtime: mtime} = File.stat!(path, time: :posix)
+      # Changed in place, same size and mtime: the same limit, on the input's side.
+      File.write!(path, String.replace(File.read!(path), "A", "Z"))
+      File.touch!(path, mtime)
+
+      assert {:ok, %{written: []}} = sync(ctx)
+      assert sandbox_file(ctx, "lib/a.ex") == "defmodule A do
+end
+"
+    end
+
+    test "an input touched but unchanged is compared by its hash, the sandbox file unread",
+         ctx do
+      {:ok, _report} = sync(ctx)
+      target = Path.join(ctx.sandbox, "lib/a.ex")
+      %{mtime: mtime} = File.stat!(target, time: :posix)
+      # The sandbox file changed in place, its record still holding, as above.
+      File.write!(target, String.replace(File.read!(target), "A", "Z"))
+      File.touch!(target, mtime)
+      File.touch!(Path.join(ctx.root, "lib/a.ex"), mtime + 10)
+
+      assert {:ok, %{written: []}} = sync(ctx)
+      assert sandbox_file(ctx, "lib/a.ex") == "defmodule Z do
+end
+"
+    end
+
     test "a sandbox file changed since is read, compared and written again", ctx do
       {:ok, _report} = sync(ctx)
       File.write!(Path.join(ctx.sandbox, "lib/a.ex"), "changed by a test\n")
@@ -164,6 +194,10 @@ defmodule Juggernaut.Sandbox.SyncTest do
       assert error.path == lib
       assert error.reason == :eacces
       assert File.ls!(outside) == []
+      # The removal went through the sync's own guard: its caller, and the cwd it was given.
+      assert [{:rm, [^lib, guard]}] = FakeFileGuard.calls()
+      assert guard[:caller] == "the sandbox sync"
+      assert guard[:cwd] == ctx.cwd
     end
 
     test "a manifest the guard refuses is a sandbox error naming the sync", ctx do
