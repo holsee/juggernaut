@@ -443,7 +443,7 @@ defmodule Juggernaut.View do
   end
 
   defp first_line(nil), do: nil
-  defp first_line(reason), do: reason |> String.split("\n", parts: 2) |> hd()
+  defp first_line(reason), do: reason |> String.split("\n") |> hd()
 
   @doc "The files of `run` that hold core mutants."
   @spec core_files(Run.t()) :: MapSet.t(String.t())
