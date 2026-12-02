@@ -330,6 +330,29 @@ more"}))) ==
       assert Reuse.data_files(request, ["test"]) == data
     end
 
+    test "paths and test paths written with a trailing slash name the same files", ctx do
+      tracked = "lib/shop.ex\0lib/limit.txt\0test/fixture.txt\0data/a.txt\0"
+      config = %{ctx.config | paths: ["lib/"]}
+      request = request(ctx, :gate, tracked_git(tracked), config: config)
+      assert Reuse.data_files(request, ["test/"]) == ["data/a.txt", "lib/limit.txt"]
+    end
+
+    test "the data files are hashed only when the run uses the cache", ctx do
+      write!(ctx.root, "data/limit.txt", "5\n")
+      git = tracked_git("data/limit.txt\0")
+
+      # A request that does not say is a run with the cache, as the lane allows.
+      request = Map.delete(request(ctx, :gate, git), :cache)
+
+      assert {:ok, %{mode: :read_write, data_hashes: [_] = hashes, data: data}} =
+               Reuse.start(request, ["test"])
+
+      assert data == Cache.digest(hashes)
+
+      assert {:ok, %{mode: :off, data_hashes: [], data: nil}} =
+               Reuse.start(request(ctx, :release, git), ["test"])
+    end
+
     test "a change to a template under paths brings down every recorded result (HOL-173)",
          ctx do
       write!(ctx.root, "lib/templates/page.html.eex", "<%= @n %>\n")
@@ -397,10 +420,11 @@ more"}))) ==
 
     test "a list of globs takes the files matching them, tracked or not", ctx do
       write!(ctx.root, "data/limit.txt", "5\n")
+      write!(ctx.root, "data/.seed.txt", "1\n")
       write!(ctx.root, "data/notes.md", "notes\n")
       config = %{ctx.config | cache_inputs: ["data/*.txt", "none/**"]}
       request = request(ctx, :gate, tracked_git(""), config: config)
-      assert Reuse.data_files(request, ["test"]) == ["data/limit.txt"]
+      assert Reuse.data_files(request, ["test"]) == ["data/.seed.txt", "data/limit.txt"]
     end
 
     test "a changed tracked file outside the code keeps a gate run from writing the cache",
@@ -559,6 +583,15 @@ more"}))) ==
       git = repo_git({:ok, "\n"}, %{"vendor/dep" => "vendor/dep/lib/dep.ex\0"})
       request = request(ctx, :gate, git, path_deps: [vendored])
       assert Reuse.data_files(request, ["test"]) == ["vendor/dep/lib/dep.ex"]
+
+      # :tracked lists it too; it counts once.
+      listed = fn
+        ["ls-files", "-z"], _root -> {:ok, "lib/shop.ex\0vendor/dep/lib/dep.ex\0"}
+        args, root -> git.(args, root)
+      end
+
+      request = request(ctx, :gate, listed, path_deps: [vendored])
+      assert Reuse.data_files(request, ["test"]) == ["vendor/dep/lib/dep.ex"]
     end
 
     test "an uncommitted change in a path dependency keeps a gate run from writing", ctx do
@@ -620,6 +653,14 @@ more"}))) ==
                    "(#{inspect(glob)}); git cannot tell whether they are committed, so " <>
                    "name files inside it"
       end
+
+      # Every glob that leaves it is named, and kept in the details.
+      globs = ["../a/*", "../b/*"]
+      config = %{ctx.config | cache_inputs: ["data/*.txt" | globs]}
+      request = request(ctx, :gate, repo_git({:ok, "\n"}, %{}), config: config)
+      assert {:error, error} = Reuse.start(request, ["test"])
+      assert error.message =~ ~s{("../a/*", "../b/*");}
+      assert error.details == %{file: ".juggernaut.exs", cache_inputs: globs}
 
       # A glob that leaves a directory and comes back stays inside.
       config = %{ctx.config | cache_inputs: ["lib/../data/*.txt"]}

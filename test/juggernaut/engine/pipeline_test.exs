@@ -1351,6 +1351,31 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert List.last(phase_names(run)) == :probe
     end
 
+    test "a path dependency changed during the run keeps it from writing the cache (HOL-174)",
+         %{tmp_dir: dir} do
+      # Only the path dependency's own check sees the change: no glob names its file.
+      config = project(dir, ~s([core: [Demo], cache_inputs: ["none/*"]]))
+      dep = Path.join(dir, "vendor/dep")
+      File.mkdir_p!(Path.join(dep, "lib"))
+      File.write!(Path.join(dep, "lib/dep.ex"), "defmodule Dep do end\n")
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-qm", "dep"])
+      FakeHarness.script()
+
+      change = fn inventory ->
+        File.write!(Path.join(dep, "lib/dep.ex"), "defmodule Dep do def x, do: 1 end\n")
+        {:ok, inventory}
+      end
+
+      assert {:ok, run} =
+               Engine.run(request(dir, config, %{path_deps: [dep], inventory_filter: change}))
+
+      assert %{written: false, reason: reason} = run.summary.cache_written
+
+      assert reason ==
+               "the tree changed during the run: uncommitted changes in vendor/dep/lib/dep.ex"
+    end
+
     test "a cache that cannot be written ends the run after its cache phase", %{tmp_dir: dir} do
       config = project(dir)
       cache = Path.join(Store.root(dir), "cache")
