@@ -47,6 +47,10 @@ defmodule Juggernaut.Coverage.Warm do
     # The index's globals hash every file under the test paths, the test files among them.
     globals = Index.current(root, test_paths, [], []).globals
     term = {config.fingerprint, globals, Cache.priv(root), sources}
+    # Without :deterministic a map over 32 keys may encode in another order on another VM
+    # or OTP release, and the record would miss. One VM encodes equal maps alike, so no
+    # test can tell the two apart.
+    # juggernaut:ignore[list] only another VM or OTP release encodes the maps differently
     Footprint.sha(:erlang.term_to_binary(term, [:deterministic]))
   end
 

@@ -72,6 +72,7 @@ defmodule Juggernaut.Plan do
   defp with_core(files, _scope, _config), do: {:ok, files}
 
   defp union(left, right) do
+    # juggernaut:ignore[operand_swap] grouped by path, and join_lines/2 is commutative
     (left ++ right)
     |> Enum.group_by(& &1.path, & &1.lines)
     |> Enum.map(fn {path, lines} -> %{path: path, lines: Enum.reduce(lines, &join_lines/2)} end)
@@ -100,6 +101,9 @@ defmodule Juggernaut.Plan do
   def core_files(%Config{} = config) do
     {globs, modules} = Enum.split_with(config.core, &file_pattern?/1)
     sources = sources(config)
+    # Parsing every source is the slow part, and with no module pattern nothing reads it:
+    # core_lines/2 finds no core module in any file. The guard saves time, not results.
+    # juggernaut:ignore[conditional] speed only: with no module pattern the scan is unused
     scanned = if modules == [], do: [], else: Parallel.map(sources, &scan(config.root, &1))
     by_glob = for path <- sources, Enum.any?(globs, &Glob.match?(&1, path)), do: path
 
@@ -115,6 +119,7 @@ defmodule Juggernaut.Plan do
         Enum.reject(modules, &defined?(&1, scanned))
 
     if unmatched == [],
+      # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       do: {:ok, whole(by_glob) ++ by_module},
       else: {:error, unmatched_error(unmatched)}
   end
@@ -194,6 +199,7 @@ defmodule Juggernaut.Plan do
          {:ok, changed} <- Git.changed_files(git, config.root, base),
          {:ok, untracked} <- Git.untracked(git, config.root) do
       # `union/2` groups by path, so a file both changed and untracked is planned once.
+      # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       paths = Enum.filter(changed ++ untracked, &in_scope?(&1, config))
       {:ok, union(whole(paths), tested(changed, config, opts)), %{scope | ref: ref}}
     end
@@ -235,6 +241,7 @@ defmodule Juggernaut.Plan do
             path not in untracked,
             do: %{path: path, lines: lines}
 
+      # juggernaut:ignore[operand_swap] order only: the two share no path, resolve/3 sorts
       {:ok, new ++ changed, scope}
     end
   end
