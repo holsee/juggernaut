@@ -332,4 +332,96 @@ defmodule Juggernaut.Runner.BootLaneTest do
       assert BootLane.boot_failure(unstarted, true) == {:error, unstarted}
     end
   end
+
+  describe "run/2 on a fake VM (HOL-166)" do
+    @describetag :tmp
+
+    @test_ref {BootLaneSample, :"test passes"}
+    @clocks %{load: 3}
+
+    # A fake VM for the boot worker: its boot writes the progress file it is given, as a
+    # real boot does, and its one run gives `outcomes`. The test hears each resume.
+    defp lane_vm(outcomes) do
+      test = self()
+
+      fn
+        {:start, _peer_opts} ->
+          :ok
+
+        # A fresh worker is given the mutant in its boot options, a held one at its reboot.
+        {Juggernaut.Peer.Boot, :park, [opts]} ->
+          switched(test, :parked, opts)
+          {:ok, %{parked_ms: 1}}
+
+        {Juggernaut.Peer.Boot, :resume, [overrides]} ->
+          switched(test, :resumed, overrides)
+          {:ok, %{env: %{}, databases: [], clocks: @clocks}}
+
+        {Juggernaut.Peer.Runner, :run_job, [_job]} ->
+          %{status: :ok, outcomes: outcomes, counts: %{failed: 0}, drift: []}
+      end
+    end
+
+    defp switched(test, stage, %{progress: progress} = opts) do
+      send(test, {stage, Map.take(opts, [:switch, :progress, :test_files, :extra])})
+      File.write!(progress, "switched")
+    end
+
+    defp switched(_test, _stage, _opts), do: :ok
+
+    defp lane_opts(dir, outcomes),
+      do: [
+        tests: [@test_ref],
+        worker: [sandbox: dir, vm: {Juggernaut.FakeVm, lane_vm(outcomes)}]
+      ]
+
+    test "a fresh boot runs the suite with the mutant on, then removes its progress file",
+         %{tmp_dir: dir} do
+      passed = [%{id: "t", state: :passed}]
+      assert {:ran, result} = BootLane.run(7, lane_opts(dir, passed))
+      assert result.boot_ms == @clocks
+      assert result.runs == [[@test_ref]]
+      assert result.outcomes == passed
+
+      assert_received {:parked, %{switch: 7, progress: progress, test_files: nil}}
+      assert String.starts_with?(progress, System.tmp_dir!())
+      refute File.exists?(progress)
+    end
+
+    test "a replay loads only its first run's files, with the worker's own boot options",
+         %{tmp_dir: dir} do
+      files = %{@test_ref => "test/sample_test.exs"}
+      opts = lane_opts(dir, [%{id: "t", state: :passed}])
+      opts = Keyword.update!(opts, :worker, &Keyword.put(&1, :boot, %{extra: :kept}))
+      opts = opts ++ [replay: [[@test_ref]], files: files]
+
+      assert {:ran, _result} = BootLane.run(4, opts)
+
+      assert_received {:parked, %{switch: 4, test_files: ["test/sample_test.exs"], extra: :kept}}
+
+      held = BootLane.start_held([1], opts)
+
+      try do
+        assert {:ran, _result} = BootLane.run(5, Keyword.put(opts, :held, held))
+        assert_receive {:resumed, %{switch: 5, test_files: ["test/sample_test.exs"]}}, 5_000
+      after
+        BootLane.stop_held(held)
+      end
+    end
+
+    test "a held worker reboots with the mutant, and its progress file goes too",
+         %{tmp_dir: dir} do
+      opts = lane_opts(dir, [%{id: "t", state: :passed}])
+      held = BootLane.start_held([1], opts)
+
+      try do
+        assert {:ran, result} = BootLane.run(9, Keyword.put(opts, :held, held))
+        assert result.runs == [[@test_ref]]
+        assert_receive {:resumed, %{switch: 9, progress: progress, test_files: nil}}, 5_000
+        refute File.exists?(progress)
+      after
+        BootLane.stop_held(held)
+      end
+    end
+  end
 end

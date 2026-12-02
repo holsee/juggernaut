@@ -334,6 +334,19 @@ defmodule Juggernaut.CacheTest do
       assert Shard.cached?(path)
     end
 
+    test "a cache the file guard refuses is a sandbox error naming the cache (HOL-166)", %{
+      root: root
+    } do
+      File.mkdir_p!(Path.join(root, "elsewhere"))
+      path = Path.join([root, "elsewhere", "..", "results"])
+
+      assert {:error, %Juggernaut.Error{category: "sandbox", details: details}} =
+               Cache.write(path, recorded(root, "g1"))
+
+      assert details.caller == "the cache"
+      refute File.exists?(Path.join(root, "results"))
+    end
+
     test "a file of another format is ignored", %{root: root} do
       path = Path.join(root, "results.json")
       File.write!(path, ~s({"format": 99, "globals": "g", "entries": {}}))

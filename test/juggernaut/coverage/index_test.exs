@@ -333,6 +333,19 @@ defmodule Juggernaut.Coverage.IndexTest do
     assert Index.read(path) == nil
   end
 
+  test "an index the file guard refuses is a sandbox error naming the index (HOL-166)", %{
+    tmp_dir: dir
+  } do
+    File.mkdir_p!(Path.join(dir, "elsewhere"))
+    path = Path.join([dir, "elsewhere", "..", "index.etf"])
+
+    assert {:error, %Juggernaut.Error{category: "sandbox", details: details}} =
+             Index.write(path, index(%{}))
+
+    assert details.caller == "the coverage index"
+    refute File.exists?(Path.join(dir, "index.etf"))
+  end
+
   test "an index that cannot be written is an infrastructure error", %{tmp_dir: dir} do
     blocker = Path.join(dir, "file")
     File.write!(blocker, "")

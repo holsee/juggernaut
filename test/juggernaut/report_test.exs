@@ -1,6 +1,7 @@
 defmodule Juggernaut.ReportTest do
   use Juggernaut.UnitCase, async: true
 
+  alias Juggernaut.FileGuard
   alias Juggernaut.Fixtures
   alias Juggernaut.Report
   alias Juggernaut.Store
@@ -57,6 +58,30 @@ defmodule Juggernaut.ReportTest do
     assert doc["run"]["id"] == "20261123T150102Z-7f3a"
     assert doc["previous"] == nil
     assert Enum.map(doc["trends"], & &1["run_id"]) == ["20261123T150102Z-7f3a"]
+  end
+
+  describe "through the file guard (HOL-166)" do
+    test "an output in the working directory is the project's own file: written", %{
+      ctx: ctx,
+      tmp_dir: dir
+    } do
+      # The guarded working directory is a scratch one: the page's directory holds it.
+      FileGuard.put_cwd(Path.join(dir, "out"))
+      assert {:ok, path} = Report.write(ctx, output: "out/report.html")
+      assert path == Path.join(dir, "out/report.html")
+    end
+
+    test "an output that is the working directory is refused, naming the report", %{
+      ctx: ctx,
+      tmp_dir: dir
+    } do
+      FileGuard.put_cwd(Path.join(dir, "out/report.html"))
+
+      assert {:error, %Juggernaut.Error{category: "sandbox", details: details}} =
+               Report.write(ctx, output: "out/report.html")
+
+      assert details.caller == "the report"
+    end
   end
 
   test "an unknown run is a usage error", %{ctx: ctx} do

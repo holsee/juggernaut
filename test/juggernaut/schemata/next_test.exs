@@ -101,4 +101,62 @@ defmodule Juggernaut.Schemata.NextTest do
     assert [%{status: :error} | _] = result.compiles
     assert List.last(result.compiles).status == :ok
   end
+
+  test "the build syncs with its own options and compiles there; the result says what it did",
+       %{root: root, inputs: inputs, opts: opts} do
+    File.mkdir_p!(Path.join(root, "src"))
+    File.write!(Path.join(root, "src/b.ex"), "# b\n")
+    test = self()
+
+    compile = fn sandbox, compile_opts ->
+      send(test, {:compiled, sandbox, compile_opts})
+      compiled(:ok, [])
+    end
+
+    assert {:ok, result} =
+             Schemata.build(root, inputs, [compile: compile, paths: ["src"]] ++ opts)
+
+    sandbox = opts[:sandbox]
+    assert_received {:compiled, ^sandbox, compile_opts}
+    assert compile_opts == [deps_path: Juggernaut.Sandbox.deps_dir(sandbox)]
+
+    # The metamutant is what the sandbox holds, and what a restore writes again.
+    rendered = File.read!(Path.join(sandbox, "lib/a.ex"))
+    assert rendered =~ "Juggernaut.Peer.Switch"
+    assert result.overrides == %{"lib/a.ex" => rendered}
+    assert result.files == ["lib/a.ex"]
+    assert File.read!(Path.join(sandbox, "src/b.ex")) == "# b\n"
+    assert "src/b.ex" in result.written and "lib/a.ex" in result.written
+    assert result.compiles == [%{status: :ok, ms: 1, verification?: true, output: ""}]
+    assert map_size(result.sites) > 0
+  end
+
+  test "with no :sandbox the build is the project's own", %{
+    root: root,
+    inputs: inputs,
+    opts: opts
+  } do
+    test = self()
+
+    compile = fn sandbox, _compile_opts ->
+      send(test, {:compiled, sandbox})
+      compiled(:ok, [])
+    end
+
+    opts = Keyword.delete(opts, :sandbox)
+    assert {:ok, _result} = Schemata.build(root, inputs, [compile: compile] ++ opts)
+    sandbox = Juggernaut.Sandbox.dir(root)
+    assert_received {:compiled, ^sandbox}
+    assert File.exists?(Path.join(sandbox, "lib/a.ex"))
+  end
+
+  test "a build compiled again records each file it wrote once", %{
+    root: root,
+    inputs: inputs,
+    opts: opts
+  } do
+    {compile, _calls} = scripted([compiled(:error, [error_at(2)]), compiled(:ok, [])])
+    assert {:ok, result} = Schemata.build(root, inputs, [compile: compile] ++ opts)
+    assert result.written == Enum.uniq(result.written)
+  end
 end

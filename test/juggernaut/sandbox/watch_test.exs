@@ -31,7 +31,9 @@ defmodule Juggernaut.Sandbox.WatchTest do
           {"test/test_helper.exs", "ExUnit.start()\n"},
           {"test/support/case.ex", "# support\n"},
           {"test/a_test.exs", "# a test\n"},
-          {"test/tmp/.gitkeep", ""}
+          {"test/tmp/.gitkeep", ""},
+          {".formatter.exs", "[]\n"},
+          {"src/s.ex", "defmodule S do\nend\n"}
         ] do
       write(root, rel, content)
     end
@@ -151,6 +153,87 @@ defmodule Juggernaut.Sandbox.WatchTest do
     Watch.stop(ctx.sandbox)
     assert File.ls!(Path.dirname(ctx.sandbox)) |> Enum.sort() == ["sandbox", "sandbox.json"]
     assert Watch.check(ctx.sandbox) == 0
+  end
+
+  test "a root file no boot reads is put back quietly", ctx do
+    watch(ctx)
+    File.rm!(Path.join(ctx.sandbox, ".formatter.exs"))
+    assert Watch.take(ctx.sandbox) == :ok
+    assert sandbox_file(ctx, ".formatter.exs") == "[]\n"
+  end
+
+  test "the source and test paths it is given are the boot files", ctx do
+    write(ctx.root, "spec/test_helper.exs", "ExUnit.start()\n")
+
+    {:ok, _report} =
+      Sync.run(ctx.root, ctx.sandbox,
+        dirs: ~w(lib test config src spec),
+        files: ~w(mix.exs mix.lock .formatter.exs),
+        overrides: ctx.overrides
+      )
+
+    start_supervised!(
+      {Watch,
+       root: ctx.root,
+       sandbox: ctx.sandbox,
+       overrides: ctx.overrides,
+       paths: ["src"],
+       test_paths: ["spec"]}
+    )
+
+    for rel <- ~w(src/s.ex spec/test_helper.exs lib/a.ex test/test_helper.exs),
+        do: File.rm!(Path.join(ctx.sandbox, rel))
+
+    # lib/ and test/ are not this project's source or test paths: put back quietly.
+    assert Watch.take(ctx.sandbox) == {:lost, ["spec/test_helper.exs", "src/s.ex"], []}
+    assert File.exists?(Path.join(ctx.sandbox, "lib/a.ex"))
+  end
+
+  test "two sandboxes are watched apart", ctx do
+    watch(ctx)
+    other = Path.join(Path.dirname(ctx.sandbox), "other")
+    {:ok, _report} = Sandbox.sync(ctx.root, sandbox: other, git: @no_git)
+    start_supervised!({Watch, root: ctx.root, sandbox: other}, id: :other)
+    File.rm!(Path.join(other, "mix.exs"))
+    assert Watch.take(ctx.sandbox) == :ok
+    assert Watch.take(other) == {:lost, ["mix.exs"], []}
+  end
+
+  test "losses add up between takes, each file once, sorted", ctx do
+    watch(ctx)
+    File.rm!(Path.join(ctx.sandbox, "mix.exs"))
+    assert Watch.check(ctx.sandbox) == 1
+    File.rm!(Path.join(ctx.sandbox, "mix.exs"))
+    File.rm!(Path.join(ctx.sandbox, "lib/a.ex"))
+    assert Watch.check(ctx.sandbox) == 2
+    # Gone from the project too: no longer put back.
+    File.rm!(Path.join(ctx.root, "mix.lock"))
+    File.rm!(Path.join(ctx.sandbox, "mix.lock"))
+    File.rm!(Path.join(ctx.root, "config/config.exs"))
+    File.rm!(Path.join(ctx.sandbox, "config/config.exs"))
+
+    assert Watch.take(ctx.sandbox) ==
+             {:lost, ~w(config/config.exs lib/a.ex mix.exs mix.lock),
+              ~w(config/config.exs mix.lock)}
+  end
+
+  test "a clean check writes nothing and moves nothing on", ctx do
+    watch(ctx)
+    manifest = Sync.manifest(ctx.sandbox)
+    %{inode: inode, mtime: mtime} = File.stat!(manifest)
+    assert Watch.check(ctx.sandbox) == 0
+    assert Watch.take(ctx.sandbox) == :ok
+    assert %{inode: ^inode, mtime: ^mtime} = File.stat!(manifest)
+  end
+
+  test "a watch that goes away under a call or a stop answers as if none ran", ctx do
+    # A process holding the watch's name that dies on any message, as a watch stopping.
+    for request <- [&Watch.check/1, &Watch.stop/1] do
+      pid = spawn(fn -> receive do: (_any -> exit(:gone)) end)
+      :yes = :global.register_name({Watch, Path.expand(ctx.sandbox)}, pid)
+      assert request.(ctx.sandbox) in [0, :ok]
+      refute Process.alive?(pid)
+    end
   end
 
   describe "a worker's boot" do

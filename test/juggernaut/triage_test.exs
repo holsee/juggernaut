@@ -3,6 +3,7 @@ defmodule Juggernaut.TriageTest do
 
   import Juggernaut.CacheHelpers, only: [project!: 0, source: 0, write!: 3]
 
+  alias Juggernaut.FileGuard
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Triage
@@ -54,6 +55,21 @@ defmodule Juggernaut.TriageTest do
     # A second write of what was read changes nothing.
     assert Triage.write(root, read) == :ok
     assert File.read!(Triage.path(root)) == text
+  end
+
+  test "the claims file is the project's own: written where the work is, refused on it (HOL-166)",
+       %{root: root} do
+    triage = claimed(root, [mutant(:total, true, "bbbb222")])
+    # The guarded working directory is a scratch one: the project root, as mix runs there.
+    FileGuard.put_cwd(root)
+    assert Triage.write(root, triage) == :ok
+
+    FileGuard.put_cwd(Triage.path(root))
+
+    assert {:error, %Juggernaut.Error{category: "sandbox", details: details}} =
+             Triage.write(root, triage)
+
+    assert details.caller == "mix juggernaut.triage"
   end
 
   test "a claim made again replaces the old one and drops its ack", %{root: root} do

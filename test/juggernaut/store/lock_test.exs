@@ -2,6 +2,8 @@ defmodule Juggernaut.Store.LockTest do
   use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Error
+  alias Juggernaut.FakeFileGuard
+  alias Juggernaut.FileGuard
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Lock
 
@@ -374,5 +376,78 @@ defmodule Juggernaut.Store.LockTest do
     assert {:error, %Error{type: :infrastructure} = error} = Lock.acquire(dir, "run-1", opts([]))
     assert error.message == "cannot read #{path}: illegal operation on a directory"
     assert {error.category, error.retry, error.details} == {"filesystem", false, %{}}
+  end
+
+  describe "through the file guard (HOL-166)" do
+    test "a refused write is a sandbox error naming the lock, and nothing is taken",
+         %{tmp_dir: dir} do
+      # A store reached through "..": the guard refuses every lock file there.
+      File.mkdir_p!(Path.join(dir, "elsewhere"))
+      root = Path.join([dir, "elsewhere", ".."])
+
+      assert {:error, %Error{category: "sandbox", details: details}} =
+               Lock.acquire(root, "run-1", opts([]))
+
+      assert details.caller == "the checkout lock"
+      assert File.ls!(dir) |> Enum.sort() == ["LAYOUT", "elsewhere"]
+    end
+
+    test "a lock that cannot be linked into place says so", %{tmp_dir: dir} do
+      FakeFileGuard.script(%{ln: {:error, :eacces}})
+      path = Layout.lock_file(dir)
+
+      assert {:error, %Error{message: message, category: "filesystem"}} =
+               Lock.acquire(dir, "run-1", opts(file_guard: FakeFileGuard))
+
+      assert message == "cannot create #{path}: permission denied"
+      assert [{:write, [_, _, guard]} | _] = FakeFileGuard.calls()
+      assert guard == [root: dir, caller: "the checkout lock"]
+    end
+
+    test "a stale lock whose marker or rename fails says which", %{tmp_dir: dir} do
+      {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
+      path = Layout.lock_file(dir)
+      marker = Lock.replace_marker(path, File.read!(path))
+      dead = opts(os_pid: "3", alive?: &(&1 != "1"), file_guard: FakeFileGuard)
+
+      FakeFileGuard.script(%{
+        ln: fn [from, to, guard] ->
+          if to == marker, do: {:error, :eacces}, else: FileGuard.ln(from, to, guard)
+        end
+      })
+
+      assert {:error, %Error{message: message}} = Lock.acquire(dir, "run-3", dead)
+      assert message == "cannot create #{marker}: permission denied"
+
+      FakeFileGuard.script(%{rename: {:error, :eacces}})
+      assert {:error, %Error{message: message}} = Lock.acquire(dir, "run-3", dead)
+      assert message == "cannot replace #{path}: permission denied"
+      refute File.exists?(marker)
+    end
+
+    test "an old marker that cannot be cleared is tried three times, then contended",
+         %{tmp_dir: dir} do
+      {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
+      path = Layout.lock_file(dir)
+      marker = Lock.replace_marker(path, File.read!(path))
+      File.write!(marker, "crashed")
+      later = DateTime.add(written_at(marker), 3, :second)
+
+      FakeFileGuard.script(%{
+        rm: fn [target, guard] ->
+          if target == marker, do: {:error, :eacces}, else: FileGuard.rm(target, guard)
+        end
+      })
+
+      assert {:error, %Error{message: message}} =
+               Lock.acquire(
+                 dir,
+                 "run-3",
+                 opts(os_pid: "3", alive?: &(&1 != "1"), now: later, file_guard: FakeFileGuard)
+               )
+
+      assert message =~ "is being taken by another run at the same time"
+      assert Enum.count(FakeFileGuard.calls(), &match?({:ln, [_, ^marker, _]}, &1)) == 3
+    end
   end
 end
