@@ -127,7 +127,7 @@ defmodule Juggernaut.Plan do
   defp defined?(pattern, scanned),
     do:
       Enum.any?(scanned, fn {_path, found} ->
-        Enum.any?(found, &core?([pattern], nil, &1.module))
+        Enum.any?(found, &module_core?([pattern], &1.module))
       end)
 
   defp unmatched_error(patterns) do
@@ -164,7 +164,7 @@ defmodule Juggernaut.Plan do
   # `:all` when every module of a file is core, the core modules' clause lines when some
   # are, nil when none is.
   defp core_lines(found, modules) do
-    case Enum.split_with(found, &core?(modules, nil, &1.module)) do
+    case Enum.split_with(found, &module_core?(modules, &1.module)) do
       {[], _none} -> nil
       {_core, []} -> :all
       {core, _other} -> core |> Enum.map(& &1.lines) |> Enum.reduce(MapSet.new(), &MapSet.union/2)
@@ -288,14 +288,19 @@ defmodule Juggernaut.Plan do
   """
   @spec core?([String.t() | module()], String.t(), module() | nil) :: boolean()
   def core?(patterns, file, module) do
-    Enum.any?(patterns, fn
-      pattern when is_atom(pattern) ->
-        pattern == module
+    Enum.any?(patterns, fn pattern ->
+      if file_pattern?(pattern),
+        do: Glob.match?(pattern, file),
+        else: module_core?([pattern], module)
+    end)
+  end
 
-      pattern ->
-        if module_pattern?(pattern),
-          do: module_match?(pattern, module),
-          else: Glob.match?(pattern, file)
+  # Whether one of the module patterns `modules` (a module, or a string such as
+  # "MyApp.Core.*") matches `module`: core?/3 without a file, for the scan, which has none.
+  defp module_core?(modules, module) do
+    Enum.any?(modules, fn
+      pattern when is_atom(pattern) -> pattern == module
+      pattern -> module_match?(pattern, module)
     end)
   end
 
