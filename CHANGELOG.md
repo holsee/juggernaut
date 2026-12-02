@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The typespecs of `Juggernaut.Plan.Size.mutants/1` and `top_files/1` take a whole
   inventory, not a map holding only its mutants, so Dialyzer accepts
   `Juggernaut.View.DryRun.size/3` and the dry run that calls it.
+- Dialyzer no longer reports `Juggernaut.CLI.ExitCode.halt/1` called with 1, 2 or 3 as a
+  call that will not succeed.
 
 ## [0.5.0] - 2026-12-02
 
