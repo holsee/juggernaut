@@ -159,4 +159,51 @@ defmodule Juggernaut.Schemata.NextTest do
     assert {:ok, result} = Schemata.build(root, inputs, [compile: compile] ++ opts)
     assert result.written == Enum.uniq(result.written)
   end
+
+  test "a file the budget runs out on: its mutants unproven, by key, each its mutant, status and reason",
+       %{tmp_dir: dir} do
+    # Enough mutants that their keys outnumber a small map's sorted order.
+    source =
+      "defmodule B do\n" <>
+        Enum.map_join(1..20, "", &"  def f#{&1}(x), do: x + #{&1}\n") <> "end\n"
+
+    root = Path.join(dir, "big")
+    File.mkdir_p!(Path.join(root, "lib"))
+    File.write!(Path.join(root, "lib/b.ex"), source)
+    File.write!(Path.join(root, "mix.exs"), "defmodule B.MixProject do\nend\n")
+    inputs = SchemataHelpers.inputs(root, ["lib/b.ex"])
+    sandbox = Path.join(dir, "big_sandbox")
+
+    # Fails while any mutant is switched in, at no position: nothing can be blamed.
+    compile = fn sandbox, _opts ->
+      if File.read!(Path.join(sandbox, "lib/b.ex")) =~ "Juggernaut.Peer.Switch",
+        do: compiled(:error, [%{error_at(nil) | file: "lib/b.ex"}]),
+        else: compiled(:ok, [])
+    end
+
+    opts = [sandbox: sandbox, deps_path: Path.join(dir, "deps"), compile: compile, bisect: 2]
+    assert {:ok, result} = Schemata.build(root, inputs, opts)
+
+    [input] = inputs
+    assert length(result.excluded) == length(input.mutants) and length(input.mutants) > 32
+    assert result.mutants == []
+    keys = Enum.map(result.excluded, & &1.mutant.key)
+    assert keys == Enum.sort(keys)
+    assert Enum.all?(result.excluded, &(Enum.sort(Map.keys(&1)) == [:mutant, :reason, :status]))
+
+    assert Enum.all?(result.excluded, fn excluded ->
+             excluded.status == :unproven and
+               excluded.reason =~ "poison isolation stopped after 2 compiles"
+           end)
+  end
+
+  test "a mutant left out before any compile is a compile error, with its reason" do
+    source = "defmodule T do\n  def a <~> b when a > 0, do: {a, b}\nend\n"
+    mutants = Juggernaut.MutatorHelpers.mutate(source).mutants
+    [unit] = Schemata.units([%{file: "lib/t.ex", source: source, mutants: mutants}])
+
+    assert [_ | _] = excluded = Map.values(unit.excluded)
+    assert Enum.all?(excluded, &(&1.status == :compile_error))
+    assert Enum.all?(excluded, &(&1.reason =~ "its function cannot be lifted"))
+  end
 end

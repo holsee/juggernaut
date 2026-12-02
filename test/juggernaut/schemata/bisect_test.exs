@@ -156,6 +156,20 @@ defmodule Juggernaut.Schemata.BisectTest do
     assert out.excluded[proven.mutant.key].status == :unproven
   end
 
+  test "taking out every lifted mutant of a function drops its lift plan; others keep theirs" do
+    unit = unit()
+    lifted = for %{kind: {:lift, function}} = entry <- unit.live, do: {function, entry.mutant.key}
+    [{function, _} | _] = lifted
+    keys = for {^function, key} <- lifted, do: key
+    assert Map.has_key?(unit.lifts, function)
+
+    out = Unit.exclude(unit, keys, "gone")
+
+    refute Map.has_key?(out.lifts, function)
+    assert Map.keys(out.lifts) == Map.keys(unit.lifts) -- [function]
+    assert Enum.all?(keys, &(out.excluded[&1].status == :compile_error))
+  end
+
   # Two files, each with one poisoned lifted mutant (the key per file).
   defp two_files do
     inputs =
