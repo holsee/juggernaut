@@ -524,6 +524,18 @@ defmodule Juggernaut.PlanTest do
       assert lines == MapSet.new(2..5)
     end
 
+    test "a module any one of several module patterns names is core", %{tmp_dir: dir} do
+      config =
+        project(dir, [{"lib/shop.ex", @multi}, {"lib/a.ex", @a}], ~S|[core: [Shop.Cart, A]]|)
+
+      assert {:ok, files} = Plan.core_files(config)
+
+      assert Enum.sort_by(files, & &1.path) == [
+               %{path: "lib/a.ex", lines: :all},
+               %{path: "lib/shop.ex", lines: MapSet.new(2..5)}
+             ]
+    end
+
     test "unmatched patterns are named, globs first, in one usage error", %{tmp_dir: dir} do
       config = project(dir, [{"lib/a.ex", @a}], ~S|[core: [Shop.Gone, "lib/gone/**"]]|)
       assert {:error, %Error{} = error} = Plan.core_files(config)
