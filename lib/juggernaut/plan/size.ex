@@ -32,6 +32,13 @@ defmodule Juggernaut.Plan.Size do
           wall_ms: range()
         }
 
+  # An inventory (`Juggernaut.Plan.inventory()`), or any map with its mutants: a map type
+  # written `%{mutants: ...}` admits no other key, so a whole inventory would not fit it.
+  @type with_mutants :: %{
+          required(:mutants) => [Juggernaut.Mutant.t()],
+          optional(atom()) => any()
+        }
+
   @doc """
   The default `plan_limit`: #{@default_limit}. The largest runs meant as a gate that were
   measured hold 1,665 to 3,193 mutants (the decision cores of the three projects and of
@@ -42,11 +49,11 @@ defmodule Juggernaut.Plan.Size do
   def default_limit, do: @default_limit
 
   @doc "The mutants of `inventory` that would run: every one not ignored by a comment."
-  @spec mutants(%{mutants: [Juggernaut.Mutant.t()]}) :: non_neg_integer()
+  @spec mutants(with_mutants()) :: non_neg_integer()
   def mutants(inventory), do: Enum.count(inventory.mutants, &is_nil(&1.ignore))
 
   @doc "The `n` files with the most mutants that would run, most first."
-  @spec top_files(%{mutants: [Juggernaut.Mutant.t()]}, pos_integer()) ::
+  @spec top_files(with_mutants(), pos_integer()) ::
           [%{file: String.t(), mutants: pos_integer()}]
   def top_files(inventory, n \\ @top) do
     inventory.mutants

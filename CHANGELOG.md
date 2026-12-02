@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-02
+
+### Fixed
+
+- The typespecs of `Juggernaut.FileGuard` name its `:cwd` and `:mode` options, so Dialyzer
+  no longer reports calls that pass them, such as the sandbox sync and the server, as
+  calls that never return. Nothing changes at run time.
+- The typespecs of `Juggernaut.Plan.Size.mutants/1` and `top_files/1` take a whole
+  inventory, not a map holding only its mutants, so Dialyzer accepts
+  `Juggernaut.View.DryRun.size/3` and the dry run that calls it.
+- Dialyzer no longer reports `Juggernaut.CLI.ExitCode.halt/1` called with 1, 2 or 3 as a
+  call that will not succeed.
+
 ## [0.5.0] - 2026-12-02
 
 ### Added
@@ -1064,7 +1077,8 @@ them.
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
 
-[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/holsee/juggernaut/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/holsee/juggernaut/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/holsee/juggernaut/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/holsee/juggernaut/compare/v0.3.0...v0.4.0

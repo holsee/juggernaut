@@ -40,6 +40,8 @@ defmodule Juggernaut.CLI.ExitCode do
   `{:shutdown, code}`, which Mix turns into the process exit status.
   """
   @spec halt(t()) :: :ok | no_return()
-  def halt(0), do: :ok
-  def halt(code) when code in 1..3, do: exit({:shutdown, code})
+  # One clause: with a clause per outcome Dialyzer types halt/1 by the returning one alone,
+  # (0), and reports every call with a literal 1 to 3 as a call that will not succeed.
+  def halt(code) when code in 0..3,
+    do: if(code == 0, do: :ok, else: exit({:shutdown, code}))
 end

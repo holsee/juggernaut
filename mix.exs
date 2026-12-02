@@ -1,7 +1,7 @@
 defmodule Juggernaut.MixProject do
   use Mix.Project
 
-  @version "0.5.0"
+  @version "0.5.1"
   @source_url "https://github.com/holsee/juggernaut"
 
   def project do
@@ -94,6 +94,8 @@ defmodule Juggernaut.MixProject do
         "format --check-formatted",
         "compile --warnings-as-errors --force",
         "credo --strict",
+        # In dev, as CI runs it: the gates run in test, which builds and analyses more.
+        "cmd env MIX_ENV=dev mix dialyzer",
         "gates.test --cover",
         "gates.crap"
       ]

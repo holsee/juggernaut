@@ -3,7 +3,8 @@ defmodule Juggernaut.FakeFileGuard do
   A `Juggernaut.FileGuard` whose answers a test scripts, per operation, in the calling
   process (`script/1`): an operation with no answer is done by the real guard. Each call is
   recorded (`calls/0`) with its target and the guard options it was given, so a test can
-  see which caller a module names. For `Juggernaut.Store.Lock`'s `:file_guard`.
+  see which caller a module names. For the `:file_guard` of `Juggernaut.Store.Lock` and
+  `Juggernaut.Sandbox.Sync`.
   """
 
   alias Juggernaut.FileGuard

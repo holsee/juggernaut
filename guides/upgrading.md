@@ -1,5 +1,6 @@
 # Upgrading
 
+- **0.5.0 to 0.5.1:** no configuration changes.
 - **0.4 to 0.5:** two defaults changed. `cache_inputs: :tracked` now leaves the
   documentation out of the cache inputs (the Markdown files at the root, `docs/**` and
   `.github/**`), so a docs-only commit keeps cached results: if a test reads one of those
