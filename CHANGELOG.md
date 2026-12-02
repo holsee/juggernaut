@@ -52,7 +52,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   index, so a commit that only weakens a test runs again the code it guarded and the gate
   catches it; before, such a commit planned no mutant and passed. A test file the index
   does not know (a fresh clone has no index) gives its conventional source file whole
-  (`test/a/b_test.exs` gives `lib/a/b.ex`).
+  (`test/a/b_test.exs` gives `lib/a/b.ex`). A gate that passed on 0.4 can therefore
+  fail on a commit that changes only tests; the upgrading guide says how to read and
+  handle that.
 - `--since REF` combines with `--files` (or files given as arguments): only the clauses
   of those files changed since REF are mutated. Before, the two could not be combined, so
   a wrapper had to run the wider scope and filter the report.

@@ -12,6 +12,34 @@
   dependencies and the project), so it takes longer than the runs after it: sandboxes built
   before 0.2.1 compiled without the project config.
 
+## 0.4 to 0.5: the gate's `--changed` scope now follows changed tests
+
+In 0.4, `--changed` (the gate's default scope) mutated only the source files changed
+since the base, so a commit that changed only tests planned no mutant and passed. In 0.5
+it also mutates the functions each changed or deleted test file covered when it was last
+probed (from the coverage index). With no index, as in a fresh CI clone, a changed test
+file brings in its conventional source file whole (`test/a/b_test.exs` gives
+`lib/a/b.ex`). A commit that weakens a test now reruns the code that test guarded.
+
+So a 0.4 CI gate can newly fail, on a commit that touches only tests or on code nobody
+edited. That failure is real: the code's tests do not kill those mutants now, and in 0.4
+the gate never looked. To read it, in the agent or JSON document:
+
+- `summary.scope` shows the scope (`kind: "changed"`, the `base`, the number of
+  `files`); `summary.failures` names each rule that failed (`rule`, `file`, `score`,
+  `threshold`), and `survivors` lists the mutants behind it, with file, line and the
+  mutation.
+- A file under `summary.score.files` that the commit did not edit came in through a
+  changed test. Its survivors were already there, or the test change let them through.
+- `mix juggernaut --dry-run` lists what the scope plans before anything runs.
+
+To handle it, kill the survivors with tests (the right fix when the commit weakened a
+test), or, for a survivor that cannot be killed, add an ignore comment with its reason.
+To leave changed tests out for a while, run the gate with `--since <base>` instead: it
+mutates only the clauses changed since the base (narrower than 0.4, which took changed
+files whole) and nothing a changed test covers. Say so where the gate is defined: such a
+gate misses a weakened test, which is what 0.5 catches.
+
 ## A path dependency on a read-only checkout
 
 With a path dependency on a checkout mounted read-only (for example `path: "../juggernaut"`
