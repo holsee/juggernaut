@@ -2,6 +2,11 @@ defmodule Juggernaut.Pool.PeerReportsTest do
   # Installs a primary logger filter in this VM.
   use Juggernaut.UnitCase, async: false
 
+  # It starts a real :peer node, which in a mutation worker died early on a loaded host for
+  # a cause not yet found (HOL-163): left out of Juggernaut's own mutation runs
+  # (test_helper.exs), it still runs in `mix test`.
+  @moduletag :harness
+
   import ExUnit.CaptureLog
 
   alias Juggernaut.Pool.PeerReports
