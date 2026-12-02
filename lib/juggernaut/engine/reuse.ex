@@ -246,10 +246,8 @@ defmodule Juggernaut.Engine.Reuse do
   # from `root`, and its pattern kept as written: `Path.expand/2` would read `{..` as a
   # directory.
   defp expanded(glob, root) do
-    case split(glob) do
-      {literal, ""} -> Path.expand(literal, root)
-      {literal, pattern} -> Path.join(Path.expand(literal, root), pattern)
-    end
+    {literal, pattern} = split(glob)
+    Path.join(Path.expand(literal, root), pattern)
   end
 
   defp split(glob) do
@@ -291,18 +289,18 @@ defmodule Juggernaut.Engine.Reuse do
     root = Path.expand(request.root)
     here = located(request, root)
 
-    {inside, outside} =
-      Enum.reduce(Map.get(request, :path_deps, []), {[], []}, fn dir, {inside, outside} ->
-        dir = Path.expand(dir, root)
+    placed =
+      for dir <- Map.get(request, :path_deps, []),
+          dir = Path.expand(dir, root),
+          do: {dir, placed(here, located(request, dir))}
 
-        case {here, located(request, dir)} do
-          {{top, prefix}, {top, dep}} -> {[pathspec(prefix, dep) | inside], outside}
-          _elsewhere -> {inside, [Path.relative_to(dir, root, force: true) | outside]}
-        end
-      end)
-
-    {Enum.reverse(inside), Enum.reverse(outside)}
+    {for({_dir, spec} <- placed, spec, do: spec),
+     for({dir, nil} <- placed, do: Path.relative_to(dir, root, force: true))}
   end
+
+  # The pathspec of a dependency in the project's repository (at `prefix` there), or nil.
+  defp placed({top, prefix}, {top, dep}), do: pathspec(prefix, dep)
+  defp placed(_here, _elsewhere), do: nil
 
   # `{top, prefix}` of the repository `dir` is in, as git resolves it, or nil.
   defp located(request, dir) do
