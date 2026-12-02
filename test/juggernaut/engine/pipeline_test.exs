@@ -1821,15 +1821,46 @@ defmodule Juggernaut.Engine.PipelineTest do
       run_jobs: fn jobs, workers, opts ->
         check = opts[:sandbox_check]
         before = check.()
-        _ = File.rm(Path.join(Juggernaut.Sandbox.dir(dir), "mix.exs"))
-        send(test, {:checked, before, check.()})
+        mix_exs = Path.join(Juggernaut.Sandbox.dir(dir), "mix.exs")
+        _ = File.rm(mix_exs)
+        send(test, {:checked, before, check.(), File.exists?(mix_exs)})
         FakeHarness.default_run_jobs(jobs, workers, opts)
       end
     )
 
     {:ok, _run} = Engine.run(request(dir, config))
-    assert_received {:checked, before, lost}
+    assert_received {:checked, before, lost, back?}
     assert before == :ok
-    assert lost == {:lost, ["mix.exs"]}
+    assert lost == {:lost, ["mix.exs"], []}
+    assert back?
+  end
+
+  test "a file the coverage probe's tests removed is no job's loss (HOL-162)", %{tmp_dir: dir} do
+    config = project(dir)
+    File.mkdir_p!(Path.join(dir, "test/tmp"))
+    File.write!(Path.join(dir, "test/tmp/.gitkeep"), "")
+    gitkeep = Path.join(Juggernaut.Sandbox.dir(dir), "test/tmp/.gitkeep")
+    test = self()
+
+    FakeHarness.script(
+      await: fn _pool ->
+        {:ok, _report} = Juggernaut.Sandbox.sync(dir, git: fn _args, _dir -> {:ok, ""} end)
+        {:ok, %{1 => FakeHarness.info()}}
+      end,
+      # The probe runs a test that cleans its scratch directory, placeholder and all.
+      coverage: fn mutants, opts ->
+        File.rm_rf!(Path.dirname(gitkeep))
+        FakeHarness.default_coverage(mutants, opts)
+      end,
+      run_jobs: fn jobs, workers, opts ->
+        send(test, {:checked, opts[:sandbox_check].()})
+        FakeHarness.default_run_jobs(jobs, workers, opts)
+      end
+    )
+
+    assert {:ok, run} = Engine.run(request(dir, config))
+    assert_received {:checked, :ok}
+    assert run.summary.exit_code == 0
+    refute File.exists?(gitkeep)
   end
 end

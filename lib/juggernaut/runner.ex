@@ -103,9 +103,11 @@ defmodule Juggernaut.Runner do
     * `:on_result` - called with each `{result, job}` as it arrives;
     * `:run_job`, `:recycle`, `:boot_run` - the worker calls (see the module doc);
     * `:sandbox_check` - asked after each job whether the sandbox the workers boot from
-      is whole (`Juggernaut.Sandbox.integrity/1`; whole by default). The first job after
-      which it is not is a `harness_error` naming the files lost (category `sandbox`), and
-      the run stops there: what is left is not run, rather than each later boot failing.
+      is whole (`Juggernaut.Sandbox.integrity/2`, which puts back what is gone; whole by
+      default). A job after which files the workers boot from were gone is a
+      `harness_error` naming them (category `sandbox`), and the run goes on. When they
+      could not be put back, or the same files go again, the run stops there: what is
+      left is not run, rather than each later boot failing.
 
   A job with a `:boot` key (`Juggernaut.Runner.BootLane.run/2` options) is a boot-lane
   job: it runs on a fresh worker of its own through `:boot_run`, given its worker's slot
@@ -154,7 +156,8 @@ defmodule Juggernaut.Runner do
       control: if(opts[:control?], do: %{}, else: :skipped),
       control_job: Enum.find(queue, &Map.has_key?(&1, :boot)),
       held: %{},
-      lost: nil
+      lost: nil,
+      restored: MapSet.new()
     }
 
     state = loop(state, opts)
@@ -406,37 +409,55 @@ defmodule Juggernaut.Runner do
     record(state, job, worker, result, true, opts)
   end
 
-  # The first job after which the sandbox has lost files carries the loss, as a harness
-  # error that names the files (HOL-157); no job starts after it.
+  # A job after which the sandbox has lost files the workers boot from carries the loss, as
+  # a harness error that names the files (HOL-157); the check has put them back, so the
+  # run goes on (HOL-162). It stops, and no job starts after it, when they could not be put
+  # back or the same files go again after being put back. Other files gone are put back
+  # by the check and are no one's fault: tests may tidy their own files.
   defp check_sandbox(%{lost: nil} = state, job, opts) do
     case opts[:sandbox_check].() do
-      :ok ->
-        state
-
-      {:lost, files} ->
-        shown = files |> Enum.take(5) |> Enum.join(", ")
-        more = if length(files) > 5, do: " and #{length(files) - 5} more", else: ""
-
-        result = %Result{
-          mutant_id: job.mutant.id,
-          status: :harness_error,
-          selection: job.selection,
-          reason:
-            "the sandbox lost #{length(files)} files by the end of this job " <>
-              "(its mutant, or a job running beside it, removed them): #{shown}#{more}"
-        }
-
-        stopped = "not run: the sandbox lost files after #{job.mutant.id}"
-
-        %{
-          put_result(state, job, result, opts)
-          | lost: stopped,
-            stopped: state.stopped || "the sandbox lost files"
-        }
+      {:lost, files, not_restored} -> sandbox_lost(state, job, files, not_restored, opts)
+      _ok_or_restored -> state
     end
   end
 
   defp check_sandbox(state, _job, _opts), do: state
+
+  defp sandbox_lost(state, job, files, not_restored, opts) do
+    again = Enum.filter(files, &MapSet.member?(state.restored, &1))
+
+    {outcome, stop?} =
+      cond do
+        not_restored != [] -> {"; they could not be put back: #{named(not_restored)}", true}
+        again != [] -> {"; they were put back after an earlier job and went again", true}
+        true -> {"; they were put back and the run went on", false}
+      end
+
+    result = %Result{
+      mutant_id: job.mutant.id,
+      status: :harness_error,
+      selection: job.selection,
+      reason:
+        "the sandbox lost #{length(files)} files the workers boot from by the end of " <>
+          "#{job.mutant.id}'s job (its mutant, or a job running beside it, removed them): " <>
+          named(files) <> outcome
+    }
+
+    state = put_result(state, job, result, opts)
+
+    if stop?,
+      do: %{
+        state
+        | lost: "not run: the sandbox lost files after #{job.mutant.id}",
+          stopped: state.stopped || "the sandbox lost files"
+      },
+      else: %{state | restored: MapSet.union(state.restored, MapSet.new(files))}
+  end
+
+  defp named(files) do
+    shown = files |> Enum.take(5) |> Enum.join(", ")
+    if length(files) > 5, do: "#{shown} and #{length(files) - 5} more", else: shown
+  end
 
   defp put_footprint(state, _result, nil), do: state
 

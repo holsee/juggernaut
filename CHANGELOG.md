@@ -161,13 +161,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (the first failure and what the test wrote, the deadline passed and the tests it was
   running, or how the worker died), and `control_failure` in `not_scored`, `check` and
   `explain`, and in the run record, gives the failing tests and their failures.
-- A sandbox that loses files part way through a run stops the run: after the first job
-  that leaves any file of its last sync missing, a harness error names them (category
-  `sandbox`) and the rest of the run is reported as not run. Before, every later worker
-  boot failed and each remaining mutant was a harness error, "no worker left to run it",
-  that named no cause. A sync also refuses to write into the directory it runs in, or one
-  above it (category `sandbox`), so a dependency path that resolves there can no longer
-  empty the sandbox every worker boots from.
+- A job that removes files the workers boot from (`mix.exs`, `mix.lock`, `config/`, the
+  sources, a test path's `test_helper.exs` and `support/`) no longer breaks the rest of the
+  run. After each job those files are checked and put back from a copy made when the jobs
+  started (a hard link, so Mix sees nothing changed), the job's mutant is a harness error
+  that names it and the files (category `sandbox`), and the run goes on. Only when the
+  same files go again after being put back, or cannot be put back, does the run stop, with
+  the rest reported as not run. Before, every later worker boot failed and each remaining
+  mutant was a harness error, "no worker left to run it", that named no cause. Any other
+  file a test removes, such as a scratch directory's `test/tmp/.gitkeep`, is put back
+  quietly and is no error, as in 0.4.1. A sync also refuses to write into the directory
+  it runs in, or one above it (category `sandbox`), so a dependency path that resolves
+  there can no longer empty the sandbox every worker boots from.
 - With `--format agent` or `--format json`, an error (exit 2 or 3) was printed only as the
   JSON document on stdout, so a caller that kept stderr and dropped stdout, such as a CI
   gate that reads the report file instead, saw the exit code and nothing else. Every

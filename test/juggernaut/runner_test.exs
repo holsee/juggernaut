@@ -1106,59 +1106,109 @@ defmodule Juggernaut.RunnerTest do
     defp sandbox(dir) do
       root = Path.join(dir, "project")
       sandbox = Path.join(dir, "sandbox")
-      File.mkdir_p!(Path.join(root, "test"))
+      File.mkdir_p!(Path.join(root, "test/tmp"))
       File.write!(Path.join(root, "mix.exs"), "# mix.exs\n")
+      File.write!(Path.join(root, "test/test_helper.exs"), "ExUnit.start()\n")
       File.write!(Path.join(root, "test/a_test.exs"), "# a test\n")
+      File.write!(Path.join(root, "test/tmp/.gitkeep"), "")
       no_git = fn _args, _dir -> {:error, "fatal: not a git repository"} end
       {:ok, _report} = Juggernaut.Sandbox.sync(root, sandbox: sandbox, git: no_git)
       sandbox
     end
 
-    test "is a sandbox harness error naming the files, and nothing runs after it",
-         %{tmp_dir: dir} do
-      sandbox = sandbox(dir)
+    # The mutants' jobs, of which `wipe` removes the sandbox's boot files, as a mutated
+    # sync or cleanup run with the sandbox as its working directory would (HOL-157).
+    defp wiping(sandbox, wipe) do
+      fn request ->
+        if request.switch in wipe do
+          File.rm!(Path.join(sandbox, "mix.exs"))
+          File.rm!(Path.join(sandbox, "test/test_helper.exs"))
+        end
 
-      # The second mutant's job removes the sandbox's files, as a mutated sync or cleanup
-      # run with the sandbox as its working directory would.
-      answer = fn request ->
-        if request.switch == 2, do: File.rm_rf!(Path.join(sandbox, "test"))
-        if request.switch == 2, do: File.rm!(Path.join(sandbox, "mix.exs"))
         answer(request, nil)
       end
+    end
 
+    test "is a sandbox harness error naming the mutant and the files; the run goes on",
+         %{tmp_dir: dir} do
+      sandbox = sandbox(dir)
       jobs = for i <- 1..4, do: job("m#{i}", i)
-      opts = Keyword.put(scripted(answer), :sandbox_check, Juggernaut.Sandbox.integrity(sandbox))
+      check = Juggernaut.Sandbox.integrity(sandbox)
+      opts = Keyword.put(scripted(wiping(sandbox, [2])), :sandbox_check, check)
 
       %{results: results, stopped: stopped} = Runner.run(jobs, [{1, :w1}], opts)
 
-      assert results["m1"].status == :survived
       assert %Result{status: :harness_error, reason: reason} = results["m2"]
 
       assert reason ==
-               "the sandbox lost 2 files by the end of this job (its mutant, or a job " <>
-                 "running beside it, removed them): mix.exs, test/a_test.exs"
+               "the sandbox lost 2 files the workers boot from by the end of m2's job " <>
+                 "(its mutant, or a job running beside it, removed them): mix.exs, " <>
+                 "test/test_helper.exs; they were put back and the run went on"
 
       assert Error.reason_category(reason) == {"sandbox", false}
+      for id <- ["m1", "m3", "m4"], do: assert(results[id].status == :survived)
+      assert stopped == nil
+      assert Enum.map(requests(), &elem(&1, 1)) == [1, 2, 3, 4]
+      assert File.read!(Path.join(sandbox, "test/test_helper.exs")) == "ExUnit.start()\n"
+    end
 
-      for id <- ["m3", "m4"] do
-        assert %Result{status: :pending, reason: "not run: the sandbox lost files after m2"} =
+    test "the same files gone again after being put back stop the run", %{tmp_dir: dir} do
+      sandbox = sandbox(dir)
+      jobs = for i <- 1..5, do: job("m#{i}", i)
+      check = Juggernaut.Sandbox.integrity(sandbox)
+      opts = Keyword.put(scripted(wiping(sandbox, [2, 3])), :sandbox_check, check)
+
+      %{results: results, stopped: stopped} = Runner.run(jobs, [{1, :w1}], opts)
+
+      assert results["m2"].reason =~ "they were put back and the run went on"
+
+      assert results["m3"].reason ==
+               "the sandbox lost 2 files the workers boot from by the end of m3's job " <>
+                 "(its mutant, or a job running beside it, removed them): mix.exs, " <>
+                 "test/test_helper.exs; they were put back after an earlier job and went again"
+
+      for id <- ["m4", "m5"] do
+        assert %Result{status: :pending, reason: "not run: the sandbox lost files after m3"} =
                  results[id]
       end
 
       assert stopped == "the sandbox lost files"
-      assert Enum.map(requests(), &elem(&1, 1)) == [1, 2]
+      assert Enum.map(requests(), &elem(&1, 1)) == [1, 2, 3]
     end
 
-    test "with many files lost, the first five are named", %{tmp_dir: dir} do
+    test "files that could not be put back stop the run, named", %{tmp_dir: dir} do
       sandbox = sandbox(dir)
-      check = fn -> {:lost, Enum.map(1..7, &"f#{&1}")} end
+      check = fn -> {:lost, Enum.map(1..7, &"f#{&1}"), ["f1"]} end
       opts = Keyword.put(scripted(&answer(&1, nil)), :sandbox_check, check)
 
-      %{results: %{"m1" => %Result{reason: reason}}} =
-        Runner.run([job("m1", 1)], [{1, :w1}], opts)
+      %{results: %{"m1" => %Result{reason: reason}, "m2" => pending}, stopped: stopped} =
+        Runner.run([job("m1", 1), job("m2", 2)], [{1, :w1}], opts)
 
-      assert reason =~ ~r/removed them\): f1, f2, f3, f4, f5 and 2 more\z/
+      assert reason =~
+               ~r/removed them\): f1, f2, f3, f4, f5 and 2 more; they could not be put back: f1\z/
+
+      assert pending.status == :pending
+      assert stopped == "the sandbox lost files"
       assert sandbox != ""
+    end
+
+    test "a test that tidies its own files is no one's fault: a verdict as before (HOL-162)",
+         %{tmp_dir: dir} do
+      sandbox = sandbox(dir)
+      check = Juggernaut.Sandbox.integrity(sandbox)
+
+      # Every job's tests clean their scratch directory, placeholder and all.
+      answer = fn request ->
+        File.rm_rf!(Path.join(sandbox, "test/tmp"))
+        File.mkdir_p!(Path.join(sandbox, "test/tmp"))
+        answer(request, nil)
+      end
+
+      jobs = for i <- 1..3, do: job("m#{i}", i)
+      opts = Keyword.put(scripted(answer), :sandbox_check, check)
+      %{results: results, stopped: nil} = Runner.run(jobs, [{1, :w1}], opts)
+      assert Enum.map(results, fn {_id, r} -> r.status end) == [:survived, :survived, :survived]
+      assert File.exists?(Path.join(sandbox, "test/tmp/.gitkeep"))
     end
 
     test "a whole sandbox checks out, run after run" do

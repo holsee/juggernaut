@@ -63,10 +63,11 @@ defmodule Juggernaut.Error do
 
   @doc """
   The category of a mutant's `harness_error` reason, and whether a retry can help:
-  `{"database", true}` when the database ran out of connections, `{"pool", true}` when
-  no worker was left or one failed to boot during the run, `{"control", false}` when a
-  test fails with every mutant off (flaky, or it depends on the order the tests run in),
-  else `{"harness_error", false}`.
+  `{"database", true}` when the database ran out of connections, `{"sandbox", false}` when
+  a job removed files the workers boot from, `{"pool", true}` when no worker was left or
+  one failed to boot during the run, `{"control", false}` when a test fails with every
+  mutant off (flaky, or it depends on the order the tests run in), else
+  `{"harness_error", false}`.
   """
   @spec reason_category(String.t() | nil) :: {String.t(), boolean()}
   def reason_category(nil), do: {"harness_error", false}

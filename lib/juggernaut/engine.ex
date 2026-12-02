@@ -871,7 +871,11 @@ defmodule Juggernaut.Engine do
       max_mutants: request.max_mutants,
       budget_ms: remaining_budget(state),
       fail_fast: fail_fast(state),
-      sandbox_check: Sandbox.integrity(Sandbox.dir(request.root)),
+      sandbox_check:
+        Sandbox.integrity(Sandbox.dir(request.root),
+          paths: request.config.paths,
+          test_paths: test_paths(request.config)
+        ),
       on_result: fn {result, job} ->
         unless hold? and Reconfirm.candidate?(result, job.mutant),
           do: notify_result(state, result, job.mutant)

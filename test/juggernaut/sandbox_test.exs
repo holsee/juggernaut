@@ -433,26 +433,105 @@ defmodule Juggernaut.SandboxTest do
     end
   end
 
-  describe "integrity/1 (HOL-157)" do
-    test "answers :ok while every synced file is there, then names those gone",
-         %{root: root, sandbox: sandbox} do
+  describe "integrity/2 (HOL-157, HOL-162)" do
+    setup %{root: root, sandbox: sandbox} do
+      write(root, "mix.lock", "%{}\n")
+      write(root, "config/config.exs", "import Config\n")
+      write(root, "test/test_helper.exs", "ExUnit.start()\n")
+      write(root, "test/support/case.ex", "# support\n")
+      write(root, "test/tmp/.gitkeep", "")
       {:ok, _report} = Sandbox.sync(root, sandbox: sandbox)
-      check = Sandbox.integrity(sandbox)
-      assert check.() == :ok
-      files = Sync.files(sandbox)
-      assert files == Enum.sort(files)
-      assert "mix.exs" in files and "lib/b/c.ex" in files and "test/a_test.exs" in files
-
-      File.rm!(Path.join(sandbox, "mix.exs"))
-      File.rm!(Path.join(sandbox, "lib/b/c.ex"))
-      assert check.() == {:lost, ["lib/b/c.ex", "mix.exs"]}
-
-      # The files it checks are those of the sync before it was made.
-      File.write!(Path.join(sandbox, "mix.exs"), "back")
-      assert check.() == {:lost, ["lib/b/c.ex"]}
+      assert Sandbox.keep_dir(sandbox) == sandbox <> "_keep"
+      :ok
     end
 
-    test "a sandbox never synced has nothing to lose", %{sandbox: sandbox} do
+    test "names the boot files a job removed, and puts them back as they were",
+         %{sandbox: sandbox} do
+      check = Sandbox.integrity(sandbox)
+      assert check.() == :ok
+      lib = Path.join(sandbox, "lib/b/c.ex")
+      mtime = File.stat!(lib, time: :posix).mtime
+
+      File.rm!(Path.join(sandbox, "mix.exs"))
+      File.rm_rf!(Path.join(sandbox, "lib/b"))
+      assert check.() == {:lost, ["lib/b/c.ex", "mix.exs"], []}
+
+      # The same content and mtime, so Mix sees nothing changed.
+      assert File.read!(lib) == "defmodule B.C do\nend\n"
+      assert File.stat!(lib, time: :posix).mtime == mtime
+      assert File.read!(Path.join(sandbox, "mix.exs")) =~ "P.MixProject"
+      assert check.() == :ok
+    end
+
+    test "every boot file counts: mix.exs, mix.lock, config, sources, helper and support",
+         %{sandbox: sandbox} do
+      check = Sandbox.integrity(sandbox, paths: ["lib"], test_paths: ["test"])
+
+      boot =
+        ~w(config/config.exs lib/a.ex mix.exs mix.lock test/support/case.ex test/test_helper.exs)
+
+      Enum.each(boot, &File.rm!(Path.join(sandbox, &1)))
+      assert check.() == {:lost, boot, []}
+    end
+
+    test "puts back any other file quietly: a test may tidy its own (the .gitkeep case)",
+         %{sandbox: sandbox} do
+      check = Sandbox.integrity(sandbox)
+      File.rm_rf!(Path.join(sandbox, "test/tmp"))
+      File.rm!(Path.join(sandbox, "test/a_test.exs"))
+      assert check.() == {:restored, ["test/a_test.exs", "test/tmp/.gitkeep"]}
+      assert File.exists?(Path.join(sandbox, "test/tmp/.gitkeep"))
+      assert check.() == :ok
+    end
+
+    test "a file already gone when the jobs start is no one's loss (cleaned by the probe)",
+         %{sandbox: sandbox} do
+      File.rm!(Path.join(sandbox, "test/tmp/.gitkeep"))
+      File.rm!(Path.join(sandbox, "lib/a.ex"))
+      check = Sandbox.integrity(sandbox)
+      assert check.() == :ok
+      refute File.exists?(Path.join(sandbox, "lib/a.ex"))
+    end
+
+    test "a file that cannot be put back is named", %{sandbox: sandbox} do
+      check = Sandbox.integrity(sandbox)
+      File.rm_rf!(Sandbox.keep_dir(sandbox))
+      File.rm!(Path.join(sandbox, "mix.exs"))
+      assert check.() == {:lost, ["mix.exs"], ["mix.exs"]}
+    end
+
+    test "the configured paths and test paths are the boot files", %{sandbox: sandbox} do
+      assert Sandbox.boot_file?("src/x.ex", ["src"], ["spec"])
+      assert Sandbox.boot_file?("spec/test_helper.exs", ["src"], ["spec/"])
+      assert Sandbox.boot_file?("spec/support/s.ex", ["src"], ["spec"])
+      refute Sandbox.boot_file?("lib/x.ex", ["src"], ["spec"])
+      refute Sandbox.boot_file?("test/test_helper.exs", ["src"], ["spec"])
+      refute Sandbox.boot_file?("spec/a_test.exs", ["src"], ["spec"])
+      refute Sandbox.boot_file?("configs/x.exs", ["src"], ["spec"])
+      refute Sandbox.boot_file?("mix.exs.bak", ["src"], ["spec"])
+      assert sandbox != ""
+    end
+
+    test "where no link can be made, a copy with the same content and mtime", %{tmp_dir: dir} do
+      from = Path.join(dir, "kept.ex")
+      to = Path.join(dir, "back/kept.ex")
+      File.write!(from, "kept\n")
+      File.touch!(from, 1_000_000_000)
+      # A file in the way: the link fails (eexist), the copy replaces it.
+      File.mkdir_p!(Path.dirname(to))
+      File.write!(to, "in the way\n")
+
+      assert Sandbox.put(from, to)
+      assert File.read!(to) == "kept\n"
+      assert File.stat!(to, time: :posix).mtime == 1_000_000_000
+      refute File.stat!(to).inode == File.stat!(from).inode
+
+      refute Sandbox.put(Path.join(dir, "missing.ex"), Path.join(dir, "back/missing.ex"))
+      refute Sandbox.put(from, Path.join(from, "under_a_file"))
+    end
+
+    test "a sandbox never synced has nothing to lose", %{tmp_dir: dir} do
+      sandbox = Path.join(dir, "never")
       assert Sync.files(sandbox) == []
       assert Sandbox.integrity(sandbox).() == :ok
     end
