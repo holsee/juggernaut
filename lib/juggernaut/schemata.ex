@@ -154,7 +154,7 @@ defmodule Juggernaut.Schemata do
     excluded =
       for unit <- units,
           {_key, excluded} <- Enum.sort(unit.excluded),
-          do: Map.take(excluded, [:mutant, :status, :reason])
+          do: excluded
 
     %{
       mutants: Enum.flat_map(units, &Unit.switched/1),
