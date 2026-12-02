@@ -1395,6 +1395,26 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert message =~ "the path dependency #{named} is outside the git repository"
     end
 
+    test "a cache_inputs glob that leaves the repository stops only a run that uses the cache (F3)",
+         %{tmp_dir: dir} do
+      config = project(dir, ~s([core: [Demo], cache_inputs: ["../../elsewhere/*"]]))
+      FakeHarness.script()
+
+      assert {:error, %Error{type: :config, category: "config"}} =
+               Engine.run(request(dir, config))
+
+      _ = events()
+
+      # The release lane and --no-cache read no glob: they warn and run.
+      for extra <- [%{lane: :release}, %{cache: false}] do
+        FakeHarness.script()
+        assert {:ok, _run} = Engine.run(request(dir, config, extra))
+
+        assert {:warning, %{code: :cache_inputs_outside_repository}} =
+                 Enum.find(events(), &match?({:warning, _warning}, &1))
+      end
+    end
+
     test "a cache that cannot be written ends the run after its cache phase", %{tmp_dir: dir} do
       config = project(dir)
       cache = Path.join(Store.root(dir), "cache")

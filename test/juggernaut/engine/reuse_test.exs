@@ -734,7 +734,7 @@ more"}))) ==
       end
     end
 
-    test "a glob that leaves the git repository is a config error, cache on or off", ctx do
+    test "a glob that leaves the git repository stops a run that uses the cache (F3)", ctx do
       {shared, spec} = shared!(ctx)
       write!(ctx.root, "data/limit.txt", "5\n")
 
@@ -747,7 +747,7 @@ more"}))) ==
             "{../../x,lib}/*.txt",
             "lib/*/../../../x/*"
           ],
-          lane <- [:gate, :release] do
+          lane <- [:gate, :inner] do
         config = %{ctx.config | cache_inputs: ["data/*.txt", glob]}
         request = request(ctx, lane, repo_git(cdup: cdup), config: config)
 
@@ -760,7 +760,7 @@ more"}))) ==
                    "they are committed, so name files inside it"
       end
 
-      # Every glob that leaves it is named, and kept in the details.
+      # Every such glob is named, and kept in the details.
       globs = ["../a/*", "../b/*"]
       config = %{ctx.config | cache_inputs: ["data/*.txt" | globs]}
       request = request(ctx, :gate, repo_git([]), config: config)
@@ -772,6 +772,32 @@ more"}))) ==
       config = %{ctx.config | cache_inputs: ["lib/../data/*.txt"]}
       request = request(ctx, :gate, repo_git([]), config: config)
       assert {:ok, %{data_hashes: [{"data/limit.txt", _sha}]}} = Reuse.start(request, ["test"])
+    end
+
+    test "a glob that leaves the git repository only warns where the cache is not used (F3)",
+         ctx do
+      config = %{ctx.config | cache_inputs: ["../a/*", "data/*.txt"]}
+
+      for request <- [
+            request(ctx, :release, repo_git([]), config: config),
+            request(ctx, :gate, repo_git([]), config: config, cache: false),
+            request(ctx, :gate, repo_git([]), config: %{config | cache: false}),
+            # Without git, the same rule against the project.
+            request(ctx, :release, repo_git(cdup: {:error, "fatal: not a git repository"}),
+              config: config
+            )
+          ] do
+        assert {:ok, %{mode: :off, warnings: [warning]}} = Reuse.start(request, ["test"])
+
+        assert warning == %{
+                 code: :cache_inputs_outside_repository,
+                 message:
+                   "cache_inputs names files outside the git repository, or uses .. after a " <>
+                     "wildcard (\"../a/*\"); this run does not use the cache, so it goes on",
+                 file: ".juggernaut.exs",
+                 line: nil
+               }
+      end
     end
 
     test "against a real repository: the project below its top, a symlinked dependency",

@@ -10,7 +10,8 @@ defmodule Juggernaut.Engine.Reuse do
       repository and the data files of `cache_inputs` (the clean-HEAD rule). Only such a
       run measures footprints. The digest of the data files (`data_files/2`) joins the
       cache's globals; a run that may not write says why (`unwritable`). A `cache_inputs`
-      glob that leaves the git repository is a config error;
+      glob that leaves the git repository is a config error when the run uses the cache,
+      and a warning when it does not;
     * `triage/3`, before compile: the mutants whose claim applies become `equivalent`
       results and are not compiled; every claim on a mutant of the run is surfaced;
     * `lookup/5`, after the probe: the cache is loaded under the run's globals, the tests
@@ -68,15 +69,16 @@ defmodule Juggernaut.Engine.Reuse do
   @doc """
   The reuse state of a run of `request` (`:root`, `:config`, `:lane`, `:cache`, `:git`,
   `:path_deps`) with test paths `test_paths`, or the config error of a `cache_inputs`
-  glob that leaves the git repository or of a malformed triage file. Its `warnings`
-  (`t:Juggernaut.View.Stream.event/0`) name each path dependency outside the repository
-  (`unkeyed`) in a run that uses the cache.
+  glob that leaves the git repository in a run that uses the cache, or of a malformed
+  triage file. Its `warnings` (`t:Juggernaut.View.Stream.event/0`) name such a glob in a
+  run that does not use the cache, and each path dependency outside the repository
+  (`unkeyed`) in one that does.
   """
   @spec start(map(), [String.t()]) :: {:ok, t()} | {:error, Error.t()}
   def start(request, test_paths) do
     mode = Cache.mode(request.lane, request.config.cache, Map.get(request, :cache, true))
 
-    with :ok <- inside_repository(request),
+    with {:ok, glob_warnings} <- inside_repository(request, mode),
          {:ok, triage} <- Triage.read(request.root) do
       {commit, unwritable} = writable(mode, request, test_paths)
 
@@ -101,7 +103,7 @@ defmodule Juggernaut.Engine.Reuse do
          inputs: nil,
          miss: nil,
          unkeyed: unkeyed,
-         warnings: Enum.map(unkeyed, &unkeyed_warning/1)
+         warnings: glob_warnings ++ Enum.map(unkeyed, &unkeyed_warning/1)
        }}
     end
   end
@@ -340,14 +342,26 @@ defmodule Juggernaut.Engine.Reuse do
 
   defp within?(path, dir), do: under?(path, [dir])
 
-  # :ok, or the config error of `cache_inputs` globs that leave the repository (or use `..`
-  # after a wildcard, so where they lead cannot be told before matching): git could not
-  # say whether those files are committed, and a file it cannot read hashes the same
-  # whatever it holds.
-  defp inside_repository(%{config: %{cache_inputs: globs}} = request) when is_list(globs) do
+  # `{:ok, warnings}`, or the config error of `cache_inputs` globs that leave the
+  # repository (or use `..` after a wildcard, so where they lead cannot be told before
+  # matching) in a run that uses the cache: git could not say whether those files are
+  # committed. A run that does not use the cache reads no glob, so it is warned and goes on.
+  defp inside_repository(%{config: %{cache_inputs: globs}} = request, mode) when is_list(globs) do
     case leaving(globs, request) do
       [] ->
-        :ok
+        {:ok, []}
+
+      outside when mode == :off ->
+        {:ok,
+         [
+           %{
+             code: :cache_inputs_outside_repository,
+             message:
+               outside_message(outside) <> "; this run does not use the cache, so it goes on",
+             file: Loader.file_name(),
+             line: nil
+           }
+         ]}
 
       outside ->
         {:error,
@@ -360,7 +374,7 @@ defmodule Juggernaut.Engine.Reuse do
     end
   end
 
-  defp inside_repository(_tracked), do: :ok
+  defp inside_repository(_tracked, _mode), do: {:ok, []}
 
   defp leaving(globs, request) do
     root = Path.expand(request.root)
