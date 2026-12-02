@@ -16,7 +16,8 @@ defmodule Juggernaut.Engine do
        `--size-ok` (`Juggernaut.Plan.Size`); ignored mutants are results already, and so
        are those whose triage claim applies (`equivalent`, `Juggernaut.Engine.Reuse`);
     2. `:compile` - the metamutants built and compiled in the sandbox
-       (`Juggernaut.Schemata`); mutants that do not compile are `compile_error`;
+       (`Juggernaut.Schemata`); mutants that do not compile are `compile_error`, and those
+       the compile budget gave up on before proving either way are `unproven`;
     3. `:pool_boot` - the warm pool (`Juggernaut.Pool`), sized by the config and
        `--workers` within the connection budget, booted and its partitions proven; a
        run the cache answers whole, at code, tests and config a pool last saw, boots
@@ -560,8 +561,8 @@ defmodule Juggernaut.Engine do
 
     with {:ok, build} <- result do
       errors =
-        for %{mutant: mutant, reason: reason} <- build.excluded,
-            do: %Result{mutant_id: mutant.id, status: :compile_error, reason: reason}
+        for %{mutant: mutant, status: status, reason: reason} <- build.excluded,
+            do: %Result{mutant_id: mutant.id, status: status, reason: reason}
 
       {:ok, build, put_results(state, errors, true)}
     end

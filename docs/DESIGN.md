@@ -1395,8 +1395,8 @@ because a file is what is rendered and written).
   the mutants already proven. A group that compiles is proven; a failing group with
   inline mutants has them all lifted and is tried again; a failing group of lifted
   mutants is split in two; a failing single lifted mutant is `compile_error`. After the
-  budget, the mutants not yet proven are `compile_error` ("poison isolation stopped
-  after N compiles") and the proven stay switched. A group is proven only by a compile
+  budget, the mutants not yet proven are `unproven` ("poison isolation stopped after N
+  compiles"; they were proven neither to compile nor not to) and the proven stay switched. A group is proven only by a compile
   that passed: Mix gives no diagnostic to a file it never compiled (one that requires a
   module that failed), so a failed compile with no error in a bisected file proves
   nothing and its group waits for the next compile. The group fails when its file has

@@ -10,12 +10,12 @@ defmodule Juggernaut.Schemata.Bisect do
   mutants has them moved into lifted copies and is compiled again (a place inside a
   macro's argument that cannot take a `case` is the usual cause); a failing group of
   lifted mutants is split in two; a failing single lifted mutant is a compile error.
-  After `max` compiles the mutants not yet proven are compile errors with that reason,
-  and the proven ones stay.
+  After `max` compiles the mutants not yet proven are `unproven` with that reason (the
+  budget ran out before they were proven to compile or not), and the proven ones stay.
 
   The budget is the file's, not one bisection's: a file whose proven mutants fail again
   later is bisected again with the compiles it has left (`Unit.bisected` counts those
-  spent), and a file with none left is compiled as written.
+  spent), and a file with none left is compiled as written, its mutants `unproven`.
   """
 
   alias Juggernaut.Schemata.Unit
@@ -36,7 +36,7 @@ defmodule Juggernaut.Schemata.Bisect do
   """
   @spec start(Unit.t(), String.t(), pos_integer()) :: Unit.t()
   def start(%Unit{bisected: spent} = unit, error, max) when spent >= max,
-    do: Unit.verbatim(unit, stopped(max, error))
+    do: Unit.verbatim(unit, stopped(max, error), :unproven)
 
   def start(%Unit{live: live} = unit, error, max) do
     order = live |> Enum.with_index() |> Map.new(fn {entry, i} -> {entry.mutant.key, i} end)
@@ -105,7 +105,7 @@ defmodule Juggernaut.Schemata.Bisect do
   defp advance(unit, %{compiles: compiles, max: max} = state, error) when compiles + 1 >= max do
     parked = List.flatten(state.queue)
     unit = %{unit | live: sorted(state.proven ++ parked, state), bisect: nil} |> spent(state)
-    Unit.exclude(unit, Enum.map(parked, & &1.mutant.key), stopped(max, error))
+    Unit.exclude(unit, Enum.map(parked, & &1.mutant.key), stopped(max, error), :unproven)
   end
 
   defp advance(unit, state, _error),

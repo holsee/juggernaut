@@ -10,7 +10,8 @@ defmodule Juggernaut.Schemata do
   mutants are mirrored as written. Switch `0` runs every file as written.
 
   The result lists the switched mutants, the mutants that cannot run (status
-  `compile_error`, with the reason), each site's switches (keyed by the first, the
+  `compile_error`, or `unproven` when the compile budget ran out before they were
+  proven, with the reason), each site's switches (keyed by the first, the
   number a probe hit records) and the compiles it took.
   """
 
@@ -37,7 +38,7 @@ defmodule Juggernaut.Schemata do
   @type input :: %{file: String.t(), source: String.t(), mutants: [Mutant.t()]}
   @type result :: %{
           mutants: [Mutant.t()],
-          excluded: [%{mutant: Mutant.t(), status: :compile_error, reason: String.t()}],
+          excluded: [%{mutant: Mutant.t(), status: Unit.excluded_status(), reason: String.t()}],
           sites: %{pos_integer() => [pos_integer()]},
           files: [String.t()],
           compiles: [
@@ -152,8 +153,8 @@ defmodule Juggernaut.Schemata do
   defp result(units, log) do
     excluded =
       for unit <- units,
-          {_key, %{mutant: mutant, reason: reason}} <- Enum.sort(unit.excluded),
-          do: %{mutant: mutant, status: :compile_error, reason: reason}
+          {_key, excluded} <- Enum.sort(unit.excluded),
+          do: Map.take(excluded, [:mutant, :status, :reason])
 
     %{
       mutants: Enum.flat_map(units, &Unit.switched/1),

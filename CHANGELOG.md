@@ -13,6 +13,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   counted (`counts.unproven` in the agent and JSON documents), not scored, and fails no
   rule yet.
 
+### Fixed
+
+- Mutants that poison isolation gave up on when a file used up its compile budget (32
+  compiles) are `unproven`, not `compile_error`. They were never shown not to compile, so
+  untested code (an Ecto query's neighbours, say) no longer hides among real compile
+  errors. They are still not scored.
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed

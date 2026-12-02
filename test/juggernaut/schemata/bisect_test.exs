@@ -52,6 +52,7 @@ defmodule Juggernaut.Schemata.BisectTest do
     refute done.verbatim?
     assert Map.keys(done.excluded) == [poisoned]
     assert done.excluded[poisoned].reason == "compile error: lib/t.ex:3: boom"
+    assert done.excluded[poisoned].status == :compile_error
     assert keys(done.live) == keys(unit.live) -- [poisoned]
     # The proven mutants keep the order they were classified in.
     assert Enum.map(done.live, & &1.mutant.key) ==
@@ -85,7 +86,8 @@ defmodule Juggernaut.Schemata.BisectTest do
 
     assert Enum.all?(
              Map.values(done.excluded),
-             &(&1.reason == "compile error outside its mutants: lib/t.ex:3: boom")
+             &(&1.reason == "compile error outside its mutants: lib/t.ex:3: boom" and
+                 &1.status == :compile_error)
            )
   end
 
@@ -107,6 +109,12 @@ defmodule Juggernaut.Schemata.BisectTest do
 
     stopped = for {_key, %{reason: reason}} <- done.excluded, reason =~ "stopped", do: reason
     assert stopped != []
+
+    # Those the budget gave up on are not proven not to compile: they are unproven.
+    assert Enum.all?(
+             Map.values(done.excluded),
+             &(&1.status == if(&1.reason =~ "stopped", do: :unproven, else: :compile_error))
+           )
 
     assert Enum.all?(
              stopped,
@@ -143,6 +151,8 @@ defmodule Juggernaut.Schemata.BisectTest do
     assert out.excluded[proven.mutant.key].reason ==
              "poison isolation stopped after #{first + 2} compiles of the file's mutants: " <>
                "lib/t.ex:3: boom"
+
+    assert out.excluded[proven.mutant.key].status == :unproven
   end
 
   # Two files, each with one poisoned lifted mutant (the key per file).
