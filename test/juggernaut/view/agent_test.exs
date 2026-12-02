@@ -205,8 +205,16 @@ defmodule Juggernaut.View.AgentTest do
              doc["not_scored"]
   end
 
-  test "an unproven mutant goes in not_scored with its reason" do
-    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(Fixtures.unproven_run(), [])))
+  test "an unproven mutant goes in not_scored with its reason, as a compile error does" do
+    run = Fixtures.unproven_run()
+    [first | _] = run.mutants
+    compile_error = %Result{mutant_id: first.id, status: :compile_error, reason: "nope"}
+    run = %{run | results: Map.put(run.results, first.id, compile_error)}
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run, [])))
+
+    assert %{"status" => "compile_error", "reason" => "nope"} =
+             Enum.find(doc["not_scored"], &(&1["id"] == first.id))
+
     unproven = Enum.filter(doc["not_scored"], &(&1["status"] == "unproven"))
 
     assert length(unproven) == 3 and doc["summary"]["counts"]["unproven"] == 3

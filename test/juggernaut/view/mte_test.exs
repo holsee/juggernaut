@@ -66,7 +66,7 @@ defmodule Juggernaut.View.MTETest do
     refute Map.has_key?(pending, "duration")
   end
 
-  test "crash, boot, compile, unproven, harness and equivalent results" do
+  test "crash, boot, compile, unproven, harness, equivalent and kill results" do
     statuses = [
       {%{status: :killed, kill_kind: :crash}, "Killed",
        "the worker crashed with the mutant active"},
@@ -77,7 +77,9 @@ defmodule Juggernaut.View.MTETest do
       {%{status: :harness_error, reason: "worker died"}, "RuntimeError", "worker died"},
       {%{status: :unproven, reason: "poison isolation stopped"}, "Pending",
        "poison isolation stopped"},
-      {%{status: :equivalent}, "Ignored", "equivalent"}
+      {%{status: :equivalent}, "Ignored", "equivalent"},
+      # A kill keeps its reason out of statusReason, which reads as a doubt on a kill.
+      {%{status: :killed, kill_kind: :assertion, reason: "selection miss"}, "Killed", nil}
     ]
 
     for {fields, status, reason} <- statuses do

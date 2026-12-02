@@ -109,6 +109,8 @@ defmodule Juggernaut.View.LiveTest do
   end
 
   describe "a run that ends with unproven mutants" do
+    defp both_run, do: Fixtures.harness_and_unproven_run(version: "0.0.0-test")
+
     test "counts them per file on stderr, core files first, with a reason each" do
       run = Fixtures.unproven_run(version: "0.0.0-test")
       {writes, _live} = Live.handle(Live.new(@opts), {:run_finished, run}, 41_230)
@@ -146,6 +148,24 @@ defmodule Juggernaut.View.LiveTest do
       assert to([{:run_finished, Live.unproven(run)}], :stderr) =~
                "  lib/demo/grant.ex (core): 2, such as: #{String.duplicate("x", 300)}\n" <>
                  "  lib/demo/client.ex: 1\n"
+    end
+
+    test "one unproven mutant is counted as one" do
+      run = Fixtures.unproven_run()
+      mutants = Enum.reject(run.mutants, &(&1.id =~ "0000b"))
+      counts = %{run.summary.counts | unproven: 1, mutants: 6}
+      run = %{run | mutants: mutants, summary: %{run.summary | counts: counts}}
+
+      assert to([{:run_finished, Live.unproven(run)}], :stderr) =~
+               "warning: 1 mutant is unproven: they were not decided"
+    end
+
+    test "after a run's harness errors, its unproven mutants" do
+      writes = finish(both_run())
+      stderr = to([{:run_finished, writes}], :stderr)
+
+      assert stderr =~
+               ~r/\Aerror: 1 mutant hit a harness error.*\nwarning: 2 mutants are unproven/s
     end
 
     test "a run without one adds nothing, nor one recorded before the status" do

@@ -124,6 +124,24 @@ defmodule Juggernaut.Fixtures do
   end
 
   @doc """
+  `unproven_run/1` with one of its unproven mutants (in `lib/demo/client.ex`) a harness
+  error instead: a run that ends with both.
+  """
+  @spec harness_and_unproven_run(keyword()) :: Run.t()
+  def harness_and_unproven_run(opts \\ []) do
+    run = unproven_run(opts)
+    id = "Client.retry/2:integer:77ab012"
+    result = %Result{run.results[id] | status: :harness_error, reason: "worker died"}
+    counts = %{run.summary.counts | unproven: 2} |> Map.put(:harness_error, 1)
+
+    %{
+      run
+      | results: Map.put(run.results, id, result),
+        summary: %{run.summary | verdict: :error, exit_code: 3, counts: counts}
+    }
+  end
+
+  @doc """
   A later run of the same code as `run/0`, for comparisons: the core relational kill now
   survives (the blocking class; its test now passes), the backoff survivor is killed by an
   exception in its client test (the recorded killer), the boolean timeout kill now comes

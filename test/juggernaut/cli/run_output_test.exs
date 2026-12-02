@@ -47,4 +47,11 @@ defmodule Juggernaut.CLI.RunOutputTest do
       assert stderr(writes) =~ "  lib/demo/grant.ex (core): 2, such as: poison isolation stopped"
     end
   end
+
+  test "--stream names a run's harness errors on stderr before its unproven mutants" do
+    writes = finished(RunOutput.new(:agent, stream: true), Fixtures.harness_and_unproven_run())
+
+    assert stderr(writes) =~
+             ~r/\Aerror: 1 mutant hit a harness error.*\nwarning: 2 mutants are unproven/s
+  end
 end
