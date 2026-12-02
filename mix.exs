@@ -94,6 +94,8 @@ defmodule Juggernaut.MixProject do
         "format --check-formatted",
         "compile --warnings-as-errors --force",
         "credo --strict",
+        # In dev, as CI runs it: the gates run in test, which builds and analyses more.
+        "cmd env MIX_ENV=dev mix dialyzer",
         "gates.test --cover",
         "gates.crap"
       ]
