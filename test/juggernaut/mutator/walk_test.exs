@@ -29,6 +29,11 @@ defmodule Juggernaut.Mutator.WalkTest do
                summary("def f(m), do: Map.get(m, 1)", [:integer])
     end
 
+    test "a pipe numbers the value piped in 0 and the stage 1" do
+      assert [{"(a + 1)", _, :runtime, [1, 0, 1, 0]}, {"2 + 3", _, :runtime, [1, 0, 1, 1, 0]}] =
+               summary("def f(a), do: (a + 1) |> max(2 + 3)", [:arithmetic])
+    end
+
     test "dynamic calls walk their target and arguments" do
       code = "def f(g, m), do: {g.(1), m.key, apply(m, :f, [2])}"
       originals = for {o, _r, _p, _path} <- summary(code, [:integer]), do: o
