@@ -10,9 +10,11 @@ defmodule Juggernaut.Runner.BootLane do
 
     * it fails in the `start` or `tests` stage (the switch is on: the app does not
       start, or the test helpers or files do not load): a kill of kind `:boot`;
-    * the peer is lost once the progress file is marked (the switch is on): it died
-      (`System.halt/1`, a VM abort, exit 137) - a kill of kind `:crash` - or hung past
-      the boot timeout - a kill of kind `:timeout` (design notes §10.7);
+    * the peer is lost once the progress file is marked (the switch is on): it died by a
+      signal (`{:died, signal, message}`, exit 137 and the like: the runner boots the
+      mutant once more, design notes §10.7), died otherwise (`System.halt/1`, a VM
+      abort) - a kill of kind `:crash` - or hung past the boot timeout - a kill of kind
+      `:timeout`;
     * anything else fails before the switch is on (the `project` or `setup` stage, or a
       peer lost before the mark): nothing to do with the mutant, an infrastructure error.
 
@@ -49,6 +51,7 @@ defmodule Juggernaut.Runner.BootLane do
 
   @type outcome ::
           {:killed, :boot | :crash | :timeout, String.t()}
+          | {:died, String.t(), String.t()}
           | {:ran, map()}
           | {:error, Error.t()}
 
@@ -428,6 +431,10 @@ defmodule Juggernaut.Runner.BootLane do
   def boot_failure(%Error{details: %{stage: stage}} = error, _switched?)
       when stage in @mutant_stages,
       do: {:killed, :boot, error.message}
+
+  def boot_failure(%Error{details: %{stage: :peer, lost: :down, signal: signal}} = error, true)
+      when is_binary(signal),
+      do: {:died, signal, error.message}
 
   def boot_failure(%Error{details: %{stage: :peer, lost: :down}} = error, true),
     do: {:killed, :crash, error.message}

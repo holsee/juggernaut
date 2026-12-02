@@ -145,6 +145,7 @@ defmodule Juggernaut.View.Human do
         header(run, summary),
         row("Mutants", counts(summary.counts)),
         row("Kills", kills(summary.kill_kinds)),
+        row("Deaths", deaths(summary.signal_deaths)),
         row("Lanes", integration_only(View.integration_only(run, opts))),
         row("Score", score(summary.score, opts.thresholds)),
         files(run, summary.score),
@@ -293,6 +294,19 @@ defmodule Juggernaut.View.Human do
   defp written(nil), do: nil
   defp written(%{written: true, entries: n}), do: "wrote #{View.count(n, "result", "results")}"
   defp written(%{reason: reason}), do: "wrote nothing: " <> reason
+
+  # The worker deaths by a signal while a mutant was on, by signal, most first.
+  defp deaths(deaths) when map_size(deaths) == 0, do: nil
+
+  defp deaths(deaths) do
+    by_signal =
+      deaths
+      |> Enum.sort_by(fn {signal, n} -> {-n, signal} end)
+      |> Enum.map_join(", ", fn {signal, n} -> "#{n} #{signal}" end)
+
+    "#{deaths |> Map.values() |> Enum.sum()} by signal with a mutant on (#{by_signal}); " <>
+      "each mutant was tried once more on a fresh worker"
+  end
 
   defp ignores([]), do: nil
 

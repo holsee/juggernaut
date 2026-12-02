@@ -529,6 +529,126 @@ defmodule Juggernaut.RunnerTest do
     assert result.status == :survived and length(recycles()) == 1
   end
 
+  describe "a worker that dies by a signal with the mutant on (F6, HOL-175)" do
+    # The worker recycles itself after a death (`Pool.Worker.recycle_reason/1`), so the
+    # mutant's second try is on a fresh worker with no recycle asked for.
+    defp died(signal), do: %{status: :down, reason: "{:exit_status, n}", signal: signal}
+
+    # The mutant's job dies by `first`, then answers `second` (a signal or a result).
+    defp dies_then(first, second) do
+      counted(fn
+        %{switch: 0} = request, _n -> answer(request, nil)
+        _request, 1 -> died(first)
+        _request, _n when is_binary(second) -> died(second)
+        request, _n -> second.(request)
+      end)
+    end
+
+    test "is tried once more on a fresh worker, whose verdict stands" do
+      fun = dies_then("SIGKILL", &answer(&1, nil))
+      %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+
+      assert result.status == :survived and result.signals == ["SIGKILL"]
+      assert [{:w1, 4, _}, {:w1, 4, _}] = requests()
+      assert recycles() == []
+
+      fun = dies_then("SIGTERM", &answer(&1, @b))
+
+      %{results: %{"k" => kill}} =
+        Runner.run([job("k", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+      assert %{status: :killed, kill_kind: :assertion, control: :passed} = kill
+      assert kill.signals == ["SIGTERM"]
+    end
+
+    test "killed from outside twice (SIGKILL, SIGTERM) is unproven, naming the signal" do
+      for signal <- ["SIGKILL", "SIGTERM"] do
+        fun = dies_then(signal, signal)
+
+        %{results: %{"m" => result}} =
+          Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+        assert %{status: :unproven, kill_kind: nil, control: nil} = result
+        assert result.signals == [signal, signal]
+        assert result.reason =~ "the worker died by #{signal} twice"
+        # Never controlled: nothing ran with every mutant off.
+        assert Enum.all?(requests(), fn {_pid, switch, _tests} -> switch == 4 end)
+      end
+    end
+
+    test "a fault the second time (SIGSEGV, SIGABRT) is a crash kill naming the signal" do
+      for {first, second} <- [{"SIGSEGV", "SIGSEGV"}, {"SIGKILL", "SIGABRT"}] do
+        fun = dies_then(first, second)
+        %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+
+        assert %{status: :killed, kill_kind: :crash, control: :skipped} = result
+        assert result.signals == [first, second]
+        assert result.reason =~ second
+      end
+    end
+
+    test "a fault first and an outside signal second is unproven: the second death decides" do
+      fun = dies_then("SIGSEGV", "SIGKILL")
+      %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+
+      assert result.status == :unproven and result.signals == ["SIGSEGV", "SIGKILL"]
+    end
+
+    test "a death that is no signal (System.halt, a BEAM abort exit) is a crash kill at once" do
+      fun = fn _request -> %{status: :down, reason: "{:exit_status, 1}", signal: nil} end
+      %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+
+      assert %{status: :killed, kill_kind: :crash, signals: []} = result
+      assert length(requests()) == 1
+    end
+
+    test "a boot-lane job whose worker dies by a signal is booted once more" do
+      test = self()
+
+      # Switch 1 dies while it boots, switch 2 while its suite runs, every time.
+      boot_run = fn switch, opts ->
+        send(test, {:boot, switch, opts[:tests]})
+
+        case switch do
+          1 -> {:died, "SIGKILL", "worker boot failed to boot (peer): killed"}
+          2 -> {:ran, died("SIGTERM")}
+        end
+      end
+
+      opts = [control?: true, boot_run: boot_run] ++ scripted(&answer(&1, nil))
+
+      jobs =
+        for {id, switch} <- [{"boot", 1}, {"run", 2}],
+            do: job(id, switch, selection: :boot, boot: [tests: [@a, @b]])
+
+      %{results: results} = Runner.run(jobs, [{:boot, :boot}], opts)
+
+      assert %{status: :unproven, signals: ["SIGKILL", "SIGKILL"]} = results["boot"]
+      assert results["boot"].reason =~ "SIGKILL twice"
+      assert %{status: :unproven, signals: ["SIGTERM", "SIGTERM"]} = results["run"]
+      assert boot_calls() == [1, 1, 2, 2]
+    end
+
+    test "a boot-lane job whose second boot settles takes that verdict" do
+      calls = :counters.new(1, [])
+
+      boot_run = fn 3, opts ->
+        :counters.add(calls, 1, 1)
+
+        if :counters.get(calls, 1) == 1,
+          do: {:died, "SIGKILL", "worker boot failed to boot (peer): killed"},
+          else: {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: 3}, nil)}
+      end
+
+      job = job("live", 3, selection: :boot, boot: [tests: [@a, @b]])
+      opts = [control?: false, boot_run: boot_run] ++ scripted(&answer(&1, nil))
+      %{results: %{"live" => result}} = Runner.run([job], [{:boot, :boot}], opts)
+
+      assert %{status: :survived, signals: ["SIGKILL"]} = result
+      assert :counters.get(calls, 1) == 2
+    end
+  end
+
   test "a worker that fails takes no more jobs; jobs left with no worker are harness errors" do
     fun = fn _request -> {:error, Error.infrastructure("worker 1 failed to boot (setup): db")} end
     %{results: results} = Runner.run([job("a", 1), job("b", 2)], [{1, :w1}], scripted(fun))

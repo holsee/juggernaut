@@ -31,6 +31,10 @@ defmodule Juggernaut.Peer.Boot do
        facts; the state snapshot (`Juggernaut.Peer.Snapshot`) and the health fingerprint
        (`Juggernaut.Peer.Health`) that every job is compared against.
 
+  Before any stage the worker leaves SIGTERM to the OS (`:os.set_signal/2`), so a worker
+  terminated from outside dies by the signal, which the controller reads from its exit
+  status (`Juggernaut.Pool.Signal`), rather than stopping cleanly as a halting mutant does.
+
   A boot can stop after the first stage: `park/1` runs `:project` only and leaves the peer
   parked (a fresh VM with the project loaded, no database touched, the app not started,
   no test file loaded), and `resume/1` runs the other four later, with options merged
@@ -127,6 +131,11 @@ defmodule Juggernaut.Peer.Boot do
     # Loaded before Mix runs: Mix prunes code paths it does not know, and the worker's
     # own modules must stay callable (`Juggernaut.Peer.Switch` from every metamutant).
     Enum.each(@peer_modules, &Code.ensure_loaded!/1)
+    # A SIGTERM kills the worker by the signal, as SIGKILL does. The VM's own handler
+    # would stop it cleanly, with exit status 0 like `System.halt(0)`, so the controller
+    # could not tell a worker terminated from outside from a mutant that halts
+    # (`Juggernaut.Pool.Signal`, design notes §10.7).
+    :ok = :os.set_signal(:sigterm, :default)
     opts = Map.merge(@defaults, opts)
 
     kept(fn ->

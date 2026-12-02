@@ -40,13 +40,35 @@ defmodule Juggernaut.Runner.ClassifyTest do
        [job: ran([%{id: @test, state: :invalid, time_us: 0, failure: nil}])]},
       {"past the job deadline (worker recycled)", [job: %{status: :timeout}]},
       {"worker died with the mutant on (`System.halt/1`, VM abort)",
-       [job: %{status: :down, reason: "{:shutdown, 1}"}]},
+       [
+         job: %{status: :down, reason: "{:shutdown, 1}"},
+         job: %{status: :down, reason: "{:exit_status, 1}", signal: nil}
+       ]},
+      {"worker died by a signal with the mutant on, once (the runner retries it)",
+       [job: %{status: :down, reason: "{:exit_status, 137}", signal: "SIGKILL"}]},
+      {"worker died by a signal twice, a fault the second time (SIGSEGV, SIGABRT, ...)",
+       [
+         died: ["SIGKILL", "SIGSEGV"],
+         died: ["SIGABRT", "SIGABRT"],
+         died: ["SIGTERM", "SIGILL"],
+         died: ["SIGKILL", "SIGFPE"],
+         died: ["SIGKILL", "SIGTRAP"]
+       ]},
+      {"worker died by a signal twice, from outside the second time (SIGKILL, SIGTERM, ...)",
+       [
+         died: ["SIGKILL", "SIGKILL"],
+         died: ["SIGSEGV", "SIGTERM"],
+         died: ["SIGKILL", "SIGINT"],
+         died: ["SIGKILL", "signal 7"]
+       ]},
       {"harness error (raised outside the tests, count mismatch)",
        [job: %{status: :harness_error, message: "selected 2 tests, ExUnit reported 1"}]},
       {"boot lane: app did not start, or test files did not load",
        [boot: {:killed, :boot, "worker boot failed to boot (start)"}]},
       {"boot lane: worker died while starting with the mutant on",
        [boot: {:killed, :crash, "worker boot failed to boot (peer)"}]},
+      {"boot lane: worker died by a signal while starting with the mutant on, once",
+       [boot: {:died, "SIGKILL", "worker boot failed to boot (peer)"}]},
       {"boot lane: worker hung while starting with the mutant on",
        [boot: {:killed, :timeout, "worker boot failed to boot (peer)"}]},
       {"boot lane: the suite ran", [boot: {:ran, ran([passed()])}]},
@@ -57,6 +79,7 @@ defmodule Juggernaut.Runner.ClassifyTest do
 
   defp classify({:job, input}), do: Classify.job(input)
   defp classify({:boot, input}), do: Classify.boot(input)
+  defp classify({:died, [first, second]}), do: Classify.died_twice(first, second)
 
   # A boot-lane suite run is classified as a job; the row says so instead of one status.
   defp cell(classified, {:boot, {:ran, result}}) do
@@ -131,5 +154,36 @@ defmodule Juggernaut.Runner.ClassifyTest do
     assert %{reason: "harness error"} = Classify.job(%{status: :harness_error, message: nil})
     assert %{reason: "bad"} = Classify.boot({:error, Error.infrastructure("bad")})
     assert %{reason: "no start"} = Classify.boot({:killed, :boot, "no start"})
+  end
+
+  test "a death by signal names the signal; twice, says whether it was from outside" do
+    assert %{reason: "the worker died by SIGKILL: {:exit_status, 137}"} =
+             Classify.job(%{status: :down, reason: "{:exit_status, 137}", signal: "SIGKILL"})
+
+    assert %{reason: "the worker died by SIGKILL while starting: boot"} =
+             Classify.boot({:died, "SIGKILL", "boot"})
+
+    assert Classify.died_twice("SIGSEGV", "SIGSEGV") == %{
+             status: :killed,
+             kill_kind: :crash,
+             killed_by: nil,
+             reason: "the worker died by SIGSEGV twice, the second time on a fresh worker"
+           }
+
+    assert Classify.died_twice("SIGKILL", "SIGABRT").reason ==
+             "the worker died by SIGKILL, then by SIGABRT on a fresh worker"
+
+    assert Classify.died_twice("SIGKILL", "SIGKILL") == %{
+             status: :unproven,
+             kill_kind: nil,
+             killed_by: nil,
+             reason:
+               "the worker died by SIGKILL twice, the second time on a fresh worker: a " <>
+                 "signal from outside the tests (the OOM killer, a CI timeout, pkill), so the " <>
+                 "mutant was never decided"
+           }
+
+    assert Classify.died_twice("SIGSEGV", "SIGTERM").reason =~
+             "the worker died by SIGSEGV, then by SIGTERM on a fresh worker: a signal from outside"
   end
 end

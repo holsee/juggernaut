@@ -14,6 +14,9 @@ defmodule Juggernaut.Result do
   from; `duration_ms` is then the recorded duration of that run's job. `boots` holds the
   stage clocks (ms by stage, `Juggernaut.Peer.Boot`) of each fresh boot a boot-lane job
   made: the mutant's, then its own control's when it had one.
+  `signals` names the signals the mutant's worker died by while it ran with the mutant on
+  (`Juggernaut.Pool.Signal`), in order: one when a retry on a fresh worker settled it,
+  two when it died again (design notes §10.7).
   """
 
   alias Juggernaut.TestRef
@@ -34,7 +37,8 @@ defmodule Juggernaut.Result do
     selection: :none,
     tests: [],
     duration_ms: 0,
-    boots: []
+    boots: [],
+    signals: []
   ]
 
   @statuses [
@@ -83,7 +87,8 @@ defmodule Juggernaut.Result do
           control: control() | nil,
           control_failure: map() | nil,
           reason: String.t() | nil,
-          boots: [%{atom() => non_neg_integer()}]
+          boots: [%{atom() => non_neg_integer()}],
+          signals: [String.t()]
         }
 
   @doc "Every status, in documentation order."

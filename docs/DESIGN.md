@@ -532,6 +532,7 @@ removed within format 1; new keys may be added.
                "timeout": 2, "ignored": 18, "equivalent": 1, "compile_error": 1,
                "unproven": 0, "harness_error": 0, "pending": 0, "reused": 120},
     "kill_kinds": {"assertion": 301, "exception": 70, "timeout": 2, "crash": 1, "boot": 8},
+    "signal_deaths": {},
     "score": {"run": 97.4, "core": 100.0,
               "files": {"lib/notbot/brain/client.ex": 83.8}},
     "thresholds": {"core": 100, "changed": 80, "per": "file"},
@@ -1815,10 +1816,36 @@ Baseline and probe:
   table): `ExUnit.AssertionError` → `assertion`; other exception, throw or exit →
   `exception`; a test made invalid by a failing `setup_all` → `exception`;
   `ExUnit.TimeoutError` → `timeout`; `{:EXIT, pid}` reason → `crash`; worker death with
-  the switch set (`peer_down: :crash`: `System.halt`, `:init.stop`, VM abort, exit 137,
-  atom table) → `crash`; app start failure in the boot lane → `boot`. [M] Each of
-  assertion, exception, throw, test timeout, linked exit, `System.halt` and a passed
-  deadline is produced by a real worker in `test/fixtures/kill_kinds`.
+  the switch set and an exit status of the VM's own (`peer_down: :crash`: `System.halt`,
+  `:init.stop`, an atom table or memory abort, all below 128 [M]) → `crash`; app start
+  failure in the boot lane → `boot`. [M] Each of assertion, exception, throw, test
+  timeout, linked exit, `System.halt`, an abort and a passed deadline is produced by a
+  real worker in `test/fixtures/kill_kinds`.
+- Death by signal (F6, HOL-175; replaces "exit 137 → `crash`" above, by design until
+  0.5.1). A worker killed by a signal with the switch set is not decided by that death:
+  the OOM killer, a CI timeout or `pkill` kills workers whatever their mutant, and 0.5.0
+  scored each as a crash kill (the Phoenix feedback, measured: every worker `kill -9`'d
+  once turned 57.1% FAIL into 100.0% PASS). The port reports a death by signal N as exit
+  status 128 + N (`Pool.Signal`; [M] SIGKILL 137, SIGABRT 134, SIGSEGV 139). The VM
+  traps SIGTERM and stops cleanly with status 0, like `System.halt(0)` [M], so each
+  worker leaves SIGTERM to the OS (`Peer.Boot.park/1`, `:os.set_signal(:sigterm,
+  :default)`) and dies by it with 143 [M]. Owner decision (prior art: StrykerJS and
+  Stryker4s retry): the mutant runs once more on a fresh worker (the worker recycles
+  itself after a death; a boot-lane job boots again). That verdict stands, unless the
+  worker dies by a signal again: then a fault the VM raises on itself (SIGSEGV,
+  SIGABRT, SIGILL, SIGFPE, SIGTRAP: the mutant's doing) is a crash kill whose reason
+  names the signal, and any other (SIGKILL, SIGTERM, SIGINT, SIGHUP, ...: from outside
+  the tests) leaves the mutant `unproven` ("the worker died by SIGKILL twice ..."). The
+  second death decides. Signals with numbers that differ between Linux and macOS (SIGBUS
+  among them) are named `signal N` and read as from outside, so they can make a mutant
+  unproven but never a false kill. A mutant that halts with status 129 or more would read
+  as a signal; no operator writes one. A death while every mutant is off (a control) is
+  still a failed control (§10.8). The result's `signals` lists the deaths in order, and
+  the summary counts them by signal (`signal_deaths`, the `Deaths` line), since under
+  real memory pressure the retry may die too. A result whose run died is never cached:
+  its run has no footprint (§10.5) [M: `RunnerFootprintTest`]; a retry that settles is
+  a whole run with a footprint, cached as any. [M] `test/fixtures/kill_kinds` kills its
+  own worker with SIGKILL and SIGTERM (unproven) and aborts it (crash, SIGABRT twice).
 - A job that raises in the peer outside the tests, or a selected-count mismatch, is
   `harness_error`, retried twice on a recycled worker first. A worker death while every
   mutant is off (a control) is a failed control (§10.8).
@@ -2019,7 +2046,9 @@ Baseline and probe:
   `Juggernaut.Runner.BootLane.run/2` (E5): a boot that fails in the `start` or `tests`
   stage (switch on) is `{:killed, :boot, message}`; a peer lost once the switch is on
   (the boot marks a progress file just before setting it, `Boot.mark_switched/1`) is
-  `{:killed, :crash, message}` when it died (`System.halt`, VM abort, exit 137) and
+  `{:died, signal, message}` when it died by a signal (`details.signal`; the runner
+  boots the mutant once more, §10.7), `{:killed, :crash, message}` when it died
+  otherwise (`System.halt`, VM abort) and
   `{:killed, :timeout, message}` when it hung past `boot_timeout_ms` (the worker's boot
   error says which: `details.lost`); one that fails in `project` or `setup`, or a peer
   lost before the mark (switch not yet on), is an infrastructure error (the mutant's

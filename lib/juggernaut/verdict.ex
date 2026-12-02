@@ -64,7 +64,8 @@ defmodule Juggernaut.Verdict do
         recorded_ms: rows |> Enum.filter(& &1.reused?) |> Enum.map(& &1.duration_ms) |> Enum.sum()
       },
       wall_ms: Keyword.get(opts, :wall_ms, 0),
-      timeouts: config.timeouts
+      timeouts: config.timeouts,
+      signal_deaths: signal_deaths(rows)
     }
   end
 
@@ -105,7 +106,8 @@ defmodule Juggernaut.Verdict do
         killed?: killed?(result, config),
         integration_only?: Result.integration_only?(result),
         reused?: result.reused_from != nil,
-        duration_ms: result.duration_ms
+        duration_ms: result.duration_ms,
+        signals: result.signals
       }
     end
   end
@@ -197,6 +199,15 @@ defmodule Juggernaut.Verdict do
       reused: Enum.count(rows, & &1.reused?),
       integration_only: Enum.count(rows, &(&1.killed? and &1.integration_only?))
     })
+  end
+
+  # The worker deaths by a signal this run saw with a mutant on; a reused result's were an
+  # earlier run's.
+  defp signal_deaths(rows) do
+    rows
+    |> Enum.reject(& &1.reused?)
+    |> Enum.flat_map(& &1.signals)
+    |> Enum.frequencies()
   end
 
   defp kill_kinds(rows) do

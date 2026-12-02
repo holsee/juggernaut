@@ -89,6 +89,25 @@ defmodule Juggernaut.Store.CodecTest do
     end
   end
 
+  test "a result's and a summary's deaths by signal round trip; older records have none" do
+    result = %Juggernaut.Result{
+      mutant_id: "m",
+      status: :unproven,
+      signals: ["SIGKILL", "SIGTERM"]
+    }
+
+    assert Codec.encode(result)["signals"] == ["SIGKILL", "SIGTERM"]
+    assert round_trip(:result, result) == result
+    older = result |> Codec.encode() |> Map.delete("signals")
+    assert {:ok, %{signals: []}} = Codec.decode(:result, older)
+
+    summary = %{Fixtures.run().summary | signal_deaths: %{"SIGKILL" => 2}}
+    assert Codec.encode(summary)["signal_deaths"] == %{"SIGKILL" => 2}
+    assert round_trip(:summary, summary) == summary
+    older = summary |> Codec.encode() |> Map.delete("signal_deaths")
+    assert {:ok, %{signal_deaths: %{}}} = Codec.decode(:summary, older)
+  end
+
   test "a control failure round trips; older results have none" do
     why = %{
       "status" => "timeout",

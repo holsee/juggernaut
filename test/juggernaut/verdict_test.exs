@@ -172,6 +172,23 @@ defmodule Juggernaut.VerdictTest do
     assert summary.score.core == 100.0 and summary.score.files == %{"lib/a.ex" => 100.0}
   end
 
+  test "deaths by signal are summed by signal over the results", %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex"), mutant("b", "lib/a.ex"), mutant("c", "lib/a.ex")]
+
+    results = [
+      result("a", :survived, signals: ["SIGKILL"]),
+      result("b", :unproven, signals: ["SIGKILL", "SIGTERM"]),
+      result("c", :killed, kill_kind: :assertion),
+      # Reused: its death was an earlier run's.
+      result("d", :survived, signals: ["SIGKILL"], reused_from: "run-1")
+    ]
+
+    mutants = mutants ++ [mutant("d", "lib/a.ex")]
+
+    assert summarize(mutants, results, config(dir)).signal_deaths ==
+             %{"SIGKILL" => 2, "SIGTERM" => 1}
+  end
+
   test "a harness error is exit 3 whatever else failed", %{tmp_dir: dir} do
     mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex"), mutant("c", "lib/a.ex")]
     results = [result("a", :survived), result("b", :harness_error), result("c", :pending)]

@@ -53,6 +53,7 @@ defmodule Juggernaut.View.AgentTest do
              "seed",
              "counts",
              "kill_kinds",
+             "signal_deaths",
              "score",
              "thresholds",
              "failures",
@@ -97,6 +98,14 @@ defmodule Juggernaut.View.AgentTest do
              "suggested_test_file",
              "verify"
            ]
+  end
+
+  test "the summary counts deaths by signal with a mutant on, by signal, most first" do
+    summary = %{run().summary | signal_deaths: %{"SIGSEGV" => 1, "SIGKILL" => 2}}
+    doc = decode(Agent.render(run(summary: summary), @opts))
+
+    assert keys(doc["summary"]["signal_deaths"]) == ["SIGKILL", "SIGSEGV"]
+    assert doc["summary"]["signal_deaths"]["SIGKILL"] == 2
   end
 
   test "a survivor carries the tests that ran, the nearest miss and how to verify" do

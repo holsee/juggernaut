@@ -306,8 +306,16 @@ defmodule Juggernaut.Runner.BootLaneTest do
     end
 
     test "a peer that dies with the switch on is a crash kill" do
-      error = lost({:exit, {:exit_status, 137}})
+      error = lost({:exit, {:exit_status, 1}})
       assert BootLane.boot_failure(error, true) == {:killed, :crash, error.message}
+    end
+
+    test "a peer that dies by a signal with the switch on says which, for a retry" do
+      error = lost({:exit, {{:exit_status, 137}, {:peer, :call, []}}})
+      assert error.details.signal == "SIGKILL"
+      assert BootLane.boot_failure(error, true) == {:died, "SIGKILL", error.message}
+      # Before the switch is on it is still nothing to do with the mutant.
+      assert BootLane.boot_failure(error, false) == {:error, error}
     end
 
     test "a peer that hangs past the boot timeout with the switch on is a timeout kill" do

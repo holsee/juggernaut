@@ -136,6 +136,26 @@ defmodule Juggernaut.View.HumanTest do
                "A.h/1:atom:aaa1111 claim lapsed (its function changed); the mutant ran"
   end
 
+  test "deaths by signal with a mutant on are counted by signal, and absent when none" do
+    summary = %Summary{
+      verdict: :pass,
+      exit_code: 0,
+      counts: %{mutants: 2, killed: 1, unproven: 1},
+      signal_deaths: %{"SIGKILL" => 2, "SIGSEGV" => 1}
+    }
+
+    output = text(Human.summary(run(summary: summary), @opts))
+    assert output =~ "Mutants   2: 1 killed, 0 survived, 1 unproven
+"
+
+    assert output =~
+             "Deaths    3 by signal with a mutant on (2 SIGKILL, 1 SIGSEGV); each mutant was " <>
+               "tried once more on a fresh worker
+"
+
+    refute text(Human.summary(run(), @opts)) =~ "Deaths"
+  end
+
   test "a clean commit, no actor, a pass and a run without a summary" do
     pass = %Summary{verdict: :pass, exit_code: 0, counts: %{mutants: 0}}
 

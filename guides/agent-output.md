@@ -46,6 +46,7 @@ survivors' counts and whether the thresholds fail on them too.
                "unproven": 0, "harness_error": 0, "pending": 0, "reused": 120,
                "integration_only": 3},
     "kill_kinds": {"assertion": 301, "exception": 70, "timeout": 2, "crash": 1, "boot": 8},
+    "signal_deaths": {},
     "score": {"run": 97.4, "core": 100.0, "files": {"lib/my_app/client.ex": 83.8}},
     "thresholds": {"core": 100, "changed": 80, "per": "file"},
     "failures": [{"rule": "changed", "file": "lib/my_app/client.ex", "mutant_id": null,
@@ -105,6 +106,12 @@ survivors' counts and whether the thresholds fail on them too.
   `integration_only` (kills only an integration test made; they count in `killed` too).
 - `kill_kinds` splits the kills: `assertion`, `exception`, `timeout`, `crash` (the test
   process or the VM died) and `boot` (the application failed to start with the mutant).
+- `signal_deaths` counts the worker deaths by a signal while a mutant was on, by signal
+  (`{"SIGKILL": 2}`), most first; `{}` when there were none. Such a mutant runs once more
+  on a fresh worker. Dying by a signal again, a fault (`SIGSEGV`, `SIGABRT`, ...) is a
+  `crash` kill whose reason names the signal, and a signal from outside the tests
+  (`SIGKILL`, `SIGTERM`: the OOM killer, a CI timeout, `pkill`) leaves it `unproven`,
+  not scored. Many of them mean the workers ran short of memory or were stopped.
 - `score.files` has the score of each file; `failures` lists every rule that failed.
   Each entry always has the five keys `rule` (`core`, `changed`, `no_coverage` or
   `incomplete`), `file`, `mutant_id`, `score` and `threshold`, with `null` where a key

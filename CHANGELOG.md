@@ -12,6 +12,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An `unproven` status for a mutant that was tried but never decided, with a reason that
   says why. It is not scored and, in 0.5.x, fails no gate rule. The run summary counts it
   (`Mutants ... N unproven`, and `unproven` in the agent and JSON `counts`).
+- A `Deaths` line in the run summary, and `signal_deaths` in the agent and JSON summary,
+  count the worker deaths by a signal while a mutant was on, by signal (`3 by signal with
+  a mutant on (2 SIGKILL, 1 SIGSEGV)`). Many of them mean the workers ran short of memory
+  or were stopped from outside.
+
+### Fixed
+
+- A worker killed by a signal while a mutant was on (the OOM killer, a CI timeout,
+  `pkill`) no longer counts as a crash kill: the mutant runs once more on a fresh worker,
+  and that verdict stands. If the worker dies by a signal again, a fault the VM raised on
+  itself (`SIGSEGV`, `SIGABRT`, ...) is a crash kill whose reason names the signal, and a
+  signal from outside (`SIGKILL`, `SIGTERM`, ...) leaves the mutant `unproven`. Before,
+  killing every worker once turned a 57.1% FAIL into a 100.0% PASS. Such a death was
+  already never cached; a test now keeps it so. A worker now dies by `SIGTERM` instead of
+  stopping cleanly, so a terminated worker is no longer mistaken for a mutant that halts.
 
 ## [0.5.1] - 2026-12-02
 

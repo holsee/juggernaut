@@ -39,6 +39,7 @@
       "crash": 0,
       "boot": 0
     },
+    "signal_deaths": {},
     "score": {
       "run": 50.0,
       "core": 100.0,

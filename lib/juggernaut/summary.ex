@@ -16,6 +16,8 @@ defmodule Juggernaut.Summary do
   the run was scored with (`nil` for a run recorded before it was kept). `error` is the
   message of the infrastructure error that ended a run with exit 3 before its verdict
   (`nil` otherwise): such a run is recorded with the phases it got through.
+  `signal_deaths` counts, by signal, the worker deaths by a signal while a mutant was on
+  (`Juggernaut.Result`'s `signals`; empty for a run recorded before 0.5.2).
   """
 
   @enforce_keys [:verdict, :exit_code]
@@ -34,7 +36,8 @@ defmodule Juggernaut.Summary do
     cache_written: nil,
     wall_ms: 0,
     timeouts: nil,
-    error: nil
+    error: nil,
+    signal_deaths: %{}
   ]
 
   @verdicts [:pass, :fail, :incomplete, :error]
@@ -84,7 +87,8 @@ defmodule Juggernaut.Summary do
           cache_written: Juggernaut.Engine.Reuse.written() | nil,
           wall_ms: non_neg_integer(),
           timeouts: :killed | :survived | nil,
-          error: String.t() | nil
+          error: String.t() | nil,
+          signal_deaths: %{String.t() => pos_integer()}
         }
 
   @doc "Every verdict."
