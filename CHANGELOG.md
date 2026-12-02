@@ -30,7 +30,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The configuration guide says what becomes of the workers' test databases: each worker's
   partition gets one from the project's setup steps, and Juggernaut keeps them for the next
   run rather than dropping them. A throwaway checkout, such as a CI clone with a partition
-  of its own, should drop them when it ends; the guide gives the command for PostgreSQL.
+  of its own, should drop them when it ends; the guide gives the command for PostgreSQL,
+  which refuses to run without a partition and drops only that partition's databases.
 - A coverage probe job that passes its deadline names the test that was running when it
   hit (`running` in the error's details, and in its message), or the test module when it
   hung outside its tests (in `setup_all` or `on_exit`). Before, the error named the test

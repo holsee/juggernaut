@@ -115,15 +115,20 @@ shared database server; the job should drop them when it ends, along with the su
 own. With PostgreSQL, from where the run's `MIX_TEST_PARTITION` is set:
 
 ```sh
-prefix="my_app_test${MIX_TEST_PARTITION}"
+# An empty partition would match every checkout's databases: refuse to run without one.
+: "${MIX_TEST_PARTITION:?set MIX_TEST_PARTITION to the partition of this job}"
+db="my_app_test${MIX_TEST_PARTITION}"
 psql -h "$DB_HOST" -U postgres -Atc \
-  "select datname from pg_database where starts_with(datname, '$prefix')" |
-  while read -r db; do dropdb -h "$DB_HOST" -U postgres --if-exists --force "$db"; done
+  "select datname from pg_database
+   where datname = '$db' or starts_with(datname, '${db}_jg')" |
+  while read -r name; do dropdb -h "$DB_HOST" -U postgres --if-exists --force "$name"; done
 ```
 
-The prefix is the suite's own database name, so it also matches the workers' (each adds a
-suffix to it). A run with fewer workers than an earlier one leaves the extra databases in
-place too, unused; the same command clears them.
+It drops the suite's own database (`my_app_test` and the partition) and the workers'
+(`_jg<N>` and `_jgboot<K>` after it), and nothing else: not another job's partition that
+starts with the same characters (`_ci1` and `_ci12`), and, because the partition must be
+set, not the databases of every checkout on the server. A run with fewer workers than an
+earlier one leaves the extra databases in place too, unused; the same command clears them.
 
 ### `test_lanes`
 
