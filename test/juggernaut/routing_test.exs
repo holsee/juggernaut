@@ -50,6 +50,27 @@ defmodule Juggernaut.RoutingTest do
       assert originals == ["2"]
     end
 
+    test "an entry without positions keeps the call's arguments, not the value piped in" do
+      routing = Routing.new([raw_calls: [{Ecto.Query, :limit}]], false)
+
+      code = """
+      import Ecto.Query
+      def f(xs), do: xs |> Enum.map(&(&1 + 1)) |> limit(10)
+      def g(q), do: limit(q + 2, 20)
+      """
+
+      {originals, routes} = originals(code, routing, [:integer, :arithmetic])
+      assert originals == ["(&1 + 1)", "1"]
+      assert routes == [{Ecto.Query, :limit}]
+    end
+
+    test "position 0 is the piped value: listed, it keeps what is piped in as written" do
+      routing = Routing.new([raw_calls: [{Ecto.Query, :limit, 2, [0, 1]}]], false)
+      code = "import Ecto.Query\ndef f(xs), do: xs |> Enum.map(&(&1 + 1)) |> limit(10)"
+      {originals, _routes} = originals(code, routing, [:integer, :arithmetic])
+      assert originals == []
+    end
+
     test "a module-specific route does not match the module's own local function" do
       routing = Routing.new([raw_calls: [{T, :run}]], false)
       {originals, routes} = originals("def run(a), do: a\ndef f, do: run(1)", routing, [:integer])

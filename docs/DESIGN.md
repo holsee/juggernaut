@@ -1096,9 +1096,11 @@ and listed with every difference from Mutare in `docs/research/mutare-operators.
 
 ### 8.2 Raw and skip calls
 
-Resolved by alias-expanded module and function. A raw call's arguments are not walked; a
-skipped call is not walked and offers no call-level mutants, and takes its piped upstream
-with it. A route that matches nothing in a `--full` scan is a warning.
+Resolved by alias-expanded module and function. A raw call's arguments are not walked: the
+listed positions, or every argument in its brackets when none are listed. The value piped
+into a raw call is position 0, and is walked unless 0 is listed (0.5.2, HOL-172; before, an
+entry without positions hid every stage piped into the call). A skipped call is not walked
+and offers no call-level mutants, and takes its piped upstream with it. A route that matches nothing in a `--full` scan is a warning.
 
 ### 8.3 Ignore comments
 

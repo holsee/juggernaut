@@ -13,8 +13,10 @@ defmodule Juggernaut.Mutator.Walk do
   What is never walked: `quote` blocks, module attribute reads, function captures by
   name (`&Mod.fun/2`), the positional argument of `&1`, keyword keys, struct names,
   remote call heads, sigil contents, bitstring segment types and pinned variables. A
-  call routed `:skip` is not walked at all; a call routed raw keeps its node but not the
-  listed arguments (`Juggernaut.Routing`).
+  call routed `:skip` is not walked at all, nor is what is piped into it; a call routed raw
+  keeps its node but not the listed arguments (`Juggernaut.Routing`). A piped call routed
+  raw walks the value piped in (position 0) unless 0 is listed: an entry without positions
+  keeps only the arguments in its brackets.
   """
 
   alias Juggernaut.Mutator.AST
@@ -358,7 +360,7 @@ defmodule Juggernaut.Mutator.Walk do
       {raw, call, acc} ->
         acc = offer(node, rev, ctx, acc)
         cctx = Context.child(ctx)
-        acc = if raw?(raw, 0), do: acc, else: walk(left, [0 | rev], cctx, env, acc)
+        acc = if piped_raw?(raw), do: acc, else: walk(left, [0 | rev], cctx, env, acc)
         stage(right, [1 | rev], cctx, env, acc, %{raw: raw, call: call}, ctx)
     end
   end
@@ -391,6 +393,10 @@ defmodule Juggernaut.Mutator.Walk do
   defp raw_positions(:walk), do: []
   defp raw_positions(:skip), do: :skip
   defp raw_positions({:raw, positions}), do: positions
+
+  # The value piped into a raw call (position 0) is kept as written only when its entry
+  # lists 0: an entry without positions keeps the arguments in the call's brackets.
+  defp piped_raw?(positions), do: is_list(positions) and 0 in positions
 
   defp raw?(:all, _index), do: true
   defp raw?(positions, index), do: index in positions

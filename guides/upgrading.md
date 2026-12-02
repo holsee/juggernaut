@@ -1,5 +1,16 @@
 # Upgrading
 
+- **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions no
+  longer hides what is piped into the call: list every Ecto macro in a piped chain, or
+  upstream grammar is mutated. In 0.5.1 `{Ecto.Query, :limit}` also kept every stage piped
+  into `limit` as written, so `query |> where(...) |> limit(10)` mutated neither the
+  `where` nor any ordinary code piped in before it. Now that code is mutated, so a gate
+  can go from PASS to FAIL on survivors it never saw. When an earlier stage is an Ecto
+  macro too (`where`, `order_by`, `select`), list it as well, or its query language is
+  mutated, fails to compile and shows up as `unproven` or `compile_error` mutants (see the
+  [configuration guide](configuration.md#what-to-mutate)). To keep the 0.5.1 behaviour for
+  one call, list position 0: `{Ecto.Query, :limit, 2, [0, 1]}`. `bisect` is new and
+  optional: the compile budget per file, 32 as before.
 - **0.5.0 to 0.5.1:** no configuration changes.
 - **0.4 to 0.5:** two defaults changed. `cache_inputs: :tracked` now leaves the
   documentation out of the cache inputs (the Markdown files at the root, `docs/**` and

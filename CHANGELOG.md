@@ -29,6 +29,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   compiles) are `unproven`, not `compile_error`. They were never shown not to compile, so
   untested code (an Ecto query's neighbours, say) no longer hides among real compile
   errors. They are still not scored.
+- A `raw_calls` entry without positions, such as `{Ecto.Query, :limit}`, no longer hides
+  the value piped into the call. Before, it kept every stage of the pipe before the call
+  as written, so `xs |> Enum.map(...) |> limit(10)` offered no mutant for the `Enum.map`
+  stage and a file of such code could pass with untested code in it. The piped value is
+  position 0, as in Elixir: list 0 to keep it as written. Upgrading: list every Ecto macro
+  in a piped chain, or upstream grammar is mutated; see the upgrading guide.
 
 ## [0.5.1] - 2026-12-02
 
