@@ -48,6 +48,7 @@ defmodule Juggernaut.Summary do
     :ignored,
     :equivalent,
     :compile_error,
+    :unproven,
     :harness_error,
     :pending,
     :reused,

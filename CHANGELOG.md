@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An `unproven` mutant status: a mutant that was not decided, with the reason why. It is
+  counted (`counts.unproven` in the agent and JSON documents), not scored, and fails no
+  rule yet.
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed

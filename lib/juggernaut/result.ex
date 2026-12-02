@@ -3,8 +3,11 @@ defmodule Juggernaut.Result do
   What happened to one mutant in one run (design notes §10.7, §14.1).
 
   Statuses: `:killed`, `:survived` and `:no_coverage` are scored; `:ignored` and
-  `:equivalent` are not; `:compile_error` mutants never ran; `:harness_error` makes the
-  run exit 3; `:pending` mutants were not run (budget, `--max-mutants`, `--fail-fast`).
+  `:equivalent` are not; `:compile_error` mutants never ran; `:unproven` mutants were not
+  decided, and the reason says why (poison isolation's compile budget ran out before they
+  were proven to compile or not); they are counted, not scored, and fail no rule yet;
+  `:harness_error` makes the run exit 3; `:pending` mutants were not run (budget,
+  `--max-mutants`, `--fail-fast`).
   `kill_kind` is set only for `:killed`, and so is `test_lane`: the test lane
   (`Juggernaut.TestLanes`) of the run that killed it, `:integration` when only an
   integration test did (`integration_only?/1`), `nil` when no test did (a `:boot` kill)
@@ -42,6 +45,7 @@ defmodule Juggernaut.Result do
     :ignored,
     :equivalent,
     :compile_error,
+    :unproven,
     :harness_error,
     :pending
   ]
@@ -57,6 +61,7 @@ defmodule Juggernaut.Result do
           | :ignored
           | :equivalent
           | :compile_error
+          | :unproven
           | :harness_error
           | :pending
   @type kill_kind :: :assertion | :exception | :timeout | :crash | :boot

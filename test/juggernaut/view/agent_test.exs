@@ -73,7 +73,7 @@ defmodule Juggernaut.View.AgentTest do
     assert keys(doc["summary"]["cache_written"]) == ~w(written entries reason)
 
     assert keys(doc["summary"]["counts"]) ==
-             ~w(mutants killed survived no_coverage timeout ignored equivalent compile_error harness_error pending reused integration_only)
+             ~w(mutants killed survived no_coverage timeout ignored equivalent compile_error unproven harness_error pending reused integration_only)
 
     assert keys(doc["summary"]["durations_ms"]["phases"]) ==
              ~w(config plan compile pool_boot probe mutants report)
