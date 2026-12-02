@@ -3,6 +3,7 @@ defmodule Juggernaut.RunnerFootprintTest do
   use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Mutant
+  alias Juggernaut.Pool.Worker
   alias Juggernaut.Runner
 
   @a {T, :"test a"}
@@ -58,7 +59,8 @@ defmodule Juggernaut.RunnerFootprintTest do
       end,
       recycle: fn _pid, _reason -> :ok end,
       inventory: @inventory
-    ] ++ extra
+    ]
+    |> Keyword.merge(extra)
   end
 
   defp measured do
@@ -98,6 +100,28 @@ defmodule Juggernaut.RunnerFootprintTest do
     outcome = Runner.run([job("m", strike: [@a])], [{1, :w}], opts(fun, footprint?: true))
 
     assert outcome.footprints == %{}
+  end
+
+  # F6 (HOL-175): a result whose worker died by a signal (the OOM killer, CI, `pkill -9`)
+  # is never cached. Its run has no footprint, and `Juggernaut.Cache` records nothing
+  # without one, so a false verdict from a dead worker is not reused by a later run.
+  test "a worker that dies by a signal with the mutant on gives no footprint" do
+    test = self()
+
+    dead = fn _pid, request, _deadline ->
+      send(test, {:measured, request.switch, request.footprint})
+      {:ok, Worker.lost({:exit, {{:exit_status, 137}, {:gen_server, :call}}})}
+    end
+
+    outcome =
+      Runner.run(
+        [job("m")],
+        [{1, :w}],
+        opts(fn _ids -> [{"lib/x.ex", X, :f, 1}] end, footprint?: true, run_job: dead)
+      )
+
+    assert outcome.footprints == %{}
+    assert [{1, true} | _] = measured()
   end
 
   test "nothing is measured unless asked" do
