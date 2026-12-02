@@ -103,7 +103,7 @@ defmodule Juggernaut.Plan do
     sources = sources(config)
     # Parsing every source is the slow part, and with no module pattern nothing reads it:
     # core_lines/2 finds no core module in any file. The guard saves time, not results.
-    # juggernaut:ignore[conditional] speed only: with no module pattern the scan is unused
+    # juggernaut:ignore[conditional:false] speed only: with no module pattern the scan is unused
     scanned = if modules == [], do: [], else: Parallel.map(sources, &scan(config.root, &1))
     by_glob = for path <- sources, Enum.any?(globs, &Glob.match?(&1, path)), do: path
 
