@@ -53,7 +53,7 @@ defmodule Juggernaut.Cache.Inputs do
         "data" => inputs.data
       })
 
-    Store.write_atomic(file(path), json)
+    Store.write_atomic(file(path), json, root: path, caller: "the cache inputs")
   end
 
   @doc "The inputs last written into the cache directory `path`, or nil."

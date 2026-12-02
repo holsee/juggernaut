@@ -35,6 +35,7 @@ defmodule Juggernaut.Schemata.Compile do
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.FileGuard
   alias Juggernaut.Sandbox
 
   # The project's set-up and the compile, shared by the one-shot script and the server.
@@ -180,7 +181,7 @@ defmodule Juggernaut.Schemata.Compile do
   @spec open(Path.t(), keyword()) :: server()
   def open(sandbox, opts \\ []) do
     opts = NimbleOptions.validate!(opts, @open_opts)
-    File.mkdir_p!(sandbox)
+    :ok = FileGuard.mkdir_p(sandbox, root: sandbox, caller: "the sandbox compile")
     # juggernaut:ignore[integer, string, operand_swap] any marker the compile cannot print works
     marker = "JUGGERNAUT_COMPILED_" <> Base.encode16(:crypto.strong_rand_bytes(8))
     env = [{"JUGGERNAUT_COMPILE_MARKER", marker} | env(sandbox, nil, nil, opts)]
@@ -225,8 +226,9 @@ defmodule Juggernaut.Schemata.Compile do
 
   defp attempt(sandbox, verification_off?, opts) do
     out = Path.join([sandbox, "_build", "juggernaut_compile.etf"])
-    File.mkdir_p!(Path.dirname(out))
-    _ = File.rm(out)
+    guard = [root: sandbox, caller: "the sandbox compile"]
+    :ok = FileGuard.mkdir_p(Path.dirname(out), guard)
+    _ = FileGuard.rm(out, guard)
     args = if verification_off?, do: "--no-verification", else: ""
     output = exec(sandbox, out, args, opts)
 

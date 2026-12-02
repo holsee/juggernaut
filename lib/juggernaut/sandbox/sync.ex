@@ -31,6 +31,7 @@ defmodule Juggernaut.Sandbox.Sync do
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.FileGuard
   alias Juggernaut.Sandbox.MixExs
   alias Juggernaut.Store
 
@@ -53,7 +54,10 @@ defmodule Juggernaut.Sandbox.Sync do
     dirs = Keyword.get(opts, :dirs, [])
     skip = Keyword.get(opts, :skip, @skip)
 
-    with :ok <- check_cwd(sandbox, Keyword.get_lazy(opts, :cwd, &File.cwd!/0)),
+    cwd = Keyword.get_lazy(opts, :cwd, &File.cwd!/0)
+    guard = [root: sandbox, caller: "the sandbox sync", cwd: cwd]
+
+    with :ok <- check_cwd(sandbox, cwd),
          :ok <- check_place(root, sandbox, dirs, skip) do
       overrides = Keyword.get(opts, :overrides, %{})
       inputs = inputs(root, dirs, Keyword.get(opts, :files, []), skip)
@@ -64,17 +68,78 @@ defmodule Juggernaut.Sandbox.Sync do
         wanted
         |> Enum.sort()
         |> Enum.map_reduce([], fn rel, written ->
-          sync_one(rel, root, sandbox, Map.get(old, rel), Map.get(overrides, rel), written)
+          sync_one(
+            rel,
+            {root, sandbox, guard},
+            Map.get(old, rel),
+            Map.get(overrides, rel),
+            written
+          )
         end)
 
       on_disk = if Keyword.get(opts, :prune, true), do: list(sandbox, "", skip), else: []
       deleted = stale(old, on_disk, wanted)
-      Enum.each(deleted, &File.rm(Path.join(sandbox, &1)))
-      write_manifest(manifest(sandbox), Map.new(entries))
+      Enum.each(deleted, &guarded!(FileGuard.rm(Path.join(sandbox, &1), guard)))
+      write_manifest(manifest(sandbox), Map.new(entries), cwd)
       written = Enum.reverse(written)
       {:ok, %{written: written, deleted: deleted, kept: length(entries) - length(written)}}
     end
+  catch
+    {:refused, error} -> {:error, error}
   end
+
+  @doc """
+  Puts back `files` (relative to `sandbox`) from `root` as a sync would, each written
+  whatever the sandbox holds now (a file lost, or changed in place, by a job), with the
+  same `:overrides` as the sync that made the sandbox; the manifest keeps its other
+  entries. Files the manifest does not name, or whose input is gone, are left out.
+  `{:ok, written}` or the refusal of a write (`Juggernaut.FileGuard`).
+  """
+  @spec restore(Path.t(), Path.t(), [String.t()], keyword()) ::
+          {:ok, [String.t()]} | {:error, Error.t()}
+  def restore(root, sandbox, files, opts \\ []) do
+    root = Path.expand(root)
+    sandbox = Path.expand(sandbox)
+    cwd = Keyword.get_lazy(opts, :cwd, &File.cwd!/0)
+    guard = [root: sandbox, caller: "the sandbox restore", cwd: cwd]
+    overrides = Keyword.get(opts, :overrides, %{})
+    old = read_manifest(manifest(sandbox))
+
+    {entries, written} =
+      files
+      |> Enum.filter(&(Map.has_key?(old, &1) and restorable?(root, &1, overrides)))
+      |> Enum.map_reduce([], fn rel, written ->
+        # No old entry: the sandbox file is read and compared, never trusted by its stat.
+        sync_one(rel, {root, sandbox, guard}, nil, Map.get(overrides, rel), written)
+      end)
+
+    write_manifest(manifest(sandbox), Map.merge(old, Map.new(entries)), cwd)
+    {:ok, Enum.reverse(written)}
+  catch
+    {:refused, error} -> {:error, error}
+  end
+
+  defp restorable?(root, rel, overrides),
+    do: Map.has_key?(overrides, rel) or regular?(Path.join(root, rel))
+
+  @doc "The hash of each file the last sync of `sandbox` wrote or kept, by relative path."
+  @spec hashes(Path.t()) :: %{String.t() => String.t()}
+  def hashes(sandbox) do
+    sandbox
+    |> Path.expand()
+    |> manifest()
+    |> read_manifest()
+    |> Map.new(fn {rel, e} -> {rel, e["hash"]} end)
+  end
+
+  @doc "The hash a sync records for `content`."
+  @spec hash(iodata()) :: String.t()
+  def hash(content), do: :crypto.hash(:sha256, content) |> Base.encode16(case: :lower)
+
+  # A refused operation stops the sync: nothing more is written.
+  defp guarded!(:ok), do: :ok
+  defp guarded!({:error, %Error{} = refused}), do: throw({:refused, refused})
+  defp guarded!({:error, _posix}), do: :ok
 
   @doc "The files the last sync of `sandbox` wrote or kept there, relative to it, sorted."
   @spec files(Path.t()) :: [String.t()]
@@ -178,7 +243,7 @@ defmodule Juggernaut.Sandbox.Sync do
 
   # One file -----------------------------------------------------------------------------
 
-  defp sync_one(rel, root, sandbox, old, override, written) do
+  defp sync_one(rel, {root, sandbox, guard}, old, override, written) do
     source = Path.join(root, rel)
     target = Path.join(sandbox, rel)
     stat = stat(source)
@@ -188,11 +253,12 @@ defmodule Juggernaut.Sandbox.Sync do
     if target_kept? and unchanged_input?(old, stat, override_hash) do
       {{rel, old}, written}
     else
+      unlink_dirs(rel, guard)
       content = override || content(rel, source, root)
       entry = Map.merge(%{"hash" => hash(content), "override" => override_hash}, stat)
       held? = if target_kept?, do: old["hash"] == entry["hash"], else: holds?(target, content)
-      written = if held?, do: written, else: write!(target, content, rel, written)
-      :ok = keep_mode(target, stat["mode"])
+      written = if held?, do: written, else: write!(target, content, rel, written, guard)
+      :ok = keep_mode(target, stat["mode"], guard)
       {{rel, Map.put(entry, "target", target_stat(target))}, written}
     end
   end
@@ -226,12 +292,12 @@ defmodule Juggernaut.Sandbox.Sync do
 
   # The sandbox file gets its input's permission bits; an override with no input file
   # keeps the default.
-  defp keep_mode(_target, nil), do: :ok
+  defp keep_mode(_target, nil, _guard), do: :ok
 
-  defp keep_mode(target, mode) do
+  defp keep_mode(target, mode, guard) do
     case target_stat(target) do
       [_size, _mtime, ^mode] -> :ok
-      _other -> File.chmod(target, mode)
+      _other -> guarded!(FileGuard.chmod(target, mode, guard))
     end
   end
 
@@ -241,11 +307,33 @@ defmodule Juggernaut.Sandbox.Sync do
   # Mix looks at a file again only when its mtime or size differs from what it recorded,
   # so a same-size rewrite within the same second must still move the mtime
   # (docs/dependencies/mix-compile.md). Any different value will do, an earlier one too.
-  defp write!(target, content, rel, written) do
+  defp write!(target, content, rel, written, guard) do
     before = mtime(target)
-    :ok = Store.write_atomic(target, content)
-    if before != nil and mtime(target) == before, do: File.touch!(target, before - 1)
+
+    case Store.write_atomic(target, content, guard) do
+      :ok -> :ok
+      {:error, %Error{}} = refused -> guarded!(refused)
+      {:error, reason} -> raise File.Error, reason: reason, action: "write to", path: target
+    end
+
+    if before != nil and mtime(target) == before,
+      do: guarded!(FileGuard.touch(target, before - 1, guard))
+
     [rel | written]
+  end
+
+  # A directory of the sandbox that a test replaced with a symbolic link (to a shared
+  # scratch directory, say) is a directory again: the link is removed, never written
+  # through, so nothing is written outside the sandbox (HOL-166).
+  defp unlink_dirs(rel, guard) do
+    rel
+    |> Path.dirname()
+    |> Path.split()
+    |> Enum.reject(&(&1 == "."))
+    |> Enum.scan(guard[:root], &Path.join(&2, &1))
+    |> Enum.each(fn dir ->
+      if match?({:ok, %{type: :symlink}}, File.lstat(dir)), do: guarded!(FileGuard.rm(dir, guard))
+    end)
   end
 
   defp mtime(path) do
@@ -254,8 +342,6 @@ defmodule Juggernaut.Sandbox.Sync do
       {:error, _reason} -> nil
     end
   end
-
-  defp hash(content), do: :crypto.hash(:sha256, content) |> Base.encode16(case: :lower)
 
   # Manifest -----------------------------------------------------------------------------
 
@@ -266,7 +352,12 @@ defmodule Juggernaut.Sandbox.Sync do
     end
   end
 
-  defp write_manifest(path, files) do
-    :ok = Store.write_atomic(path, Jason.encode!(%{"format" => @format, "files" => files}))
+  # The manifest is one file beside the sandbox, in its parent directory, which may hold
+  # the working directory (a sandbox beside it): the sandbox itself was refused there
+  # (`check_cwd/2`), and only this one named file is written in the parent.
+  defp write_manifest(path, files, cwd) do
+    guard = [root: Path.dirname(path), caller: "the sandbox sync", cwd: cwd, project: true]
+    json = Jason.encode!(%{"format" => @format, "files" => files})
+    guarded!(Store.write_atomic(path, json, guard))
   end
 end

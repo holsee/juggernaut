@@ -23,6 +23,7 @@ defmodule Juggernaut.Cache.Shard do
   """
 
   alias Juggernaut.Cache.Footprint
+  alias Juggernaut.FileGuard
   alias Juggernaut.Store
 
   @format 2
@@ -63,9 +64,9 @@ defmodule Juggernaut.Cache.Shard do
     |> Path.join(@prefix <> "*")
     |> Path.wildcard()
     |> Enum.reject(&(&1 == keep))
-    |> Enum.each(&File.rm_rf/1)
+    |> Enum.each(&FileGuard.rm_rf(&1, root: path, caller: "the cache"))
 
-    _ = File.rm(path <> ".json")
+    _ = FileGuard.rm(path <> ".json", root: Path.dirname(path), caller: "the cache")
     :ok
   end
 

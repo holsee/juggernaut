@@ -73,9 +73,15 @@ defmodule Juggernaut.Triage do
   @doc "Writes `triage` to the project at `root` (sorted, pretty-printed, atomic)."
   @spec write(Path.t(), t()) :: :ok | {:error, Error.t()}
   def write(root, %__MODULE__{} = triage) do
-    case Store.write_atomic(path(root), [encode(triage), "\n"]) do
+    root = Path.expand(root)
+    guard = [root: root, caller: "mix juggernaut.triage", project: true]
+
+    case Store.write_atomic(path(root), [encode(triage), "\n"], guard) do
       :ok ->
         :ok
+
+      {:error, %Error{} = refused} ->
+        {:error, refused}
 
       {:error, reason} ->
         {:error,

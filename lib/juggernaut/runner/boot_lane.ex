@@ -39,6 +39,7 @@ defmodule Juggernaut.Runner.BootLane do
 
   alias Juggernaut.Config
   alias Juggernaut.Error
+  alias Juggernaut.FileGuard
   alias Juggernaut.Pool.Env
   alias Juggernaut.Pool.Worker
   alias Juggernaut.Runner.Classify
@@ -125,7 +126,7 @@ defmodule Juggernaut.Runner.BootLane do
     |> outcome(worker, switch, opts, progress)
   after
     Worker.retire(worker)
-    File.rm(progress)
+    remove(progress)
   end
 
   defp fresh_run(switch, opts, progress) do
@@ -144,7 +145,7 @@ defmodule Juggernaut.Runner.BootLane do
       # Unlinked first: the caller must not take the shutdown exit, the peer must.
       Process.unlink(worker)
       GenServer.stop(worker, :shutdown)
-      File.rm(progress)
+      remove(progress)
     end
   end
 
@@ -183,6 +184,9 @@ defmodule Juggernaut.Runner.BootLane do
       :error -> worker_opts
     end
   end
+
+  defp remove(progress),
+    do: FileGuard.rm(progress, root: System.tmp_dir!(), caller: "the boot lane")
 
   defp progress_path do
     Path.join(System.tmp_dir!(), "juggernaut-boot-#{System.unique_integer([:positive])}")

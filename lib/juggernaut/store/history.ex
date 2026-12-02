@@ -17,6 +17,7 @@ defmodule Juggernaut.Store.History do
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.FileGuard
   alias Juggernaut.Run
   alias Juggernaut.Store.Codec
   alias Juggernaut.Store.Layout
@@ -82,9 +83,8 @@ defmodule Juggernaut.Store.History do
     path = Layout.history_file(root)
 
     with :ok <- Layout.check(root),
-         :ok <- File.mkdir_p(Path.dirname(path)),
          line = [separator(path), Jason.encode_to_iodata!(record(run)), ?\n],
-         :ok <- File.write(path, line, [:append]) do
+         :ok <- FileGuard.append(path, line, root: root, caller: "the run history") do
       :ok
     else
       {:error, %Error{}} = error ->

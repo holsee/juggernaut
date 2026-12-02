@@ -39,6 +39,7 @@ defmodule Juggernaut.Store.Lock do
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.FileGuard
   alias Juggernaut.Store.Layout
 
   @format 1
@@ -81,7 +82,7 @@ defmodule Juggernaut.Store.Lock do
       try do
         claim(%{path: path, tmp: tmp, run_id: run_id, me: me, opts: opts}, forced, @attempts)
       after
-        File.rm(tmp)
+        FileGuard.rm(tmp, guard(tmp))
       end
     end
   end
@@ -92,7 +93,7 @@ defmodule Juggernaut.Store.Lock do
   defp force(path, true) do
     case File.read(path) do
       {:ok, bytes} ->
-        File.rm(path)
+        FileGuard.rm(path, guard(path))
         holder = decode(bytes) || %{"unreadable" => true}
         {:ok, Map.put(holder, "takeover", forced_message(holder))}
 
@@ -123,7 +124,7 @@ defmodule Juggernaut.Store.Lock do
   end
 
   defp write_record(tmp, run_id, me, opts) do
-    case File.write(tmp, contents(run_id, me, opts)) do
+    case FileGuard.write(tmp, contents(run_id, me, opts), guard(tmp)) do
       :ok -> :ok
       {:error, reason} -> {:error, infrastructure("cannot write #{tmp}", reason)}
     end
@@ -156,7 +157,7 @@ defmodule Juggernaut.Store.Lock do
   end
 
   defp publish(tmp, path) do
-    case File.ln(tmp, path) do
+    case FileGuard.ln(tmp, path, guard(path)) do
       :ok -> :ok
       {:error, :eexist} -> :exists
       {:error, reason} -> {:error, infrastructure("cannot create #{path}", reason)}
@@ -185,12 +186,12 @@ defmodule Juggernaut.Store.Lock do
   defp replace(req, bytes, holder, attempts) do
     marker = replace_marker(req.path, bytes)
 
-    case File.ln(req.tmp, marker) do
+    case FileGuard.ln(req.tmp, marker, guard(marker)) do
       :ok ->
         try do
           swap_in(req, File.read(req.path), bytes, holder, attempts)
         after
-          File.rm(marker)
+          FileGuard.rm(marker, guard(marker))
         end
 
       {:error, :eexist} ->
@@ -211,7 +212,7 @@ defmodule Juggernaut.Store.Lock do
 
   # Still the stale record: put ours in its place. Changed or gone: judge again.
   defp swap_in(req, {:ok, bytes}, bytes, replaced, _attempts) do
-    case File.rename(req.tmp, req.path) do
+    case FileGuard.rename(req.tmp, req.path, guard(req.path)) do
       :ok -> {:ok, lock(req, replaced)}
       {:error, reason} -> {:error, infrastructure("cannot replace #{req.path}", reason)}
     end
@@ -222,7 +223,7 @@ defmodule Juggernaut.Store.Lock do
   # Another acquirer is replacing the same stale record, or crashed while doing so.
   defp marker_taken(req, marker, attempts) do
     if older_than?(marker, unreadable_after_ms(req.opts), req.opts) do
-      File.rm(marker)
+      FileGuard.rm(marker, guard(marker))
       claim(req, nil, attempts - 1)
     else
       contended(req.path)
@@ -336,6 +337,11 @@ defmodule Juggernaut.Store.Lock do
   def takeover_message(%{replaced: %{"takeover" => message}}), do: message
   def takeover_message(_lock), do: nil
 
+  # Every lock file sits in the store root, beside the lock.
+  defp guard(path), do: [root: Path.dirname(path), caller: "the checkout lock"]
+
+  defp infrastructure(_what, %Error{} = refused), do: refused
+
   defp infrastructure(what, reason),
     do:
       Error.infrastructure("#{what}: #{:file.format_error(reason)}", %{
@@ -364,7 +370,7 @@ defmodule Juggernaut.Store.Lock do
 
   @doc "Releases the lock if this holder still owns it; otherwise leaves it alone."
   @spec release(t()) :: :ok
-  def release(%{path: path} = lock), do: if_mine(lock, fn -> File.rm(path) end)
+  def release(%{path: path} = lock), do: if_mine(lock, fn -> FileGuard.rm(path, guard(path)) end)
 
   # Runs `fun` only when the lock file holds this holder's record; always `:ok`.
   defp if_mine(%{path: path} = lock, fun) do

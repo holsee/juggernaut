@@ -101,7 +101,10 @@ defmodule Juggernaut.Coverage.Warm do
           }
       end
 
-    Store.write_atomic(path, :erlang.term_to_binary({@tag, @format, record}, [:compressed]))
+    Store.write_atomic(path, :erlang.term_to_binary({@tag, @format, record}, [:compressed]),
+      root: Path.dirname(path),
+      caller: "the warm record"
+    )
   end
 
   @doc """

@@ -29,8 +29,9 @@ defmodule Juggernaut.Store.Runs do
     lines = Enum.map(run.mutants, &[mutant_line(&1, run.results), ?\n])
 
     with :ok <- Layout.check(root),
-         :ok <- Store.write_atomic(Layout.mutants_file(root, id), lines),
-         :ok <- Store.write_atomic(Layout.run_file(root, id), run_json) do
+         guard = [root: root, caller: "the run record"],
+         :ok <- Store.write_atomic(Layout.mutants_file(root, id), lines, guard),
+         :ok <- Store.write_atomic(Layout.run_file(root, id), run_json, guard) do
       :ok
     else
       {:error, %Error{}} = error ->

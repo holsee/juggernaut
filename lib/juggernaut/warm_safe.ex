@@ -97,9 +97,15 @@ defmodule Juggernaut.WarmSafe do
   @doc "Writes `declarations` to the project at `root` (sorted, pretty-printed, atomic)."
   @spec write(Path.t(), t()) :: :ok | {:error, Error.t()}
   def write(root, %__MODULE__{} = declarations) do
-    case Store.write_atomic(path(root), [encode(declarations), "\n"]) do
+    root = Path.expand(root)
+    guard = [root: root, caller: "mix juggernaut.advise", project: true]
+
+    case Store.write_atomic(path(root), [encode(declarations), "\n"], guard) do
       :ok ->
         :ok
+
+      {:error, %Error{} = refused} ->
+        {:error, refused}
 
       {:error, reason} ->
         {:error,
@@ -384,9 +390,18 @@ defmodule Juggernaut.WarmSafe do
         {"pairs", Enum.map(merged, &encode_pair/1)}
       ])
 
-    case Store.write_atomic(verified_file(store), [Jason.encode!(document, pretty: true), "\n"]) do
+    guard = [root: store, caller: "mix juggernaut.advise --verify"]
+
+    case Store.write_atomic(
+           verified_file(store),
+           [Jason.encode!(document, pretty: true), "\n"],
+           guard
+         ) do
       :ok ->
         :ok
+
+      {:error, %Error{} = refused} ->
+        {:error, refused}
 
       {:error, reason} ->
         {:error,

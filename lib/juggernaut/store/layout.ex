@@ -15,6 +15,7 @@ defmodule Juggernaut.Store.Layout do
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.FileGuard
 
   @version "1"
 
@@ -83,8 +84,10 @@ defmodule Juggernaut.Store.Layout do
   defp empty_or_missing?(root), do: File.ls(root) in [{:ok, []}, {:error, :enoent}]
 
   defp create(root, outcome) do
-    with :ok <- File.mkdir_p(root),
-         :ok <- Juggernaut.Store.write_atomic(layout_file(root), @version <> "\n") do
+    guard = [root: root, caller: "the store layout"]
+
+    with :ok <- FileGuard.mkdir_p(root, guard),
+         :ok <- Juggernaut.Store.write_atomic(layout_file(root), @version <> "\n", guard) do
       {:ok, outcome}
     end
   end
@@ -92,7 +95,7 @@ defmodule Juggernaut.Store.Layout do
   defp move_aside(root, now) do
     old = free_name("#{root}-old-#{Calendar.strftime(now, "%Y%m%dT%H%M%SZ")}", 1)
 
-    with :ok <- File.rename(root, old),
+    with :ok <- FileGuard.rename(root, old, root: Path.dirname(root), caller: "the store layout"),
          {:ok, _} <- create(root, :created) do
       {:ok, {:moved, old}}
     end

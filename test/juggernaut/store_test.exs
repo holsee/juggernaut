@@ -19,10 +19,12 @@ defmodule Juggernaut.StoreTest do
     assert Store.root("/p") == "/p/_build/juggernaut"
   end
 
-  describe "write_atomic/2 and read_json/1" do
+  defp guard(dir), do: [root: dir, caller: "the test"]
+
+  describe "write_atomic/3 and read_json/1" do
     test "writes through a temporary file and leaves none behind", %{tmp_dir: dir} do
       path = Path.join([dir, "a", "b.json"])
-      assert Store.write_atomic(path, ~s({"format":1})) == :ok
+      assert Store.write_atomic(path, ~s({"format":1}), guard(dir)) == :ok
       assert Store.read_json(path) == {:ok, %{"format" => 1}}
       assert File.ls!(Path.dirname(path)) == ["b.json"]
     end
@@ -32,7 +34,7 @@ defmodule Juggernaut.StoreTest do
       on_exit(fn -> File.rm_rf!(dir) end)
       path = Path.join(dir, "secret")
 
-      assert Store.write_atomic(path, "s3cret", mode: 0o600) == :ok
+      assert Store.write_atomic(path, "s3cret", [mode: 0o600] ++ guard(dir)) == :ok
       assert File.read!(path) == "s3cret"
       assert Bitwise.band(File.stat!(path).mode, 0o777) == 0o600
       assert File.ls!(dir) == ["secret"]
@@ -41,14 +43,17 @@ defmodule Juggernaut.StoreTest do
     test "a parent that is a file is an error, leaving nothing behind", %{tmp_dir: dir} do
       parent = Path.join(dir, "file")
       File.write!(parent, "")
-      assert {:error, _} = Store.write_atomic(Path.join(parent, "f"), "x", mode: 0o600)
+
+      assert {:error, _} =
+               Store.write_atomic(Path.join(parent, "f"), "x", [mode: 0o600] ++ guard(dir))
+
       assert File.ls!(dir) == ["file"]
     end
 
     test "a failed rename removes the temporary file", %{tmp_dir: dir} do
       target = Path.join(dir, "target")
       File.mkdir_p!(Path.join(target, "occupied"))
-      assert {:error, _} = Store.write_atomic(target, "x")
+      assert {:error, _} = Store.write_atomic(target, "x", guard(dir))
       assert File.ls!(dir) == ["target"]
     end
 

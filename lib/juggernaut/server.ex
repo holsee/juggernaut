@@ -36,6 +36,7 @@ defmodule Juggernaut.Server do
   alias Juggernaut.Config
   alias Juggernaut.Engine
   alias Juggernaut.Error
+  alias Juggernaut.FileGuard
   alias Juggernaut.Pool
   alias Juggernaut.Server.Protocol
   alias Juggernaut.Server.Queue
@@ -130,13 +131,15 @@ defmodule Juggernaut.Server do
 
   defp write_address(root, port, token) do
     {address, token_file} = files(root)
-    File.mkdir_p!(Path.dirname(address))
-    File.chmod!(Path.dirname(address), 0o700)
+    store = Store.root(root)
+    guard = [root: store, caller: "the server"]
+    :ok = FileGuard.mkdir_p(Path.dirname(address), guard)
+    :ok = FileGuard.chmod(Path.dirname(address), 0o700, guard)
     # The token is never on disk with wider permissions: the file is 0600 before it is written.
-    :ok = Store.write_atomic(token_file, token, mode: 0o600)
+    :ok = Store.write_atomic(token_file, token, [mode: 0o600] ++ guard)
 
     document = %{"port" => port, "os_pid" => System.pid(), "version" => Juggernaut.version()}
-    :ok = Store.write_atomic(address, Jason.encode!(document))
+    :ok = Store.write_atomic(address, Jason.encode!(document), guard)
   end
 
   # ---------------------------------------------------------------- connections

@@ -35,6 +35,7 @@ defmodule Juggernaut.Cache do
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Error
+  alias Juggernaut.FileGuard
   alias Juggernaut.Mutant
   alias Juggernaut.Parallel
   alias Juggernaut.Result
@@ -178,7 +179,7 @@ defmodule Juggernaut.Cache do
   end
 
   defp mkdir(dir, path) do
-    case File.mkdir_p(dir) do
+    case FileGuard.mkdir_p(dir, root: path, caller: "the cache") do
       :ok -> :ok
       {:error, reason} -> write_error(path, reason)
     end
@@ -195,9 +196,14 @@ defmodule Juggernaut.Cache do
     path = Shard.path(dir, file)
 
     with {:error, reason} <-
-           Store.write_atomic(path, Shard.encode(globals, file, Map.new(entries))),
+           Store.write_atomic(path, Shard.encode(globals, file, Map.new(entries)),
+             root: dir,
+             caller: "the cache"
+           ),
          do: write_error(path, reason)
   end
+
+  defp write_error(_path, %Error{} = refused), do: {:error, refused}
 
   defp write_error(path, reason),
     do:
