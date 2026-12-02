@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   made. Every file git tracks in the dependency counts, whatever `cache_inputs` says. A
   path dependency outside the repository is still in no key: run with `--no-cache` after
   changing one.
+- A `cache_inputs` glob that leaves the project but stays inside its git repository,
+  such as `"../shared/lib/**/*"`, now hashes the files it matches. Before, each match
+  hashed as `missing` whatever it held, so changing it never dropped the cache. A glob
+  that leaves the repository now stops the run with exit 2 (category `config`) instead
+  of being ignored the same way.
 
 ## [0.5.1] - 2026-12-02
 

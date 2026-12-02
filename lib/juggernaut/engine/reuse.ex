@@ -9,7 +9,8 @@ defmodule Juggernaut.Engine.Reuse do
       the test paths, `config/`, `priv/`, `mix.lock`, the path dependencies inside the
       repository and the data files of `cache_inputs` (the clean-HEAD rule). Only such a
       run measures footprints. The digest of the data files (`data_files/2`) joins the
-      cache's globals; a run that may not write says why (`unwritable`);
+      cache's globals; a run that may not write says why (`unwritable`). A `cache_inputs`
+      glob that leaves the git repository is a config error;
     * `triage/3`, before compile: the mutants whose claim applies become `equivalent`
       results and are not compiled; every claim on a mutant of the run is surfaced;
     * `lookup/5`, after the probe: the cache is loaded under the run's globals, the tests
@@ -27,6 +28,7 @@ defmodule Juggernaut.Engine.Reuse do
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Cache.Weakening
+  alias Juggernaut.Config.Loader
   alias Juggernaut.Error
   alias Juggernaut.Store.Layout
   alias Juggernaut.Telemetry
@@ -58,14 +60,15 @@ defmodule Juggernaut.Engine.Reuse do
 
   @doc """
   The reuse state of a run of `request` (`:root`, `:config`, `:lane`, `:cache`, `:git`,
-  `:path_deps`) with test paths `test_paths`, or the config error of a malformed
-  triage file.
+  `:path_deps`) with test paths `test_paths`, or the config error of a `cache_inputs`
+  glob that leaves the git repository or of a malformed triage file.
   """
   @spec start(map(), [String.t()]) :: {:ok, t()} | {:error, Error.t()}
   def start(request, test_paths) do
     mode = Cache.mode(request.lane, request.config.cache, Map.get(request, :cache, true))
 
-    with {:ok, triage} <- Triage.read(request.root) do
+    with :ok <- inside_repository(request),
+         {:ok, triage} <- Triage.read(request.root) do
       {commit, unwritable} = writable(mode, request, test_paths)
 
       hashes =
@@ -214,10 +217,12 @@ defmodule Juggernaut.Engine.Reuse do
   end
 
   defp inputs_files(globs, request, _test_paths) do
+    root = Path.expand(request.root)
+
     globs
-    |> Enum.flat_map(&Path.wildcard(Path.join(request.root, &1), match_dot: true))
+    |> Enum.flat_map(&Path.wildcard(Path.expand(&1, root), match_dot: true))
     |> Enum.filter(&File.regular?/1)
-    |> Enum.map(&Path.relative_to(&1, request.root))
+    |> Enum.map(&Path.relative_to(&1, root, force: true))
   end
 
   # The files git tracks in the path dependencies inside the repository.
@@ -249,6 +254,30 @@ defmodule Juggernaut.Engine.Reuse do
   end
 
   defp within?(path, dir), do: under?(path, [dir])
+
+  # :ok, or the config error of `cache_inputs` globs that leave the repository: git could
+  # not say whether those files are committed, and a file it cannot read hashes the same
+  # whatever it holds.
+  defp inside_repository(%{config: %{cache_inputs: globs}} = request) when is_list(globs) do
+    root = Path.expand(request.root)
+    top = top(request)
+
+    case Enum.reject(globs, &within?(Path.expand(&1, root), top)) do
+      [] ->
+        :ok
+
+      outside ->
+        {:error,
+         Error.config(
+           "#{Loader.file_name()}: cache_inputs names files outside the " <>
+             "git repository (#{Enum.map_join(outside, ", ", &inspect/1)}); git cannot " <>
+             "tell whether they are committed, so name files inside it",
+           %{file: Loader.file_name(), cache_inputs: outside}
+         )}
+    end
+  end
+
+  defp inside_repository(_tracked), do: :ok
 
   defp trimmed(dirs), do: Enum.map(dirs, &String.trim_trailing(&1, "/"))
 

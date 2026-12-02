@@ -936,6 +936,12 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   named from the root (`../shared/lib/shared.ex`), whatever `cache_inputs` says, and
   join the clean-HEAD rule. One outside the repository cannot be listed or diffed and is
   in no input.
+- `cache_inputs` globs (0.5.2, HOL-174): a glob is expanded from the root, so one that
+  leaves the project but stays in the git repository (`../shared/lib/**/*`) is hashed
+  as named from the root. Before, `Path.relative_to/2` kept such a match absolute and the
+  hash read it rejoined to the root, so it hashed `"missing"` whatever it held. A glob
+  that leaves the repository (or, without git, the project) is a config error (exit 2)
+  when the run starts: it is also a `git status` pathspec, which git refuses there.
 - The footprint is measured in the worker with call counting in a trace session of its
   own (deps:trace-call-count), armed once per worker, for jobs of runs that may write.
   It is every function of the project's own modules (sources under the sandbox, kept

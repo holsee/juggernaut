@@ -7,6 +7,7 @@ defmodule Juggernaut.Engine.ReuseTest do
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Config
   alias Juggernaut.Engine.Reuse
+  alias Juggernaut.Error
   alias Juggernaut.Run
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
@@ -585,6 +586,45 @@ more"}))) ==
         assert Reuse.data_files(request, ["test"]) == []
         assert {:ok, %{writable?: true}} = Reuse.start(request, ["test"])
       end
+    end
+
+    test "a glob inside the repository but outside the project is hashed", ctx do
+      {shared, spec} = shared!(ctx)
+      git = repo_git({:ok, "../\n"}, %{})
+
+      for glob <- ["#{spec}/lib/*.ex", Path.join(shared, "lib/*.ex")] do
+        config = %{ctx.config | cache_inputs: [glob]}
+        request = request(ctx, :gate, git, config: config)
+        assert Reuse.data_files(request, ["test"]) == ["#{spec}/lib/shared.ex"]
+        assert {:ok, reuse} = Reuse.start(request, ["test"])
+        assert [{_file, sha}] = reuse.data_hashes
+        assert sha != "missing"
+      end
+    end
+
+    test "a glob that leaves the git repository is a config error, cache on or off", ctx do
+      {shared, spec} = shared!(ctx)
+      write!(ctx.root, "data/limit.txt", "5\n")
+
+      for cdup <- [{:ok, "\n"}, {:error, "fatal: not a git repository"}],
+          glob <- ["#{spec}/lib/*.ex", Path.join(shared, "lib/*.ex"), "data/../../x/*"],
+          lane <- [:gate, :release] do
+        config = %{ctx.config | cache_inputs: ["data/*.txt", glob]}
+        request = request(ctx, lane, repo_git(cdup, %{}), config: config)
+
+        assert {:error, %Error{type: :config, category: "config", message: message}} =
+                 Reuse.start(request, ["test"])
+
+        assert message ==
+                 ".juggernaut.exs: cache_inputs names files outside the git repository " <>
+                   "(#{inspect(glob)}); git cannot tell whether they are committed, so " <>
+                   "name files inside it"
+      end
+
+      # A glob that leaves a directory and comes back stays inside.
+      config = %{ctx.config | cache_inputs: ["lib/../data/*.txt"]}
+      request = request(ctx, :gate, repo_git({:ok, "\n"}, %{}), config: config)
+      assert {:ok, %{data_hashes: [{"data/limit.txt", _sha}]}} = Reuse.start(request, ["test"])
     end
   end
 end
