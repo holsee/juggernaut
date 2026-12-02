@@ -69,7 +69,7 @@ defaults, so you only write the keys you change.
 | `plan_limit` | `5_000` | The size guard: a run whose plan holds more mutants than this (ignored ones left out) stops before anything compiles, with exit 2, the count, the largest files and an estimate of the run's time from the run history; `--size-ok` runs it anyway, and so does `--max-mutants N` with N within the limit. `:none` sets no limit. `mix juggernaut --dry-run` prints the same estimate. The default sits above the largest gate runs measured (1,665 to 3,193 mutants, the decision cores of three Phoenix projects and of Juggernaut) and well under a whole tree (19,901 to 31,877 in the same projects, one of which ran for an hour unbounded). Changing it keeps cached results. |
 | `test_paths` | `:project` | Where the tests are. `:project` uses the Mix project's `:test_paths`; otherwise a list of directories. |
 | `operators` | `:default` | Which operator families run: `:default` and `:all` are every family; otherwise a non-empty list of family names (such as `:relational`) and categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). An unknown name is an error listing the valid ones. The families are the modules under `Juggernaut.Operators`. |
-| `raw_calls` | `[]` | Calls whose arguments are never mutated: `{Mod, :fun}`, `{Mod, :fun, arity}` or `{Mod, :fun, arity, [positions]}` (zero-based argument positions; all of them when none are listed). The value piped into a call is position 0: it is mutated unless 0 is listed, so an entry without positions keeps only the arguments in the call's brackets, and `x |> Ecto.Query.limit(10)` still mutates `x` and every stage before it. `Mod` or `:fun` may be `:*`. A local call matches when the module is imported or `use`d. Use it for macros such as `Ecto.Query.from/2`, whose arguments are a query language rather than Elixir. |
+| `raw_calls` | `[]` | Calls whose arguments are never mutated: `{Mod, :fun}`, `{Mod, :fun, arity}` or `{Mod, :fun, arity, [positions]}` (zero-based argument positions; all of them when none are listed). The value piped into a call is position 0: it is mutated unless 0 is listed, so an entry without positions keeps only the arguments in the call's brackets, and `x |> Ecto.Query.limit(10)` still mutates `x` and every stage before it. `Mod` or `:fun` may be `:*`. A local call matches when the module is imported or `use`d. Use it for macros such as `Ecto.Query.from/2`, whose arguments are a query language rather than Elixir; for Ecto, list what the installer writes ([an example](#an-example)). |
 | `skip_calls` | `[]` | `{Mod, :fun}` or `{Mod, :fun, arity}`: the call itself, its arguments and whatever is piped into it are never mutated. |
 | `arid_calls` | `[]` | Extra calls that the fast `inner` lane skips, outside core code. It already skips `Logger`, `IO` and `:telemetry` calls and treats the message of `raise/1,2` as raw. |
 | `bisect` | `32` | The compile budget of poison isolation, in compiles per file. All of a file's mutants are compiled at once; when that fails and the errors cannot be pinned on mutants, the file's mutants are compiled in groups to find the ones that do not compile. A mutant proven not to compile is `compile_error`. Those not yet proven either way when the budget runs out are `unproven`: they are not scored and fail no rule yet, but the summary counts them per file and the run warns about them on stderr, core files first, so untested code does not pass unseen. Each of these compiles costs about as much as compiling the file's dependents, so a larger budget makes such a file slower to build. The usual cause is a macro's own language, such as an Ecto query, being mutated: list that macro in `raw_calls` rather than raising the budget. Changing it keeps cached results. |
@@ -186,8 +186,22 @@ A Phoenix and Ecto project with a billing core:
   exclude: ["lib/my_app_web/telemetry.ex"],
   raw_calls: [
     {Ecto.Query, :from},
+    {Ecto.Query, :join},
     {Ecto.Query, :where},
-    {Ecto.Query, :select}
+    {Ecto.Query, :or_where},
+    {Ecto.Query, :select},
+    {Ecto.Query, :select_merge},
+    {Ecto.Query, :order_by},
+    {Ecto.Query, :group_by},
+    {Ecto.Query, :having},
+    {Ecto.Query, :or_having},
+    {Ecto.Query, :distinct},
+    {Ecto.Query, :preload},
+    {Ecto.Query, :update},
+    {Ecto.Query, :windows},
+    {Ecto.Query, :dynamic},
+    {Ecto.Schema, :schema},
+    {Ecto.Schema, :embedded_schema}
   ],
   lasting_supervisors: [Req.FinchSupervisor],
   connections: [budget: 40],
@@ -195,6 +209,14 @@ A Phoenix and Ecto project with a billing core:
 ]
 ```
 
-`mix juggernaut.install` writes a starting file (Ecto projects get the Ecto query macros
-as `raw_calls`), and `mix juggernaut.install --from-mutare` converts the call routes of
-an existing `.mutare.exs`.
+Its `raw_calls` are the Ecto entries `mix juggernaut.install` writes for a project that
+depends on `ecto_sql`: `from`, the query macros a pipe chains after it, and the schema
+macros, each whole. A whole entry keeps the arguments in its brackets and mutates the value
+piped in, so in `query |> where([o], o.paid) |> order_by(:id) |> limit(10)` each listed
+stage keeps its query language, and the code that builds `query`, and the `10`, are still
+mutated. Leave out a macro the chain uses and its query language is mutated: such mutants
+do not compile and show up as `compile_error` or `unproven`. Add any other macro your
+queries pipe through, such as `limit` when you write `limit([p], p.max)`.
+
+`mix juggernaut.install` writes a starting file, and `mix juggernaut.install
+--from-mutare` converts the call routes of an existing `.mutare.exs`.

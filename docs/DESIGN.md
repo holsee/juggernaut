@@ -391,7 +391,11 @@ with `--agents` writes a marked `<!-- juggernaut:start -->`/`end` section
 in AGENTS.md and the agent skill `.claude/skills/juggernaut/SKILL.md`
 (`Install.skill/0`; the file is Juggernaut's and is written again when it differs; E4). `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
 `:skip` → `skip_calls`; other treatments are a warning naming the route). When
-`ecto_sql` is a dependency the created config lists the three Ecto raw calls (§13).
+`ecto_sql` is a dependency the created config lists the Ecto raw calls (§13): `from`,
+the query macros a pipe chains after it and the schema macros, each whole
+(`Install.ecto_raw_calls/0`; 0.5.2 widened it from `from`, `schema` and `embedded_schema`
+once an entry without positions stopped hiding the value piped in, HOL-172). The
+configuration guide's example lists the same entries (a test holds them equal).
 E1: the created config names the integration test lane (`test_lanes`, §10.6): the
 `:integration` tag plus the conventional integration tags its test files set
 (`Install.integration_tags/1`: `@tag`, `@describetag` or `@moduletag` as `:name` or

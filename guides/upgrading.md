@@ -8,7 +8,9 @@
   can go from PASS to FAIL on survivors it never saw. When an earlier stage is an Ecto
   macro too (`where`, `order_by`, `select`), list it as well, or its query language is
   mutated, fails to compile and shows up as `unproven` or `compile_error` mutants (see the
-  [configuration guide](configuration.md#what-to-mutate)). To keep the 0.5.1 behaviour for
+  [configuration guide](configuration.md#what-to-mutate)). The guide's
+  [example](configuration.md#an-example) lists the Ecto entries the installer now writes;
+  copy them into an existing `.juggernaut.exs`. To keep the 0.5.1 behaviour for
   one call, list position 0: `{Ecto.Query, :limit, 2, [0, 1]}`. `bisect` is new and
   optional: the compile budget per file, 32 as before.
 - **0.5.0 to 0.5.1:** no configuration changes.

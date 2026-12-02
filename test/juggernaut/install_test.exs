@@ -34,9 +34,27 @@ defmodule Juggernaut.InstallTest do
       refute contents =~ "raw_calls"
     end
 
-    test "an Ecto project gets the three compile-time macros as raw calls" do
+    test "an Ecto project gets the compile-time macros as raw calls" do
       opts = evaluate(Install.config_file(ecto?: true))
       assert opts[:raw_calls] == Install.ecto_raw_calls()
+    end
+
+    test "the configuration guide's Ecto example lists what the installer writes" do
+      guide = File.read!(Path.expand("../../guides/configuration.md", __DIR__))
+      [_, example] = Regex.run(~r/## An example\n.*?```elixir\n(.*?)```/s, guide)
+      {opts, _binding} = Code.eval_string(example)
+      assert opts[:raw_calls] == Install.ecto_raw_calls()
+    end
+
+    test "an Ecto project's piped query macros are raw too, each whole" do
+      raw = Install.ecto_raw_calls()
+
+      for macro <- [:from, :join, :where, :or_where, :select, :order_by, :group_by, :having],
+          do: assert({Ecto.Query, macro} in raw)
+
+      assert {Ecto.Schema, :schema} in raw and {Ecto.Schema, :embedded_schema} in raw
+      # A limit or an offset is an ordinary value, worth mutating.
+      refute Enum.any?(raw, &(elem(&1, 1) in [:limit, :offset]))
     end
 
     test "converted routes are added without duplicating the Ecto ones" do

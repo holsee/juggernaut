@@ -84,7 +84,7 @@ mix igniter.install juggernaut
 ```
 
 This adds `{:juggernaut, "~> 0.5", only: [:dev, :test], runtime: false}`, writes a
-`.juggernaut.exs` (Ecto projects get the Ecto query macros as `raw_calls`), and ignores
+`.juggernaut.exs` (Ecto projects get the Ecto query and schema macros as `raw_calls`), and ignores
 `/_build/juggernaut/` unless `_build` is ignored already. Running it again changes
 nothing. Options of `mix juggernaut.install`:
 
@@ -125,7 +125,7 @@ Upgrading from an earlier version, or using a read-only path dependency: see the
   workers: :auto,                                # pool size
   timeouts: :killed,                             # :survived counts a kill only by timeout as a survivor
   no_coverage: :count,                           # :fail fails the gate on any mutant no test reaches
-  raw_calls: [{Ecto.Query, :from}],              # calls whose arguments are never mutated
+  raw_calls: [{Ecto.Query, :from}],              # arguments never mutated (Ecto: the guide lists them)
   env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],  # per worker
   cache: true
 ]

@@ -23,6 +23,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mutation-testing-elements report (`--format json`) gives them `Pending` with the reason as
   `statusReason`. The compile budget's reason now names the `bisect` key.
 
+### Changed
+
+- `mix juggernaut.install` writes more Ecto `raw_calls` for a project that depends on
+  `ecto_sql`: the query macros a pipe chains after `from` (`join`, `where`, `or_where`,
+  `select`, `select_merge`, `order_by`, `group_by`, `having`, `or_having`, `distinct`,
+  `preload`, `update`, `windows`, `dynamic`), besides `from`, `schema` and
+  `embedded_schema`. The configuration guide's example now lists the same entries, so the
+  installer and the guide give one answer. An existing `.juggernaut.exs` is not changed.
+
 ### Fixed
 
 - Mutants that poison isolation gave up on when a file used up its compile budget (32
