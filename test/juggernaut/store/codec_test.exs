@@ -173,9 +173,15 @@ defmodule Juggernaut.Store.CodecTest do
     assert {:ok, %{cache_written: nil, reused: %{miss: nil}}} = Codec.decode(:summary, old)
   end
 
-  test "a miss names the path dependencies in no key; older runs name none" do
+  test "a miss names why, and the path dependencies in no key; older runs name none" do
     summary = Fixtures.run().summary
-    miss = %{summary.reused.miss | unkeyed: ["../../ext/shared"]}
+
+    miss = %{
+      summary.reused.miss
+      | globals: "data files changed: a.txt",
+        unkeyed: ["../../ext/shared"]
+    }
+
     summary = %{summary | reused: %{summary.reused | miss: miss}}
     assert round_trip(:summary, summary) == summary
 

@@ -1383,14 +1383,21 @@ defmodule Juggernaut.Engine.PipelineTest do
       outside = dir <> "-outside"
       on_exit(fn -> File.rm_rf!(outside) end)
       File.mkdir_p!(outside)
+      # A lock to take over too: its warning comes first, as the run takes it first.
+      store = Store.root(dir)
+      {:ok, _} = Layout.ensure(store)
+      File.write!(Layout.lock_file(store), "not a lock")
       FakeHarness.script()
 
-      assert {:ok, run} = Engine.run(request(dir, config, %{path_deps: [outside]}))
+      request = request(dir, config, %{path_deps: [outside], force_unlock: true})
+      assert {:ok, run} = Engine.run(request)
       named = Path.relative_to(outside, dir, force: true)
       assert run.summary.reused.miss.unkeyed == [named]
 
-      assert {:warning, %{code: :path_dep_outside_repository, message: message}} =
-               Enum.find(events(), &match?({:warning, _warning}, &1))
+      assert [
+               {:warning, %{code: :lock_takeover}},
+               {:warning, %{code: :path_dep_outside_repository, message: message}}
+             ] = for({:warning, _} = event <- events(), do: event)
 
       assert message =~ "the path dependency #{named} is outside the git repository"
     end

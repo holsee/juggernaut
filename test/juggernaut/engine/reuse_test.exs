@@ -12,6 +12,7 @@ defmodule Juggernaut.Engine.ReuseTest do
   alias Juggernaut.Run
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
+  alias Juggernaut.Telemetry
   alias Juggernaut.Triage
 
   setup do
@@ -172,9 +173,18 @@ more"}))) ==
       {:ok, _layout} = Layout.ensure(store)
       {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
       lookup = reuse_ctx(ctx, store)
+      handler = "reuse-#{System.unique_integer([:positive])}"
+      :ok = Telemetry.attach_forwarder(handler, self())
+      on_exit(fn -> Telemetry.detach(handler) end)
 
       {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
       assert length(jobs) == 2
+
+      # The lookup event carries the documented measurements, not the miss reasons.
+      assert_received {:juggernaut_telemetry, [:juggernaut, :cache, :lookup], measurements,
+                       %{run_id: "20261124T110000Z-bbbb"}}
+
+      assert measurements == %{hits: 0, misses: 2, recorded_ms: 0}
 
       results = results()
 
@@ -692,6 +702,12 @@ more"}))) ==
                ]
       end
 
+      # Several are named in the order mix.exs gives them, each beside the ones inside.
+      [b, c, a] = for name <- ["b", "c", "a"], do: Path.join(Path.dirname(ctx.root), name)
+      git = repo_git(where: %{ctx.root => at("/r", "app/"), shared => at("/r", "shared/")})
+      request = request(ctx, :gate, git, path_deps: [b, shared, c, a])
+      assert {:ok, %{unkeyed: ["../b", "../c", "../a"]}} = Reuse.start(request, ["test"])
+
       # A run that does not use the cache has nothing to warn about.
       git = repo_git(where: %{ctx.root => at("/r", "app/")})
       request = request(ctx, :release, git, path_deps: [shared])
@@ -745,7 +761,16 @@ more"}))) ==
             "data/../../x/*",
             # `..` after a wildcard: where it leads cannot be told before matching (F8).
             "{../../x,lib}/*.txt",
-            "lib/*/../../../x/*"
+            "lib/*/../../../x/*",
+            # Each wildcard starts the pattern, and a `..` beside a brace or a comma counts,
+            # even where the path would come back inside.
+            "lib/*/../data/*.txt",
+            "lib/?/../data/limit.txt",
+            "lib/[ab]/../data/limit.txt",
+            "{..,lib}/*.txt",
+            "{lib,..}/*.txt",
+            # The file system's root: its `/` is the whole literal prefix.
+            "/*"
           ],
           lane <- [:gate, :inner] do
         config = %{ctx.config | cache_inputs: ["data/*.txt", glob]}
@@ -768,10 +793,15 @@ more"}))) ==
       assert error.message =~ ~s{("../a/*", "../b/*");}
       assert error.details == %{file: ".juggernaut.exs", cache_inputs: globs}
 
-      # A glob that leaves a directory and comes back stays inside.
-      config = %{ctx.config | cache_inputs: ["lib/../data/*.txt"]}
-      request = request(ctx, :gate, repo_git([]), config: config)
-      assert {:ok, %{data_hashes: [{"data/limit.txt", _sha}]}} = Reuse.start(request, ["test"])
+      # A glob that leaves a directory and comes back before any wildcard stays inside, as
+      # does a plain file name or a glob that starts with a wildcard.
+      for glob <- ["lib/../data/*.txt", "data/limit.txt", "{data,none}/*.txt"] do
+        config = %{ctx.config | cache_inputs: [glob]}
+        request = request(ctx, :gate, repo_git([]), config: config)
+
+        assert {:ok, %{data_hashes: [{"data/limit.txt", _sha}]}} =
+                 Reuse.start(request, ["test"])
+      end
     end
 
     test "a glob that leaves the git repository only warns where the cache is not used (F3)",
