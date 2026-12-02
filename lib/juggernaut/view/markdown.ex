@@ -1,9 +1,10 @@
 defmodule Juggernaut.View.Markdown do
   @moduledoc """
   The markdown format (`--format markdown`, design notes §5.4), for pull requests, CI step
-  summaries and release notes: a summary table, the failed rules, the score of each file,
-  one page of survivors grouped by file with their diffs, the mutants killed only by
-  integration tests (when there are any), and the measured timings.
+  summaries and release notes: a summary table, the mutants left unproven per file (when
+  there are any), the failed rules, the score of each file, one page of survivors grouped
+  by file with their diffs, the mutants killed only by integration tests (when there are
+  any), and the measured timings.
 
   Options: see `Juggernaut.View`.
   """
@@ -25,6 +26,7 @@ defmodule Juggernaut.View.Markdown do
       "## Juggernaut mutation run `#{run.id}`\n\n",
       headline(run, summary),
       counts_table(summary),
+      unproven(View.unproven(run)),
       failures(summary),
       files(run, summary.score, opts.thresholds),
       survivors(run, shown, page),
@@ -65,6 +67,23 @@ defmodule Juggernaut.View.Markdown do
     cells = Enum.map(@columns, fn {_, key} -> Map.get(summary.counts, key, 0) end)
     cells = cells ++ [View.percent(summary.score[:run]), View.percent(summary.score[:core])]
     [table(heads, [cells]), ?\n]
+  end
+
+  # Mutants not decided, whatever the reason: not in the table's columns, so counted per
+  # file here, core files first.
+  defp unproven([]), do: []
+
+  defp unproven(files) do
+    total = files |> Enum.map(& &1.count) |> Enum.sum()
+
+    listed =
+      Enum.map_join(files, ", ", fn file ->
+        "`#{file.file}` #{file.count}" <> if(file.core?, do: " (core)", else: "")
+      end)
+
+    ["**Unproven: #{total}**, not scored (no rule fails on them yet): ", listed, "
+
+"]
   end
 
   defp failures(%Summary{failures: []}), do: []

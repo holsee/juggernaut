@@ -15,6 +15,16 @@ defmodule Juggernaut.View.MarkdownTest do
     assert_golden("summary.md", Markdown.render(run(), []))
   end
 
+  test "counts unproven mutants per file under the table, core files first" do
+    output = text(Fixtures.unproven_run(version: "0.0.0-test"))
+
+    assert output =~
+             "**Unproven: 3**, not scored (no rule fails on them yet): " <>
+               "`lib/demo/grant.ex` 2 (core), `lib/demo/client.ex` 1\n"
+
+    refute text(run()) =~ "Unproven"
+  end
+
   test "has the summary table, failed rules, files, survivors by file and timings" do
     output = text(run())
 
