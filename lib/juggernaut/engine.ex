@@ -101,7 +101,9 @@ defmodule Juggernaut.Engine do
   `:budget_ms`, `:fail_fast` (default: on in the inner lane only), `:strict_ignores`,
   `:plan_opts` (`Juggernaut.Plan.resolve/3`), `:deps_path` (the project's
   dependencies, default `deps`), `:path_deps` (the directories of its path dependencies,
-  which the result cache rests on; default none), `:worker_opts` (extra `Juggernaut.Pool.Worker`
+  which the result cache rests on; default none: `mix juggernaut` passes
+  `Mix.Tasks.Juggernaut.path_deps/0`, and an API caller that leaves it out gets no
+  path-dependency key, so a change to one reuses stale results), `:worker_opts` (extra `Juggernaut.Pool.Worker`
   options), `:git` (a git runner), `:on_event` (called with each run event of
   `t:Juggernaut.View.Stream.event/0` as it happens: `run_started`, `phase_started`,
   `phase_finished`, `plan`, `mutant`, `run_finished`), `:record?` (write the run files, default

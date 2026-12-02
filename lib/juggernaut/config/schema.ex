@@ -213,9 +213,11 @@ defmodule Juggernaut.Config.Schema do
               type: {:or, [{:in, [:tracked, :all_tracked]}, {:list, :string}]},
               default: :tracked,
               doc:
-                "Files outside `paths` and the test paths that cached results rest on: " <>
-                  "`:tracked` (every git-tracked file but the documentation: root `*.md`, " <>
-                  "`docs/**`, `.github/**`), `:all_tracked` (every one) or a list of globs."
+                "Files besides the code and the tests that cached results rest on: `:tracked` " <>
+                  "(every git-tracked file but the `.ex` files under `paths`, the test paths, " <>
+                  "the triage file and the documentation: root `*.md`, `docs/**`, " <>
+                  "`.github/**`), `:all_tracked` (the same with the documentation) or a list " <>
+                  "of globs."
             ],
             refuse_env: [
               type: {:custom, __MODULE__, :refuse_env, []},

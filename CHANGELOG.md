@@ -13,15 +13,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file a function reads, an `.exs` file read with `Code.eval_file`, or an EEx or HEEx
   template compiled in with `@external_resource`, now drops cached results. Before, such
   a commit reused the old verdicts, so a run could pass on results the changed file would
-  have failed. With the default `cache_inputs: :tracked` only the `.ex` files under
-  `paths`, which Mix compiles, are left out of the data files. The cost: a commit that
-  changes a template drops the whole cache, as a change under `priv/` does.
+  have failed. Under `paths`, only the `.ex` files, which Mix compiles, are left out of
+  the data files (the default `cache_inputs: :tracked` also leaves out the test paths,
+  the triage file and the documentation). The cost: a commit that changes a template
+  drops the whole cache, as a change under `priv/` does.
 - A change to a path dependency inside the project's git repository, such as
-  `{:shared, path: "../shared"}` in a monorepo or an umbrella sibling, now drops cached
-  results, and an uncommitted change to one keeps a gate run from writing the cache.
-  Before, such a dependency was in no cache key, so a run reused results its old code
-  made. Its build inputs count, whatever `cache_inputs` says: the `mix.exs`, `mix.lock`,
-  `lib/`, `priv/` and `config/` git tracks in it, not its docs or tests. Git finds the
+  `{:shared, path: "../shared"}` in a monorepo, now drops cached results, and an
+  uncommitted change to one keeps a gate run from writing the cache. Before, such a
+  dependency was in no cache key, so a run reused results its old code made. Its build
+  inputs count, whatever `cache_inputs` says: the `mix.exs`, `mix.lock`, `lib/`, `priv/`
+  and `config/` git tracks in it, not its docs or tests. Git finds the
   dependency as it is on disk, through a symlink and whatever case `mix.exs` spells its
   path in. A path dependency outside the repository is still in no key, but no longer
   silently: a run that uses the cache warns of each one and names it in

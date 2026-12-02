@@ -398,8 +398,7 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   @doc """
-  The directories of the project's path dependencies (`Mix.SCM.Path`, umbrella siblings
-  included), from each dependency's SCM (`scms`) and directory (`paths`); by default
+  The directories of the project's path dependencies (`Mix.SCM.Path`), from each dependency's SCM (`scms`) and directory (`paths`); by default
   those of the current Mix project.
   """
   @spec path_deps(%{atom() => module()}, %{atom() => Path.t()}) :: [Path.t()]

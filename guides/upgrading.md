@@ -1,5 +1,26 @@
 # Upgrading
 
+- **0.5.1 to 0.5.2:** no configuration changes, but the result cache rests on more files,
+  so expect fewer reused results, and one key can now stop a run. In detail:
+  - Every git-tracked file under `paths` that is not an `.ex` file is a cache input under
+    the default `cache_inputs: :tracked`: data files a function reads, `.exs` files read
+    with `Code.eval_file`, and EEx or HEEx templates compiled in with
+    `@external_resource`. The cost: a commit that touches one drops the whole cache, so in
+    a Phoenix project any commit that edits a `.heex` template under `lib/` reuses no
+    cached result, as a change under `priv/` already did. Markdown under `lib/` counts too.
+    A list of globs in `cache_inputs` narrows the inputs to the files your tests really
+    read.
+  - A path dependency inside the project's git repository (`{:shared, path: "../shared"}`
+    in a monorepo) is a cache input: a change to its `mix.exs`, `mix.lock`, `lib/`, `priv/`
+    or `config/` drops the cache, and an uncommitted change there keeps a gate run from
+    writing it. A path dependency outside the repository is still in no key; a run that
+    uses the cache now warns of each one (`path_dep_outside_repository`) and names it in
+    `summary.reused.miss.unkeyed`. After changing one, run with `--no-cache`.
+  - A `cache_inputs` glob that leaves the git repository (or, without git, the project),
+    or uses `..` after a wildcard, now stops a gate or inner-lane run with exit 2
+    (category `config`). It was ignored before: its matches hashed the same whatever they
+    held. Name files inside the repository instead. With `--no-cache` or in the release
+    lane such a glob only warns (`cache_inputs_outside_repository`) and the run goes on.
 - **0.5.0 to 0.5.1:** no configuration changes.
 - **0.4 to 0.5:** two defaults changed. `cache_inputs: :tracked` now leaves the
   documentation out of the cache inputs (the Markdown files at the root, `docs/**` and

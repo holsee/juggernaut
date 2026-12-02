@@ -931,7 +931,8 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   sources are outside `paths`, so no footprint hashes them; a change to `Shared.limit/0`
   in a sibling app reused 4 results (PASS) where a fresh run failed (75.0). The mix task
   hands the engine the directories of the project's path dependencies (`Mix.SCM.Path`,
-  umbrella siblings included, `request.path_deps`). Git places each one (`git -C <dir>
+  `request.path_deps`; an umbrella child cannot run in the sandbox yet, so umbrella
+  siblings are not claimed). An API caller that leaves `:path_deps` out gets none. Git places each one (`git -C <dir>
   rev-parse --show-toplevel --show-prefix`, which resolves a symlink and gives the
   spelling git uses, so a `../Shared` on a case-insensitive disk is `shared/`, and a
   project below the top of its repository is placed the same way). Those in the
