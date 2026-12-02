@@ -1,0 +1,1871 @@
+defmodule Juggernaut.Engine.PipelineTest do
+  @moduledoc """
+  `Juggernaut.Engine.run/1` and `check/1` from end to end in this process, with the
+  compile, the pool and the jobs replaced by `Juggernaut.FakeHarness` (HOL-142): what the
+  engine decides from what its harness reports. The fixture tests run the same pipeline
+  on real projects and real workers.
+  """
+  use Juggernaut.UnitCase, async: true
+
+  alias Juggernaut.Cache.Footprint
+  alias Juggernaut.Config
+  alias Juggernaut.Engine
+  alias Juggernaut.Error
+  alias Juggernaut.FakeHarness
+  alias Juggernaut.Phase
+  alias Juggernaut.Result
+  alias Juggernaut.Run
+  alias Juggernaut.Sandbox.Watch
+  alias Juggernaut.Store
+  alias Juggernaut.Store.History
+  alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Lock
+  alias Juggernaut.Store.Runs
+  alias Juggernaut.TestRef
+  alias Juggernaut.WarmSafe
+
+  @moduletag :tmp
+
+  @demo """
+  defmodule Demo do
+    def sign(n) when n > 0, do: :positive
+    def sign(_n), do: :other
+  end
+  """
+
+  @test_file """
+  defmodule DemoTest do
+    use ExUnit.Case
+    test "sign", do: assert(Demo.sign(1) == :positive)
+  end
+  """
+
+  @mix_exs """
+  defmodule Demo.MixProject do
+    use Mix.Project
+    def project, do: [app: :demo, version: "0.1.0"]
+  end
+  """
+
+  defp git!(dir, args) do
+    {out, 0} =
+      System.cmd("git", ["-c", "user.email=t@t", "-c", "user.name=t" | args],
+        cd: dir,
+        stderr_to_stdout: true
+      )
+
+    out
+  end
+
+  defp project(dir, config \\ "[core: [Demo]]") do
+    for {path, source} <- [
+          {"lib/demo.ex", @demo},
+          {"test/demo_test.exs", @test_file},
+          {"mix.exs", @mix_exs},
+          {"mix.lock", "%{}\n"},
+          {".juggernaut.exs", config},
+          {".gitignore", "/_build/\n/deps/\n"}
+        ] do
+      File.mkdir_p!(Path.dirname(Path.join(dir, path)))
+      File.write!(Path.join(dir, path), source)
+    end
+
+    git!(dir, ["init", "-q", "-b", "main"])
+    git!(dir, ["add", "."])
+    git!(dir, ["commit", "-q", "-m", "init"])
+    {:ok, config} = Config.load(dir, %{})
+    config
+  end
+
+  defp request(dir, config, extra \\ %{}) do
+    me = self()
+
+    Map.merge(
+      %{
+        root: dir,
+        config: config,
+        lane: :gate,
+        scope: %{kind: :files, ref: nil, files: ["lib/demo.ex"]},
+        env: %{},
+        seed: 7,
+        harness: FakeHarness,
+        on_event: &send(me, {:event, &1})
+      },
+      extra
+    )
+  end
+
+  defp events do
+    receive do
+      {:event, event} -> [event | events()]
+    after
+      0 -> []
+    end
+  end
+
+  defp event_names(events), do: Enum.map(events, &elem(&1, 0))
+
+  defp statuses(run), do: run.results |> Map.values() |> Enum.map(& &1.status) |> Enum.uniq()
+
+  defp phase_names(run), do: Enum.map(run.phases, & &1.name)
+
+  defp calls(name), do: for({^name, args} <- FakeHarness.calls(), do: args)
+
+  defp one_call(name) do
+    assert [args] = calls(name)
+    args
+  end
+
+  defp jobs_opts do
+    [[_jobs, _workers, opts] | _] = calls(:run_jobs)
+    opts
+  end
+
+  defp attach_telemetry(events) do
+    id = "pipeline-#{System.unique_integer([:positive])}"
+    me = self()
+
+    :telemetry.attach_many(
+      id,
+      events,
+      fn name, measurements, meta, _ -> send(me, {:telemetry, name, measurements, meta}) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach(id) end)
+  end
+
+  defp telemetry(name, run_id) do
+    receive do
+      {:telemetry, ^name, measurements, %{run_id: ^run_id} = meta} ->
+        [{measurements, meta} | telemetry(name, run_id)]
+    after
+      0 -> []
+    end
+  end
+
+  describe "a gate run whose jobs all kill" do
+    setup %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, run} = Engine.run(request(dir, config))
+      %{config: config, run: run, events: events()}
+    end
+
+    test "passes, every mutant killed, in its phases", %{run: run} do
+      assert run.summary.verdict == :pass
+      assert run.summary.exit_code == 0
+      assert statuses(run) == [:killed]
+      assert run.mutants != []
+      assert map_size(run.results) == length(run.mutants)
+      assert run.workers == 1
+      assert run.lane == :gate
+      assert run.seed == 7
+      assert run.scope.kind == :files
+      assert run.recycles == []
+      assert %DateTime{} = run.finished_at
+      assert run.summary.error == nil
+
+      assert phase_names(run) ==
+               [:prepare, :plan, :mutate, :compile, :pool_boot, :probe, :mutants, :cache, :report]
+
+      assert [%Phase{name: :prepare, started_ms: 0} | _] = run.phases
+      starts = Enum.map(run.phases, & &1.started_ms)
+      assert starts == Enum.sort(starts)
+    end
+
+    test "starts its own pool, runs the harness in order and stops the pool", %{
+      tmp_dir: dir,
+      run: run
+    } do
+      assert FakeHarness.call_names() ==
+               [:build, :start_pool, :await, :workers, :stats, :coverage, :baseline, :run_jobs] ++
+                 [:reconfirm, :stats, :stop_pool]
+
+      [root, inputs, opts] = one_call(:build)
+      assert root == dir
+      assert [%{file: "lib/demo.ex", source: @demo, mutants: mutants}] = inputs
+      assert length(mutants) == length(run.mutants)
+      assert opts[:sandbox] == Path.join(dir, "_build/juggernaut/sandbox")
+      assert opts[:deps_path] == Path.join(dir, "deps")
+      assert opts[:paths] == ["lib"]
+
+      [pool_opts] = one_call(:start_pool)
+      assert pool_opts[:size] >= 1
+      assert pool_opts[:controller_env] == %{}
+      assert pool_opts[:sandbox] == Path.join(dir, "_build/juggernaut/sandbox")
+      assert pool_opts[:boot].setup == run_config(dir).worker_setup
+      assert [:fake_pool] = one_call(:stop_pool)
+
+      [_mutants, coverage_opts] = one_call(:coverage)
+      assert coverage_opts[:workers] == [{1, :fake_worker}]
+      assert coverage_opts[:seed] == 7
+      assert coverage_opts[:info] == FakeHarness.info()
+      assert coverage_opts[:index] == nil
+
+      [workers, tests, baseline_opts] = one_call(:baseline)
+      assert workers == [{1, :fake_worker}]
+      assert tests == [FakeHarness.test_id()]
+      assert baseline_opts == [seed: 7]
+    end
+
+    test "gives the jobs the run's options: control on, footprints measured", %{run: run} do
+      [jobs, workers, opts] = one_call(:run_jobs)
+      assert length(jobs) == length(run.mutants)
+      assert workers == [{1, :fake_worker}]
+      assert opts[:inventory] == FakeHarness.info().tests
+      assert opts[:seed] == 7
+      assert opts[:control?] == true
+      assert opts[:footprint?] == true
+      assert opts[:max_mutants] == nil
+      assert opts[:budget_ms] == nil
+      assert opts[:fail_fast] == nil
+      assert is_function(opts[:on_result], 1)
+    end
+
+    test "writes the cache and records the run and its history line", %{tmp_dir: dir, run: run} do
+      assert run.summary.cache_written == %{
+               written: true,
+               entries: length(run.mutants),
+               reason: nil
+             }
+
+      assert run.summary.reused.miss == %{
+               globals: "nothing has been cached yet",
+               mutants: %{new: length(run.mutants)}
+             }
+
+      store = Store.root(dir)
+      assert {:ok, %Run{id: id}} = Runs.load_scored(store)
+      assert id == run.id
+
+      assert [%{"run_id" => ^id}] =
+               History.read(store).records |> Enum.map(&Map.take(&1, ["run_id"]))
+
+      refute File.exists?(Layout.lock_file(store))
+    end
+
+    test "tells each event as it happens", %{run: run, events: events} do
+      names = event_names(events)
+      assert hd(names) == :run_started
+      assert List.last(names) == :run_finished
+      assert {:run_started, %Run{id: id}} = hd(events)
+      assert id == run.id
+      assert {:run_finished, ^run} = List.last(events)
+
+      [{:plan, plan}] = for {:plan, _} = event <- events, do: event
+      assert plan.mutants == length(run.mutants)
+      assert plan.by_file == %{"lib/demo.ex" => length(run.mutants)}
+      assert plan.ignored == 0
+
+      assert [{:reuse, %{reused: 0, recorded_ms: 0}}] = for({:reuse, _} = e <- events, do: e)
+
+      mutant_events = for {:mutant, mutant, result} <- events, do: {mutant.id, result.status}
+      assert Enum.sort(mutant_events) == Enum.sort(Enum.map(run.mutants, &{&1.id, :killed}))
+
+      started = for {:phase_started, name} <- events, do: name
+      finished = for {:phase_finished, %Phase{name: name}} <- events, do: name
+      assert started == phase_names(run)
+      assert finished == phase_names(run)
+      refute :warning in names
+      refute :boot_lane in names
+    end
+  end
+
+  defp run_config(dir) do
+    {:ok, config} = Config.load(dir, %{})
+    config
+  end
+
+  test "each mutant's outcome is a telemetry event; the run's stop carries the verdict", %{
+    tmp_dir: dir
+  } do
+    config = project(dir)
+    FakeHarness.script(verdict: fn _job -> :survived end)
+
+    attach_telemetry([[:juggernaut, :mutant, :stop], [:juggernaut, :run, :stop]])
+    {:ok, run} = Engine.run(request(dir, config))
+
+    stops = telemetry([:juggernaut, :mutant, :stop], run.id)
+    assert length(stops) == length(run.mutants)
+
+    for {measurements, meta} <- stops do
+      mutant = Enum.find(run.mutants, &(&1.id == meta.mutant_id))
+      assert meta.operator == mutant.operator
+      assert meta.status == :survived
+      assert meta.kill_kind == nil
+      assert meta.selection == :tests
+      assert meta.worker == 1
+      assert meta.reused? == false
+      assert measurements.tests == 1
+      assert measurements.duration == System.convert_time_unit(5, :millisecond, :native)
+    end
+
+    assert [{_measurements, meta}] = telemetry([:juggernaut, :run, :stop], run.id)
+    assert meta.verdict == :fail
+    assert meta.exit_code == 1
+    assert meta.counts == run.summary.counts
+    assert meta.lane == :gate
+    assert meta.scope == :files
+  end
+
+  describe "a run the cache answers whole" do
+    setup %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, first} = Engine.run(request(dir, config))
+      _ = events()
+      FakeHarness.script()
+      {:ok, second} = Engine.run(request(dir, config))
+      %{first: first, second: second, events: events()}
+    end
+
+    test "boots no pool and reuses every result", %{first: first, second: second} do
+      assert FakeHarness.call_names() == [:build]
+      assert phase_names(second) == [:prepare, :plan, :mutate, :compile, :probe, :report]
+      assert second.summary.verdict == :pass
+      assert second.summary.counts.reused == length(first.mutants)
+      assert Enum.all?(Map.values(second.results), &(&1.reused_from == first.id))
+      assert Enum.all?(Map.values(second.results), &(&1.status == :killed))
+      assert second.workers == nil
+
+      assert second.summary.cache_written == %{
+               written: false,
+               entries: 0,
+               reason: "every result came from the cache"
+             }
+
+      assert second.summary.reused.miss == %{globals: nil, mutants: %{}}
+    end
+
+    test "tells its probe phase and the reuse, then each result", %{
+      first: first,
+      second: second,
+      events: events
+    } do
+      assert {:phase_started, :probe} in events
+
+      assert [%Phase{started_ms: started}] =
+               for({:phase_finished, %Phase{name: :probe} = p} <- events, do: p)
+
+      assert started >= 0
+
+      recorded = first.results |> Map.values() |> Enum.map(& &1.duration_ms) |> Enum.sum()
+      assert {:reuse, %{reused: length(first.mutants), recorded_ms: recorded}} in events
+      mutant_events = for {:mutant, _mutant, result} <- events, do: result.reused_from
+      assert mutant_events == List.duplicate(first.id, length(first.mutants))
+      assert [_ | _] = for(%Phase{name: :probe} = p <- second.phases, do: p)
+    end
+  end
+
+  test "a changed test file boots the pool again", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+    {:ok, _first} = Engine.run(request(dir, config))
+    File.write!(Path.join(dir, "test/demo_test.exs"), @test_file <> "\n# changed\n")
+    git!(dir, ["commit", "-qam", "test"])
+    FakeHarness.script()
+    {:ok, second} = Engine.run(request(dir, config))
+    assert :start_pool in FakeHarness.call_names()
+    assert :pool_boot in phase_names(second)
+  end
+
+  test "a cache miss on a later run boots the pool and runs only the miss", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+    {:ok, first} = Engine.run(request(dir, config))
+    [one | _] = first.mutants
+    # The kept index and warm record still know the mutants; the cache entry is gone.
+    cache = Path.join(Store.root(dir), "cache")
+    File.rm_rf!(cache)
+    FakeHarness.script()
+    {:ok, second} = Engine.run(request(dir, config))
+    assert :start_pool in FakeHarness.call_names()
+    assert second.results[one.id].reused_from == nil
+  end
+
+  test "a mutant no test reaches is no_coverage, with no job", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script(hits: fn _mutant -> [] end)
+    {:ok, run} = Engine.run(request(dir, config))
+
+    assert statuses(run) == [:no_coverage]
+
+    for result <- Map.values(run.results) do
+      assert result.selection == :none
+      assert is_binary(result.reason)
+    end
+
+    assert [[[], _workers, _opts]] = calls(:run_jobs)
+    assert calls(:baseline) == []
+    assert run.summary.verdict == :fail
+  end
+
+  test "a mutant that does not compile is compile_error and runs no job", %{tmp_dir: dir} do
+    config = project(dir)
+
+    FakeHarness.script(
+      build: fn root, inputs, opts ->
+        {:ok, build} = FakeHarness.default_build(root, inputs, opts)
+        [bad | good] = build.mutants
+
+        {:ok,
+         %{
+           build
+           | mutants: good,
+             excluded: [%{mutant: bad, status: :compile_error, reason: "undefined function"}]
+         }}
+      end
+    )
+
+    {:ok, run} = Engine.run(request(dir, config))
+    [bad | _] = run.mutants
+
+    assert %Result{status: :compile_error, reason: "undefined function"} = run.results[bad.id]
+    [[jobs, _, _]] = calls(:run_jobs)
+    refute bad.id in Enum.map(jobs, & &1.mutant.id)
+    assert run.summary.counts.compile_error == 1
+    # The run keeps every mutant, each with the switch the build gave it (nil when none).
+    assert Enum.find(run.mutants, &(&1.id == bad.id)).switch == nil
+    assert Enum.all?(tl(run.mutants), &is_integer(&1.switch))
+  end
+
+  test "a run whose every mutant is ignored compiles nothing and boots no pool", %{
+    tmp_dir: dir
+  } do
+    config = project(dir)
+
+    File.write!(
+      Path.join(dir, "lib/demo.ex"),
+      String.replace(
+        @demo,
+        "  def sign",
+        "  # juggernaut:ignore nothing to test here\n  def sign"
+      )
+    )
+
+    git!(dir, ["commit", "-qam", "ignore"])
+    FakeHarness.script()
+    {:ok, run} = Engine.run(request(dir, config))
+
+    assert statuses(run) == [:ignored]
+    assert FakeHarness.calls() == []
+    assert phase_names(run) == [:prepare, :plan, :mutate, :report]
+
+    for result <- Map.values(run.results),
+        do: assert(result.reason == "nothing to test here")
+
+    assert [{:plan, %{ignored: n, mutants: n}}] = for({:plan, _} = e <- events(), do: e)
+    assert n == length(run.mutants)
+  end
+
+  test "an empty plan records a run with no mutants", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+
+    {:ok, run} =
+      Engine.run(request(dir, config, %{inventory_filter: &{:ok, %{&1 | mutants: []}}}))
+
+    assert run.mutants == []
+    assert run.results == %{}
+    assert FakeHarness.calls() == []
+    assert run.summary.cache_written.written == false
+  end
+
+  test "an error from the plan stops the run before anything is recorded", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+
+    File.write!(
+      Path.join(dir, "lib/demo.ex"),
+      String.replace(@demo, "  def sign(_n)", "  # juggernaut:ignore\n  def sign(_n)")
+    )
+
+    assert {:error,
+            %Error{type: :usage, message: "invalid ignore comments:\n  lib/demo.ex:3: " <> _} =
+              error} =
+             Engine.run(request(dir, config))
+
+    assert [%{file: "lib/demo.ex", line: 3, code: code}] = error.details.issues
+    assert is_binary(code)
+    assert FakeHarness.calls() == []
+
+    assert {:error, _none} = Runs.load_scored(Store.root(dir))
+  end
+
+  test "an ignore warning stops the run only under strict_ignores", %{tmp_dir: dir} do
+    config = project(dir)
+
+    warned =
+      String.replace(
+        @demo,
+        "  def sign(_n)",
+        "  # juggernaut:ignore[no_such_family] why\n  def sign(_n)"
+      )
+
+    File.write!(Path.join(dir, "lib/demo.ex"), warned)
+    FakeHarness.script()
+
+    assert {:ok, _run} = Engine.run(request(dir, config))
+
+    assert {:error,
+            %Error{type: :usage, message: "invalid ignore comments:\n  lib/demo.ex:3: " <> _}} =
+             Engine.run(request(dir, config, %{strict_ignores: true}))
+
+    strict = %{config | strict_ignores: true}
+    assert {:error, %Error{type: :usage}} = Engine.run(request(dir, strict))
+  end
+
+  test "an infrastructure error mid-run is recorded, as far as the run got", %{tmp_dir: dir} do
+    config = project(dir)
+    failure = Error.infrastructure("pool down", %{category: "pool", retry: true})
+    FakeHarness.script(baseline: fn _workers, _tests, _opts -> {:error, failure} end)
+
+    attach_telemetry([[:juggernaut, :run, :stop]])
+    assert {:error, %Error{} = error} = Engine.run(request(dir, config))
+
+    assert error.message == "pool down"
+    assert error.category == "pool"
+    assert error.retry == true
+    assert %{run_id: run_id} = error.details
+    assert {:ok, run} = Runs.load(Store.root(dir), run_id)
+    assert run.summary.verdict == :error
+    assert run.summary.exit_code == 3
+    assert run.summary.error == "pool down"
+
+    assert run.summary.cache_written == %{
+             written: false,
+             entries: 0,
+             reason: "the run ended with an error"
+           }
+
+    assert phase_names(run) == [:prepare, :plan, :mutate, :compile, :pool_boot, :probe]
+    assert run.recycles == []
+    assert run.mutants != []
+    assert %DateTime{} = run.finished_at
+    assert :stop_pool in FakeHarness.call_names()
+    assert [{_m, meta}] = telemetry([:juggernaut, :run, :stop], run_id)
+    assert meta.verdict == :error
+    assert meta.exit_code == 3
+    assert meta.counts == %{}
+  end
+
+  test "an infrastructure error in a run that records nothing is returned as it is", %{
+    tmp_dir: dir
+  } do
+    config = project(dir)
+    failure = Error.infrastructure("no boot", %{category: "pool", retry: false})
+    FakeHarness.script(await: fn _pool -> {:error, failure} end)
+
+    assert {:error, ^failure} = Engine.run(request(dir, config, %{record?: false}))
+    assert {:error, _none} = Runs.load_scored(Store.root(dir))
+  end
+
+  test "a usage error is never recorded as a run", %{tmp_dir: dir} do
+    config = project(dir)
+    usage = Error.usage("no such thing")
+    FakeHarness.script()
+
+    assert {:error, ^usage} =
+             Engine.run(request(dir, config, %{inventory_filter: fn _ -> {:error, usage} end}))
+
+    assert {:error, _none} = Runs.load_scored(Store.root(dir))
+  end
+
+  test "record?: false writes no run, no history and no cache", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+    {:ok, run} = Engine.run(request(dir, config, %{record?: false}))
+
+    assert run.summary.verdict == :pass
+    assert run.summary.cache_written == nil
+    refute :cache in phase_names(run)
+    assert {:error, _none} = Runs.load_scored(Store.root(dir))
+    assert History.read(Store.root(dir)).records == []
+  end
+
+  describe "the checkout lock" do
+    test "a lock another run holds stops the run with exit 3", %{tmp_dir: dir} do
+      config = project(dir)
+      store = Store.root(dir)
+      {:ok, _} = Layout.ensure(store)
+      # A live holder: this host and this OS pid, which is running. An unreadable lock would
+      # do only while it is younger than 2 s, which a loaded host can outlast.
+      {:ok, _} = Lock.acquire(store, "other-run")
+      held = File.read!(Layout.lock_file(store))
+      FakeHarness.script()
+
+      assert {:error, %Error{category: "lock", message: message, details: details}} =
+               Engine.run(request(dir, config))
+
+      assert message =~ "checkout lock held by OS pid #{System.pid()}"
+      assert details.holder["run_id"] == "other-run"
+      assert FakeHarness.calls() == []
+      assert File.read!(Layout.lock_file(store)) == held
+    end
+
+    test "--force-unlock takes it over and says so once the run has started", %{tmp_dir: dir} do
+      config = project(dir)
+      store = Store.root(dir)
+      {:ok, _} = Layout.ensure(store)
+      File.write!(Layout.lock_file(store), "not a lock")
+      FakeHarness.script()
+
+      assert {:ok, _run} = Engine.run(request(dir, config, %{force_unlock: true}))
+
+      assert [{:warning, warning}] = for({:warning, _} = e <- events(), do: e)
+
+      assert warning == %{
+               code: :lock_takeover,
+               message: "removed an unreadable checkout lock, as --force-unlock asked",
+               file: nil,
+               line: nil
+             }
+
+      refute File.exists?(Layout.lock_file(store))
+    end
+
+    test "lock?: false neither takes nor needs the lock", %{tmp_dir: dir} do
+      config = project(dir)
+      store = Store.root(dir)
+      {:ok, _} = Layout.ensure(store)
+      File.write!(Layout.lock_file(store), "not a lock")
+      FakeHarness.script()
+
+      assert {:ok, _run} = Engine.run(request(dir, config, %{lock?: false}))
+      assert File.read!(Layout.lock_file(store)) == "not a lock"
+    end
+  end
+
+  describe "the jobs" do
+    test "the inner lane runs no control, writes no footprint and fails fast", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, run} = Engine.run(request(dir, config, %{lane: :inner}))
+
+      opts = jobs_opts()
+      assert opts[:control?] == false
+      assert opts[:footprint?] == false
+      assert {mutants, results, ^config} = opts[:fail_fast]
+      assert Enum.map(mutants, & &1.id) == Enum.map(run.mutants, & &1.id)
+      assert is_map(results)
+      assert calls(:reconfirm) == []
+      refute :cache in phase_names(run)
+      assert run.summary.cache_written.reason == "the inner lane only reads the cache"
+    end
+
+    test "fail_fast: false turns it off in the inner lane", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, _run} = Engine.run(request(dir, config, %{lane: :inner, fail_fast: false}))
+      assert jobs_opts()[:fail_fast] == nil
+    end
+
+    test "--max-mutants and the budget's remainder go to the jobs", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+
+      {:ok, _run} =
+        Engine.run(request(dir, config, %{max_mutants: 2, budget_ms: 600_000, cache: false}))
+
+      opts = jobs_opts()
+      assert opts[:max_mutants] == 2
+      assert opts[:budget_ms] in 1..600_000
+      assert opts[:budget_ms] > 590_000
+    end
+
+    test "a budget already spent leaves the jobs none", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, _run} = Engine.run(request(dir, config, %{budget_ms: 0}))
+      assert jobs_opts()[:budget_ms] == 0
+    end
+
+    test "a core survivor is reconfirmed, and told once with its final result", %{tmp_dir: dir} do
+      config = project(dir)
+      me = self()
+
+      FakeHarness.script(
+        verdict: fn _job -> :survived end,
+        reconfirm: fn plan, workers, results, opts ->
+          send(me, {:reconfirm, plan, workers, results, opts})
+
+          for {id, %Result{status: :survived}} <- results,
+              do: %Result{
+                mutant_id: id,
+                status: :killed,
+                kill_kind: :assertion,
+                selection: :tests
+              }
+        end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config))
+
+      assert_received {:reconfirm, plan, [{1, :fake_worker}], results, opts}
+      assert length(plan.jobs) == length(run.mutants)
+      assert map_size(results) == length(run.mutants)
+      assert opts[:max_mutants] == nil
+      assert opts[:fail_fast] == nil
+      assert opts[:footprint?] == false
+      assert opts[:control?] == true
+      assert opts[:on_result] == (&Juggernaut.Runner.ignore/1)
+
+      assert statuses(run) == [:killed]
+      assert run.summary.verdict == :pass
+
+      told = for {:mutant, mutant, result} <- events(), do: {mutant.id, result.status}
+      assert Enum.sort(told) == Enum.sort(Enum.map(run.mutants, &{&1.id, :killed}))
+    end
+
+    test "reconfirm?: false keeps a core survivor and tells it as it comes", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script(verdict: fn _job -> :survived end)
+      {:ok, run} = Engine.run(request(dir, config, %{reconfirm?: false}))
+
+      assert calls(:reconfirm) == []
+      assert statuses(run) == [:survived]
+      told = for {:mutant, _mutant, result} <- events(), do: result.status
+      assert told == List.duplicate(:survived, length(run.mutants))
+    end
+
+    test "recycles of this run's workers are told and recorded", %{tmp_dir: dir} do
+      config = project(dir)
+      counter = :counters.new(1, [])
+
+      FakeHarness.script(
+        stats: fn _worker ->
+          :counters.add(counter, 1, 1)
+
+          case :counters.get(counter, 1) do
+            1 ->
+              %{recycles: [%{worker: 1, reason: "old", at: 0}]}
+
+            _ ->
+              %{
+                recycles: [
+                  %{worker: 1, reason: "old", at: 0},
+                  %{worker: 1, reason: "drift", at: 1}
+                ]
+              }
+          end
+        end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config))
+
+      assert run.recycles == [%{worker: 1, reason: "drift"}]
+
+      assert [{:worker, %{worker: 1, state: :recycled, reason: "drift", duration_ms: nil}}] =
+               for({:worker, _} = e <- events(), do: e)
+    end
+  end
+
+  describe "the server's warm pool" do
+    test "is reloaded before the jobs and never stopped", %{tmp_dir: dir} do
+      config = project(dir)
+      me = self()
+
+      FakeHarness.script(
+        workers: fn _pool -> [{1, :w1}, {2, :w2}] end,
+        await: fn _pool -> {:ok, %{1 => FakeHarness.info(), 2 => FakeHarness.info()}} end
+      )
+
+      provider = fn request ->
+        send(me, {:provided, request.root})
+        {:ok, :warm_pool}
+      end
+
+      {:ok, run} = Engine.run(request(dir, config, %{pool: provider}))
+
+      assert_received {:provided, ^dir}
+      assert calls(:start_pool) == []
+      assert calls(:stop_pool) == []
+      assert calls(:reload) == [[:w1], [:w2]]
+      assert length(calls(:await)) == 2
+      assert run.workers == 2
+    end
+
+    test "a worker that cannot reload stops the run", %{tmp_dir: dir} do
+      config = project(dir)
+      failure = Error.infrastructure("reload failed", %{category: "pool", retry: true})
+
+      FakeHarness.script(
+        workers: fn _pool -> [{1, :w1}, {2, :w2}] end,
+        reload: fn
+          :w1 -> {:error, failure}
+          :w2 -> :ok
+        end
+      )
+
+      assert {:error, %Error{message: "reload failed"}} =
+               Engine.run(request(dir, config, %{pool: fn _ -> {:ok, :warm} end}))
+
+      assert calls(:reload) == [[:w1]]
+      assert length(calls(:await)) == 1
+    end
+
+    test "a provider's error stops the run", %{tmp_dir: dir} do
+      config = project(dir)
+      failure = Error.infrastructure("no server pool", %{category: "server", retry: true})
+      FakeHarness.script()
+
+      assert {:error, %Error{message: "no server pool"}} =
+               Engine.run(request(dir, config, %{pool: fn _ -> {:error, failure} end}))
+    end
+  end
+
+  describe "the release lane" do
+    test "reuses nothing, writes no cache and honours no warm-safe declaration", %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, ".juggernaut.warm_safe.json"), "not json")
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-qm", "warm safe"])
+      FakeHarness.script()
+
+      {:ok, run} = Engine.run(request(dir, config, %{lane: :release}))
+      assert run.summary.verdict == :pass
+      assert run.summary.reused.miss == nil
+      assert run.summary.cache_written.reason =~ "release lane"
+      refute Enum.any?(events(), &match?({:reuse, _}, &1))
+    end
+
+    test "a gate run reads the warm-safe declarations", %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, ".juggernaut.warm_safe.json"), "not json")
+      FakeHarness.script()
+      assert {:error, %Error{}} = Engine.run(request(dir, config))
+      assert {:ok, _run} = Engine.run(request(dir, config, %{warm_safe: false}))
+    end
+  end
+
+  describe "check/1" do
+    setup %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script(verdict: fn _job -> :survived end)
+      {:ok, run} = Engine.run(request(dir, config, %{reconfirm?: false}))
+      _ = events()
+      %{config: config, previous: run}
+    end
+
+    defp check(dir, config, ids, extra \\ %{}) do
+      Engine.check(
+        Map.merge(%{root: dir, config: config, ids: ids, env: %{}, harness: FakeHarness}, extra)
+      )
+    end
+
+    test "runs the named mutants again, the gate's way, recording nothing", %{
+      tmp_dir: dir,
+      config: config,
+      previous: previous
+    } do
+      [a, b | _] = previous.mutants
+      FakeHarness.script()
+      runs_before = History.read(Store.root(dir)).records
+
+      assert {:ok, %{mutants: mutants, results: results, boot_lane: nil}} =
+               check(dir, config, [b.id, a.id])
+
+      assert Enum.map(mutants, & &1.key) == [b.key, a.key]
+      assert Map.keys(results) |> Enum.sort() == Enum.sort([a.id, b.id])
+      assert Enum.all?(Map.values(results), &(&1.status == :killed))
+
+      [jobs, _workers, opts] = one_call(:run_jobs)
+      assert Enum.sort(Enum.map(jobs, & &1.mutant.key)) == Enum.sort([a.key, b.key])
+      assert opts[:control?] == true
+      assert opts[:fail_fast] == nil
+      assert calls(:reconfirm) == []
+      [pool_opts] = one_call(:start_pool)
+      assert pool_opts[:size] <= 2
+      assert History.read(Store.root(dir)).records == runs_before
+    end
+
+    test "with --workers, at most that many and never more than the mutants", %{
+      tmp_dir: dir,
+      config: config,
+      previous: previous
+    } do
+      [a | _] = previous.mutants
+      FakeHarness.script()
+      {:ok, _} = check(dir, config, [a.id], %{workers: 4})
+      [pool_opts] = one_call(:start_pool)
+      assert pool_opts[:size] == 1
+    end
+
+    test "an unknown id is a usage error naming it", %{tmp_dir: dir, config: config} do
+      FakeHarness.script()
+      assert {:error, %Error{type: :usage} = error} = check(dir, config, ["zzzzzzz"])
+      assert error.message == ~s(unknown mutant id "zzzzzzz")
+      assert error.details == %{id: "zzzzzzz"}
+      assert FakeHarness.calls() == []
+    end
+
+    test "a mutant whose code changed no longer exists", %{
+      tmp_dir: dir,
+      config: config,
+      previous: previous
+    } do
+      [a | _] = previous.mutants
+
+      File.write!(
+        Path.join(dir, "lib/demo.ex"),
+        "defmodule Demo do\n  def other(n), do: n + 1\nend\n"
+      )
+
+      FakeHarness.script()
+
+      assert {:error, %Error{type: :usage} = error} = check(dir, config, [a.id])
+
+      assert error.message ==
+               "#{a.id} no longer exist (their code changed); run mix juggernaut again"
+    end
+
+    test "with no recorded run there is nothing to check", %{tmp_dir: dir, config: config} do
+      File.rm_rf!(Path.join(Store.root(dir), "runs"))
+      File.rm_rf!(Path.join(Store.root(dir), "history"))
+      FakeHarness.script()
+
+      assert {:error, %Error{type: :usage} = error} = check(dir, config, ["x"])
+
+      assert error.message ==
+               "there is no recorded run to check mutants of; run mix juggernaut first"
+    end
+
+    test "an invalid request is a usage error", %{tmp_dir: dir, config: config} do
+      assert {:error, %Error{type: :usage}} = check(dir, config, ["x"], %{lane: :gate})
+    end
+  end
+
+  test "an invalid run request is a usage error before anything runs", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+    assert {:error, %Error{type: :usage}} = Engine.run(request(dir, config, %{bogus: 1}))
+    assert FakeHarness.calls() == []
+  end
+
+  test "a killed result's test is the next run's killer", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+    {:ok, run} = Engine.run(request(dir, config, %{cache: false}))
+    FakeHarness.script()
+    {:ok, _again} = Engine.run(request(dir, config, %{cache: false}))
+    [jobs, _, _] = one_call(:run_jobs)
+    [m | _] = run.mutants
+    job = Enum.find(jobs, &(&1.mutant.key == m.key))
+    assert %TestRef{} = run.results[m.id].killed_by
+    assert job.strike == [FakeHarness.test_id()] or job.tests |> hd() == FakeHarness.test_id()
+  end
+
+  describe "the boot lane" do
+    @second {DemoTest, :"test other"}
+
+    defp boot_script(overrides \\ %{}) do
+      tests = %{
+        FakeHarness.test_id() => %{file: "test/demo_test.exs", excluded?: false, tags: []},
+        @second => %{file: "test/demo_test.exs", excluded?: false, tags: []}
+      }
+
+      # The first mutant's site runs at boot, and the first test runs it again after.
+      FakeHarness.script(Map.merge(%{tests: tests, boot_sites: [1]}, Map.new(overrides)))
+    end
+
+    defp boot_mutant(run), do: Enum.find(run.mutants, &(&1.switch == 1))
+
+    test "decides a boot-set mutant on a fresh worker, its warm kill's tests first", %{
+      tmp_dir: dir
+    } do
+      config = project(dir)
+      boot_script()
+      {:ok, run} = Engine.run(request(dir, config))
+      mutant = boot_mutant(run)
+      id = mutant.id
+
+      assert phase_names(run) ==
+               [:prepare, :plan, :mutate, :compile, :pool_boot, :probe, :mutants, :boot_lane] ++
+                 [:cache, :report]
+
+      # The baseline runs the whole suite when a mutant goes to the boot lane.
+      [_workers, tests, _opts] = one_call(:baseline)
+      assert Enum.sort(tests) == Enum.sort([FakeHarness.test_id(), @second])
+
+      [[main_jobs, _, _], [boot_jobs, slots, boot_opts]] = calls(:run_jobs)
+
+      assert [%{mutant: %{id: ^id}}] = Enum.filter(main_jobs, &Map.get(&1, :warm_first, false))
+
+      assert [job] = boot_jobs
+      assert slots == [{:boot, 1}]
+      assert boot_opts[:max_mutants] == nil
+      assert boot_opts[:control?] == true
+      assert boot_opts[:footprint?] == true
+
+      assert job.mutant.id == id
+      assert job.selection == :boot
+      assert job.strike == nil
+      assert job.cost_ms == 0
+      assert Enum.sort(job.tests) == Enum.sort([FakeHarness.test_id(), @second])
+
+      assert job.reason ==
+               "it runs while the app starts or the tests load; on a warm worker 1 test " <>
+                 "killed it, so its tests ran first here (a warm kill is no verdict: the app " <>
+                 "booted with the mutant off)"
+
+      lane = job.boot
+      assert lane[:strike] == [FakeHarness.test_id()]
+      assert Enum.sort(lane[:tests]) == Enum.sort(job.tests)
+      assert lane[:seed] == 7
+
+      assert lane[:files] == %{
+               FakeHarness.test_id() => "test/demo_test.exs",
+               @second => "test/demo_test.exs"
+             }
+
+      assert lane[:integration] == []
+      assert is_integer(lane[:timeout_ms]) and is_integer(lane[:deadline_ms])
+      assert Map.new(lane[:slot_env].(2))["MIX_TEST_PARTITION"] =~ "jgboot2"
+      worker = lane[:worker]
+      assert worker[:sandbox] == Path.join(dir, "_build/juggernaut/sandbox")
+      assert worker[:schedulers] == config.worker_schedulers
+      assert worker[:boot].lasting == config.lasting_supervisors
+      assert Map.new(worker[:env])["MIX_TEST_PARTITION"] =~ "jgboot1"
+
+      assert {:boot_lane, %{jobs: 1, concurrency: 1, reason: reason}} =
+               Enum.find(events(), &match?({:boot_lane, _}, &1))
+
+      assert reason =~ "1 at once"
+
+      assert %{
+               boot_set: 1,
+               warm_tried: 1,
+               warm_killed: 1,
+               warm_ms: 5,
+               boot_lane: 1,
+               strike_killed: 1,
+               concurrency: 1,
+               reason: ^reason,
+               warm: warm
+             } = run.boot_lane
+
+      assert %{^id => %{status: :killed, hash: hash}} = warm
+      assert is_binary(hash)
+      assert run.results[id].status == :killed
+    end
+
+    test "a warm attempt that survives gives no strike", %{tmp_dir: dir} do
+      config = project(dir)
+
+      boot_script(
+        verdict: fn job -> if Map.get(job, :warm_first), do: :survived, else: :killed end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config))
+      id = boot_mutant(run).id
+
+      [_main, [[job], _slots, _opts]] = calls(:run_jobs)
+      refute Keyword.has_key?(job.boot, :strike)
+      assert job.reason =~ "on a warm worker 1 test ran without killing it"
+      assert %{warm_tried: 1, warm_killed: 0, strike_killed: 0} = run.boot_lane
+      assert %{^id => %{status: :survived}} = run.boot_lane.warm
+    end
+
+    test "a boot kill by a test outside the strike is not the strike's", %{tmp_dir: dir} do
+      config = project(dir)
+
+      boot_script(
+        run_jobs: fn jobs, workers, opts ->
+          outcome = FakeHarness.default_run_jobs(jobs, workers, opts)
+
+          case jobs do
+            [%{selection: :boot} | _] ->
+              other = %TestRef{
+                id: "test/demo_test.exs:4",
+                module: DemoTest,
+                name: :"test other",
+                file: "test/demo_test.exs",
+                line: 4
+              }
+
+              results = Map.new(outcome.results, fn {id, r} -> {id, %{r | killed_by: other}} end)
+              %{outcome | results: results}
+
+            _main ->
+              outcome
+          end
+        end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config))
+      assert %{warm_killed: 1, strike_killed: 0} = run.boot_lane
+    end
+
+    test "with spares each slot's held worker parks the next VM, and is stopped", %{
+      tmp_dir: dir
+    } do
+      config = project(dir, "[core: [Demo], spares: true]")
+      boot_script()
+      {:ok, _run} = Engine.run(request(dir, config))
+
+      [[slots, lane_opts]] = calls(:start_held)
+      assert slots == [1]
+      assert lane_opts[:strike] == [FakeHarness.test_id()]
+      assert [[%{1 => :held}]] = calls(:stop_held)
+      [_main, [[job], _slots, _opts]] = calls(:run_jobs)
+      assert job.boot[:held] == %{1 => :held}
+    end
+
+    test "with no room in the connection budget the boot lane does not run", %{tmp_dir: dir} do
+      config = project(dir, "[core: [Demo], connections: [budget: 2, per_worker: 2]]")
+      boot_script()
+      {:ok, run} = Engine.run(request(dir, config, %{pool: fn _ -> {:ok, :warm} end}))
+      id = boot_mutant(run).id
+
+      assert [_main] = calls(:run_jobs)
+
+      assert %Result{status: :pending, selection: :boot, reason: "not run: " <> why} =
+               run.results[id]
+
+      assert why =~ "leaves no room for a boot worker"
+      assert %{boot_lane: 1, concurrency: 0} = run.boot_lane
+    end
+
+    test "when the main jobs stopped, the boot lane does not run", %{tmp_dir: dir} do
+      config = project(dir)
+
+      boot_script(
+        run_jobs: fn jobs, workers, opts ->
+          %{FakeHarness.default_run_jobs(jobs, workers, opts) | stopped: "the budget is spent"}
+        end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config, %{reconfirm?: false}))
+      id = boot_mutant(run).id
+
+      assert [_main] = calls(:run_jobs)
+
+      assert %Result{status: :pending, selection: :boot, reason: "not run: the budget is spent"} =
+               run.results[id]
+
+      assert %{boot_lane: 0, concurrency: 0, reason: "not run: the budget is spent"} =
+               run.boot_lane
+    end
+
+    test "--max-mutants leaves the boot lane what the main jobs did not use", %{tmp_dir: dir} do
+      config = project(dir)
+      boot_script()
+      {:ok, run} = Engine.run(request(dir, config, %{max_mutants: 1}))
+      id = boot_mutant(run).id
+
+      assert [[_jobs, [{:boot, 1}], _opts]] =
+               Enum.filter(calls(:run_jobs), fn [_jobs, slots, _] -> slots == [{:boot, 1}] end)
+
+      assert %Result{status: :pending, reason: "not run: --max-mutants 1"} = run.results[id]
+    end
+
+    test "in the inner lane the boot lane runs without control", %{tmp_dir: dir} do
+      config = project(dir)
+      boot_script()
+      {:ok, _run} = Engine.run(request(dir, config, %{lane: :inner}))
+      [_main, [_jobs, _slots, opts]] = calls(:run_jobs)
+      assert opts[:control?] == false
+    end
+  end
+
+  describe "what each result tells" do
+    defp told(events), do: for({:mutant, mutant, result} <- events, do: {mutant.id, result})
+
+    test "ignored mutants are told as ignored", %{tmp_dir: dir} do
+      config = project(dir)
+
+      File.write!(
+        Path.join(dir, "lib/demo.ex"),
+        String.replace(
+          @demo,
+          "  def sign(_n)",
+          "  # juggernaut:ignore not this one\n  def sign(_n)"
+        )
+      )
+
+      git!(dir, ["commit", "-qam", "ignore"])
+      FakeHarness.script()
+      {:ok, run} = Engine.run(request(dir, config))
+
+      ignored = for {id, %Result{status: :ignored}} <- run.results, do: id
+      assert ignored != []
+      told = told(events())
+      for id <- ignored, do: assert({^id, %Result{status: :ignored}} = List.keyfind(told, id, 0))
+      assert length(told) == length(run.mutants)
+    end
+
+    test "no_coverage and compile_error results are told", %{tmp_dir: dir} do
+      config = project(dir)
+
+      FakeHarness.script(
+        hits: fn mutant ->
+          if mutant.switch == 2, do: [], else: [{:test, FakeHarness.test_id()}]
+        end,
+        build: fn root, inputs, opts ->
+          {:ok, build} = FakeHarness.default_build(root, inputs, opts)
+          [bad | good] = build.mutants
+
+          {:ok,
+           %{
+             build
+             | mutants: good,
+               excluded: [%{mutant: bad, status: :compile_error, reason: "no"}]
+           }}
+        end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config))
+      statuses = told(events()) |> Enum.map(fn {_id, r} -> r.status end) |> Enum.frequencies()
+      assert statuses[:compile_error] == 1
+      assert statuses[:no_coverage] == 1
+      assert Enum.sum(Map.values(statuses)) == length(run.mutants)
+    end
+
+    test "a run the cache partly answers tells the reused results too", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, first} = Engine.run(request(dir, config))
+      # Without the warm record the run boots its pool, and the cached results stand.
+      File.rm!(Layout.coverage_warm_file(Store.root(dir)))
+      _ = events()
+      FakeHarness.script()
+      {:ok, second} = Engine.run(request(dir, config))
+
+      assert :start_pool in FakeHarness.call_names()
+      reused = for {id, %Result{reused_from: from}} <- second.results, from == first.id, do: id
+      assert reused != []
+      told = told(events())
+      for id <- reused, do: assert({^id, %Result{reused_from: _}} = List.keyfind(told, id, 0))
+      assert length(told) == length(second.mutants)
+    end
+
+    test "with no index of its own a run probes everything; the next reads the index", %{
+      tmp_dir: dir
+    } do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, _first} = Engine.run(request(dir, config, %{cache: false}))
+      FakeHarness.script()
+      {:ok, _second} = Engine.run(request(dir, config, %{cache: false}))
+      [_mutants, opts] = one_call(:coverage)
+      assert %Juggernaut.Coverage.Index{} = opts[:index]
+    end
+  end
+
+  describe "the size guard" do
+    test "refuses a plan over plan_limit with an estimate from the history", %{tmp_dir: dir} do
+      config = project(dir)
+
+      FakeHarness.script(
+        run_jobs: fn jobs, workers, opts ->
+          Process.sleep(20)
+          FakeHarness.default_run_jobs(jobs, workers, opts)
+        end
+      )
+
+      {:ok, _first} = Engine.run(request(dir, config))
+      FakeHarness.script()
+      small = %{config | plan_limit: 1}
+
+      assert {:error, %Error{type: :usage} = error} = Engine.run(request(dir, small))
+      assert error.message =~ "more than plan_limit (1)"
+      assert %{runs: 1} = error.details.estimate
+      assert FakeHarness.calls() == []
+    end
+
+    test "--size-ok, or --max-mutants within the limit, runs it", %{tmp_dir: dir} do
+      config = %{project(dir) | plan_limit: 1}
+      FakeHarness.script()
+      assert {:ok, _} = Engine.run(request(dir, config, %{size_ok: true}))
+      assert {:ok, _} = Engine.run(request(dir, config, %{max_mutants: 1}))
+    end
+  end
+
+  test "ignore errors come before ignore warnings, one line each", %{tmp_dir: dir} do
+    config = project(dir)
+
+    source = """
+    defmodule Demo do
+      # juggernaut:ignore[no_such_family] why
+      def sign(n) when n > 0, do: :positive
+      # juggernaut:ignore
+      def sign(_n), do: :other
+    end
+    """
+
+    File.write!(Path.join(dir, "lib/demo.ex"), source)
+    FakeHarness.script()
+
+    assert {:error, %Error{} = error} = Engine.run(request(dir, config, %{strict_ignores: true}))
+    ["invalid ignore comments:", error_line | warning_lines] = String.split(error.message, "\n")
+    assert error_line =~ ~r/^  lib\/demo.ex:4: /
+    assert [_, _] = warning_lines
+    assert Enum.all?(warning_lines, &(&1 =~ ~r/^  lib\/demo.ex:2: /))
+    assert Enum.map(error.details.issues, & &1.line) == [4, 2, 2]
+  end
+
+  describe "the cache and the warm record" do
+    test "a run that reads no cache keeps no warm record", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, _run} = Engine.run(request(dir, config, %{lane: :release}))
+      refute File.exists?(Layout.coverage_warm_file(Store.root(dir)))
+      {:ok, _run} = Engine.run(request(dir, config, %{cache: false}))
+      refute File.exists?(Layout.coverage_warm_file(Store.root(dir)))
+      {:ok, _run} = Engine.run(request(dir, config))
+      assert File.exists?(Layout.coverage_warm_file(Store.root(dir)))
+    end
+
+    test "a change to any source under paths boots the pool again", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, _first} = Engine.run(request(dir, config))
+      # Not in the scope, but code the app may run at boot.
+      File.write!(Path.join(dir, "lib/other.ex"), "defmodule Other do\nend\n")
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-qm", "other"])
+      FakeHarness.script()
+      {:ok, second} = Engine.run(request(dir, config))
+      assert :start_pool in FakeHarness.call_names()
+      assert second.summary.counts.reused == length(second.mutants)
+    end
+
+    test "a warm record that cannot be written ends the run, as a filesystem error", %{
+      tmp_dir: dir
+    } do
+      config = project(dir)
+      warm = Layout.coverage_warm_file(Store.root(dir))
+      FakeHarness.script()
+
+      sabotage = fn inventory ->
+        File.mkdir_p!(Path.join(warm, "blocked"))
+        {:ok, inventory}
+      end
+
+      assert {:error, %Error{category: "filesystem", retry: false} = error} =
+               Engine.run(request(dir, config, %{inventory_filter: sabotage}))
+
+      assert error.message =~ "cannot write #{warm}: "
+      assert {:ok, run} = Runs.load(Store.root(dir), error.details.run_id)
+      assert List.last(phase_names(run)) == :probe
+    end
+
+    test "a cache that cannot be written ends the run after its cache phase", %{tmp_dir: dir} do
+      config = project(dir)
+      cache = Path.join(Store.root(dir), "cache")
+      FakeHarness.script()
+
+      sabotage = fn inventory ->
+        File.rm_rf!(cache)
+        File.write!(cache, "not a directory")
+        {:ok, inventory}
+      end
+
+      assert {:error, %Error{type: :infrastructure} = error} =
+               Engine.run(request(dir, config, %{inventory_filter: sabotage}))
+
+      assert {:ok, run} = Runs.load(Store.root(dir), error.details.run_id)
+      assert List.last(phase_names(run)) == :cache
+    end
+
+    test "a run whose files cannot be written returns the error unnamed", %{tmp_dir: dir} do
+      config = project(dir)
+      runs = Path.join(Store.root(dir), "runs")
+      failure = Error.infrastructure("pool down", %{category: "pool", retry: true, run_id: "x"})
+      FakeHarness.script(baseline: fn _, _, _ -> {:error, failure} end)
+
+      sabotage = fn inventory ->
+        File.rm_rf!(runs)
+        File.write!(runs, "not a directory")
+        {:ok, inventory}
+      end
+
+      assert {:error, ^failure} = Engine.run(request(dir, config, %{inventory_filter: sabotage}))
+    end
+
+    test "a recorded failure is named by the run that recorded it", %{tmp_dir: dir} do
+      config = project(dir)
+      failure = Error.infrastructure("pool down", %{category: "pool", retry: true, run_id: "old"})
+      FakeHarness.script(baseline: fn _, _, _ -> {:error, failure} end)
+
+      assert {:error, %Error{details: %{run_id: run_id}}} = Engine.run(request(dir, config))
+      assert run_id != "old"
+      assert {:ok, _run} = Runs.load(Store.root(dir), run_id)
+    end
+  end
+
+  describe "the schedule" do
+    @suite_test {OtherTest, :"test b"}
+    @integration_test {AIntegrationTest, :"test a"}
+
+    defp schedule_script(overrides) do
+      tests = %{
+        FakeHarness.test_id() => %{file: "test/demo_test.exs", excluded?: false, tags: []},
+        @suite_test => %{file: "test/other_test.exs", excluded?: false, tags: []},
+        @integration_test => %{
+          file: "test/a_integration_test.exs",
+          excluded?: false,
+          tags: [:integration]
+        }
+      }
+
+      FakeHarness.script(Map.merge(%{tests: tests}, Map.new(overrides)))
+    end
+
+    test "a hit no test owns runs the whole suite, sorted; integration tests in their lane", %{
+      tmp_dir: dir
+    } do
+      config = project(dir)
+      schedule_script(hits: fn _ -> [{:none, {:cast, "a cast"}}] end)
+      {:ok, _run} = Engine.run(request(dir, config, %{cache: false}))
+
+      [_workers, tests, _] = one_call(:baseline)
+      assert tests == [FakeHarness.test_id(), @suite_test, @integration_test]
+
+      [[job | _], _, _] = one_call(:run_jobs)
+      assert job.selection == :suite
+      # The suite in sorted order, its integration tests after.
+      assert job.tests == [FakeHarness.test_id(), @suite_test, @integration_test]
+      assert job.integration == [@integration_test]
+      assert {_timeout, _deadline} = job.integration_timeouts
+    end
+
+    test "the baseline's durations time the jobs", %{tmp_dir: dir} do
+      config = project(dir)
+
+      FakeHarness.script(
+        baseline: fn _w, tests, _o -> {:ok, %{durations: Map.new(tests, &{&1, 200_000_000})}} end
+      )
+
+      {:ok, _run} = Engine.run(request(dir, config, %{cache: false}))
+      [[job | _], _, _] = one_call(:run_jobs)
+      [min_ms: min_ms] = Keyword.take(config.timeout, [:min_ms])
+      assert job.timeout_ms > min_ms
+    end
+
+    test "the coverage comes from the lowest worker's boot info", %{tmp_dir: dir} do
+      config = project(dir)
+      second = %{FakeHarness.info() | tests: %{}}
+
+      FakeHarness.script(
+        workers: fn _ -> [{1, :w1}, {2, :w2}] end,
+        await: fn _ -> {:ok, %{2 => second, 1 => FakeHarness.info()}} end
+      )
+
+      {:ok, _run} = Engine.run(request(dir, config, %{cache: false}))
+      [_mutants, opts] = one_call(:coverage)
+      assert opts[:info] == FakeHarness.info()
+    end
+
+    test "the reconfirmation gets the plan's coverage and durations, uncapped", %{tmp_dir: dir} do
+      config = project(dir)
+      me = self()
+
+      FakeHarness.script(
+        verdict: fn _ -> :survived end,
+        reconfirm: fn plan, _w, _r, opts ->
+          send(me, {:reconfirm, plan, opts})
+          []
+        end
+      )
+
+      {:ok, _run} =
+        Engine.run(request(dir, config, %{cache: false, max_mutants: 50, fail_fast: true}))
+
+      assert_received {:reconfirm, plan, opts}
+      assert %{index: %Juggernaut.Coverage.Index{}} = plan.coverage
+      assert plan.durations == %{FakeHarness.test_id() => 1_000}
+      assert opts[:max_mutants] == nil
+      assert opts[:fail_fast] == nil
+      assert jobs_opts()[:max_mutants] == 50
+      assert jobs_opts()[:fail_fast] != nil
+    end
+  end
+
+  describe "the request's extras" do
+    test "extra worker options come after the run's own", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script(boot_sites: [1])
+      {:ok, _run} = Engine.run(request(dir, config, %{worker_opts: [extra: 1]}))
+
+      [pool_opts] = one_call(:start_pool)
+      assert List.last(pool_opts) == {:extra, 1}
+      assert pool_opts[:sandbox] == Path.join(dir, "_build/juggernaut/sandbox")
+
+      [_main, [[job], _, _]] = calls(:run_jobs)
+      assert List.last(job.boot[:worker]) == {:extra, 1}
+      assert hd(job.boot[:worker]) == {:sandbox, Path.join(dir, "_build/juggernaut/sandbox")}
+    end
+
+    test "--workers caps the pool", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, _run} = Engine.run(request(dir, config, %{workers: 1}))
+      [pool_opts] = one_call(:start_pool)
+      assert pool_opts[:size] == 1
+    end
+  end
+
+  test "the clock: phases start in order, in milliseconds, finish time to the ms", %{
+    tmp_dir: dir
+  } do
+    config = project(dir)
+
+    FakeHarness.script(
+      build: fn root, inputs, opts ->
+        Process.sleep(50)
+        FakeHarness.default_build(root, inputs, opts)
+      end
+    )
+
+    {:ok, run} = Engine.run(request(dir, config, %{lane: :inner}))
+    pool_boot = Enum.find(run.phases, &(&1.name == :pool_boot))
+    assert pool_boot.started_ms in 50..19_999
+    assert run.summary.wall_ms >= 50
+    assert run.summary.advisory? == true
+    assert {_us, 3} = run.finished_at.microsecond
+  end
+
+  test "an answered run's probe is timed from its own start", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+    {:ok, _first} = Engine.run(request(dir, config))
+
+    FakeHarness.script(
+      build: fn root, inputs, opts ->
+        Process.sleep(200)
+        FakeHarness.default_build(root, inputs, opts)
+      end
+    )
+
+    {:ok, second} = Engine.run(request(dir, config))
+    {before, [probe, next | _]} = Enum.split_while(second.phases, &(&1.name != :probe))
+    assert before != []
+    assert probe.started_ms >= 200
+    # Ends by the time the next phase starts (1 ms for rounding). Timed from the run's start
+    # it would end at least 200 ms later; no fixed bound on its length holds on a loaded host.
+    assert probe.started_ms + probe.duration_ms <= next.started_ms + 1
+  end
+
+  describe "the boot lane's bookkeeping" do
+    test "a run's own pool has stopped, so the lane may use the pool's size", %{tmp_dir: dir} do
+      config = project(dir)
+      boot_script()
+      {:ok, run} = Engine.run(request(dir, config))
+
+      assert run.boot_lane.reason ==
+               "1 at once (1 mutant, a pool of 1): no connection budget is set, so as many " <>
+                 "as the pool's workers, whose connections the pool's boot held at once"
+    end
+
+    test "a boot-set mutant keeps the next run on a pool", %{tmp_dir: dir} do
+      config = project(dir)
+      boot_script()
+      {:ok, _first} = Engine.run(request(dir, config))
+      boot_script()
+      {:ok, second} = Engine.run(request(dir, config))
+      assert :start_pool in FakeHarness.call_names()
+      assert :boot_lane in phase_names(second)
+    end
+
+    test "each boot-lane result is told once; a core survivor there too", %{tmp_dir: dir} do
+      config = project(dir)
+      boot_script(verdict: fn job -> if job.selection == :boot, do: :survived, else: :killed end)
+      {:ok, run} = Engine.run(request(dir, config, %{max_mutants: 50}))
+      id = boot_mutant(run).id
+
+      assert [%Result{status: :survived}] = for({:mutant, %{id: ^id}, r} <- events(), do: r)
+      assert run.boot_lane.strike_killed == 0
+      [_main, [_jobs, _slots, opts]] = calls(:run_jobs)
+      assert opts[:max_mutants] == nil
+    end
+
+    test "a boot mutant left pending because the jobs stopped is not told", %{tmp_dir: dir} do
+      config = project(dir)
+
+      boot_script(
+        run_jobs: fn jobs, workers, opts ->
+          %{FakeHarness.default_run_jobs(jobs, workers, opts) | stopped: "the budget is spent"}
+        end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config, %{reconfirm?: false}))
+      id = boot_mutant(run).id
+      assert for({:mutant, %{id: ^id}, r} <- events(), do: r) == []
+    end
+
+    test "warm attempts add up; a pending one was not tried", %{tmp_dir: dir} do
+      config = project(dir)
+
+      boot_script(
+        boot_sites: [1, 2, 3],
+        run_jobs: fn jobs, workers, opts ->
+          outcome = FakeHarness.default_run_jobs(jobs, workers, opts)
+
+          case Enum.sort(Map.keys(outcome.deferred)) do
+            [first | _] ->
+              pending = %{outcome.deferred[first] | status: :pending, duration_ms: 0}
+              %{outcome | deferred: Map.put(outcome.deferred, first, pending)}
+
+            [] ->
+              outcome
+          end
+        end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config))
+
+      assert %{boot_set: 3, warm_tried: 2, warm_killed: 2, warm_ms: 10} =
+               Map.take(run.boot_lane, [:boot_set, :warm_tried, :warm_killed, :warm_ms])
+
+      assert map_size(run.boot_lane.warm) == 2
+    end
+
+    test "the warm evidence carries the hash of the mutant's function", %{tmp_dir: dir} do
+      config = project(dir)
+      boot_script()
+      {:ok, run} = Engine.run(request(dir, config))
+      mutant = boot_mutant(run)
+
+      hashes = Footprint.file(@demo)
+
+      expected =
+        Footprint.resolve(hashes, WarmSafe.function_key(mutant))
+
+      assert %{hash: ^expected} = run.boot_lane.warm[mutant.id]
+
+      refute expected ==
+               Footprint.resolve(
+                 Footprint.file(""),
+                 WarmSafe.function_key(mutant)
+               )
+    end
+  end
+
+  describe "more of what a run tells" do
+    test "an answered run's reused results are reused in telemetry; its uncovered told", %{
+      tmp_dir: dir
+    } do
+      config = project(dir)
+
+      hits = fn mutant ->
+        if mutant.switch == 2, do: [], else: [{:test, FakeHarness.test_id()}]
+      end
+
+      FakeHarness.script(hits: hits)
+      {:ok, _first} = Engine.run(request(dir, config))
+      _ = events()
+      FakeHarness.script(hits: hits)
+      attach_telemetry([[:juggernaut, :mutant, :stop]])
+      {:ok, second} = Engine.run(request(dir, config))
+
+      assert FakeHarness.call_names() == [:build]
+      stops = telemetry([:juggernaut, :mutant, :stop], second.id)
+      assert length(stops) == length(second.mutants)
+      reused = for {_m, %{reused?: true}} <- stops, do: true
+      assert length(reused) == length(second.mutants) - 1
+
+      told = for {:mutant, _mutant, result} <- events(), do: result.status
+      assert Enum.frequencies(told)[:no_coverage] == 1
+      assert length(told) == length(second.mutants)
+    end
+
+    test "the build gets the scope's files in order", %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, "lib/alpha.ex"), "defmodule Alpha do\n  def one, do: 1\nend\n")
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-qm", "alpha"])
+      FakeHarness.script()
+      scope = %{kind: :files, ref: nil, files: ["lib/demo.ex", "lib/alpha.ex"]}
+      {:ok, _run} = Engine.run(request(dir, config, %{scope: scope}))
+      [_root, inputs, _opts] = one_call(:build)
+      assert Enum.map(inputs, & &1.file) == ["lib/alpha.ex", "lib/demo.ex"]
+    end
+
+    test "a warm record's write error carries only its category, retry and run", %{
+      tmp_dir: dir
+    } do
+      config = project(dir)
+      warm = Layout.coverage_warm_file(Store.root(dir))
+      FakeHarness.script()
+
+      sabotage = fn inventory ->
+        File.mkdir_p!(Path.join(warm, "blocked"))
+        {:ok, inventory}
+      end
+
+      assert {:error, %Error{} = error} =
+               Engine.run(request(dir, config, %{inventory_filter: sabotage}))
+
+      assert Map.keys(error.details) == [:run_id]
+    end
+  end
+
+  describe "the boot lane's tests" do
+    test "every runnable test in sorted order, its integration tests in their lane", %{
+      tmp_dir: dir
+    } do
+      config =
+        project(
+          dir,
+          "[core: [Demo], test_lanes: [integration: [timeout: [multiplier: 3, min_ms: 99_000]]]]"
+        )
+
+      integration = {AIntegrationTest, :"test a"}
+
+      tests = %{
+        FakeHarness.test_id() => %{file: "test/demo_test.exs", excluded?: false, tags: []},
+        {ZetaTest, :"test z"} => %{file: "test/zeta_test.exs", excluded?: false, tags: []},
+        integration => %{file: "test/a_test.exs", excluded?: false, tags: [:integration]}
+      }
+
+      FakeHarness.script(tests: tests, boot_sites: [1])
+      {:ok, _run} = Engine.run(request(dir, config))
+
+      [_main, [[job], _slots, _opts]] = calls(:run_jobs)
+      sorted = Enum.sort([FakeHarness.test_id(), {ZetaTest, :"test z"}, integration])
+      assert job.tests == sorted
+      assert job.boot[:tests] == sorted
+      assert job.boot[:integration] == [integration]
+      assert {timeout_ms, _deadline} = job.boot[:integration_timeouts]
+      assert timeout_ms >= 99_000
+      assert job.integration_timeouts == job.boot[:integration_timeouts]
+    end
+  end
+
+  describe "check/1's pool and its gone mutants" do
+    setup %{tmp_dir: dir} do
+      config = project(dir, "[core: [Demo], workers: 3]")
+      FakeHarness.script(verdict: fn _job -> :survived end)
+      {:ok, run} = Engine.run(request(dir, config, %{reconfirm?: false}))
+      _ = events()
+      %{config: config, previous: run}
+    end
+
+    defp check_pool(dir, config, ids, workers) do
+      FakeHarness.script()
+
+      {:ok, _} =
+        Engine.check(%{
+          root: dir,
+          config: config,
+          ids: ids,
+          env: %{},
+          harness: FakeHarness,
+          workers: workers
+        })
+
+      [pool_opts] = one_call(:start_pool)
+      pool_opts[:size]
+    end
+
+    test "one worker per named mutant, at most --workers", %{
+      tmp_dir: dir,
+      config: config,
+      previous: previous
+    } do
+      [a, b | _] = Enum.map(previous.mutants, & &1.id)
+      assert check_pool(dir, config, [a, b], nil) == 2
+      assert check_pool(dir, config, [a, b], 1) == 1
+      assert check_pool(dir, config, [a, b], 5) == 2
+    end
+
+    test "names every mutant that is gone", %{tmp_dir: dir, config: config, previous: previous} do
+      [a, b | _] = previous.mutants
+
+      File.write!(
+        Path.join(dir, "lib/demo.ex"),
+        "defmodule Demo do\n  def other(n), do: n\nend\n"
+      )
+
+      FakeHarness.script()
+
+      assert {:error, %Error{} = error} =
+               Engine.check(%{
+                 root: dir,
+                 config: config,
+                 ids: [a.id, b.id],
+                 env: %{},
+                 harness: FakeHarness
+               })
+
+      assert error.message ==
+               "#{a.id}, #{b.id} no longer exist (their code changed); run mix juggernaut again"
+    end
+  end
+
+  test "an empty plan after a recorded run looks nothing up", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+    {:ok, _first} = Engine.run(request(dir, config))
+    FakeHarness.script()
+
+    {:ok, run} =
+      Engine.run(request(dir, config, %{inventory_filter: &{:ok, %{&1 | mutants: []}}}))
+
+    assert phase_names(run) == [:prepare, :plan, :mutate, :report]
+    assert FakeHarness.calls() == []
+  end
+
+  test "the jobs check the sandbox the run synced, as it was when they started (HOL-157)",
+       %{tmp_dir: dir} do
+    config = project(dir)
+    test = self()
+
+    FakeHarness.script(
+      build: &synced_build/3,
+      run_jobs: fn jobs, workers, opts ->
+        check = opts[:sandbox_check]
+        before = check.()
+        mix_exs = Path.join(Juggernaut.Sandbox.dir(dir), "mix.exs")
+        _ = File.rm(mix_exs)
+        send(test, {:checked, before, check.(), File.exists?(mix_exs)})
+        FakeHarness.default_run_jobs(jobs, workers, opts)
+      end
+    )
+
+    {:ok, _run} = Engine.run(request(dir, config))
+    assert_received {:checked, before, lost, back?}
+    assert before == :ok
+    assert lost == {:lost, ["mix.exs"], []}
+    assert back?
+    # The watch ends with the run, and leaves nothing beside the sandbox (HOL-166).
+    sandbox = Juggernaut.Sandbox.dir(dir)
+    assert Watch.check(sandbox) == 0
+    refute File.exists?(sandbox <> "_keep")
+  end
+
+  # The build syncs the sandbox, as the compile does, before the pool and its watch start.
+  defp synced_build(root, inputs, opts) do
+    {:ok, _report} = Juggernaut.Sandbox.sync(root, git: fn _args, _dir -> {:ok, ""} end)
+    FakeHarness.default_build(root, inputs, opts)
+  end
+
+  test "a file the coverage probe's tests removed is no job's loss (HOL-162)", %{tmp_dir: dir} do
+    config = project(dir)
+    File.mkdir_p!(Path.join(dir, "test/tmp"))
+    File.write!(Path.join(dir, "test/tmp/.gitkeep"), "")
+    gitkeep = Path.join(Juggernaut.Sandbox.dir(dir), "test/tmp/.gitkeep")
+    test = self()
+
+    FakeHarness.script(
+      build: &synced_build/3,
+      # The probe runs a test that cleans its scratch directory, placeholder and all.
+      coverage: fn mutants, opts ->
+        File.rm_rf!(Path.dirname(gitkeep))
+        FakeHarness.default_coverage(mutants, opts)
+      end,
+      run_jobs: fn jobs, workers, opts ->
+        send(test, {:checked, opts[:sandbox_check].()})
+        FakeHarness.default_run_jobs(jobs, workers, opts)
+      end
+    )
+
+    assert {:ok, run} = Engine.run(request(dir, config))
+    assert_received {:checked, :ok}
+    assert run.summary.exit_code == 0
+    # Put back quietly by the watch, before the first job.
+    assert File.exists?(gitkeep)
+  end
+end

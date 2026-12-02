@@ -45,6 +45,7 @@ defmodule Juggernaut.View.Explain do
       {"reused_from", result.reused_from},
       {"control", result.control},
       {"reason", result.reason},
+      {"control_failure", result.control_failure},
       {"ignore", ignore(mutant.ignore)},
       {"triage", run |> claims(mutant) |> Enum.map(&JSON.object(Enum.sort(&1)))}
     ]

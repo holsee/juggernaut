@@ -14,6 +14,7 @@ defmodule Juggernaut.View.Human do
   Options: see `Juggernaut.View`.
   """
 
+  alias Juggernaut.Cache
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Run
@@ -149,6 +150,7 @@ defmodule Juggernaut.View.Human do
         files(run, summary.score),
         row("Timings", timings(run, summary)),
         row("Reused", reused(summary.reused)),
+        row("Cache", cache(summary)),
         row("Ignores", ignores(summary.new_ignores)),
         row("Triage", triage(summary.triage_claims)),
         row("Weakened", weakening(summary.weakening)),
@@ -259,6 +261,37 @@ defmodule Juggernaut.View.Human do
       "Reused " <> text -> text
     end
   end
+
+  # Why the cache did not answer, and what the run wrote to it.
+  defp cache(summary) do
+    miss = Map.get(summary.reused, :miss)
+
+    [missed(miss), written(summary.cache_written)]
+    |> Enum.reject(&is_nil/1)
+    |> case do
+      [] -> nil
+      parts -> Enum.join(parts, " · ")
+    end
+  end
+
+  defp missed(nil), do: nil
+  defp missed(%{globals: nil, mutants: mutants}) when map_size(mutants) == 0, do: nil
+
+  defp missed(%{globals: globals, mutants: mutants}) do
+    counts =
+      for reason <- Cache.misses(), n = mutants[reason], n, do: "#{n} #{reason}"
+
+    parts = [
+      globals && "nothing reused: " <> globals,
+      counts != [] && "missed: " <> Enum.join(counts, ", ")
+    ]
+
+    parts |> Enum.filter(&is_binary/1) |> Enum.join("; ")
+  end
+
+  defp written(nil), do: nil
+  defp written(%{written: true, entries: n}), do: "wrote #{View.count(n, "result", "results")}"
+  defp written(%{reason: reason}), do: "wrote nothing: " <> reason
 
   defp ignores([]), do: nil
 

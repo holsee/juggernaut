@@ -66,7 +66,11 @@ defmodule Juggernaut.Server.Client do
       if last?(frame), do: {:ok, frame}, else: frames(socket, on_frame)
     else
       {:error, reason} ->
-        {:error, Error.infrastructure("lost the server connection: #{inspect(reason)}")}
+        {:error,
+         Error.infrastructure("lost the server connection: #{inspect(reason)}", %{
+           category: "server",
+           retry: true
+         })}
     end
   end
 
@@ -77,22 +81,21 @@ defmodule Juggernaut.Server.Client do
 
   @doc """
   Runs `kind` (`run` or `check`) with `argv` on the server of `ctx.root`: `{:attached,
-  code}` with the job's exit code, or `:none` when no server answers.
+  code}` with the job's exit code, `:none` when no server answers, or the infrastructure
+  error (exit 3, category `server`) when the connection drops, which the task reports
+  in its format like any other error: the error document on stdout in `agent` and `json`,
+  the lines on stderr, and `--output`.
   """
-  @spec attach(String.t(), [String.t()], map()) :: {:attached, 0..3} | :none
+  @spec attach(String.t(), [String.t()], map()) ::
+          {:attached, 0..3} | :none | {:error, Error.t()}
   def attach(kind, argv, ctx) do
     fields = Map.put(Protocol.client_env(ctx.env), "argv", argv)
 
     case request(ctx.root, kind, fields, &print(&1, ctx)) do
       {:ok, %{"exit" => code}} -> {:attached, code}
       :none -> :none
-      {:error, %Error{} = error} -> print_error(error)
+      {:error, %Error{}} = error -> error
     end
-  end
-
-  defp print_error(error) do
-    Mix.shell().error("error: " <> error.message)
-    {:attached, 3}
   end
 
   @doc "Shows one reply frame of a job: its output, its queue position or a refusal."

@@ -8,18 +8,24 @@ defmodule Juggernaut.Engine.Reuse do
       cache: the gate lane with the cache on, a commit, and a tree clean under `paths`,
       the test paths, `config/`, `priv/`, `mix.lock` and the data files of `cache_inputs`
       (the clean-HEAD rule). Only such a run measures footprints. The digest of the data
-      files (`data_files/2`) joins the cache's globals;
+      files (`data_files/2`) joins the cache's globals; a run that may not write says why
+      (`unwritable`);
     * `triage/3`, before compile: the mutants whose claim applies become `equivalent`
       results and are not compiled; every claim on a mutant of the run is surfaced;
     * `lookup/5`, after the probe: the cache is loaded under the run's globals, the tests
       are checked for weakening since each entry's commit, and the jobs whose entry
-      stands become reused results instead of jobs (`[:juggernaut, :cache, :lookup]`);
+      stands become reused results instead of jobs (`[:juggernaut, :cache, :lookup]`), and
+      why the others missed is kept (`miss`);
     * `record/4`, once the run is recorded: the new results of the jobs that ran are
       written to the cache, only if the tree is still clean at the same commit, so the
-      hashes recorded are those of the code that was tested.
+      hashes recorded are those of the code that was tested. What it wrote, or why
+      nothing, is reported (`t:written/0`), and the inputs of the globals are written
+      beside the cache (`Juggernaut.Cache.Inputs`).
   """
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.Inputs
+  alias Juggernaut.Cache.Shard
   alias Juggernaut.Cache.Weakening
   alias Juggernaut.Error
   alias Juggernaut.Store.Layout
@@ -35,8 +41,20 @@ defmodule Juggernaut.Engine.Reuse do
           weakening: [map()],
           cache: Cache.t() | nil,
           tests: %{String.t() => String.t()},
-          data: String.t() | nil
+          data: String.t() | nil,
+          data_hashes: [{String.t(), String.t()}],
+          unwritable: String.t() | nil,
+          inputs: Inputs.t() | nil,
+          miss: miss() | nil
         }
+
+  @typedoc """
+  Why the cache did not answer (`summary.reused.miss`): `globals`, why nothing was cached
+  under this run's globals (`Juggernaut.Cache.Inputs.changed/2`; nil when something
+  was), and `mutants`, the misses by `t:Juggernaut.Cache.miss/0`. Nil when the run did
+  not read the cache.
+  """
+  @type miss :: %{globals: String.t() | nil, mutants: %{Cache.miss() => pos_integer()}}
 
   @doc """
   The reuse state of a run of `request` (`:root`, `:config`, `:lane`, `:cache`, `:git`)
@@ -47,66 +65,135 @@ defmodule Juggernaut.Engine.Reuse do
     mode = Cache.mode(request.lane, request.config.cache, Map.get(request, :cache, true))
 
     with {:ok, triage} <- Triage.read(request.root) do
-      commit = if mode == :read_write, do: clean_commit(request, test_paths)
-      data = if mode != :off, do: Cache.data_digest(request.root, data_files(request, test_paths))
+      {commit, unwritable} = writable(mode, request, test_paths)
+
+      hashes =
+        if mode != :off, do: Cache.data_hashes(request.root, data_files(request, test_paths))
 
       {:ok,
        %{
          mode: mode,
          writable?: commit != nil,
          commit: commit,
+         unwritable: unwritable,
          triage: triage,
          claims: [],
          weakening: [],
          cache: nil,
          tests: %{},
-         data: data
+         data: hashes && Cache.digest(hashes),
+         data_hashes: hashes || [],
+         inputs: nil,
+         miss: nil
        }}
     end
   end
 
-  @doc """
-  The full commit when the project at `request.root` is clean under what cached results
-  rest on, else `nil`. Clean means `git status` lists nothing there nor among the data
-  files of `cache_inputs` (with `:tracked`, no tracked file is modified) and the project's
-  `mix.exs` is tracked: a project inside a directory its repository ignores (whose files
-  git status never lists) is never clean. Without git, or before the first commit, `nil`.
-  """
-  @spec clean_commit(map(), [String.t()]) :: String.t() | nil
-  def clean_commit(request, test_paths) do
-    specs = inputs(request.config.paths, test_paths)
-
-    with {:ok, ""} <- request.git.(["status", "--porcelain", "--" | specs], request.root),
-         {:ok, ""} <- request.git.(data_status(request.config.cache_inputs), request.root),
-         {:ok, "mix.exs" <> _tracked} <- request.git.(["ls-files", "--", "mix.exs"], request.root),
-         {:ok, head} <- request.git.(["rev-parse", "HEAD"], request.root) do
-      String.trim(head)
-    else
-      _dirty_or_no_git -> nil
+  # The commit a run may write the cache at, or nil with the reason it may not.
+  defp writable(:read_write, request, test_paths) do
+    case clean(request, test_paths) do
+      {:ok, commit} -> {commit, nil}
+      {:dirty, reason} -> {nil, "the tree was not clean when the run started: " <> reason}
     end
   end
 
-  defp data_status(:tracked), do: ["status", "--porcelain", "--untracked-files=no", "--", "."]
+  defp writable(:read, _request, _test_paths), do: {nil, "the inner lane only reads the cache"}
+  defp writable(:off, request, _test_paths), do: {nil, off_reason(request)}
+
+  defp off_reason(%{lane: :release}), do: "the release lane neither reads nor writes the cache"
+  defp off_reason(%{config: %{cache: false}}), do: "cache: false in .juggernaut.exs"
+  defp off_reason(_no_cache), do: "--no-cache"
+
+  @doc """
+  The full commit when the project at `request.root` is clean under what cached results
+  rest on, else `nil` (`clean/2` says why).
+  """
+  @spec clean_commit(map(), [String.t()]) :: String.t() | nil
+  def clean_commit(request, test_paths) do
+    case clean(request, test_paths) do
+      {:ok, commit} -> commit
+      {:dirty, _reason} -> nil
+    end
+  end
+
+  @doc """
+  `{:ok, full commit}` when the project at `request.root` is clean under what cached
+  results rest on, else `{:dirty, reason}`. Clean means `git status` lists nothing there
+  nor among the data files of `cache_inputs` (with `:tracked`, no tracked file outside the
+  documentation is modified; with `:all_tracked`, none at all) and the project's `mix.exs`
+  is tracked: a project inside a directory its repository ignores (whose files git status
+  never lists) is never clean. Without git, or before the first commit, it is not clean.
+  """
+  @spec clean(map(), [String.t()]) :: {:ok, String.t()} | {:dirty, String.t()}
+  def clean(request, test_paths) do
+    git = &request.git.(&1, request.root)
+    specs = inputs(request.config.paths, test_paths)
+
+    with :ok <- unchanged(git.(["status", "--porcelain", "--" | specs])),
+         :ok <- unchanged(git.(data_status(request.config.cache_inputs))),
+         :ok <- tracked(git.(["ls-files", "--", "mix.exs"])) do
+      head(git.(["rev-parse", "HEAD"]))
+    end
+  end
+
+  defp unchanged({:ok, ""}), do: :ok
+  defp unchanged({:ok, out}), do: {:dirty, "uncommitted changes in " <> listed(status_paths(out))}
+  defp unchanged({:error, reason}), do: {:dirty, "git status failed: " <> first_line(reason)}
+
+  defp tracked({:ok, "mix.exs" <> _tracked}), do: :ok
+  defp tracked(_untracked), do: {:dirty, "mix.exs is not tracked by git"}
+
+  defp head({:ok, head}), do: {:ok, String.trim(head)}
+  defp head({:error, _reason}), do: {:dirty, "there is no commit to record the results at"}
+
+  # The paths of `git status --porcelain` lines (`XY path`, or `XY from -> to`).
+  defp status_paths(out) do
+    for line <- String.split(out, "\n", trim: true),
+        do: line |> String.slice(3..-1//1) |> String.split(" -> ") |> List.last()
+  end
+
+  defp listed(paths) when length(paths) <= 3, do: Enum.join(paths, ", ")
+
+  defp listed(paths),
+    do: Enum.join(Enum.take(paths, 3), ", ") <> " and #{length(paths) - 3} more"
+
+  defp first_line(reason), do: reason |> to_string() |> String.split("\n") |> hd()
+
+  # The documentation (`:tracked` leaves it out, design notes §7.3): the Markdown files at
+  # the root (git's glob `*` does not cross `/`, so `personas/a.md` stays in), `docs/` and
+  # `.github/`.
+  @docs [":(exclude,glob)*.md", ":(exclude)docs", ":(exclude).github"]
+
+  defp data_status(:tracked),
+    do: ["status", "--porcelain", "--untracked-files=no", "--", "." | @docs]
+
+  defp data_status(:all_tracked),
+    do: ["status", "--porcelain", "--untracked-files=no", "--", "."]
 
   defp data_status(globs),
     do: ["status", "--porcelain", "--" | Enum.map(globs, &(":(glob)" <> &1))]
 
   @doc """
   The files outside the code and the tests that cached results rest on (`cache_inputs`),
-  relative to `request.root` and sorted: with `:tracked`, every file git tracks except
-  those under `paths` and `test_paths` (their functions and test files are hashed
-  one by one) and the triage file (claims apply on their own); none without git. With
-  a list of globs, every regular file matching one.
+  relative to `request.root` and sorted: with `:all_tracked`, every file git tracks
+  except those under `paths` and `test_paths` (their functions and test files are hashed
+  one by one) and the triage file (claims apply on their own); with `:tracked` (the
+  default), the same less the documentation (the Markdown files at the root, `docs/**`,
+  `.github/**`);
+  none without git. With a list of globs, every regular file matching one.
   """
   @spec data_files(map(), [String.t()]) :: [String.t()]
-  def data_files(%{config: %{cache_inputs: :tracked}} = request, test_paths) do
+  def data_files(%{config: %{cache_inputs: tracked}} = request, test_paths)
+      when tracked in [:tracked, :all_tracked] do
     case request.git.(["ls-files", "-z"], request.root) do
       {:ok, out} ->
         dirs = Enum.map(request.config.paths ++ test_paths, &String.trim_trailing(&1, "/"))
 
         out
         |> String.split(<<0>>, trim: true)
-        |> Enum.reject(&(&1 == Triage.file_name() or under?(&1, dirs)))
+        |> Enum.reject(
+          &(&1 == Triage.file_name() or under?(&1, dirs) or (tracked == :tracked and doc?(&1)))
+        )
         |> Enum.sort()
 
       {:error, _reason} ->
@@ -125,6 +212,11 @@ defmodule Juggernaut.Engine.Reuse do
 
   defp under?(file, dirs),
     do: Enum.any?(dirs, &(file == &1 or String.starts_with?(file, &1 <> "/")))
+
+  defp doc?(file),
+    do:
+      (Path.extname(file) == ".md" and not String.contains?(file, "/")) or
+        under?(file, ["docs", ".github"])
 
   @doc "The pathspecs a run's results rest on: `paths`, the test paths, `config`, `priv`, `mix.lock`."
   @spec inputs([String.t()], [String.t()]) :: [String.t()]
@@ -172,9 +264,12 @@ defmodule Juggernaut.Engine.Reuse do
   def lookup(%{mode: :off} = reuse, jobs, _ctx), do: {[], jobs, reuse}
 
   def lookup(reuse, jobs, ctx) do
-    globals = Cache.globals(ctx.root, ctx.fingerprint, ctx.current.globals, reuse.data)
+    priv = Cache.priv(ctx.root)
+    globals = Cache.globals_of(ctx.fingerprint, ctx.current.globals, priv, reuse.data)
+    inputs = Inputs.new(globals, ctx.fingerprint, ctx.current.globals, priv, reuse.data_hashes)
+    path = Layout.cache_file(ctx.store)
     files = jobs |> Enum.map(& &1.mutant.file) |> Enum.uniq()
-    cache = Cache.load(Layout.cache_file(ctx.store), globals, files)
+    cache = Cache.load(path, globals, files)
     weakened = Weakening.check(ctx.root, Cache.commits(cache), ctx.test_paths, ctx.git)
     invalid = MapSet.new(weakened.failed ++ Enum.map(weakened.findings, & &1.commit))
 
@@ -192,10 +287,19 @@ defmodule Juggernaut.Engine.Reuse do
       reuse
       | cache: cache,
         tests: ctx.current.tests,
-        weakening: Enum.map(weakened.findings, &finding/1)
+        weakening: Enum.map(weakened.findings, &finding/1),
+        inputs: inputs,
+        miss: %{globals: globals_miss(path, inputs), mutants: outcome.stats.reasons}
     }
 
     {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, reuse}
+  end
+
+  # Why nothing was cached under these globals, or nil when something was.
+  defp globals_miss(path, inputs) do
+    if File.dir?(Shard.dir(path, inputs.globals)),
+      do: nil,
+      else: Inputs.changed(Inputs.read(path), inputs, Shard.cached?(path))
   end
 
   defp finding(finding) do
@@ -216,32 +320,58 @@ defmodule Juggernaut.Engine.Reuse do
   def writable?(%{writable?: true, cache: %Cache{}}), do: true
   def writable?(_reuse), do: false
 
+  @typedoc """
+  What a run wrote to the cache (`summary.cache_written`): whether it wrote, how many
+  entries, and why it wrote none.
+  """
+  @type written :: %{written: boolean(), entries: non_neg_integer(), reason: String.t() | nil}
+
   @doc """
   Whether this run writes the cache when it ends: it may write (`writable?`) and the tree
   is still clean at the commit it started on. `ctx` is as for `record/4`.
   """
   @spec recordable?(t(), map()) :: boolean()
-  def recordable?(%{writable?: true, cache: %Cache{}} = reuse, ctx),
-    do: clean_commit(ctx, ctx.test_paths) == reuse.commit
+  def recordable?(reuse, ctx), do: recording(reuse, ctx) == :ok
 
-  def recordable?(_reuse, _ctx), do: false
+  defp recording(%{writable?: true, cache: %Cache{}} = reuse, ctx) do
+    case clean(ctx, ctx.test_paths) do
+      {:ok, commit} when commit == reuse.commit -> :ok
+      {:ok, _moved} -> {:skip, "HEAD moved during the run"}
+      {:dirty, reason} -> {:skip, "the tree changed during the run: " <> reason}
+    end
+  end
+
+  defp recording(reuse, _ctx), do: {:skip, skipped(reuse).reason}
+
+  @doc """
+  What a run that does not reach the cache's writing wrote: nothing, with the reason
+  (the cache is off or only read, the tree was not clean when the run started, or no
+  job looked the cache up).
+  """
+  @spec skipped(t()) :: written()
+  def skipped(reuse),
+    do: not_written(reuse.unwritable || "no mutant job ran, so there was nothing to record")
+
+  defp not_written(reason), do: %{written: false, entries: 0, reason: reason}
 
   @doc """
   Writes the cache entries of the `jobs` that ran in `run` (their results, with the
-  footprints by mutant id), when `recordable?/2` holds. `ctx` is as for `lookup/3` plus
-  `:config`.
+  footprints by mutant id), when `recordable?/2` holds, and says what it wrote. `ctx`
+  is as for `lookup/3` plus `:config`.
   """
-  @spec record(t(), Juggernaut.Run.t(), [map()], map()) :: :ok | {:error, Error.t()}
+  @spec record(t(), Juggernaut.Run.t(), [map()], map()) :: {:ok, written()} | {:error, Error.t()}
   def record(reuse, run, jobs, ctx) do
-    if recordable?(reuse, ctx), do: write(reuse, run, jobs, ctx), else: :ok
+    case recording(reuse, ctx) do
+      :ok -> write(reuse, run, jobs, ctx)
+      {:skip, reason} -> {:ok, not_written(reason)}
+    end
   end
 
   @doc """
   Writes the cache entries as `record/4` does, once the caller has checked
-  `recordable?/2` (the engine checks it first, so a run that writes nothing has no
-  `cache` phase).
+  `recordable?/2`, and the inputs they were written under (`Juggernaut.Cache.Inputs`).
   """
-  @spec write(t(), Juggernaut.Run.t(), [map()], map()) :: :ok | {:error, Error.t()}
+  @spec write(t(), Juggernaut.Run.t(), [map()], map()) :: {:ok, written()} | {:error, Error.t()}
   def write(%{cache: %Cache{} = cache} = reuse, run, jobs, ctx) do
     record_ctx = %{
       root: ctx.root,
@@ -261,9 +391,28 @@ defmodule Juggernaut.Engine.Reuse do
     entries = Cache.entries(items, record_ctx)
     # Only the shards of the files that gained an entry are written again.
     files = entries |> Map.values() |> Enum.map(& &1["file"]) |> Enum.uniq()
+    path = Layout.cache_file(ctx.store)
 
-    if entries == %{},
-      do: :ok,
-      else: Cache.write(Layout.cache_file(ctx.store), Cache.put(cache, entries), files)
+    with true <- entries != %{} || {:ok, not_written("no new result to record")},
+         :ok <- Cache.write(path, Cache.put(cache, entries), files),
+         :ok <- write_inputs(path, reuse.inputs) do
+      {:ok, %{written: true, entries: map_size(entries), reason: nil}}
+    end
+  end
+
+  defp write_inputs(_path, nil), do: :ok
+
+  defp write_inputs(path, inputs) do
+    case Inputs.write(path, inputs) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        {:error,
+         Error.infrastructure("cannot write #{Inputs.file(path)}: #{inspect(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
+    end
   end
 end

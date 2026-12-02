@@ -1,6 +1,7 @@
 defmodule Juggernaut.ReportTest do
   use Juggernaut.UnitCase, async: true
 
+  alias Juggernaut.FileGuard
   alias Juggernaut.Fixtures
   alias Juggernaut.Report
   alias Juggernaut.Store
@@ -59,6 +60,30 @@ defmodule Juggernaut.ReportTest do
     assert Enum.map(doc["trends"], & &1["run_id"]) == ["20261123T150102Z-7f3a"]
   end
 
+  describe "through the file guard (HOL-166)" do
+    test "an output in the working directory is the project's own file: written", %{
+      ctx: ctx,
+      tmp_dir: dir
+    } do
+      # The guarded working directory is a scratch one: the page's directory holds it.
+      FileGuard.put_cwd(Path.join(dir, "out"))
+      assert {:ok, path} = Report.write(ctx, output: "out/report.html")
+      assert path == Path.join(dir, "out/report.html")
+    end
+
+    test "an output that is the working directory is refused, naming the report", %{
+      ctx: ctx,
+      tmp_dir: dir
+    } do
+      FileGuard.put_cwd(Path.join(dir, "out/report.html"))
+
+      assert {:error, %Juggernaut.Error{category: "sandbox", details: details}} =
+               Report.write(ctx, output: "out/report.html")
+
+      assert details.caller == "the report"
+    end
+  end
+
   test "an unknown run is a usage error", %{ctx: ctx} do
     assert {:error, %Juggernaut.Error{type: :usage}} =
              Report.write(ctx, run: {:id, "20200101T000000Z-0000"})
@@ -67,10 +92,14 @@ defmodule Juggernaut.ReportTest do
   test "a page that cannot be written is an infrastructure error", %{ctx: ctx, tmp_dir: dir} do
     File.write!(Path.join(dir, "blocker"), "")
 
-    assert {:error, %Juggernaut.Error{type: :infrastructure, message: message}} =
+    assert {:error, %Juggernaut.Error{type: :infrastructure, message: message} = error} =
              Report.write(ctx, output: "blocker/index.html")
 
-    assert message =~ "cannot write"
+    assert %{path: path} = error.details
+    assert map_size(error.details) == 1
+    assert String.ends_with?(path, "blocker/index.html")
+    assert message =~ ~r/\Acannot write #{Regex.escape(path)}: [a-z ]+\z/
+    assert {error.category, error.retry} == {"filesystem", false}
   end
 
   test "previous/2 is nil for the oldest or an unreadable run", %{store: store} do

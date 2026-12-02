@@ -19,6 +19,7 @@ defmodule Juggernaut.Sandbox do
   """
 
   alias Juggernaut.Engine.Checkout
+  alias Juggernaut.FileGuard
   alias Juggernaut.Plan.Git
   alias Juggernaut.Sandbox.Sync
   alias Juggernaut.Store
@@ -57,7 +58,7 @@ defmodule Juggernaut.Sandbox do
         {:error, _reason} -> []
       end
 
-    Sync.run(deps, deps_dir(sandbox), dirs: Enum.sort(names), skip: ["_build"], prune: false)
+    Sync.run(deps, deps_dir(sandbox), dirs: names, skip: ["_build"], prune: false)
   end
 
   # The format of the sandbox's build. 2: compiled with the project config loaded (0.2.1);
@@ -79,12 +80,29 @@ defmodule Juggernaut.Sandbox do
     if File.read(stamp) == {:ok, @build_format} do
       :ok
     else
-      File.rm_rf!(build)
-      File.mkdir_p!(build)
-      File.write!(stamp, @build_format)
+      guard = [root: Path.expand(sandbox), caller: "the sandbox build"]
+      {:ok, _removed} = FileGuard.rm_rf(Path.expand(build), guard)
+      :ok = Store.write_atomic(Path.expand(stamp), @build_format, guard)
       :rebuilt
     end
   end
+
+  @doc """
+  Whether the sandbox file `rel` is one a worker boots from: `mix.exs`, `mix.lock`, a file
+  under `config/` or a source path, or a test path's `test_helper.exs` or `support/`
+  (`Juggernaut.Sandbox.Watch` checks their content before every boot and after every job).
+  """
+  @spec boot_file?(String.t(), [String.t()], [String.t()]) :: boolean()
+  def boot_file?(rel, paths, test_paths) do
+    rel in ["mix.exs", "mix.lock"] or
+      Enum.any?(["config" | paths], &under?(rel, &1)) or
+      Enum.any?(test_paths, &test_boot_file?(rel, &1))
+  end
+
+  defp test_boot_file?(rel, dir),
+    do: rel == Path.join(dir, "test_helper.exs") or under?(rel, Path.join(dir, "support"))
+
+  defp under?(rel, dir), do: String.starts_with?(rel, String.trim_trailing(dir, "/") <> "/")
 
   @doc "The directories mirrored whole for a project whose configured source `paths` are given."
   @spec dirs([String.t()]) :: [String.t()]
@@ -108,6 +126,7 @@ defmodule Juggernaut.Sandbox do
     with {:ok, listed} <- project_files(git, root) do
       Sync.run(root, Keyword.get(opts, :sandbox, dir(root)),
         dirs: dirs(opts[:paths]),
+        # juggernaut:ignore[operand_swap] Sync.run/3 takes its inputs as a set
         files: @files ++ listed,
         overrides: opts[:overrides]
       )
@@ -128,8 +147,9 @@ defmodule Juggernaut.Sandbox do
   # the root is left to git, which may rightly stop before it (a mount boundary).
   defp project_files(git, root) do
     case git.(["ls-files", "-z", "--cached", "--others", "--exclude-standard"], root) do
+      # The empty name after the last NUL is no regular file, so Sync.run/3 drops it.
       {:ok, out} ->
-        {:ok, out |> String.split(<<0>>, trim: true) |> Enum.reject(&skipped?/1)}
+        {:ok, out |> String.split(<<0>>) |> Enum.reject(&skipped?/1)}
 
       {:error, reason} ->
         if File.exists?(Path.join(root, ".git")),
@@ -143,7 +163,12 @@ defmodule Juggernaut.Sandbox do
       "git cannot list the files of #{root}, which has a .git (#{reason}); " <>
         "the sandbox would miss files the app reads at run time. Make git work there " <>
         "(for a worktree, its gitdir must be reachable)",
-      %{phase: "compile", root: root}
+      %{
+        category: "sandbox",
+        retry: false,
+        phase: "compile",
+        root: root
+      }
     )
   end
 

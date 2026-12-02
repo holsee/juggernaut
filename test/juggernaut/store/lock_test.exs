@@ -2,6 +2,8 @@ defmodule Juggernaut.Store.LockTest do
   use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Error
+  alias Juggernaut.FakeFileGuard
+  alias Juggernaut.FileGuard
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Lock
 
@@ -11,6 +13,15 @@ defmodule Juggernaut.Store.LockTest do
     {:ok, :created} = Layout.ensure(dir)
     :ok
   end
+
+  # The lock file's last heartbeat, its mtime: whole seconds, so a `now` read from the
+  # clock after it can be up to a second later than the age the lock sees (HOL-158).
+  defp heartbeat(dir) do
+    %{mtime: mtime} = File.stat!(Layout.lock_file(dir), time: :posix)
+    DateTime.from_unix!(mtime)
+  end
+
+  defp written_at(path), do: DateTime.from_unix!(File.stat!(path, time: :posix).mtime)
 
   defp opts(extra),
     do: Keyword.merge([os_pid: "100", host: "box", alive?: fn _ -> true end], extra)
@@ -34,8 +45,16 @@ defmodule Juggernaut.Store.LockTest do
     assert {:error, %Error{type: :infrastructure} = error} =
              Lock.acquire(dir, "run-2", opts(os_pid: "200"))
 
-    assert error.message =~ "checkout lock held by OS pid 100 on box (run run-1"
-    assert error.details.holder["run_id"] == "run-1"
+    holder = error.details.holder
+
+    assert error.message ==
+             "checkout lock held by OS pid 100 on box (run run-1, since #{holder["started_at"]}); " <>
+               "wait for it to finish; if that run is gone (its container was removed), " <>
+               "run again with --force-unlock (or delete #{Layout.lock_file(dir)})"
+
+    assert {error.category, error.retry} == {"lock", true}
+    assert holder["run_id"] == "run-1"
+    assert error.details == %{lock: Layout.lock_file(dir), holder: holder}
   end
 
   test "a lock whose process is gone on this host is replaced and reported", %{tmp_dir: dir} do
@@ -63,7 +82,7 @@ defmodule Juggernaut.Store.LockTest do
     tmp_dir: dir
   } do
     {:ok, _} = Lock.acquire(dir, "run-1", opts(host: "container-a", heartbeat_ms: 10_000))
-    now = DateTime.utc_now()
+    now = heartbeat(dir)
 
     assert {:error, %Error{} = error} =
              Lock.acquire(dir, "run-2", opts(host: "container-b", now: DateTime.add(now, 18)))
@@ -82,7 +101,7 @@ defmodule Juggernaut.Store.LockTest do
   test "a lock record without a heartbeat interval is held for 5 minutes", %{tmp_dir: dir} do
     record = %{"format" => 1, "run_id" => "old", "os_pid" => "7", "host" => "container-a"}
     File.write!(Layout.lock_file(dir), Jason.encode!(record))
-    now = DateTime.utc_now()
+    now = heartbeat(dir)
 
     assert {:error, %Error{}} =
              Lock.acquire(dir, "run-2", opts(host: "b", now: DateTime.add(now, 299)))
@@ -150,10 +169,16 @@ defmodule Juggernaut.Store.LockTest do
     path = Layout.lock_file(dir)
     File.write!(path, "")
 
+    # "Now" is the file's own mtime: no wait, on however loaded a host, makes it old (HOL-165).
     assert {:error, %Error{type: :infrastructure} = error} =
-             Lock.acquire(dir, "run-2", opts([]))
+             Lock.acquire(dir, "run-2", opts(now: written_at(path)))
 
-    assert error.message =~ "checkout lock #{path} is unreadable and was modified moments ago"
+    assert error.message ==
+             "checkout lock #{path} is unreadable and was modified moments ago, " <>
+               "so another run may be taking it; wait for it to finish; if that run is gone " <>
+               "(its container was removed), run again with --force-unlock (or delete #{path})"
+
+    assert {error.category, error.retry} == {"lock", true}
     assert error.details == %{lock: path, holder: nil}
     assert File.read!(path) == ""
   end
@@ -230,13 +255,26 @@ defmodule Juggernaut.Store.LockTest do
     {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
     path = Layout.lock_file(dir)
     stale = File.read!(path)
-    File.write!(Lock.replace_marker(path, stale), "someone else")
+    marker = Lock.replace_marker(path, stale)
+    File.write!(marker, "someone else")
 
+    # "Now" is the marker's own mtime: the rival is replacing the lock right now, however
+    # long this host takes to get here (HOL-165).
     assert {:error, %Error{type: :infrastructure} = error} =
-             Lock.acquire(dir, "run-3", opts(os_pid: "3", alive?: &(&1 != "1")))
+             Lock.acquire(
+               dir,
+               "run-3",
+               opts(os_pid: "3", alive?: &(&1 != "1"), now: written_at(marker))
+             )
 
-    assert error.message =~ "is being taken by another run at the same time"
-    assert error.details.holder["run_id"] == "dead"
+    assert error.message ==
+             "checkout lock #{path} is being taken by another run at the same time; " <>
+               "wait for it to finish; if that run is gone (its container was removed), " <>
+               "run again with --force-unlock (or delete #{path})"
+
+    assert {error.category, error.retry} == {"lock", true}
+    assert %{lock: ^path, holder: %{"run_id" => "dead"}} = error.details
+    assert map_size(error.details) == 2
     assert File.read!(path) == stale
   end
 
@@ -329,5 +367,87 @@ defmodule Juggernaut.Store.LockTest do
     assert lock.os_pid == System.pid()
     assert is_binary(lock.host) and lock.host != ""
     assert {:error, _} = Lock.acquire(dir, "run-2")
+  end
+
+  test "a lock path that cannot be read is a filesystem error, not a held lock", %{tmp_dir: dir} do
+    path = Layout.lock_file(dir)
+    File.mkdir_p!(path)
+
+    assert {:error, %Error{type: :infrastructure} = error} = Lock.acquire(dir, "run-1", opts([]))
+    assert error.message == "cannot read #{path}: illegal operation on a directory"
+    assert {error.category, error.retry, error.details} == {"filesystem", false, %{}}
+  end
+
+  describe "through the file guard (HOL-166)" do
+    test "a refused write is a sandbox error naming the lock, and nothing is taken",
+         %{tmp_dir: dir} do
+      # A store reached through "..": the guard refuses every lock file there.
+      File.mkdir_p!(Path.join(dir, "elsewhere"))
+      root = Path.join([dir, "elsewhere", ".."])
+
+      assert {:error, %Error{category: "sandbox", details: details}} =
+               Lock.acquire(root, "run-1", opts([]))
+
+      assert details.caller == "the checkout lock"
+      assert File.ls!(dir) |> Enum.sort() == ["LAYOUT", "elsewhere"]
+    end
+
+    test "a lock that cannot be linked into place says so", %{tmp_dir: dir} do
+      FakeFileGuard.script(%{ln: {:error, :eacces}})
+      path = Layout.lock_file(dir)
+
+      assert {:error, %Error{message: message, category: "filesystem"}} =
+               Lock.acquire(dir, "run-1", opts(file_guard: FakeFileGuard))
+
+      assert message == "cannot create #{path}: permission denied"
+      assert [{:write, [_, _, guard]} | _] = FakeFileGuard.calls()
+      assert guard == [root: dir, caller: "the checkout lock"]
+    end
+
+    test "a stale lock whose marker or rename fails says which", %{tmp_dir: dir} do
+      {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
+      path = Layout.lock_file(dir)
+      marker = Lock.replace_marker(path, File.read!(path))
+      dead = opts(os_pid: "3", alive?: &(&1 != "1"), file_guard: FakeFileGuard)
+
+      FakeFileGuard.script(%{
+        ln: fn [from, to, guard] ->
+          if to == marker, do: {:error, :eacces}, else: FileGuard.ln(from, to, guard)
+        end
+      })
+
+      assert {:error, %Error{message: message}} = Lock.acquire(dir, "run-3", dead)
+      assert message == "cannot create #{marker}: permission denied"
+
+      FakeFileGuard.script(%{rename: {:error, :eacces}})
+      assert {:error, %Error{message: message}} = Lock.acquire(dir, "run-3", dead)
+      assert message == "cannot replace #{path}: permission denied"
+      refute File.exists?(marker)
+    end
+
+    test "an old marker that cannot be cleared is tried three times, then contended",
+         %{tmp_dir: dir} do
+      {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
+      path = Layout.lock_file(dir)
+      marker = Lock.replace_marker(path, File.read!(path))
+      File.write!(marker, "crashed")
+      later = DateTime.add(written_at(marker), 3, :second)
+
+      FakeFileGuard.script(%{
+        rm: fn [target, guard] ->
+          if target == marker, do: {:error, :eacces}, else: FileGuard.rm(target, guard)
+        end
+      })
+
+      assert {:error, %Error{message: message}} =
+               Lock.acquire(
+                 dir,
+                 "run-3",
+                 opts(os_pid: "3", alive?: &(&1 != "1"), now: later, file_guard: FakeFileGuard)
+               )
+
+      assert message =~ "is being taken by another run at the same time"
+      assert Enum.count(FakeFileGuard.calls(), &match?({:ln, [_, ^marker, _]}, &1)) == 3
+    end
   end
 end

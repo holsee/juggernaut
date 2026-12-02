@@ -1,0 +1,132 @@
+defmodule Juggernaut.Cache.Inputs do
+  @moduledoc """
+  What the result cache's globals were made of when it was last written
+  (`cache/results/inputs.json`), so a run whose globals differ can say why its cache
+  missed (`summary.reused.miss.globals`, design notes §7.3).
+
+  The globals (`Juggernaut.Cache.globals_of/4`) are one digest: a change anywhere in
+  them drops every cached result. This file keeps their parts: the config fingerprint,
+  the coverage index's globals (`mix.lock`, `config/` and the test support files, one
+  digest), and the files under `priv/` and the data files of `cache_inputs`, each with a
+  short hash, so `changed/3` can name the files whose change dropped the cache.
+  """
+
+  alias Juggernaut.Store
+
+  @format 1
+  @file_name "inputs.json"
+  @listed 5
+
+  @type t :: %{
+          globals: String.t(),
+          config: String.t() | nil,
+          index: String.t(),
+          priv: %{String.t() => String.t()},
+          data: %{String.t() => String.t()}
+        }
+
+  @doc "The inputs of `globals`: its parts, with files as `{path, sha}` pairs."
+  @spec new(String.t(), String.t() | nil, String.t(), [{String.t(), String.t()}], [
+          {String.t(), String.t()}
+        ]) :: t()
+  def new(globals, config, index, priv, data) do
+    %{globals: globals, config: config, index: index, priv: short(priv), data: short(data)}
+  end
+
+  # 16 hex digits are enough to tell a changed file apart, and keep the file small.
+  defp short(pairs), do: Map.new(pairs, fn {file, sha} -> {file, String.slice(sha, 0, 16)} end)
+
+  @doc "The file of the inputs in the cache directory `path`."
+  @spec file(Path.t()) :: Path.t()
+  def file(path), do: Path.join(path, @file_name)
+
+  @doc "Writes `inputs` into the cache directory `path` (atomically)."
+  @spec write(Path.t(), t()) :: :ok | {:error, term()}
+  def write(path, inputs) do
+    json =
+      Jason.encode!(%{
+        "format" => @format,
+        "globals" => inputs.globals,
+        "config" => inputs.config,
+        "index" => inputs.index,
+        "priv" => inputs.priv,
+        "data" => inputs.data
+      })
+
+    Store.write_atomic(file(path), json, root: path, caller: "the cache inputs")
+  end
+
+  @doc "The inputs last written into the cache directory `path`, or nil."
+  @spec read(Path.t()) :: t() | nil
+  def read(path) do
+    case Store.read_json(file(path)) do
+      {:ok, %{"format" => @format, "globals" => globals} = map} when is_binary(globals) ->
+        %{
+          globals: globals,
+          config: map["config"],
+          index: map["index"],
+          priv: files(map["priv"]),
+          data: files(map["data"])
+        }
+
+      _missing_or_other ->
+        nil
+    end
+  end
+
+  defp files(%{} = map), do: map
+  defp files(_other), do: %{}
+
+  @doc """
+  Why the cache had nothing under the `current` inputs, given those it was last written
+  under (`previous`, nil when there are none), or nil when the globals are the same.
+  `cached?` says whether the cache holds results under other globals: with no record of
+  their inputs, they were written before 0.5.0 (or the record was removed).
+  """
+  @spec changed(t() | nil, t(), boolean()) :: String.t() | nil
+  def changed(previous, current, cached? \\ false)
+
+  def changed(nil, _current, false), do: "nothing has been cached yet"
+
+  def changed(nil, _current, true),
+    do:
+      "the cache was written before 0.5.0 (or its inputs.json was removed), so what " <>
+        "changed cannot be named; once after an upgrade from 0.4 this is expected"
+
+  def changed(%{globals: same}, %{globals: same}, _cached?), do: nil
+
+  def changed(previous, current, _cached?) do
+    parts =
+      [
+        previous.config != current.config &&
+          "the configuration changed (.juggernaut.exs, Juggernaut, Elixir, OTP or mix.lock)",
+        previous.index != current.index && "mix.lock, config/ or the test support changed",
+        files_changed("priv/ changed", previous.priv, current.priv),
+        files_changed("data files changed", previous.data, current.data)
+      ]
+      |> Enum.filter(&is_binary/1)
+
+    case parts do
+      [] -> "the cache inputs changed"
+      parts -> Enum.join(parts, "; ")
+    end
+  end
+
+  defp files_changed(label, previous, current) do
+    names =
+      (Map.keys(previous) ++ Map.keys(current))
+      |> Enum.uniq()
+      |> Enum.filter(&(Map.get(previous, &1) != Map.get(current, &1)))
+      |> Enum.sort()
+
+    case names do
+      [] -> false
+      names -> "#{label}: #{list(names)}"
+    end
+  end
+
+  defp list(names) when length(names) <= @listed, do: Enum.join(names, ", ")
+
+  defp list(names),
+    do: Enum.join(Enum.take(names, @listed), ", ") <> " and #{length(names) - @listed} more"
+end

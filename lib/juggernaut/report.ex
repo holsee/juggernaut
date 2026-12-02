@@ -78,13 +78,25 @@ defmodule Juggernaut.Report do
   defp output(root, _store, path), do: Path.expand(path, root)
 
   defp write_page(path, page) do
-    case Store.write_atomic(path, page) do
+    # The page goes where --output names, which may be anywhere the user chose.
+    case Store.write_atomic(path, page,
+           root: Path.dirname(path),
+           caller: "the report",
+           project: true
+         ) do
       :ok ->
         {:ok, path}
 
+      {:error, %Error{} = refused} ->
+        {:error, refused}
+
       {:error, reason} ->
         {:error,
-         Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{path: path})}
+         Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{
+           category: "filesystem",
+           retry: false,
+           path: path
+         })}
     end
   end
 end

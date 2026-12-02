@@ -178,6 +178,35 @@ defmodule Juggernaut.View do
   def survivor_status(%Result{status: :killed, kill_kind: :timeout}, :survived), do: :timeout
   def survivor_status(_result, _timeouts), do: nil
 
+  @doc """
+  What kind of exit 3 the harness errors among `mutants` make (`nil` when there are
+  none): the category they share (`Juggernaut.Error.reason_category/1`), else
+  `harness_error`; `retry`, whether a retry can help each of them; and a message that
+  counts them. The agent summary and the `check` document carry it as `error`.
+  """
+  @spec harness_error([Mutant.t()], %{String.t() => Result.t()}) ::
+          %{category: String.t(), retry: boolean(), message: String.t()} | nil
+  def harness_error(mutants, results) do
+    kinds =
+      for %Mutant{id: id} <- mutants,
+          %Result{status: :harness_error, reason: reason} <- [results[id]],
+          do: Error.reason_category(reason)
+
+    case kinds do
+      [] ->
+        nil
+
+      kinds ->
+        categories = kinds |> Enum.map(&elem(&1, 0)) |> Enum.uniq()
+
+        %{
+          category: if(match?([_one], categories), do: hd(categories), else: "harness_error"),
+          retry: Enum.all?(kinds, &elem(&1, 1)),
+          message: "#{count(length(kinds), "mutant", "mutants")} hit a harness error"
+        }
+    end
+  end
+
   @doc "One page of `items` and where it sits. A page past the end is empty."
   @spec page([term()], pos_integer(), pos_integer()) :: {[term()], page()}
   def page(items, page, per_page) do
@@ -400,7 +429,7 @@ defmodule Juggernaut.View do
   def count(1, singular, _plural), do: "1 " <> singular
   def count(n, _singular, plural), do: "#{n} " <> plural
 
-  @doc "The scope of a run for people: `changed vs main (2 files)`, `full`, ..."
+  @doc "The scope of a run for people: `changed vs main (2 files)`, `full`, `full + core`, ..."
   @spec scope(Run.t()) :: String.t()
   def scope(%Run{scope: scope}) do
     base =
@@ -410,11 +439,19 @@ defmodule Juggernaut.View do
         %{kind: kind} -> Atom.to_string(kind)
       end
 
-    case scope.files do
-      [] -> base
-      files -> base <> " (" <> count(length(files), "file", "files") <> ")"
-    end
+    files =
+      case scope.files do
+        [] -> ""
+        files -> " (" <> count(length(files), "file", "files") <> ")"
+      end
+
+    base <> files <> core_text(scope)
   end
+
+  @doc "` + core` for a scope that adds the core (`--core`), else empty."
+  @spec core_text(map()) :: String.t()
+  def core_text(%{core: true}), do: " + core"
+  def core_text(_scope), do: ""
 
   @doc """
   The reuse note: how many results were reused and the run time recorded for them. Time

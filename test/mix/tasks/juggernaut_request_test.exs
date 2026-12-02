@@ -1,0 +1,151 @@
+defmodule Mix.Tasks.JuggernautRequestTest do
+  @moduledoc """
+  What `mix juggernaut` hands the engine and writes on an error, unit by unit:
+  `request/4`, `report_error/2`, `write_output/2` and `scope/2`. The run tests drive the
+  same code end to end.
+  """
+  use Juggernaut.UnitCase, async: false
+
+  alias Juggernaut.Error
+  alias Mix.Tasks.Juggernaut, as: RunTask
+
+  @moduletag :tmp
+
+  @scope %{kind: :files, ref: nil, files: ["lib/a.ex"], core: false}
+
+  defp ctx(dir, extra \\ %{}),
+    do: Map.merge(%{root: dir, env: %{"A" => "1"}, argv: ["--x"]}, extra)
+
+  describe "request/4" do
+    test "maps each option to the engine's key", %{tmp_dir: dir} do
+      opts = [
+        lane: :release,
+        seed: 7,
+        workers: 2,
+        max_mutants: 9,
+        budget: 60_000,
+        fail_fast: true,
+        strict_ignores: true,
+        cache: false,
+        force_unlock: true,
+        size_ok: true,
+        format: :agent
+      ]
+
+      ctx = ctx(dir, %{plan_opts: [git: :g], deps_path: "/deps", worker_opts: [extra: 1]})
+      config = struct(Juggernaut.Config, root: dir)
+
+      assert RunTask.request(opts, @scope, config, ctx) == %{
+               root: dir,
+               env: %{"A" => "1"},
+               config: config,
+               lane: :release,
+               scope: @scope,
+               argv: ["--x"],
+               seed: 7,
+               workers: 2,
+               max_mutants: 9,
+               budget_ms: 60_000,
+               fail_fast: true,
+               strict_ignores: true,
+               cache: false,
+               plan_opts: [git: :g],
+               deps_path: "/deps",
+               worker_opts: [extra: 1],
+               force_unlock: true,
+               size_ok: true
+             }
+    end
+
+    test "an option not given is nil, for the engine's own default", %{tmp_dir: dir} do
+      config = struct(Juggernaut.Config, root: dir)
+      request = RunTask.request([lane: :gate, cache: true], @scope, config, ctx(dir))
+
+      for key <-
+            [:seed, :workers, :max_mutants, :budget_ms, :fail_fast, :strict_ignores] ++
+              [:plan_opts, :worker_opts, :force_unlock, :size_ok],
+          do: assert(request[key] == nil, "#{key}")
+
+      assert request.deps_path == Mix.Project.deps_path()
+    end
+
+    test "inside the server the request takes its pool and no lock", %{tmp_dir: dir} do
+      config = struct(Juggernaut.Config, root: dir)
+      request = RunTask.request([lane: :gate], @scope, config, ctx(dir, %{pool: :provider}))
+      assert request.pool == :provider
+      assert request.lock? == false
+    end
+  end
+
+  describe "report_error/2" do
+    setup do
+      Mix.shell(Mix.Shell.Process)
+      on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+    end
+
+    test "writes the error to --output in the format asked", %{tmp_dir: dir} do
+      path = Path.join(dir, "out.json")
+      error = Error.usage("bad flag")
+      assert RunTask.report_error([output: path, format: :agent], error) == :ok
+
+      assert %{"kind" => "error", "error" => %{"message" => "bad flag"}} =
+               Jason.decode!(File.read!(path))
+
+      refute_received {:mix_shell, :error, _}
+    end
+
+    test "without --output, or for an error about that path, writes nothing", %{tmp_dir: dir} do
+      path = Path.join(dir, "out.json")
+      assert RunTask.report_error([format: :agent], Error.usage("x")) == :ok
+
+      error =
+        Error.infrastructure("cannot write", %{category: "filesystem", retry: false, path: path})
+
+      assert RunTask.report_error([output: path, format: :agent], error) == :ok
+      refute File.exists?(path)
+    end
+
+    test "an --output that cannot be written is a warning on stderr", %{tmp_dir: dir} do
+      File.write!(Path.join(dir, "blocker"), "")
+      path = Path.join([dir, "blocker", "out.json"])
+      assert RunTask.report_error([output: path, format: :human], Error.usage("x")) == :ok
+      assert_received {:mix_shell, :error, ["warning: cannot write " <> rest]}
+      assert rest == "#{path}: not a directory"
+    end
+  end
+
+  test "write_output/2 names the path it could not write, as a filesystem error", %{tmp_dir: dir} do
+    File.write!(Path.join(dir, "blocker"), "")
+    path = Path.join([dir, "blocker", "out.txt"])
+
+    assert {:error, %Error{} = error} = RunTask.write_output(path, fn -> "x" end)
+    assert error.message == "cannot write #{path}: not a directory"
+    assert {error.type, error.category, error.retry} == {:infrastructure, "filesystem", false}
+    assert error.details == %{path: path}
+    assert RunTask.write_output(nil, fn -> raise "never rendered" end) == :ok
+  end
+
+  test "scope/2: --since with no files is the changed clauses of every path" do
+    assert RunTask.scope([since: "v1"], []) ==
+             {:ok, %{kind: :since, ref: "v1", files: [], core: false}}
+
+    assert RunTask.scope([since: "v1", core: true], ["lib/a.ex"]) ==
+             {:ok, %{kind: :since, ref: "v1", files: ["lib/a.ex"], core: true}}
+  end
+
+  test "lane_scope/3: the inner lane's default scope is the changed clauses since base" do
+    config = struct(Juggernaut.Config, base: "main")
+    changed = %{kind: :changed, ref: nil, files: [], core: false}
+
+    assert RunTask.lane_scope(changed, [lane: :inner], config) == %{
+             changed
+             | kind: :since,
+               ref: "main"
+           }
+
+    assert RunTask.lane_scope(changed, [lane: :inner, changed: true], config) == changed
+    assert RunTask.lane_scope(changed, [lane: :gate], config) == changed
+    since = %{changed | kind: :since, ref: "v1"}
+    assert RunTask.lane_scope(since, [lane: :inner], config) == since
+  end
+end

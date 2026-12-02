@@ -23,6 +23,7 @@ defmodule Juggernaut.Cache.Shard do
   """
 
   alias Juggernaut.Cache.Footprint
+  alias Juggernaut.FileGuard
   alias Juggernaut.Store
 
   @format 2
@@ -44,6 +45,16 @@ defmodule Juggernaut.Cache.Shard do
   defp short(value), do: value |> Footprint.sha() |> binary_part(0, 16)
 
   @doc """
+  Whether the cache `path` holds results under any globals: a shard directory, or the
+  format 1 file (`path` with `.json`).
+  """
+  @spec cached?(Path.t()) :: boolean()
+  def cached?(path) do
+    dirs = path |> Path.join(@prefix <> "*") |> Path.wildcard()
+    Enum.any?(dirs, &File.dir?/1) or File.regular?(path <> ".json")
+  end
+
+  @doc """
   Removes, from the cache `path`, every shard directory but `keep`, and the format 1
   file (`path` with `.json`): what other globals wrote can never be read again.
   """
@@ -53,9 +64,9 @@ defmodule Juggernaut.Cache.Shard do
     |> Path.join(@prefix <> "*")
     |> Path.wildcard()
     |> Enum.reject(&(&1 == keep))
-    |> Enum.each(&File.rm_rf/1)
+    |> Enum.each(&FileGuard.rm_rf(&1, root: path, caller: "the cache"))
 
-    _ = File.rm(path <> ".json")
+    _ = FileGuard.rm(path <> ".json", root: Path.dirname(path), caller: "the cache")
     :ok
   end
 

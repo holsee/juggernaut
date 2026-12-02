@@ -113,12 +113,22 @@ defmodule Juggernaut.Coverage.Index do
       {@index_tag, @format,
        %{globals: index.globals, files: index.files, key_sets: index.key_sets}}
 
-    case Store.write_atomic(path, :erlang.term_to_binary(data, compressed: 6)) do
+    case Store.write_atomic(path, :erlang.term_to_binary(data, [:compressed]),
+           root: Path.dirname(path),
+           caller: "the coverage index"
+         ) do
       :ok ->
         :ok
 
+      {:error, %Error{} = refused} ->
+        {:error, refused}
+
       {:error, reason} ->
-        {:error, Error.infrastructure("cannot write #{path}: #{inspect(reason)}")}
+        {:error,
+         Error.infrastructure("cannot write #{path}: #{inspect(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
     end
   end
 

@@ -59,6 +59,8 @@ defmodule Juggernaut.Pool.Worker do
     * `:cover` - a directory: the worker-side modules (`Juggernaut.Peer.*`) are
       cover-compiled in the peer and their coverage is exported there after the boot and
       after each job, for Juggernaut's own test coverage. Off by default.
+    * `:vm` - `{module, arg}`: how the worker starts, calls and stops its VM
+      (`Juggernaut.Pool.Vm`, the default with `nil`; a test gives a fake).
   """
 
   use GenServer
@@ -72,6 +74,10 @@ defmodule Juggernaut.Pool.Worker do
   alias Juggernaut.Pool.Output
   alias Juggernaut.Pool.PeerReports
   alias Juggernaut.Sandbox
+  alias Juggernaut.Sandbox.Watch
+
+  # How long a peer past its deadline has to say what it was running.
+  @running_ms 2_000
 
   @opts NimbleOptions.new!(
           index: [type: {:or, [:pos_integer, {:in, [:boot]}]}, required: true],
@@ -86,7 +92,8 @@ defmodule Juggernaut.Pool.Worker do
           canary_every: [type: :pos_integer, default: 200],
           spare: [type: {:in, [:never, :after_recycle, :always]}, default: :never],
           hold: [type: :boolean, default: false],
-          cover: [type: {:or, [:string, nil]}, default: nil]
+          cover: [type: {:or, [:string, nil]}, default: nil],
+          vm: [type: {:tuple, [:atom, :any]}, default: {Juggernaut.Pool.Vm, nil}]
         )
 
   @type recycle :: %{
@@ -127,10 +134,17 @@ defmodule Juggernaut.Pool.Worker do
   @doc false
   @spec not_ready(term(), timeout()) :: Error.t()
   def not_ready({:timeout, _call}, timeout),
-    do: Error.infrastructure("a worker did not boot within #{timeout} ms", %{phase: "pool"})
+    do:
+      Error.infrastructure("a worker did not boot within #{timeout} ms", %{
+        category: "pool",
+        retry: true,
+        phase: "pool"
+      })
 
   def not_ready(reason, _timeout) do
     Error.infrastructure("a worker is not running: #{inspect(reason, limit: 20)}", %{
+      category: "pool",
+      retry: true,
       phase: "pool"
     })
   end
@@ -154,8 +168,10 @@ defmodule Juggernaut.Pool.Worker do
 
   @doc """
   Runs `job` (`Juggernaut.Peer.Runner`) with a deadline of `deadline_ms` plus the slack.
-  `{:ok, result}` carries the runner's result, or `%{status: :timeout}` past the deadline,
-  or `%{status: :down, reason: reason}` when the peer died during the job.
+  `{:ok, result}` carries the runner's result, or `%{status: :timeout}` past the deadline
+  (with `running` and `running_modules`, what the peer was still running, when it said:
+  `Juggernaut.Peer.Runner.running/1`), or `%{status: :down, reason: reason}` when the
+  peer died during the job.
   """
   @spec run(GenServer.server(), map(), pos_integer()) :: {:ok, map()} | {:error, Error.t()}
   def run(worker, job, deadline_ms),
@@ -262,7 +278,7 @@ defmodule Juggernaut.Pool.Worker do
     state =
       state
       |> discard_spare()
-      |> reloaded(call(state.peer, Reload, :run, [state.opts.sandbox], 60_000))
+      |> reloaded(call(state.opts, state.peer, Reload, :run, [state.opts.sandbox], 60_000))
       |> spared()
 
     {:reply, reply(state), state}
@@ -313,7 +329,7 @@ defmodule Juggernaut.Pool.Worker do
 
   # A spare discarded while it was parking.
   defp parked(_holder, {:ok, peer}, state) do
-    stop(peer)
+    stop(state.opts, peer)
     {:noreply, state}
   end
 
@@ -330,28 +346,42 @@ defmodule Juggernaut.Pool.Worker do
 
   # A peer for the worker: the parked spare, or one parked now; then booted the rest of
   # the way with `overrides`.
-  defp boot(state, overrides) do
+  # The sandbox is checked first (`Juggernaut.Sandbox.Watch`): a job may have damaged it,
+  # and a recycle inside that job must not boot on it.
+  defp boot(state, overrides, again? \\ true) do
+    generation = Watch.check(state.opts.sandbox)
     spare_boots = if state.spare, do: state.spare_boots + 1, else: state.spare_boots
     {parked, state} = take_parked(state)
 
     case parked do
       {:ok, holder, peer} ->
-        resume(%{state | peer: peer, holder: holder, spare_boots: spare_boots}, overrides)
+        state = %{state | peer: peer, holder: holder, spare_boots: spare_boots}
+        resume(state, overrides, {generation, again?})
 
       {:error, reason} ->
-        failed(state, reason)
+        boot_failed(state, overrides, reason, {generation, again?})
     end
   end
 
-  defp resume(state, overrides) do
-    case call(state.peer, Boot, :resume, [overrides], state.opts.boot_timeout_ms) do
+  defp resume(state, overrides, attempt) do
+    case call(state.opts, state.peer, Boot, :resume, [overrides], state.opts.boot_timeout_ms) do
       {:ok, info} ->
         cover_export(%{state | status: :ready, info: info, boots: state.boots + 1})
 
       {:error, reason} ->
-        failed(state, reason)
+        boot_failed(state, overrides, reason, attempt)
     end
   end
+
+  # A boot that failed while the sandbox was put back under it (the watch restored files
+  # since this boot checked it) boots once more, on the restored sandbox (HOL-166).
+  defp boot_failed(state, overrides, reason, {generation, true}) do
+    if Watch.check(state.opts.sandbox) != generation,
+      do: state |> stop_peer() |> boot(overrides, false),
+      else: failed(state, reason)
+  end
+
+  defp boot_failed(state, _overrides, reason, {_generation, false}), do: failed(state, reason)
 
   defp take_parked(%{spare: nil} = state), do: {await_parked(start_holder(state.opts)), state}
 
@@ -393,7 +423,7 @@ defmodule Juggernaut.Pool.Worker do
   defp discard_spare(%{spare: nil} = state), do: state
 
   defp discard_spare(%{spare: %{parked: {:ok, peer}}} = state) do
-    stop(peer)
+    stop(state.opts, peer)
     %{state | spare: nil}
   end
 
@@ -410,8 +440,11 @@ defmodule Juggernaut.Pool.Worker do
   end
 
   defp hold(worker, opts) do
+    # Parking loads the project from the sandbox: check it first.
+    _generation = Watch.check(opts.sandbox)
+
     with {:ok, peer} <- start_peer(opts),
-         :ok <- cover_compile(peer, opts.cover),
+         :ok <- cover_compile(peer, opts),
          {:ok, _parked} <- park(peer, opts) do
       send(worker, {:parked, self(), {:ok, peer}})
       watch(peer)
@@ -421,12 +454,12 @@ defmodule Juggernaut.Pool.Worker do
   end
 
   defp park(peer, opts) do
-    case call(peer, Boot, :park, [boot_opts(opts)], opts.boot_timeout_ms) do
+    case call(opts, peer, Boot, :park, [boot_opts(opts)], opts.boot_timeout_ms) do
       {:ok, _clocks} = ok ->
         ok
 
       error ->
-        stop(peer)
+        stop(opts, peer)
         error
     end
   end
@@ -448,19 +481,15 @@ defmodule Juggernaut.Pool.Worker do
   defp start_peer(opts) do
     deps = Map.get_lazy(opts, :deps_path, fn -> Sandbox.deps_dir(opts.sandbox) end)
 
-    peer_opts = %{
+    {vm, arg} = opts.vm
+
+    vm.start(arg, %{
       connection: :standard_io,
       peer_down: :crash,
       wait_boot: 60_000,
       args: Env.args(opts.schedulers, Env.code_paths()),
       env: Env.os_env(deps, opts.env)
-    }
-
-    case :peer.start_link(peer_opts) do
-      {:ok, peer} -> {:ok, peer}
-      {:ok, peer, _node} -> {:ok, peer}
-      {:error, reason} -> {:error, {:start, reason}}
-    end
+    })
   end
 
   defp failed(state, reason) do
@@ -474,7 +503,15 @@ defmodule Juggernaut.Pool.Worker do
   def boot_error(index, reason, output) do
     {stage, message} = boot_reason(reason)
     tail = output |> String.split("\n") |> Enum.take(-30) |> Enum.join("\n")
-    details = %{worker: index, stage: stage, output: tail}
+    # The peer that did not start or answer (a loaded host) may next time; a project that
+    # fails to start fails again, unless its database ran out of connections (`Error`).
+    details = %{
+      category: "pool",
+      retry: stage == :peer,
+      worker: index,
+      stage: stage,
+      output: tail
+    }
 
     # A boot call lost to a deadline or a dead peer says which (`lost/1`).
     details =
@@ -490,10 +527,10 @@ defmodule Juggernaut.Pool.Worker do
   defp boot_reason({:start, reason}), do: {:peer, "the peer did not start: #{inspect(reason)}"}
   defp boot_reason({:call, reason}), do: {:peer, "the boot call failed: #{inspect(reason)}"}
 
-  # `:peer.call/5` raises the peer's exception again and exits on a timeout or a dead
-  # peer; all of them come back as `{:error, {:call, reason}}`.
-  defp call(peer, module, fun, args, timeout) do
-    case :peer.call(peer, module, fun, args, timeout) do
+  # A VM's call (`:peer.call/5`) raises the peer's exception again and exits on a
+  # timeout or a dead peer; all of them come back as `{:error, {:call, reason}}`.
+  defp call(opts, peer, module, fun, args, timeout) do
+    case vm_call(opts, peer, module, fun, args, timeout) do
       {:ok, _info} = ok -> ok
       {:error, %{stage: _stage}} = error -> error
       result -> {:ok, result}
@@ -504,17 +541,29 @@ defmodule Juggernaut.Pool.Worker do
 
   defp job(state, job, deadline_ms) do
     with {:ok, _armed} <- arm(state, job),
-         {:ok, result} <- call(state.peer, Runner, :run_job, [job], deadline_ms) do
+         {:ok, result} <- call(state.opts, state.peer, Runner, :run_job, [job], deadline_ms) do
       {result, cover_export(state)}
     else
-      {:error, {:call, reason}} -> {lost(reason), stop_peer(state)}
+      {:error, {:call, reason}} ->
+        {reason |> lost() |> Map.merge(running(state, reason)), stop_peer(state)}
     end
   end
+
+  # A job past its deadline: the tests and modules the peer was still running
+  # (`Runner.running/1`), asked before the peer is stopped; nothing when it cannot say.
+  defp running(state, {:exit, {:timeout, _call}}) do
+    case call(state.opts, state.peer, Runner, :running, [], @running_ms) do
+      {:ok, %{running: _tests} = running} -> running
+      _no_answer -> %{}
+    end
+  end
+
+  defp running(_state, _reason), do: %{}
 
   # A job that measures its footprint has the worker's call counting armed first, in a
   # call of its own, so arming (once per worker) never counts against the job's deadline.
   defp arm(state, %{footprint: true}),
-    do: call(state.peer, Footprint, :arm_apps, [], state.opts.boot_timeout_ms)
+    do: call(state.opts, state.peer, Footprint, :arm_apps, [], state.opts.boot_timeout_ms)
 
   defp arm(_state, _job), do: {:ok, :not_measured}
 
@@ -597,11 +646,11 @@ defmodule Juggernaut.Pool.Worker do
     Juggernaut.Peer.Switch
   ]
 
-  defp cover_compile(_peer, nil), do: :ok
+  defp cover_compile(_peer, %{cover: nil}), do: :ok
 
-  defp cover_compile(peer, _dir) do
-    {:ok, _cover} = :peer.call(peer, :cover, :start, [])
-    _compiled = :peer.call(peer, :cover, :compile_beam, [@cover_modules], 60_000)
+  defp cover_compile(peer, opts) do
+    {:ok, _cover} = vm_call(opts, peer, :cover, :start, [])
+    _compiled = vm_call(opts, peer, :cover, :compile_beam, [@cover_modules])
     :ok
   end
 
@@ -614,7 +663,7 @@ defmodule Juggernaut.Pool.Worker do
 
   defp cover_export(state) do
     file = Path.join(state.opts.cover, "worker-#{cover_tag(state)}-#{state.boots}.coverdata")
-    :ok = :peer.call(state.peer, :cover, :export, [String.to_charlist(file)], 60_000)
+    :ok = vm_call(state.opts, state.peer, :cover, :export, [String.to_charlist(file)])
     state
   end
 
@@ -628,13 +677,12 @@ defmodule Juggernaut.Pool.Worker do
   defp stop_peer(%{peer: nil} = state), do: %{state | holder: nil}
 
   defp stop_peer(state) do
-    stop(state.peer)
+    stop(state.opts, state.peer)
     %{state | peer: nil, holder: nil}
   end
 
-  defp stop(peer) do
-    :peer.stop(peer)
-  catch
-    :exit, _gone -> :ok
-  end
+  defp vm_call(%{vm: {vm, _arg}}, peer, module, fun, args, timeout \\ 60_000),
+    do: vm.call(peer, module, fun, args, timeout)
+
+  defp stop(%{vm: {vm, _arg}}, peer), do: vm.stop(peer)
 end

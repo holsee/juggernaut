@@ -83,11 +83,8 @@ defmodule Juggernaut.Schemata.Poison do
   defp round(unit, errors, %{rounds: rounds, bisect: bisect}) do
     errors = without_summaries(errors)
 
-    blamed =
-      for error <- errors,
-          switch <- blame(unit, error),
-          uniq: true,
-          do: {switch, error}
+    # Unit.lift_or_exclude/3 takes the switches as a set, so repeats do no harm.
+    blamed = for error <- errors, switch <- blame(unit, error), do: {switch, error}
 
     cond do
       unit.live == [] ->
@@ -139,26 +136,35 @@ defmodule Juggernaut.Schemata.Poison do
 
   defp named(unit, message) do
     sites =
-      ~r/Juggernaut\.Peer\.Switch\.site\((\d+), (\d+)\)/
+      site_call()
       |> Regex.scan(message, capture: :all_but_first)
       |> Enum.flat_map(fn [first, count] ->
         first = String.to_integer(first)
         Enum.to_list(first..(first + String.to_integer(count) - 1)//1)
       end)
 
+    # A helper's number is its switch; `__jg_0_` names none, as no mutant has switch 0.
     helpers =
-      for [n] <- Regex.scan(~r/__jg_(\d+)_/, message, capture: :all_but_first),
-          n != "0",
+      for [n] <- Regex.scan(helper_name(), message, capture: :all_but_first),
           do: String.to_integer(n)
 
     known = MapSet.new(Map.values(unit.switches))
-    (sites ++ helpers) |> Enum.uniq() |> Enum.filter(&MapSet.member?(known, &1)) |> Enum.sort()
+    # juggernaut:ignore[operand_swap] the switches are taken as a set, so the order is moot
+    Enum.filter(sites ++ helpers, &MapSet.member?(known, &1))
   end
+
+  # juggernaut:ignore[regex:laziness] a lazy count before a literal matches the same text
+  defp site_call, do: ~r/Juggernaut\.Peer\.Switch\.site\((\d+), (\d+)\)/
+
+  # juggernaut:ignore[regex:laziness] a lazy count before a literal matches the same text
+  defp helper_name, do: ~r/__jg_(\d+)_/
 
   defp outside(errors) do
     lines = errors |> Enum.take(10) |> Enum.map_join("\n", &describe/1)
 
     Error.infrastructure("the sandbox compile failed outside the mutants:\n" <> lines, %{
+      category: "compile",
+      retry: false,
       phase: "compile"
     })
   end

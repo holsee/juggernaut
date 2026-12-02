@@ -66,8 +66,21 @@ All tasks share these rules:
   A `JUGGERNAUT_FORMAT` naming a known format that a task does not offer (for example
   `agent` for `history`) is ignored by that task, so one setting serves every task; an
   unknown value is a usage error naming the variable.
-- Errors print `error: <message>` on stderr, or, when the requested format is `agent` or
-  `json`, the error document of §5.2 on stdout.
+- Errors print `error: <message>` on stderr (then `hint: <hint>` when the error carries
+  one) in every format; when the requested format is `agent` or `json`, the error
+  document of §5.2 goes to stdout as well, so a caller that drops stdout still sees why.
+  A task that writes its document to a file (`mix juggernaut --output`) writes the error
+  there too (`Juggernaut.CLI.Task.report_error/2`), so a caller that reads only the file
+  sees it.
+- Every error has a `category` (a stable name for its cause) and `retry` (whether running
+  the same command again, with nothing changed, can help), in the error document after
+  `message`; an exit 3 prints them on stderr as `category: <category>; a retry can help`
+  (or `...; a retry will not help until the cause is fixed`) after the error and its hint.
+  Each place that builds an infrastructure error names both (`Juggernaut.Error`, checked
+  over `lib/` by `error_sites_test`); one whose message or output says the database ran
+  out of connections is `database`, retryable, wherever it was raised. A run ending with
+  harness errors carries them as `summary.error` and on each `not_scored` entry (§5.2).
+  The categories and their `retry` are listed in the agent output guide.
 - `--run RUN` accepts a run id, `latest` (default) or `latest~N`.
 - Mutant id arguments accept a full short id, its hash part alone, or any unique hex prefix
   of 4 or more characters (§6). Ambiguous or unknown: exit 2, listing candidates.
@@ -84,12 +97,17 @@ All tasks share these rules:
 | 3 | Infrastructure or harness error. Never a verdict. | lock held, an unwritable `--output` path, any exception a task raises (reported as `internal error:` in the requested format), worker boot failed after retries, flaky baseline, selected-tests count mismatch, peer call exception, control failed on a fresh worker, sandbox compile failed outside mutants |
 
 Precedence when several apply: 2, then 3, then 1, then 0. A run with any `harness_error`
-mutant exits 3 even if other mutants survived; its survivors are still reported.
+mutant exits 3 even if other mutants survived; its survivors are still reported. Its
+last stderr lines, in every format and with `--stream` (`View.Live.harness_errors/1`),
+say so: `error: N mutants hit a harness error, so the run exits 3; ...`, then each of the
+first ten (`  <id> at <file>:<line>: <first line of its reason>`, the rest counted), then
+`survivors: S survived, C with no coverage; ...` and whether the thresholds fail on them,
+so exit 3 never hides the survivors.
 
 ### `mix juggernaut`
 
 ```
-mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inner|gate|release]
+mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [--lane inner|gate|release]
                [--format human|agent|json|markdown|github] [--stream] [--fail-fast]
                [--max-mutants N] [--budget DURATION] [--workers N] [--no-cache]
                [--dry-run] [--seed N] [--watch] [--page N] [--per-page N] [--output PATH]
@@ -98,10 +116,11 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--changed` | on | Every function in files changed vs the merge base of `base` and HEAD, plus uncommitted and untracked files under `paths`. |
-| `--since REF` | | Only the function clauses whose lines changed since `merge-base(REF, HEAD)` (and uncommitted work). Line hunks map to enclosing clauses (I11). |
+| `--changed` | on | Every function in files changed vs the merge base of `base` and HEAD, plus uncommitted and untracked files under `paths`. Since 0.5.0 (HOL-138) also the functions that each test file changed since then (edited or deleted, a `*_test.exs` under the test paths) covered when it was last probed: its `hit_functions` in the coverage index (§10.5), each with the clauses it has now (`Juggernaut.Plan.Tested`). A weakened test changes no source file, so before, the changed scope never ran again the code it guarded and the gate passed. A test file the index does not know (no index in a fresh clone, or a file never probed) gives its conventional source (`test/a/b_test.exs` → `<path>/a/b.ex`) whole, when one exists; a change that only touches test support adds nothing. |
+| `--since REF` | | Only the function clauses whose lines changed since `merge-base(REF, HEAD)` (and uncommitted work). Line hunks map to enclosing clauses (I11). With `--files` (or positional files) it is narrowed to those files, named as `--files` names them (globs; `exclude` does not apply): the two intersect (0.5.0, HOL-133; before, they could not be combined, and a project wrapper filtered the report afterwards). `--changed` and `--full` still refuse files. |
 | `--full` | | Every file under `paths`, less `exclude`. |
 | `--files PATH...` | | These files (globs allowed), whole. Repeatable; also positional args. |
+| `--core` | off | Also the decision core (`core`, §4), with any scope: each `.ex` file under `paths` (less `exclude`) that a core glob names, whole; each file holding a module a module pattern names, whole when every module in it is core, else only the clauses of its core modules. A file the scope already selects keeps the wider selection. An empty `core`, or a core pattern that names no such file, is exit 2 (a run that added nothing would look like a run of the core). Recorded as `scope.core` (store, agent `summary.scope.core`, stream, dry run). Added in 0.5.0 (HOL-128) so a release run on the core plus the files changed since the last tag is one invocation rather than a hand-built `--files` list or two runs, each paying the fixed cost. |
 | `--lane` | `gate` | Preset (§9). `--full` alone does not change the lane. |
 | `--format` | `human` | Output format (§5). `json` prints the mutation-testing-elements report. |
 | `--stream` | off | NDJSON events on stdout as they happen (§5.3). Combines with `--format agent` (final document is the last line, as event `report`). |
@@ -110,11 +129,12 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--lane inne
 | `--budget DURATION` | none | `90s`, `5m`, `1h`. Stop dispatching when elapsed. Same outcome as `--max-mutants`. |
 | `--workers N` | config | Pool size for this run. |
 | `--no-cache` | off | Do not read or write the result cache (release lane implies it). |
-| `--dry-run` | off | Plan and mutate only: list mutants (counts by file, operator, ignored, compile-time sites), no sandbox compile, no workers. Exit 0, or 2 on a plan error (a file that does not parse, an ignore error, an ignore warning under `strict_ignores`, git unavailable for a git scope). `human` prints tables; `agent` and `json` print `{"format":1,"kind":"plan","lane","scope","counts":{"files","mutants","ignored","compile_time"},"by_file":[...],"by_operator":{...},"warnings":[...]}` (keys in that order, operators in registry order). |
+| `--size-ok` | off | Run a plan larger than `plan_limit` (§4). Without it such a plan is exit 2, a usage error whose details are `mutants`, `plan_limit`, `top_files` (`file`, `mutants`) and `estimate` (below, or null). |
+| `--dry-run` | off | Plan and mutate only: list mutants (counts by file, operator, ignored, compile-time sites), no sandbox compile, no workers. Exit 0, or 2 on a plan error (a file that does not parse, an ignore error, an ignore warning under `strict_ignores`, git unavailable for a git scope). `human` prints tables; `agent` and `json` print `{"format":1,"kind":"plan","lane","scope","counts":{"files","mutants","ignored","compile_time"},"by_file":[...],"by_operator":{...},"warnings":[...],"size":{"mutants","plan_limit","over","estimate"}}` (keys in that order, operators in registry order). `size` (0.5.0) is the size guard's view: the mutants that would run, `plan_limit` (`"none"` when unset), whether the plan is `over` it, and the estimate [E] from `history/runs.ndjson` (`Juggernaut.Plan.Size`): of up to 20 recent runs that ran a job and ended without an infrastructure error, each run's wall per job (`mutants` plus `boot_lane` phases over the jobs it ran, reused results left out) and fixed phases (`prepare` to `probe`); the estimate is `fixed + mutants × per-job` at their p50, with the lowest and highest (`runs`, `per_mutant_ms`, `fixed_ms`, `wall_ms`, each range `p50`/`min`/`max`), or null with no such run. It carries the selection mix and pool size of the runs it comes from, which is why it is a range and marked [E]. The human text prints it as `estimate [E] ...` and, when over, `over plan_limit (N): a run needs --size-ok or a narrower scope`. A plan does not refuse in a dry run. |
 | `--seed N` | random, recorded | ExUnit seed for every job and the baseline. |
 | `--watch` | off | Start or attach to the server, run the inner lane on each saved change under `paths`/`test_paths` until interrupted (§12). |
 | `--page N`, `--per-page N` | 1, 20 | Pagination of survivors in `human`/`agent`/`markdown` output. Never a silent cap: the output says `N more, see --page 2`. |
-| `--output PATH` | | Also write the chosen format's document to PATH. |
+| `--output PATH` | | Also write the chosen format's document to PATH; when the run ends in an error (exit 2 or 3 after the options are read), the error in that format instead (the error document in `agent` and `json`, an `::error` annotation in `github`, the `error:` and `hint:` lines otherwise), replacing what an earlier run left there. |
 | `--strict-ignores` | config | Ignore warnings (§8.3) become exit 2 before any mutant runs. |
 | `--no-server` | off | Never attach to a running server. |
 | `--force-unlock` | off | Remove the checkout lock first, whoever holds it (§7.1), and say whose it was. For a run or server whose container was removed before its lock went stale. `mix juggernaut.server` takes it too. |
@@ -396,6 +416,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 [
   paths: ["lib"],
   exclude: [],
+  plan_limit: 5_000,
   test_paths: :project,             # the Mix project's :test_paths
   core: [],
   thresholds: [core: 100, changed: 80, per: :file],
@@ -427,6 +448,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | --- | --- | --- |
 | `paths` | list of strings | Source roots to mutate (`.ex` only). Must exist. |
 | `exclude` | list of globs | Files never mutated. |
+| `plan_limit` | pos int or `:none` | The size guard (0.5.0, HOL-129; `Juggernaut.Plan.Size`): a run whose plan holds more mutants that would run (not ignored) than this is refused with exit 2 after the plan, before the compile, naming the count, the five largest files and an estimate from the run history, unless `--size-ok`, or `--max-mutants N` with N within the limit. `:none` sets none. Default 5,000: the largest runs meant as a gate that were measured hold 1,665 to 3,193 mutants (the cores of the three projects and of Juggernaut, an eight-file adoption), and whole-tree plans 19,901 (notbrain), 30,620 (notbot) and 31,877 (notcomputer); one of those ran unbounded for an hour. 5,000 leaves room above the first for a release scope (core plus the files changed since a tag) and sits well under the second. Not in the fingerprint: it decides whether a run starts, not how a mutant is judged. |
 | `test_paths` | `:project` or list | Where tests are. |
 | `core` | list | File globs (`"lib/a/b.ex"`, `"lib/core/**"`) or module patterns (`MyApp.Core`, `"MyApp.Core.*"`). A pattern matching nothing is a warning. |
 | `thresholds` | keyword | `core` 0..100 (default 100), `changed` 0..100 (80), `per` `:file` (each non-core file on its own, as notbot's gate) or `:run`. |
@@ -445,18 +467,19 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
 | `test_lanes` | keyword | E1, E3: `integration`: `tags` (atoms; a test with one set, by `@tag`, `@describetag` or `@moduletag`, to anything but `false` or `nil`), `paths` (globs of test files) and `timeout` (`multiplier`, `min_ms`; a key left out is the top-level `timeout`'s). Every other test is a unit test. A mutant runs its unit tests first and its integration tests only when they all pass (§10.6). `tags: [], paths: []` turns the lane off. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
-| `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start, each retried 4 times before exit 3. `:test_alias` = the string steps of the project's `test` alias other than `test` (a Phoenix project: `ecto.create --quiet`, `ecto.migrate --quiet`); a function alias gives none (E4: notbot's is `&test/1`, so notbot lists its steps). |
+| `worker_setup` | `:test_alias` or list of strings | Mix tasks run once per worker before app start, each retried 4 times before exit 3. `:test_alias` = the string steps of the project's `test` alias other than `test` (a Phoenix project: `ecto.create --quiet`, `ecto.migrate --quiet`); a function alias gives none (E4: notbot's is `&test/1`, so notbot lists its steps). The databases these steps create per partition are kept after the run, to be reused by the next (0.5.0: Juggernaut names the partition but cannot know how a project's databases are dropped, and dropping them would make every run create and migrate them again); a throwaway checkout drops them itself, as the configuration guide shows. |
 | `lasting_supervisors` | list of atoms | F0 (B1). Registered supervisors under which tests may leave state that is meant to last: a pool started on first use (`Req.FinchSupervisor`), sessions or watchers the app keeps (notbot: `Notbot.Sessions.Supervisor`, `Notbot.Computers.WatcherSupervisor`). Their subtrees are not drift (§10.5); a supervisor not running is ignored. |
 | `lasting_servers` | list of modules | Project servers (workers of the app's tree whose module is one of these) whose state tests change but no later test reads: state keyed by each test's own fresh ids, a debug ring. They are left out of the snapshot (§10.5), so their state is never residue: a probe job that changed it does not recycle its worker, and a survivor found after it is not run again on a fresh worker. A memo must never be listed: a value it kept can spare a mutant (`Mix.Tasks.JuggernautLastingServersRunTest`). |
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
 | `cache` | boolean | Per-mutant result cache (§7.3). |
-| `cache_inputs` | `:tracked` or list of globs | Files outside `paths` and the test paths that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but those and the triage file; a list of globs narrows it, for a project whose tests read only known data files. |
+| `cache_inputs` | `:tracked`, `:all_tracked` or list of globs | Files outside `paths` and the test paths that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but those, the triage file and the documentation (root `*.md`, `docs/**`, `.github/**`); `:all_tracked` = the same with the documentation (the 0.4 default); a list of globs narrows it, for a project whose tests read only known data files. |
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
 
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
 sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
 `JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
-mutants run, not how one is judged, so it never invalidates cached results.
+mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`
+is left out of the fingerprint for the same reason.
 
 Loading (E1): a file that does not evaluate (syntax error, raise, throw, exit) is also a
 config error; a `paths` entry that is not a directory is `:paths entry "src" does not exist`.
@@ -503,7 +526,7 @@ removed within format 1; new keys may be added.
     "verdict": "fail",
     "exit_code": 1,
     "lane": "gate",
-    "scope": {"kind": "changed", "base": "main", "files": 3},
+    "scope": {"kind": "changed", "base": "main", "files": 3, "core": false},
     "commit": "84d4297", "dirty": true,
     "counts": {"mutants": 412, "killed": 380, "survived": 9, "no_coverage": 1,
                "timeout": 2, "ignored": 18, "equivalent": 1, "compile_error": 1,
@@ -520,7 +543,9 @@ removed within format 1; new keys may be added.
                        "acked": false}],
     "durations_ms": {"wall": 41230, "phases": {"plan": 210, "sync": 95, "compile": 3120,
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
-    "reused": {"results": 120, "recorded_ms": 51200, "basis": "recorded durations of the reused results"}
+    "reused": {"results": 120, "recorded_ms": 51200, "basis": "recorded durations of the reused results",
+               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}}},
+    "cache_written": {"written": false, "entries": 0, "reason": "the inner lane only reads the cache"}
   },
   "survivors": [
     {
@@ -580,7 +605,12 @@ removed within format 1; new keys may be added.
   (`true` for a `killed` mutant of kill kind `timeout` under `timeouts: :survived`, whose
   human line says so).
 - Errors (exit 2/3) emit `{"format":1,"kind":"error","exit_code":2,"error":{"type":"config",
-  "message":"...","file":".juggernaut.exs"}}`.
+  "message":"...","category":"config","retry":false,"file":".juggernaut.exs"}}`.
+- 0.5.0: `summary.error` (after `advisory`) is `null`, or for a run that ends with harness
+  errors `{"category", "retry", "message"}` (`View.harness_error/2`: the category the
+  harness errors share by `Error.reason_category/1`, else `harness_error`; `retry` only
+  when each can pass). Each `not_scored` entry adds `category` and `retry` after `reason`
+  (`null` but for a harness error), and the `check` document `error` after `exit_code`.
 - E7: `summary` also holds `new_ignores`, `triage_claims` (each `id`, `core`, `acked`,
   `state`: `applies`, `unacked` or `lapsed`, `reason`, `by`), `weakening` (each `kind`,
   `file`, `detail`, `commit`: tests weakened since a cached result's commit) after
@@ -847,8 +877,19 @@ Keyed by canonical mutant key. Entry:
   configures ExUnit inside a test module invalidates every entry.
 - Written only when the working tree is clean under `paths`, `test_paths`, `config/`,
   `priv/`, `mix.lock` and the data files (clean-HEAD rule; with `cache_inputs: :tracked`,
-  no tracked file of the project may be modified). The inner lane only reads. `--no-cache` and the
+  no tracked file of the project outside its documentation may be modified). The inner lane only reads. `--no-cache` and the
   release lane neither read nor write.
+- Why a run was cold (0.5.0, HOL-130). Each write also writes `cache/results/inputs.json`
+  (`Juggernaut.Cache.Inputs`): the parts of the globals it was written under (the
+  fingerprint, the index's globals, and each file under `priv/` and each data file with
+  16 hex of its SHA). A lookup whose globals have no shard directory compares its own
+  parts with those and names what changed, in `summary.reused.miss.globals`, beside the
+  per-mutant misses by reason (`miss.mutants`: `new`, `code`, `tests`, `coverage`,
+  `weakened`, `boot`). `summary.cache_written` (`written`, `entries`, `reason`) says what
+  the run wrote, or why nothing: the lane, `--no-cache`, `cache: false`, uncommitted
+  changes when the run started or by its end (the first three paths `git status` lists),
+  HEAD moved, no new result, or an error. Before, an agent could not tell a cold run's
+  cause from its output.
 
 E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakening`,
 `Juggernaut.Engine.Reuse`, `Juggernaut.Peer.Footprint`):
@@ -874,9 +915,14 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
 - Data files (R1 final review): a test can read a file at run time that is neither code
   nor a test, such as notbot's `personas/*.md`. The sandbox mirrors it, so a change
   reaches the tests, but no footprint hashes it; a cached verdict stood while the honest
-  run failed. By default every tracked file outside `paths` and the test paths counts, so
-  a docs-only commit drops the cache too; that is the safe default, and `cache_inputs`
-  lists globs to narrow it.
+  run failed. By default every tracked file outside `paths` and the test paths counts.
+  0.5.0 (HOL-130) leaves the documentation out of `:tracked`: the Markdown files at the
+  root (`*.md`, git's glob, which does not cross `/`), `docs/**` and `.github/**`. Every
+  user-facing commit adds a CHANGELOG line, so under the 0.4 default reuse never carried
+  across commits in the three projects. Markdown below the root stays in, so notbot's
+  `personas/*.md` still count. `:all_tracked` is the 0.4 default, for a project whose
+  tests read a root Markdown file or `docs/` (notcomputer's standards canary reads a copy
+  of `STANDARDS.md`); a list of globs narrows further.
 - The footprint is measured in the worker with call counting in a trace session of its
   own (deps:trace-call-count), armed once per worker, for jobs of runs that may write.
   It is every function of the project's own modules (sources under the sandbox, kept
@@ -887,8 +933,21 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   `paths`.
 - Lookup happens after the probe (in `:probe`), not at mutate: "no new covering test" needs
   this run's coverage. So a run whose results are all reused still compiles, boots the
-  pool and probes (incrementally); only jobs, controls and reconfirmations are saved. A
-  survived entry stands while every footprint function and every recorded test file hash
+  pool and probes (incrementally); only jobs, controls and reconfirmations are saved.
+  0.5.0 (HOL-132): it no longer boots the pool when it can know without one. A pool gives
+  the run two things it cannot read from the project: the test inventory and the boot set.
+  Every run that boots one keeps them in `coverage/warm.etf` (`Juggernaut.Coverage.Warm`)
+  under a fingerprint of the config fingerprint, every `.ex` file under `paths`, every
+  `*_test.exs` file, the index's globals and `priv/`, with the keys of its mutants and
+  those of the boot set among them (runs at one fingerprint add up). A later run at the
+  same fingerprint whose mutants the record all knows, none of them in the boot set, with
+  a coverage index that marks no runnable test file stale (a file whose every test is
+  excluded is never probed, so never indexed), takes its selections from the index and
+  looks the cache up before any pool; when every job's result stands and nothing goes to
+  the boot lane, it has no `pool_boot`, `mutants` or `boot_lane` phase, and its `probe`
+  phase is that lookup. Otherwise it boots its pool as before, and the lookup is made
+  again there (a failed attempt costs the lookup's time once more, in no phase).
+  A survived entry stands while every footprint function and every recorded test file hash
   the same and the job's tests now are all in recorded files (a survivor whose job was
   not measured, or measured incomplete, is not recorded). A killed entry stands while every
   footprint function and the killing test's file (every job test file when the kill has
@@ -1558,7 +1617,20 @@ Job protocol (`Juggernaut.Peer.Runner.run_job/1`, serial per worker):
 
 A job past its deadline (`deadline_ms + slack_ms`, slack 2 s) returns `%{status:
 :timeout}`; a peer that dies during a job returns `%{status: :down, reason}`; both
-recycle the worker (§10.7 maps them to kill kinds in E6).
+recycle the worker (§10.7 maps them to kill kinds in E6). 0.5.0: before stopping a
+peer past its deadline the worker asks it what it was running (`Peer.Runner.running/1`,
+2 s to answer): the formatter keeps the tests and modules started and not finished
+in a named ETS table the job owns, deleted when the run ends so the health check never
+sees it. The timeout result then carries `running` and `running_modules`, and a probe
+timeout names the test that hung (or its module, outside its tests). ExUnit's own
+per-test timeout names a test that hangs in its body; the deadline is what catches a test
+with a longer `@tag timeout` and a hang in `setup_all` or `on_exit`.
+Each job also gives its tests an IO device (`Peer.TestOutput`, 0.5.0) as the group leader
+ExUnit's processes inherit: it passes every request on unchanged and keeps what each test
+wrote (found by the process label ExUnit gives a test process, or through `$callers`), and
+the formatter puts the last 4 000 bytes in a failure as `output`, which the probe and
+baseline errors carry. Output outside the group leader (a port's or an OS command's own
+stderr, Logger) is not seen. The device and the running table go before the health check.
 
 Baseline and probe:
 
@@ -2145,7 +2217,10 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   in all three (core reconfirmations recycle workers, which a warm pool does not avoid).
 - Not done: `server/server.json` is not re-checked against a running pid beyond a
   connection attempt (a stale file is treated as no server); the client does not
-  reconnect if the server stops mid-job (exit 3); `--watch` queues runs of the inner
+  reconnect if the server stops mid-job (exit 3: since 0.5.0 `Client.attach/3` returns
+  the error, category `server`, and the task reports it as any other, with the error
+  document on stdout in `agent` and `json` and in `--output`; a watch prints it and keeps
+  watching); `--watch` queues runs of the inner
   lane's default scope (`--since base`), not of the exact changed files; a running job
   is not cancelled when its client disconnects (it may be mid-way through the pool; a
   waiting one is dropped and those behind it are told their new positions);
@@ -2506,6 +2581,11 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
   `TestPaths.unique_tmp/1` both put the partition in the path (ExUnit's `@tag :tmp_dir`
   is one path for every worker, emptied when the test starts; the first self-run had 20
   harness errors from two workers sharing `plan_test`'s git repo).
+  `exclude` holds `lib/juggernaut/peer/**` (0.5.0, HOL-143): a worker loads `Peer.*` from
+  Juggernaut's own beams before the project (`Peer.Boot.park/1`) and `Peer.Reload` reloads only
+  what it loaded from the sandbox, so their metamutants never run in a job (a run on two of
+  them left 267 of 271 mutants without coverage); before, only a comment said so.
+  `Juggernaut.SelfRunConfigTest` keeps every worker-side module excluded.
 
 ## 17. Slice plan
 

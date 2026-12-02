@@ -38,6 +38,7 @@ defmodule Juggernaut.Runner do
   after a recycle) takes no more jobs; jobs left with no worker are `harness_error`.
   """
 
+  alias Juggernaut.Failures
   alias Juggernaut.Pool.Worker
   alias Juggernaut.Result
   alias Juggernaut.Runner.BootLane
@@ -71,7 +72,8 @@ defmodule Juggernaut.Runner do
              on_result: [type: {:fun, 1}, default: &__MODULE__.ignore/1],
              run_job: [type: {:fun, 3}, default: &Worker.run/3],
              recycle: [type: {:fun, 2}, default: &Worker.recycle/2],
-             boot_run: [type: {:fun, 2}, default: &BootLane.run/2]
+             boot_run: [type: {:fun, 2}, default: &BootLane.run/2],
+             sandbox_check: [type: {:fun, 0}, default: &__MODULE__.intact/0]
            )
 
   @doc false
@@ -81,6 +83,10 @@ defmodule Juggernaut.Runner do
   @doc false
   @spec ignore(term()) :: :ok
   def ignore(_term), do: :ok
+
+  @doc false
+  @spec intact() :: :ok
+  def intact, do: :ok
 
   @doc """
   Runs `jobs` (in dispatch order) on `workers`. Options:
@@ -95,7 +101,13 @@ defmodule Juggernaut.Runner do
       counting the results of mutants that never get a job (`known_results`);
     * `:clock` - milliseconds now (`System.monotonic_time/1`);
     * `:on_result` - called with each `{result, job}` as it arrives;
-    * `:run_job`, `:recycle`, `:boot_run` - the worker calls (see the module doc).
+    * `:run_job`, `:recycle`, `:boot_run` - the worker calls (see the module doc);
+    * `:sandbox_check` - asked after each job whether the sandbox the workers boot from
+      is whole (`Juggernaut.Sandbox.integrity/2`, which puts back what is gone; whole by
+      default). A job after which files the workers boot from were gone is a
+      `harness_error` naming them (category `sandbox`), and the run goes on. When they
+      could not be put back, or the same files go again, the run stops there: what is
+      left is not run, rather than each later boot failing.
 
   A job with a `:boot` key (`Juggernaut.Runner.BootLane.run/2` options) is a boot-lane
   job: it runs on a fresh worker of its own through `:boot_run`, given its worker's slot
@@ -143,7 +155,9 @@ defmodule Juggernaut.Runner do
       started: opts[:clock].(),
       control: if(opts[:control?], do: %{}, else: :skipped),
       control_job: Enum.find(queue, &Map.has_key?(&1, :boot)),
-      held: %{}
+      held: %{},
+      lost: nil,
+      restored: MapSet.new()
     }
 
     state = loop(state, opts)
@@ -306,6 +320,9 @@ defmodule Juggernaut.Runner do
   # control has always started on its slot and has answered before `running` is empty.
   defp finish(%{queue: []} = state), do: state
 
+  defp finish(%{lost: lost} = state) when is_binary(lost),
+    do: %{state | queue: [], results: Map.merge(state.results, pending(state.queue, lost))}
+
   defp finish(%{idle: []} = state) do
     results =
       Map.new(state.queue, fn job ->
@@ -374,7 +391,7 @@ defmodule Juggernaut.Runner do
         {{ref, job, worker}, running} = Map.pop!(state.running, pid)
         Process.demonitor(ref, [:flush])
         state = put_footprint(%{state | running: running}, result, footprint)
-        record(state, job, worker, result, worker_ok?, opts)
+        state |> record(job, worker, result, worker_ok?, opts) |> check_sandbox(job, opts)
 
       {:DOWN, _ref, :process, pid, reason} when is_map_key(state.running, pid) ->
         {{_ref, job, worker}, running} = Map.pop!(state.running, pid)
@@ -390,6 +407,56 @@ defmodule Juggernaut.Runner do
   defp crashed(state, job, worker, reason, opts) do
     result = harness(job, worker, "the job's process crashed: " <> reason)
     record(state, job, worker, result, true, opts)
+  end
+
+  # A job after which the sandbox has lost files the workers boot from carries the loss, as
+  # a harness error that names the files (HOL-157); the check has put them back, so the
+  # run goes on (HOL-162). It stops, and no job starts after it, when they could not be put
+  # back or the same files go again after being put back. Other files gone are put back
+  # by the check and are no one's fault: tests may tidy their own files.
+  defp check_sandbox(%{lost: nil} = state, job, opts) do
+    case opts[:sandbox_check].() do
+      {:lost, files, not_restored} -> sandbox_lost(state, job, files, not_restored, opts)
+      _ok_or_restored -> state
+    end
+  end
+
+  defp check_sandbox(state, _job, _opts), do: state
+
+  defp sandbox_lost(state, job, files, not_restored, opts) do
+    again = Enum.filter(files, &MapSet.member?(state.restored, &1))
+
+    {outcome, stop?} =
+      cond do
+        not_restored != [] -> {"; they could not be put back: #{named(not_restored)}", true}
+        again != [] -> {"; they were put back after an earlier job and went again", true}
+        true -> {"; they were put back and the run went on", false}
+      end
+
+    result = %Result{
+      mutant_id: job.mutant.id,
+      status: :harness_error,
+      selection: job.selection,
+      reason:
+        "the sandbox lost #{length(files)} files the workers boot from by the end of " <>
+          "#{job.mutant.id}'s job (its mutant, or a job running beside it, removed them): " <>
+          named(files) <> outcome
+    }
+
+    state = put_result(state, job, result, opts)
+
+    if stop?,
+      do: %{
+        state
+        | lost: "not run: the sandbox lost files after #{job.mutant.id}",
+          stopped: state.stopped || "the sandbox lost files"
+      },
+      else: %{state | restored: MapSet.union(state.restored, MapSet.new(files))}
+  end
+
+  defp named(files) do
+    shown = files |> Enum.take(5) |> Enum.join(", ")
+    if length(files) > 5, do: "#{shown} and #{length(files) - 5} more", else: shown
   end
 
   defp put_footprint(state, _result, nil), do: state
@@ -640,7 +707,7 @@ defmodule Juggernaut.Runner do
       :passed ->
         {verdict, runs, :passed}
 
-      {:failed, _test} ->
+      {:failed, _test, _result} ->
         recycle!(pid, "the control failed: the job's tests fail without the mutant", opts)
 
         case control_run(runs, job, pid, opts) do
@@ -654,19 +721,67 @@ defmodule Juggernaut.Runner do
             {:ok, again, again_runs} = attempt(job, pid, opts, nil, @retries)
             {again, again_runs, :recovered}
 
-          {:failed, test} ->
-            {control_failed(verdict, test, opts[:inventory]), runs, :failed}
+          {:failed, test, result} ->
+            {control_failed(verdict, test, result, opts[:inventory]), runs, :failed}
         end
     end
   end
 
-  defp control_failed(verdict, test, inventory),
-    do: %{
-      verdict
-      | status: :harness_error,
-        kill_kind: nil,
-        reason: "test fails without the mutant: " <> failing_test(test, inventory)
+  # The control's failure, recorded with the result: why the run failed without the
+  # mutant (its failing tests and their failures, what it ran past its deadline, how its
+  # worker died), so a control failure says why, not only that it failed (HOL-159).
+  defp control_failed(verdict, test, result, inventory) do
+    why = control_failure(result, inventory)
+    reason = "test fails without the mutant: " <> failing_test(test, inventory)
+
+    Map.merge(verdict, %{
+      status: :harness_error,
+      kill_kind: nil,
+      reason: if(why["message"] == "", do: reason, else: reason <> "; " <> why["message"]),
+      control_failure: why
+    })
+  end
+
+  defp control_failure(%{status: :ok, outcomes: outcomes}, inventory) do
+    failed = Enum.filter(outcomes, &(&1.state in [:failed, :invalid]))
+    named = Failures.details(failed, &failing_test(&1, inventory))
+
+    why(
+      "ok",
+      failed |> Failures.first() |> String.replace_prefix("; ", ""),
+      named.tests,
+      named.failures,
+      []
+    )
+  end
+
+  defp control_failure(%{status: :timeout} = result, inventory) do
+    running = Enum.map(Map.get(result, :running, []), &failing_test(&1, inventory))
+
+    message =
+      if running == [],
+        do: "the control passed its deadline",
+        else: "the control passed its deadline while running " <> Enum.join(running, ", ")
+
+    why("timeout", message, [], [], running)
+  end
+
+  defp control_failure(%{status: :down} = result, _inventory),
+    do: why("down", "the control's worker died: #{result.reason}", [], [], [])
+
+  defp control_failure(result, _inventory),
+    do: why(to_string(result.status), Map.get(result, :message) || "", [], [], [])
+
+  defp why(status, message, tests, failures, running) do
+    %{
+      "status" => status,
+      "message" => message,
+      "tests" => tests,
+      "failures" =>
+        Enum.map(failures, &Map.new(&1, fn {key, value} -> {to_string(key), value} end)),
+      "running" => running
     }
+  end
 
   defp first_line(message),
     do: message |> to_string() |> String.split("\n", parts: 2) |> hd() |> String.slice(0, 300)
@@ -678,7 +793,7 @@ defmodule Juggernaut.Runner do
   # same tests and seed, so the same order, and every mutant off: a kill that an earlier
   # test of the run caused (state it leaked) fails here too and is never scored. The last
   # run is narrowed to the tests the kill reported (`control_runs/1`). `:passed`, or
-  # `{:failed, the first failing test or nil}`.
+  # `{:failed, the first failing test or nil, the run's result}`.
   defp control_run(runs, job, pid, opts) do
     runs
     |> control_runs()
@@ -687,7 +802,7 @@ defmodule Juggernaut.Runner do
 
       case result do
         %{status: :ok, counts: %{failed: 0}} -> {:cont, :passed}
-        failed -> {:halt, {:failed, failed_test(failed)}}
+        failed -> {:halt, {:failed, failed_test(failed), failed}}
       end
     end)
   end
@@ -742,7 +857,8 @@ defmodule Juggernaut.Runner do
       duration_ms: duration_ms,
       worker: index,
       control: control,
-      reason: reason(verdict, job)
+      reason: reason(verdict, job),
+      control_failure: Map.get(verdict, :control_failure)
     }
   end
 

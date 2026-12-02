@@ -8,8 +8,9 @@ defmodule Juggernaut.Config do
 
   The fingerprint is a SHA-256 over the validated options (nested keyword lists sorted,
   so formatting and key order do not matter), Juggernaut's version, the Elixir and OTP
-  versions and the contents of `mix.lock`. The `JUGGERNAUT_BASE` override is not part of
-  it: the base selects which mutants run, not how a mutant is judged.
+  versions and the contents of `mix.lock`. The `JUGGERNAUT_BASE` override and
+  `plan_limit` are not part of it: they decide which mutants run, or whether a run
+  starts, not how a mutant is judged, so changing them keeps the cached results.
   """
 
   alias Juggernaut.Config.Loader
@@ -19,6 +20,7 @@ defmodule Juggernaut.Config do
   @keys [
     :paths,
     :exclude,
+    :plan_limit,
     :test_paths,
     :core,
     :thresholds,
@@ -60,6 +62,7 @@ defmodule Juggernaut.Config do
           fingerprint: String.t(),
           paths: [String.t()],
           exclude: [String.t()],
+          plan_limit: pos_integer() | :none,
           test_paths: :project | [String.t()],
           core: [String.t() | module()],
           thresholds: [core: 0..100, changed: 0..100, per: :file | :run],
@@ -89,7 +92,7 @@ defmodule Juggernaut.Config do
           lasting_servers: [module()],
           connections: [budget: :none | pos_integer(), per_worker: :auto | pos_integer()],
           cache: boolean(),
-          cache_inputs: :tracked | [String.t()],
+          cache_inputs: :tracked | :all_tracked | [String.t()],
           refuse_env: :secrets | [String.t()]
         }
 
@@ -108,7 +111,7 @@ defmodule Juggernaut.Config do
         struct!(__MODULE__, [
           {:root, root},
           {:file, file},
-          {:fingerprint, fingerprint(opts, read_lock(root))} | opts
+          {:fingerprint, fingerprint(Keyword.delete(opts, :plan_limit), read_lock(root))} | opts
         ])
 
       {:ok, apply_env(config, env)}

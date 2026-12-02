@@ -9,7 +9,10 @@ defmodule Juggernaut.Summary do
   `Juggernaut.Cache.Weakening`) are maps with string keys, as they appear in the agent
   JSON (§5.2).
   `reused.recorded_ms` is the sum of the recorded durations of the reused results: the
-  only basis on which time saved is ever reported. `timeouts` is the `timeouts` setting
+  only basis on which time saved is ever reported. `reused.miss` says why the cache did not
+  answer (`Juggernaut.Engine.Reuse.miss/0`; nil when the run did not read it), and
+  `cache_written` what the run wrote to it, or why nothing
+  (`Juggernaut.Engine.Reuse.written/0`; nil for a run recorded before 0.5.0). `timeouts` is the `timeouts` setting
   the run was scored with (`nil` for a run recorded before it was kept). `error` is the
   message of the infrastructure error that ended a run with exit 3 before its verdict
   (`nil` otherwise): such a run is recorded with the phases it got through.
@@ -27,7 +30,8 @@ defmodule Juggernaut.Summary do
     new_ignores: [],
     triage_claims: [],
     weakening: [],
-    reused: %{results: 0, recorded_ms: 0},
+    reused: %{results: 0, recorded_ms: 0, miss: nil},
+    cache_written: nil,
     wall_ms: 0,
     timeouts: nil,
     error: nil
@@ -71,7 +75,12 @@ defmodule Juggernaut.Summary do
           new_ignores: [map()],
           triage_claims: [map()],
           weakening: [map()],
-          reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
+          reused: %{
+            required(:results) => non_neg_integer(),
+            required(:recorded_ms) => non_neg_integer(),
+            optional(:miss) => Juggernaut.Engine.Reuse.miss() | nil
+          },
+          cache_written: Juggernaut.Engine.Reuse.written() | nil,
           wall_ms: non_neg_integer(),
           timeouts: :killed | :survived | nil,
           error: String.t() | nil

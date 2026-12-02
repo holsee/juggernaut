@@ -89,6 +89,25 @@ defmodule Juggernaut.Store.CodecTest do
     end
   end
 
+  test "a control failure round trips; older results have none" do
+    why = %{
+      "status" => "timeout",
+      "message" => "the control passed its deadline while running test/a_test.exs:3",
+      "tests" => [],
+      "failures" => [],
+      "running" => ["test/a_test.exs:3"]
+    }
+
+    result = %Juggernaut.Result{mutant_id: "m", status: :harness_error, control_failure: why}
+    assert Codec.encode(result)["control_failure"] == why
+    assert round_trip(:result, result) == result
+    older = result |> Codec.encode() |> Map.delete("control_failure")
+    assert {:ok, %{control_failure: nil}} = Codec.decode(:result, older)
+
+    assert {:error, _message} =
+             Codec.decode(:result, Map.put(Codec.encode(result), "control_failure", "late"))
+  end
+
   test "a run's boot-set record round trips; older runs have none" do
     lane = %{
       boot_set: 9,
@@ -138,6 +157,28 @@ defmodule Juggernaut.Store.CodecTest do
     assert %{warm_killed: 5, strike_killed: 0, boot_lane: 4, warm: warm} = run.boot_lane
     assert warm == %{}
     refute Map.has_key?(run.boot_lane, :warm_settled)
+  end
+
+  test "a summary's cache miss and what it wrote round trip; older runs have neither" do
+    summary = Fixtures.run().summary
+    assert round_trip(:summary, summary) == summary
+    assert summary.cache_written.reason =~ "not clean"
+
+    old =
+      summary
+      |> Codec.encode()
+      |> Map.delete("cache_written")
+      |> update_in(["reused"], &Map.delete(&1, "miss"))
+
+    assert {:ok, %{cache_written: nil, reused: %{miss: nil}}} = Codec.decode(:summary, old)
+  end
+
+  test "a scope that adds the core round trips; older runs read core as false" do
+    run = %{Fixtures.run() | scope: %{kind: :since, ref: "v1", files: [], core: true}}
+    assert round_trip(:run, run).scope == run.scope
+
+    old = run |> Codec.encode() |> update_in(["scope"], &Map.delete(&1, "core"))
+    assert {:ok, %{scope: %{core: false}}} = Codec.decode(:run, old)
   end
 
   test "a run with no summary and no finish time round trips" do

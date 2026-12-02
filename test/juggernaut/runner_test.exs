@@ -11,6 +11,7 @@ defmodule Juggernaut.RunnerTest do
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Runner
+  alias Juggernaut.Sandbox.Watch
 
   @a {T, :"test a"}
   @b {T, :"test b"}
@@ -309,7 +310,85 @@ defmodule Juggernaut.RunnerTest do
 
     assert result.status == :harness_error and result.kill_kind == nil
     assert result.control == :failed
-    assert result.reason == "test fails without the mutant: test/t_test.exs:3"
+
+    assert result.reason ==
+             "test fails without the mutant: test/t_test.exs:3; first failure, " <>
+               "{T, :\"test a\"}: failed"
+
+    assert result.control_failure == %{
+             "status" => "ok",
+             "message" => "first failure, {T, :\"test a\"}: failed",
+             "tests" => ["test/t_test.exs:3", "test/t_test.exs:7"],
+             "failures" => [
+               %{"test" => "test/t_test.exs:3", "message" => "failed"},
+               %{"test" => "test/t_test.exs:7", "message" => "failed"}
+             ],
+             "running" => []
+           }
+  end
+
+  test "a control's failing test keeps what it wrote, cut to its last 4 000 bytes" do
+    long = String.duplicate("x", 5_000) <> "end"
+
+    fun = fn request ->
+      ran(
+        for id <- Enum.sort(request.only_test_ids) do
+          failed = outcome(id, :failed)
+
+          %{
+            failed
+            | failure: Map.put(failed.failure, :output, "fatal: not a git repository\n" <> long)
+          }
+        end
+      )
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.reason =~ "; it wrote: fatal: not a git repository"
+    [first | _rest] = result.control_failure["failures"]
+    assert first["output"] == "fatal: not a git repository\n" <> long
+  end
+
+  test "a control that passes its deadline says so, and what it was running" do
+    fun = fn
+      %{switch: 0} -> %{status: :timeout, running: [@b], running_modules: [T]}
+      _mutant -> %{status: :timeout}
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.status == :harness_error and result.control == :failed
+
+    assert result.reason ==
+             "test fails without the mutant: the job's tests; the control passed its " <>
+               "deadline while running test/t_test.exs:7"
+
+    assert result.control_failure == %{
+             "status" => "timeout",
+             "message" => "the control passed its deadline while running test/t_test.exs:7",
+             "tests" => [],
+             "failures" => [],
+             "running" => ["test/t_test.exs:7"]
+           }
+  end
+
+  test "a control whose worker dies says how" do
+    fun = fn
+      %{switch: 0} -> %{status: :down, reason: ":killed"}
+      _mutant -> %{status: :timeout}
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.reason ==
+             "test fails without the mutant: the job's tests; the control's worker died: :killed"
+
+    assert result.control_failure["status"] == "down"
+    assert result.control_failure["message"] == "the control's worker died: :killed"
   end
 
   test "a kill with no killing test controls with the job's tests" do
@@ -342,7 +421,10 @@ defmodule Juggernaut.RunnerTest do
 
     assert [{:w1, 4, [@a, @b]}, {:w1, 0, [@a, @b]}, {:w1, 0, [@a, @b]}] = requests()
     assert result.status == :harness_error and result.control == :failed
-    assert result.reason == "test fails without the mutant: test/t_test.exs:7"
+
+    assert result.reason ==
+             "test fails without the mutant: test/t_test.exs:7; first failure, " <>
+               "{T, :\"test b\"}: failed"
   end
 
   test "a kill in the rest after a strike controls the strike, then the rest" do
@@ -1015,6 +1097,133 @@ defmodule Juggernaut.RunnerTest do
       assert Runner.test_lane(%{killed | kill_kind: :boot}, [{[@k], nil}], job) == nil
       assert Runner.test_lane(killed, [], job) == nil
       assert Runner.test_lane(%{status: :survived, kill_kind: nil}, [{[@k], nil}], job) == nil
+    end
+  end
+
+  describe "a job that removes the sandbox's files (HOL-157)" do
+    @describetag :tmp
+
+    # A synced sandbox of a small project, watched as a run watches it.
+    defp sandbox(dir) do
+      root = Path.join(dir, "project")
+      sandbox = Path.join(dir, "sandbox")
+      File.mkdir_p!(Path.join(root, "test/tmp"))
+      File.write!(Path.join(root, "mix.exs"), "# mix.exs\n")
+      File.write!(Path.join(root, "test/test_helper.exs"), "ExUnit.start()\n")
+      File.write!(Path.join(root, "test/a_test.exs"), "# a test\n")
+      File.write!(Path.join(root, "test/tmp/.gitkeep"), "")
+      no_git = fn _args, _dir -> {:error, "fatal: not a git repository"} end
+      {:ok, _report} = Juggernaut.Sandbox.sync(root, sandbox: sandbox, git: no_git)
+      start_supervised!({Watch, root: root, sandbox: sandbox})
+      sandbox
+    end
+
+    # The check a run gives its jobs (`Juggernaut.Engine`).
+    defp check(sandbox), do: fn -> Watch.take(sandbox) end
+
+    # The mutants' jobs, of which `wipe` removes the sandbox's boot files, as a mutated
+    # sync or cleanup run with the sandbox as its working directory would (HOL-157).
+    defp wiping(sandbox, wipe) do
+      fn request ->
+        if request.switch in wipe do
+          File.rm!(Path.join(sandbox, "mix.exs"))
+          File.rm!(Path.join(sandbox, "test/test_helper.exs"))
+        end
+
+        answer(request, nil)
+      end
+    end
+
+    test "is a sandbox harness error naming the mutant and the files; the run goes on",
+         %{tmp_dir: dir} do
+      sandbox = sandbox(dir)
+      jobs = for i <- 1..4, do: job("m#{i}", i)
+      check = check(sandbox)
+      opts = Keyword.put(scripted(wiping(sandbox, [2])), :sandbox_check, check)
+
+      %{results: results, stopped: stopped} = Runner.run(jobs, [{1, :w1}], opts)
+
+      assert %Result{status: :harness_error, reason: reason} = results["m2"]
+
+      assert reason ==
+               "the sandbox lost 2 files the workers boot from by the end of m2's job " <>
+                 "(its mutant, or a job running beside it, removed them): mix.exs, " <>
+                 "test/test_helper.exs; they were put back and the run went on"
+
+      assert Error.reason_category(reason) == {"sandbox", false}
+      for id <- ["m1", "m3", "m4"], do: assert(results[id].status == :survived)
+      assert stopped == nil
+      assert Enum.map(requests(), &elem(&1, 1)) == [1, 2, 3, 4]
+      assert File.read!(Path.join(sandbox, "test/test_helper.exs")) == "ExUnit.start()\n"
+    end
+
+    test "the same files gone again after being put back stop the run", %{tmp_dir: dir} do
+      sandbox = sandbox(dir)
+      jobs = for i <- 1..5, do: job("m#{i}", i)
+      check = check(sandbox)
+      opts = Keyword.put(scripted(wiping(sandbox, [2, 3])), :sandbox_check, check)
+
+      %{results: results, stopped: stopped} = Runner.run(jobs, [{1, :w1}], opts)
+
+      assert results["m2"].reason =~ "they were put back and the run went on"
+
+      assert results["m3"].reason ==
+               "the sandbox lost 2 files the workers boot from by the end of m3's job " <>
+                 "(its mutant, or a job running beside it, removed them): mix.exs, " <>
+                 "test/test_helper.exs; they were put back after an earlier job and went again"
+
+      for id <- ["m4", "m5"] do
+        assert %Result{status: :pending, reason: "not run: the sandbox lost files after m3"} =
+                 results[id]
+      end
+
+      assert stopped == "the sandbox lost files"
+      assert Enum.map(requests(), &elem(&1, 1)) == [1, 2, 3]
+    end
+
+    test "files that could not be put back stop the run, named", %{tmp_dir: dir} do
+      sandbox = sandbox(dir)
+      check = fn -> {:lost, Enum.map(1..7, &"f#{&1}"), ["f1"]} end
+      opts = Keyword.put(scripted(&answer(&1, nil)), :sandbox_check, check)
+
+      %{results: %{"m1" => %Result{reason: reason}, "m2" => pending}, stopped: stopped} =
+        Runner.run([job("m1", 1), job("m2", 2)], [{1, :w1}], opts)
+
+      assert reason =~
+               ~r/removed them\): f1, f2, f3, f4, f5 and 2 more; they could not be put back: f1\z/
+
+      assert pending.status == :pending
+      assert stopped == "the sandbox lost files"
+      assert sandbox != ""
+    end
+
+    test "a test that tidies its own files is no one's fault: a verdict as before (HOL-162)",
+         %{tmp_dir: dir} do
+      sandbox = sandbox(dir)
+      check = check(sandbox)
+
+      # Every job's tests clean their scratch directory, placeholder and all.
+      answer = fn request ->
+        File.rm_rf!(Path.join(sandbox, "test/tmp"))
+        File.mkdir_p!(Path.join(sandbox, "test/tmp"))
+        answer(request, nil)
+      end
+
+      jobs = for i <- 1..3, do: job("m#{i}", i)
+      opts = Keyword.put(scripted(answer), :sandbox_check, check)
+      %{results: results, stopped: nil} = Runner.run(jobs, [{1, :w1}], opts)
+      assert Enum.map(results, fn {_id, r} -> r.status end) == [:survived, :survived, :survived]
+      assert File.exists?(Path.join(sandbox, "test/tmp/.gitkeep"))
+    end
+
+    test "a whole sandbox checks out, run after run" do
+      opts = scripted(&answer(&1, nil))
+
+      %{results: results, stopped: nil} =
+        Runner.run([job("m1", 1), job("m2", 2)], [{1, :w1}], opts)
+
+      assert results["m2"].status == :survived
+      assert Runner.intact() == :ok
     end
   end
 end

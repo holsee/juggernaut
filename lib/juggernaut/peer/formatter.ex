@@ -16,6 +16,13 @@ defmodule Juggernaut.Peer.Formatter do
     * `{:juggernaut_max_failures, job}` when ExUnit stops at `max_failures`;
     * `{:juggernaut_suite_finished, job}` last.
 
+  With `juggernaut_output` (a `Juggernaut.Peer.TestOutput` device) a failure also carries
+  what the test wrote itself.
+
+  With `juggernaut_running` (an ETS table of the job's) it also keeps there the tests and
+  modules that have started and not finished, which `Juggernaut.Peer.Runner.running/1`
+  reads when the job passes its deadline, so a timeout names the test that hung.
+
   ExUnit stops its formatters before `ExUnit.run/1` returns, and a formatter handles its
   casts in order, so every message has been sent when the run returns.
 
@@ -24,6 +31,8 @@ defmodule Juggernaut.Peer.Formatter do
 
   use GenServer
 
+  alias Juggernaut.Peer.TestOutput
+
   @message_limit 2_000
 
   @typedoc "A finished test as the job reports it."
@@ -31,21 +40,46 @@ defmodule Juggernaut.Peer.Formatter do
           id: {module(), atom()},
           state: :passed | :failed | :excluded | :skipped | :invalid,
           time_us: non_neg_integer(),
-          failure: nil | %{kind: atom(), exception: module() | nil, message: String.t()}
+          failure:
+            nil
+            | %{
+                kind: atom(),
+                exception: module() | nil,
+                message: String.t(),
+                output: String.t() | nil
+              }
         }
 
   @impl GenServer
   def init(opts) do
-    {:ok, %{collector: Keyword.get(opts, :juggernaut_collector), job: opts[:juggernaut_job]}}
+    {:ok,
+     %{
+       collector: Keyword.get(opts, :juggernaut_collector),
+       job: opts[:juggernaut_job],
+       running: opts[:juggernaut_running],
+       output: opts[:juggernaut_output]
+     }}
   end
 
   @impl GenServer
   def handle_cast({:test_started, %ExUnit.Test{module: module, name: name}}, state) do
+    started(state, {:test, {module, name}})
     notify(state, {:juggernaut_started, state.job, {module, name}})
   end
 
-  def handle_cast({:test_finished, %ExUnit.Test{} = test}, state) do
-    notify(state, {:juggernaut_test, state.job, outcome(test)})
+  def handle_cast({:test_finished, %ExUnit.Test{module: module, name: name} = test}, state) do
+    finished(state, {:test, {module, name}})
+    notify(state, {:juggernaut_test, state.job, outcome(test, output(state, {module, name}))})
+  end
+
+  def handle_cast({:module_started, %ExUnit.TestModule{name: name}}, state) do
+    started(state, {:module, name})
+    {:noreply, state}
+  end
+
+  def handle_cast({:module_finished, %ExUnit.TestModule{name: name}}, state) do
+    finished(state, {:module, name})
+    {:noreply, state}
   end
 
   def handle_cast(:max_failures_reached, state),
@@ -56,6 +90,28 @@ defmodule Juggernaut.Peer.Formatter do
 
   def handle_cast(_event, state), do: {:noreply, state}
 
+  # What runs now, for a job past its deadline (`Juggernaut.Peer.Runner.running/1`): a
+  # write to the job's table, which the job process owns and which goes with it.
+  defp started(%{running: nil}, _key), do: :ok
+
+  defp started(%{running: table}, key),
+    do: write(fn -> :ets.insert(table, {key, System.unique_integer([:monotonic])}) end)
+
+  defp finished(%{running: nil}, _key), do: :ok
+  defp finished(%{running: table}, key), do: write(fn -> :ets.delete(table, key) end)
+
+  # A table gone with its job never stops the formatter.
+  defp write(fun) do
+    fun.()
+  rescue
+    ArgumentError -> :ok
+  end
+
+  # What the test wrote itself, taken (so forgotten) for every test, kept for none that
+  # passed.
+  defp output(%{output: nil}, _id), do: nil
+  defp output(%{output: device}, id), do: TestOutput.take(device, id)
+
   defp notify(%{collector: nil} = state, _message), do: {:noreply, state}
 
   defp notify(%{collector: pid} = state, message) do
@@ -63,10 +119,15 @@ defmodule Juggernaut.Peer.Formatter do
     {:noreply, state}
   end
 
-  @doc "A finished `ExUnit.Test` as a small map that crosses the peer connection cheaply."
-  @spec outcome(ExUnit.Test.t()) :: outcome()
-  def outcome(%ExUnit.Test{module: module, name: name, state: state, time: time}) do
-    %{id: {module, name}, state: state_name(state), time_us: time, failure: failure(state)}
+  @doc """
+  A finished `ExUnit.Test` as a small map that crosses the peer connection cheaply. A
+  failure carries `output`, what the test wrote itself (`Juggernaut.Peer.TestOutput`), or
+  `nil`.
+  """
+  @spec outcome(ExUnit.Test.t(), String.t() | nil) :: outcome()
+  def outcome(%ExUnit.Test{module: module, name: name, state: state, time: time}, output \\ nil) do
+    failure = with %{} = failure <- failure(state), do: Map.put(failure, :output, output)
+    %{id: {module, name}, state: state_name(state), time_us: time, failure: failure}
   end
 
   defp state_name(nil), do: :passed

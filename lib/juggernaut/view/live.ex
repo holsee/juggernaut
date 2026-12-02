@@ -18,13 +18,18 @@ defmodule Juggernaut.View.Live do
   Options: `tty` (default `false`) and those of `Juggernaut.View`.
   """
 
+  alias Juggernaut.Error
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Run
+  alias Juggernaut.Summary
   alias Juggernaut.View
   alias Juggernaut.View.Human
 
   @clear "\r\e[2K"
+
+  # Harness errors named one by one on stderr at the end of a run; the rest are counted.
+  @listed 10
 
   defstruct [
     :opts,
@@ -90,9 +95,66 @@ defmodule Juggernaut.View.Live do
     do: mutant(mutant, result, %{live | done: live.done + 1})
 
   defp step({:run_finished, %Run{} = run}, live),
-    do: {[{:stdout, Human.summary(run, live.opts)}], %{live | finished?: true}}
+    do:
+      {[{:stdout, Human.summary(run, live.opts)} | harness_errors(run)],
+       %{live | finished?: true}}
 
   defp step(event, live), do: {notice(event, live.tty?), track(event, live)}
+
+  @doc """
+  The stderr lines that end a run with harness errors (exit 3), in every format: how
+  many mutants hit one, each of the first #{@listed} with its file, line and the first
+  line of its reason, the survivors' counts with whether the thresholds fail on them
+  (exit 3 outranks the gate's exit 1), then their category and whether a retry can help
+  (`View.harness_error/2`). Nothing for any other run.
+  """
+  @spec harness_errors(Run.t()) :: output()
+  def harness_errors(%Run{summary: %Summary{counts: %{harness_error: n} = counts}} = run)
+      when n > 0 do
+    errors =
+      for %Mutant{} = m <- run.mutants,
+          match?(%Result{status: :harness_error}, run.results[m.id]),
+          do: m
+
+    {listed, rest} = Enum.split(errors, @listed)
+
+    lines =
+      [
+        "error: #{View.count(n, "mutant", "mutants")} hit a harness error, so the run exits 3; " <>
+          "this is not a verdict on the tests:"
+        | Enum.map(listed, &"  #{&1.id} at #{&1.file}:#{Mutant.line(&1)}: #{reason(run, &1)}")
+      ] ++ more(length(rest)) ++ [survivors(counts, run.summary.failures) | kind(run)]
+
+    [{:stderr, Enum.map(lines, &[&1, ?\n])}]
+  end
+
+  def harness_errors(%Run{}), do: []
+
+  defp reason(run, mutant) do
+    case run.results[mutant.id].reason do
+      nil -> "no reason was recorded"
+      reason -> reason |> String.split("\n", parts: 2) |> hd() |> String.slice(0, 300)
+    end
+  end
+
+  # Counts with no harness_error result behind them (a hand-made run) have no kind.
+  defp kind(run) do
+    case View.harness_error(run.mutants, run.results) do
+      nil -> []
+      error -> [Error.retry_line(error.category, error.retry)]
+    end
+  end
+
+  defp more(0), do: []
+  defp more(n), do: ["  ... and #{n} more: not_scored in the agent document lists every one"]
+
+  defp survivors(counts, failures) do
+    counted = "survivors: #{counts.survived} survived, #{counts.no_coverage} with no coverage; "
+
+    if Enum.any?(failures, &(&1.rule != :incomplete)),
+      do: counted <> "they are reported as in any run, and the thresholds fail on them too",
+      else: counted <> "the thresholds pass on them"
+  end
 
   defp mutant(mutant, result, live) do
     live = tally(result.status, live)

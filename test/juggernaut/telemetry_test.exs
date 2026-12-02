@@ -128,6 +128,9 @@ defmodule Juggernaut.TelemetryTest do
   test "detach/1 stops forwarding", %{run_id: id} do
     :ok = Telemetry.detach(id)
     Telemetry.cache_lookup(id, %{hits: 0, misses: 0, recorded_ms: 0})
-    refute_received {:juggernaut_telemetry, _, _, _}
+    # The forwarder sends every event in the VM, and async tests run engines meanwhile,
+    # so only an event of this test's own run would show the handler still attached.
+    refute_received {:juggernaut_telemetry, _, _, %{run_id: ^id}}
+    assert Telemetry.detach(id) == {:error, :not_found}
   end
 end

@@ -21,44 +21,18 @@ defmodule Juggernaut.Store do
 
   @doc """
   Writes `contents` to `path` atomically: a temporary file in the same directory, then
-  `File.rename/2`. Parent directories are created.
+  `File.rename/2`, through `Juggernaut.FileGuard` (options `:root`, the directory the
+  write may touch, and `:caller`, both required; `project: true` for the project's own
+  files). Parent directories are created.
 
   With `mode: mode` the temporary file is created empty and given `mode` before
   `contents` are written to it, so the contents are never readable with wider
   permissions, at the temporary path or the final one (for secrets such as the server's
   token).
   """
-  @spec write_atomic(Path.t(), iodata(), keyword()) :: :ok | {:error, File.posix()}
-  def write_atomic(path, contents, opts \\ []) do
-    tmp = "#{path}.tmp-#{System.unique_integer([:positive])}"
-
-    with :ok <- File.mkdir_p(Path.dirname(path)),
-         :ok <- restrict(tmp, opts[:mode]),
-         :ok <- File.write(tmp, contents) do
-      rename(tmp, path)
-    else
-      {:error, _reason} = error ->
-        File.rm(tmp)
-        error
-    end
-  end
-
-  defp restrict(_tmp, nil), do: :ok
-
-  defp restrict(tmp, mode) do
-    with :ok <- File.write(tmp, ""), do: File.chmod(tmp, mode)
-  end
-
-  defp rename(tmp, path) do
-    case File.rename(tmp, path) do
-      :ok ->
-        :ok
-
-      {:error, _} = error ->
-        File.rm(tmp)
-        error
-    end
-  end
+  @spec write_atomic(Path.t(), iodata(), keyword()) ::
+          :ok | {:error, File.posix() | Juggernaut.Error.t()}
+  def write_atomic(path, contents, opts), do: Juggernaut.FileGuard.write(path, contents, opts)
 
   @doc "Reads and decodes a JSON file (string keys)."
   @spec read_json(Path.t()) :: {:ok, term()} | {:error, String.t()}

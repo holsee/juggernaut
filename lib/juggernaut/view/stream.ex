@@ -106,7 +106,8 @@ defmodule Juggernaut.View.Stream do
           JSON.object([
             {"kind", run.scope.kind},
             {"ref", run.scope.ref},
-            {"files", run.scope.files}
+            {"files", run.scope.files},
+            {"core", Map.get(run.scope, :core, false)}
           ])},
          {"commit", run.commit},
          {"dirty", run.dirty?},

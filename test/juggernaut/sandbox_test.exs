@@ -10,6 +10,10 @@ defmodule Juggernaut.SandboxTest do
   @moduletag :tmp
 
   setup %{tmp_dir: dir} do
+    # Every test here mirrors dependencies beside its own sandbox. A mutant of deps_dir/1
+    # that names another place ("" is the working directory: a mutation worker's is the
+    # sandbox it boots from, HOL-157) fails here, before any test syncs into it.
+    assert Sandbox.deps_dir(Path.join(dir, "sandbox")) == Path.join(dir, "sandbox_deps")
     root = Path.join(dir, "project")
 
     write(
@@ -359,5 +363,170 @@ defmodule Juggernaut.SandboxTest do
     test "leaves a file that does not parse as it is" do
       assert MixExs.rewrite("defmodule (", "/r") == "defmodule ("
     end
+  end
+
+  describe "the files git lists (HOL-145)" do
+    defp git!(root, args) do
+      {_out, 0} = System.cmd("git", args, cd: root, stderr_to_stdout: true)
+      :ok
+    end
+
+    test "in a repository, git's own listing brings tracked and untracked files along",
+         %{root: root, sandbox: sandbox} do
+      git!(root, ["init", "--quiet"])
+      write(root, "personas/chief.md", "# chief\n")
+      write(root, "notes/ignored.txt", "ignored\n")
+      write(root, ".gitignore", "notes/\n")
+      git!(root, ["add", "personas/chief.md"])
+
+      assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox)
+      assert "personas/chief.md" in report.written
+      assert ".gitignore" in report.written
+      refute Enum.any?(report.written, &String.starts_with?(&1, "notes/"))
+    end
+
+    test "outside any repository only the fixed inputs and directories are mirrored",
+         %{root: root, sandbox: sandbox} do
+      write(root, "personas/chief.md", "# chief\n")
+
+      assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox)
+      refute "personas/chief.md" in report.written
+      assert "mix.exs" in report.written
+    end
+
+    test "build, dependency and git directories are never mirrored from the listing",
+         %{root: root, sandbox: sandbox} do
+      for rel <-
+            ~w(deps/x/mix.exs _build/test/x.beam .git/HEAD node_modules/x/a.js lib/.elixir_ls/x),
+          do: write(root, rel, "x\n")
+
+      listed =
+        ~w(deps/x/mix.exs _build/test/x.beam .git/HEAD node_modules/x/a.js lib/.elixir_ls/x)
+
+      git = fn _args, _dir -> {:ok, Enum.join(listed, <<0>>) <> <<0>>} end
+
+      assert {:ok, report} = Sandbox.sync(root, sandbox: sandbox, git: git)
+      assert Enum.filter(report.written, &(&1 in listed)) == []
+    end
+
+    test "the sandbox is the project's own mirror unless given", %{root: root} do
+      no_repo = fn _args, _dir -> {:error, "fatal: not a git repository"} end
+
+      assert {:ok, _report} = Sandbox.sync(root, git: no_repo)
+      assert File.read!(Path.join(Sandbox.dir(root), "lib/a.ex")) == "defmodule A do\nend\n"
+    end
+
+    test "a repository git cannot read is a sandbox error with the root and the fix",
+         %{root: root, sandbox: sandbox} do
+      write(root, ".git", "gitdir: /elsewhere\n")
+      broken = fn _args, _dir -> {:error, "fatal: no"} end
+
+      assert {:error, error} = Sandbox.sync(root, sandbox: sandbox, git: broken)
+
+      assert error.message ==
+               "git cannot list the files of #{root}, which has a .git (fatal: no); " <>
+                 "the sandbox would miss files the app reads at run time. Make git work " <>
+                 "there (for a worktree, its gitdir must be reachable)"
+
+      assert {error.category, error.retry} == {"sandbox", false}
+      assert error.details == %{phase: "compile", root: root}
+    end
+  end
+
+  test "the configured paths and test paths are the boot files (HOL-162)" do
+    assert Sandbox.boot_file?("mix.exs", ["lib"], ["test"])
+    assert Sandbox.boot_file?("mix.lock", ["lib"], ["test"])
+    assert Sandbox.boot_file?("config/runtime.exs", ["lib"], ["test"])
+    assert Sandbox.boot_file?("src/x.ex", ["src"], ["spec"])
+    assert Sandbox.boot_file?("spec/test_helper.exs", ["src"], ["spec/"])
+    assert Sandbox.boot_file?("spec/support/s.ex", ["src"], ["spec"])
+    refute Sandbox.boot_file?("lib/x.ex", ["src"], ["spec"])
+    refute Sandbox.boot_file?("test/test_helper.exs", ["src"], ["spec"])
+    refute Sandbox.boot_file?("spec/a_test.exs", ["src"], ["spec"])
+    refute Sandbox.boot_file?("configs/x.exs", ["src"], ["spec"])
+    refute Sandbox.boot_file?("mix.exs.bak", ["src"], ["spec"])
+  end
+
+  describe "the working directory (HOL-157)" do
+    # It syncs toward the real working directory, which in a mutation worker is the sandbox
+    # every worker boots from: a mutant of the guard would let it empty that sandbox, so the
+    # self-run leaves it out (:harness); the next test covers the guard there.
+    @tag :harness
+    test "a deps mirror at \"\" is the working directory: the sync is refused and nothing goes",
+         %{root: root} do
+      # What sync_deps/2 did under the mutant `deps_dir/1 -> ""`: in a mutation worker the
+      # working directory is the sandbox it boots from, whose manifest named every file
+      # this sync then deleted.
+      write(root, "deps/a/mix.exs", "# a\n")
+      cwd = File.cwd!()
+      before = File.ls!(cwd)
+
+      for target <- ["", ".", cwd, Path.dirname(cwd)] do
+        assert {:error, error} =
+                 Sync.run(Path.join(root, "deps"), target, dirs: ["a"], prune: false)
+
+        assert error.type == :infrastructure
+        assert {error.category, error.retry} == {"sandbox", false}
+
+        assert error.message ==
+                 "refusing to sync into #{Path.expand(target)}: it holds this VM's working " <>
+                   "directory, #{cwd}, which a sync would empty"
+      end
+
+      assert File.ls!(cwd) == before
+      refute File.exists?(Path.join(cwd, "a/mix.exs"))
+    end
+
+    test "the guard is against the working directory it is given", %{
+      root: root,
+      tmp_dir: dir
+    } do
+      write(root, "deps/a/mix.exs", "# a\n")
+      cwd = Path.join(dir, "work/app")
+      write(cwd, "keep.txt", "mine\n")
+
+      for target <- [cwd, Path.dirname(cwd)] do
+        assert {:error, error} =
+                 Sync.run(Path.join(root, "deps"), target, dirs: ["a"], prune: false, cwd: cwd)
+
+        assert error.message ==
+                 "refusing to sync into #{target}: it holds this VM's working directory, " <>
+                   "#{cwd}, which a sync would empty"
+
+        assert {error.category, error.retry} == {"sandbox", false}
+        assert error.details == %{}
+      end
+
+      assert File.ls!(cwd) == ["keep.txt"]
+      beside = Path.join(dir, "work/app2")
+
+      assert {:ok, _report} =
+               Sync.run(Path.join(root, "deps"), beside, dirs: ["a"], prune: false, cwd: cwd)
+
+      assert File.exists?(Path.join(beside, "a/mix.exs"))
+    end
+
+    test "a sandbox away from the working directory syncs as before", %{
+      root: root,
+      sandbox: sandbox
+    } do
+      assert {:ok, _report} = Sandbox.sync(root, sandbox: sandbox)
+      assert File.exists?(Path.join(sandbox, "mix.exs"))
+    end
+  end
+
+  test "a directory a test replaced with a link is made again, nothing written through it (HOL-166)",
+       %{root: root, sandbox: sandbox, tmp_dir: dir} do
+    write(root, "test/tmp/.gitkeep", "")
+    {:ok, _report} = Sandbox.sync(root, sandbox: sandbox)
+    outside = Path.join(dir, "outside")
+    File.mkdir_p!(outside)
+    File.rm_rf!(Path.join(sandbox, "test"))
+    :ok = File.ln_s(outside, Path.join(sandbox, "test"))
+
+    assert {:ok, %{written: written}} = Sandbox.sync(root, sandbox: sandbox)
+    assert "test/tmp/.gitkeep" in written and "test/a_test.exs" in written
+    assert File.lstat!(Path.join(sandbox, "test")).type == :directory
+    assert File.ls!(outside) == []
   end
 end

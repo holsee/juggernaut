@@ -47,7 +47,8 @@ tells you whether a test would notice if it were wrong.
 - **The same verdicts.** Paired mutant by mutant against Mutare on 2,002 mutants: no
   blocking differences.
 - **Reuses what has not changed.** A second run of the same commit reused all 1,732
-  results and halved the wall time; the warm server keeps the pool booted between runs.
+  results and halved the wall time; since 0.5.0 a run the cache answers whole boots no
+  pool at all, and the warm server keeps the pool booted between runs.
 - **Built for coding agents.** `--format agent` is one compact JSON document with each
   survivor's diff, source, the tests that ran and the command that re-checks it.
   `mix juggernaut.install --agents` writes the agent's instructions and skill.
@@ -72,7 +73,7 @@ Write the test that tells the mutant from your code, then `mix juggernaut.check 
 it killed. For a faster loop, `mix juggernaut --since HEAD~1` mutates only the clauses you
 changed, and `mix juggernaut --watch` runs the inner lane on every save.
 
-Status: `0.4.1`, pre-1.0. Elixir 1.20, OTP 29.
+Status: `0.5.0`, pre-1.0. Elixir 1.20, OTP 29.
 
 ## Install
 
@@ -82,7 +83,7 @@ With [Igniter](https://hex.pm/packages/igniter) in the project:
 mix igniter.install juggernaut
 ```
 
-This adds `{:juggernaut, "~> 0.4", only: [:dev, :test], runtime: false}`, writes a
+This adds `{:juggernaut, "~> 0.5", only: [:dev, :test], runtime: false}`, writes a
 `.juggernaut.exs` (Ecto projects get the Ecto query macros as `raw_calls`), and ignores
 `/_build/juggernaut/` unless `_build` is ignored already. Running it again changes
 nothing. Options of `mix juggernaut.install`:
@@ -99,7 +100,7 @@ Without Igniter, add the dependency to `mix.exs` by hand:
 ```elixir
 def deps do
   [
-    {:juggernaut, "~> 0.4", only: [:dev, :test], runtime: false}
+    {:juggernaut, "~> 0.5", only: [:dev, :test], runtime: false}
   ]
 end
 ```
@@ -133,7 +134,9 @@ Upgrading from an earlier version, or using a read-only path dependency: see the
 The file is validated: a wrong key or value names the key, its path and what was
 expected, and exits 2. Each worker gets its own `MIX_TEST_PARTITION`, so a Phoenix or Ecto
 project's test database is per worker; the steps of your `test` alias (such as
-`ecto.create`, `ecto.migrate`) run once per worker before its first job. A run refuses to
+`ecto.create`, `ecto.migrate`) run once per worker before its first job. Those databases are
+kept for the next run; a throwaway checkout (a CI clone) should drop them when it is done
+([how](guides/configuration.md#worker-databases-outlast-the-run)). A run refuses to
 start while credential-like variables (`*_API_KEY`, `*TOKEN*`, `AWS_*`, ...) are set,
 printing only their names (`refuse_env`). Every key, with its default, is described in
 the [configuration guide](guides/configuration.md).
@@ -215,22 +218,41 @@ mutates inside `when`, *patterns* inside patterns.
 ## Run
 
 ```sh
-mix juggernaut                          # gate: functions in files changed vs base
+mix juggernaut                          # gate: functions in files changed vs base, and the code changed tests cover
 mix juggernaut --full                   # every file under paths
 mix juggernaut --files lib/my_app/billing.ex
 mix juggernaut --since HEAD~3           # only the clauses changed since a ref
+mix juggernaut --since main --files lib/my_app/billing.ex   # only its clauses changed since main
+JUGGERNAUT_BASE=v0.3.0 mix juggernaut --lane release --core   # files changed since a tag, plus the core
 mix juggernaut --lane inner             # fast, advisory: changed clauses, fail fast, no control re-runs
 mix juggernaut --lane release --full    # everything, nothing reused
-mix juggernaut --dry-run --full         # list the mutants; run nothing
+mix juggernaut --dry-run --full         # list the mutants and estimate the time; run nothing
 ```
+
+The default scope also takes the functions that each test file changed since the base
+covered when it was last probed (from the coverage index), so a commit that weakens a
+test without touching the code still runs the code it guarded. A test file the index does
+not know, as in a fresh clone, gives its conventional source file (`test/a/b_test.exs`
+gives `lib/a/b.ex`).
+
+`--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
+core glob names, whole, and the core modules' functions (the whole file when every module
+in it is core). A release run on the core plus the files changed since the last tag is
+one command. It is a usage error when `core` is empty or one of its patterns names no file
+under `paths` (less `exclude`).
 
 Lanes: `inner` for the edit loop (advisory, reads the cache), `gate` (the default: every
 operator, kills re-checked without the mutant, core survivors re-checked on a fresh
 worker, cache read and written on a clean committed tree), `release` (no reuse).
 
+A plan of more than `plan_limit` mutants (default 5,000) is refused before anything
+compiles, with exit 2, the count, the largest files and an estimate of the time from your
+run history; narrow the scope, or pass `--size-ok` to run it anyway. `--dry-run` prints
+the same estimate.
+
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache`, `--seed N`, `--page N`
-and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`. `mix help
+and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`. `mix help
 juggernaut` lists them all; every task takes `--help`.
 
 Output formats (`--format`, or `JUGGERNAUT_FORMAT`):
@@ -305,6 +327,25 @@ change to `.juggernaut.exs`, `mix.lock`, `mix.exs`, anything under `config/` or 
 file gets a fresh pool, so an attached run always sees the same config as a standalone
 one.
 
+## Use with an AI agent
+
+Juggernaut ships an [agent skill](https://github.com/holsee/juggernaut/blob/main/skills/juggernaut/SKILL.md) that tells a coding agent
+which run to make when, how to size it, how to read the result and every exit code, and
+how to kill survivors. Install it either way; both give the same file.
+
+```sh
+# From the Hex package, with the AGENTS.md section (.claude/skills/juggernaut/SKILL.md):
+mix juggernaut.install --agents
+
+# From GitHub, for any agent the GitHub CLI supports (gh 2.102 or later, preview):
+gh skill install holsee/juggernaut juggernaut --agent claude-code
+```
+
+`mix juggernaut.install --agents` writes the skill of the Juggernaut version you depend
+on, and writes it again after an upgrade. `gh skill install` takes the skill of the latest
+tagged release (pin one with `juggernaut@v0.5.0`), adds its own tracking metadata to the
+frontmatter, and `gh skill update juggernaut` refreshes it.
+
 ## For coding agents
 
 Set `JUGGERNAUT_FORMAT=agent` (and `JUGGERNAUT_ACTOR=agent:<name>`, recorded with each
@@ -325,6 +366,13 @@ run). The loop:
 6. `mix juggernaut.advise --format agent` when runs are slow or survivors sit behind
    `suite`, `file` or `boot` selections: its `seams` and `misclassified` say what to
    change; `next` holds the commands an agent may run, `for_a_person` those it must not.
+
+Scope runs to the decision core and what changed. Before anything bigger than an edit,
+count the mutants with `--dry-run`, and take a plan over `plan_limit` to a person rather
+than pass `--size-ok`; before a tag, run
+`JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` (the core plus the files
+changed since the tag), and leave `--full` (every file) to a person who asks for it. A run
+cut by `--budget` or `--max-mutants` is `incomplete`, never a pass.
 
 Exit 3 is never a verdict about your tests: report it rather than change tests for it.
 Do not add ignore comments or triage claims to make a gate pass without saying so; both
@@ -365,7 +413,9 @@ commit, dirty-tree hash, config fingerprint, actor, phase clocks, counts), `runs
 (every mutant and result of a run), `cache/` (reusable results), `coverage/`, `sandbox/`
 (the mirror the mutants are compiled in; your working tree is never written) and
 `server/`. Runs and phases emit `:telemetry` events under `[:juggernaut, ...]`
-(`Juggernaut.Telemetry`).
+(`Juggernaut.Telemetry`). Every run says why its cache missed (`summary.reused.miss`) and what
+it wrote (`summary.cache_written`); a commit that only touches the documentation (root
+`*.md`, `docs/`, `.github/`) keeps the cache.
 
 ## Licence
 

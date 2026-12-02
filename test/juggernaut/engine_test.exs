@@ -7,6 +7,8 @@ defmodule Juggernaut.EngineTest do
   use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Engine
+  alias Juggernaut.Engine.Checkout
+  alias Juggernaut.Error
   alias Juggernaut.Fixtures
   alias Juggernaut.Mutant
   alias Juggernaut.Result
@@ -193,5 +195,135 @@ defmodule Juggernaut.EngineTest do
       jobs = [boot_job("b1")]
       assert Engine.boot_share(jobs, 10, main_results([:killed])) == {jobs, []}
     end
+  end
+
+  describe "named/2" do
+    @mutants [
+      %Mutant{id: "Demo.f/1:integer:abcd123", key: "k1"},
+      %Mutant{id: "Demo.f/1:atom:abcd999", key: "k2"},
+      %Mutant{id: "Demo.g/0:string:0f1e2d3", key: "k3"}
+    ]
+
+    test "gives the named mutants in the order named" do
+      assert {:ok, [%{key: "k3"}, %{key: "k1"}]} =
+               Engine.named(@mutants, ["0f1e2d3", "Demo.f/1:integer:abcd123"])
+
+      assert Engine.named(@mutants, []) == {:ok, []}
+    end
+
+    test "an id that names nothing is a usage error naming it" do
+      assert {:error, %Error{type: :usage} = error} = Engine.named(@mutants, ["0f1e2d3", "ffff"])
+      assert error.message == ~s(unknown mutant id "ffff")
+      assert error.details == %{id: "ffff"}
+    end
+
+    test "an id that names several is a usage error listing them" do
+      assert {:error, %Error{type: :usage} = error} = Engine.named(@mutants, ["abcd"])
+
+      assert error.message ==
+               ~s(ambiguous mutant id "abcd": Demo.f/1:integer:abcd123, Demo.f/1:atom:abcd999)
+
+      assert error.details == %{
+               id: "abcd",
+               candidates: ["Demo.f/1:integer:abcd123", "Demo.f/1:atom:abcd999"]
+             }
+    end
+  end
+
+  describe "defaults/1" do
+    test "fills every optional key, a request's own value first" do
+      :rand.seed(:exsss, {1, 2, 3})
+      seed = :rand.uniform(999_999)
+      :rand.seed(:exsss, {1, 2, 3})
+      filled = Engine.defaults(%{root: "/p", lane: :gate})
+
+      assert Map.delete(filled, :on_event) |> Map.delete(:inventory_filter) == %{
+               root: "/p",
+               lane: :gate,
+               env: System.get_env(),
+               argv: [],
+               seed: seed,
+               workers: nil,
+               max_mutants: nil,
+               budget_ms: nil,
+               fail_fast: false,
+               strict_ignores: false,
+               plan_opts: [],
+               deps_path: "/p/deps",
+               worker_opts: [],
+               git: &Checkout.quiet/2,
+               record?: true,
+               reconfirm?: true,
+               cache: true,
+               lock?: true,
+               force_unlock: false,
+               size_ok: false,
+               warm_safe: true,
+               harness: Juggernaut.Engine.Harness
+             }
+
+      assert filled.on_event.(:anything) == :ok
+      assert filled.inventory_filter.(%{mutants: []}) == {:ok, %{mutants: []}}
+    end
+
+    test "the inner lane fails fast unless told otherwise" do
+      assert Engine.defaults(%{root: "/p", lane: :inner}).fail_fast == true
+      assert Engine.defaults(%{root: "/p", lane: :inner, fail_fast: false}).fail_fast == false
+      assert Engine.defaults(%{root: "/p", lane: :gate, seed: 3}).seed == 3
+    end
+
+    test "the seed is drawn from 1 to 999 999" do
+      seeds = for _ <- 1..200, do: Engine.defaults(%{root: "/p", lane: :gate}).seed
+      assert Enum.all?(seeds, &(&1 in 1..999_999))
+    end
+  end
+
+  test "test_paths/1: :project is test, a list is itself" do
+    assert Engine.test_paths(struct(Juggernaut.Config, test_paths: :project)) == ["test"]
+
+    assert Engine.test_paths(struct(Juggernaut.Config, test_paths: ["spec", "t"])) == [
+             "spec",
+             "t"
+           ]
+  end
+
+  test "named/2 stops at the first id that names nothing" do
+    mutants = [%Mutant{id: "Demo.f/1:integer:abcd123", key: "k1"}]
+    assert {:error, %Error{} = error} = Engine.named(mutants, ["ffff", "eeee"])
+    assert error.details == %{id: "ffff"}
+  end
+
+  describe "pool_options/2" do
+    @tag :tmp
+    test "sizes the pool within the budget, less the reserve, at most --workers", %{
+      tmp_dir: dir
+    } do
+      File.mkdir_p!(Path.join(dir, "lib"))
+      File.write!(Path.join(dir, "mix.lock"), "%{}\n")
+
+      File.write!(
+        Path.join(dir, ".juggernaut.exs"),
+        "[workers: 4, connections: [budget: 6, per_worker: 2]]"
+      )
+
+      {:ok, config} = Juggernaut.Config.load(dir, %{})
+      request = %{config: config, env: %{"A" => "1"}, workers: nil, root: dir, worker_opts: []}
+
+      assert {:ok, opts} = Engine.pool_options(request)
+      assert opts[:size] == 3
+      assert opts[:controller_env] == %{"A" => "1"}
+      assert {:ok, opts} = Engine.pool_options(request, 1)
+      assert opts[:size] == 2
+      assert {:ok, opts} = Engine.pool_options(%{request | workers: 2})
+      assert opts[:size] == 2
+      assert {:ok, opts} = Engine.pool_options(%{request | workers: 10})
+      assert opts[:size] == 3
+    end
+  end
+
+  test "boot_share/3 never gives a negative share" do
+    jobs = for id <- ["b1", "b2"], do: %{mutant: %Mutant{id: id, key: id}, selection: :boot}
+    ran = Map.new(1..3, &{"m#{&1}", %Result{mutant_id: "m#{&1}", status: :killed}})
+    assert {[], [_, _]} = Engine.boot_share(jobs, 2, ran)
   end
 end

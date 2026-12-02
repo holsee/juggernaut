@@ -45,6 +45,7 @@ defmodule Juggernaut.View.AgentTest do
              "verdict",
              "exit_code",
              "advisory",
+             "error",
              "lane",
              "scope",
              "commit",
@@ -60,8 +61,16 @@ defmodule Juggernaut.View.AgentTest do
              "weakening",
              "durations_ms",
              "reused",
+             "cache_written",
              "recycles"
            ]
+
+    assert keys(doc["summary"]["reused"]) == ~w(results recorded_ms basis miss)
+
+    assert doc["summary"]["reused"]["miss"]["globals"] == nil
+    assert keys(doc["summary"]["reused"]["miss"]["mutants"]) == ~w(new code)
+
+    assert keys(doc["summary"]["cache_written"]) == ~w(written entries reason)
 
     assert keys(doc["summary"]["counts"]) ==
              ~w(mutants killed survived no_coverage timeout ignored equivalent compile_error harness_error pending reused integration_only)
@@ -181,6 +190,42 @@ defmodule Juggernaut.View.AgentTest do
 
     assert id == first.id
     assert Enum.all?(doc["not_scored"], &(&1["file"] && &1["line"] && &1["function"]))
+  end
+
+  test "a run that ends with harness errors says what kind they are and if a retry can help" do
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(Fixtures.harness_run(), [])))
+
+    assert doc["summary"]["error"] == %{
+             "category" => "control",
+             "retry" => false,
+             "message" => "1 mutant hit a harness error"
+           }
+
+    assert [%{"status" => "harness_error", "category" => "control", "retry" => false}] =
+             doc["not_scored"]
+  end
+
+  test "a control failure goes with its mutant in not_scored" do
+    run = Fixtures.harness_run()
+    {id, result} = Enum.find(run.results, fn {_id, r} -> r.status == :harness_error end)
+
+    why = %{
+      "status" => "ok",
+      "message" => "first failure",
+      "tests" => ["t:1"],
+      "failures" => [],
+      "running" => []
+    }
+
+    run = %{run | results: Map.put(run.results, id, %{result | control_failure: why})}
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run, [])))
+    assert [%{"id" => ^id, "control_failure" => ^why}] = doc["not_scored"]
+  end
+
+  test "any other run has no error, and a mutant left unrun no category" do
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), [])))
+    assert Map.fetch!(doc["summary"], "error") == nil
+    assert [%{"status" => "pending", "category" => nil, "retry" => nil}] = doc["not_scored"]
   end
 
   test "claims and weakening findings keep their keys in order" do

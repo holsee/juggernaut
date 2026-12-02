@@ -241,4 +241,170 @@ defmodule Juggernaut.Schemata.CompileTest do
     assert Compile.position(0) == nil
     assert Compile.position(nil) == nil
   end
+
+  describe "the subprocess and its result, exactly (HOL-148)" do
+    # A fake whose compile takes `ms`, prints `output` and writes `result`.
+    defp slow(result, output, ms) do
+      fn _exe, _args, opts ->
+        :timer.sleep(ms)
+        env = Map.new(opts[:env])
+        File.write!(env["JUGGERNAUT_COMPILE_OUT"], :erlang.term_to_binary(result))
+        {output, 0}
+      end
+    end
+
+    test "the subprocess gets its environment, the result file and stderr with stdout",
+         %{tmp_dir: sandbox} do
+      assert {:ok, _result} =
+               Compile.run(sandbox, cmd: fake([{:ok, []}]), preload: ["/a/A", "/b/B"])
+
+      assert_received {:cmd, _elixir, ["-e", _script], opts}
+      assert opts[:stderr_to_stdout] == true
+
+      assert opts[:env] == [
+               {"MIX_ENV", "test"},
+               {"MIX_DEPS_PATH", Juggernaut.Sandbox.deps_dir(sandbox)},
+               {"MIX_BUILD_PATH", nil},
+               {"MIX_BUILD_ROOT", nil},
+               {"MIX_EXS", nil},
+               {"JUGGERNAUT_COMPILE_OUT",
+                Path.join([sandbox, "_build", "juggernaut_compile.etf"])},
+               {"JUGGERNAUT_COMPILE_ARGS", "--no-verification"},
+               {"JUGGERNAUT_PRELOAD", "/a/A:/b/B"}
+             ]
+    end
+
+    test "a result says how long the compile took, in milliseconds", %{tmp_dir: sandbox} do
+      assert {:ok, result} = Compile.run(sandbox, cmd: slow({:ok, []}, "", 60))
+      assert result.ms >= 60 and result.ms < 30_000
+    end
+
+    test "a diagnostic without a message or a severity is an empty error", %{tmp_dir: sandbox} do
+      assert {:ok, result} = Compile.run(sandbox, cmd: fake([{:error, [%{file: nil}]}]))
+      assert result.diagnostics == [%{file: nil, position: nil, message: "", severity: :error}]
+    end
+
+    test "a raise is reported with the message before the output, and its last 40 lines",
+         %{tmp_dir: sandbox} do
+      raised = Enum.map_join(1..30, "\n", &"raised #{&1}")
+      output = Enum.map_join(1..30, "\n", &"output #{&1}")
+
+      for results <- [[{:raised, raised}], [{:raised, "verification off"}, {:raised, raised}]] do
+        assert {:error, error} = Compile.run(sandbox, cmd: slow_each(results, output))
+
+        tail =
+          (raised <> output) |> String.split("\n") |> Enum.take(-40) |> Enum.join("\n")
+
+        assert error.message == "the sandbox compile raised:\n" <> tail
+
+        assert {error.category, error.retry, error.details} ==
+                 {"compile", false, %{phase: "compile"}}
+      end
+    end
+
+    test "a compile that raises without --no-verification too is not tried a third time",
+         %{tmp_dir: sandbox} do
+      results = [{:raised, "no verification"}, {:raised, "verification again"}, {:ok, []}]
+
+      assert {:error, %{message: "the sandbox compile raised:\nverification again" <> _}} =
+               Compile.run(sandbox, cmd: fake(results))
+
+      assert_received {:cmd, _e, _a, _first}
+      assert_received {:cmd, _e, _a, _second}
+      refute_received {:cmd, _e, _a, _third}
+    end
+
+    test "a result that is not a term, or holds an atom this VM does not know, is no result",
+         %{tmp_dir: sandbox} do
+      # The same length as the placeholder, so the term stays well formed.
+      unknown =
+        {:ok, [%{file: nil, severity: :jg_atom_placeholder_x}]}
+        |> :erlang.term_to_binary()
+        |> String.replace("jg_atom_placeholder_x", "jg_atom_never_known_x")
+
+      for binary <- ["not a term", unknown] do
+        cmd = fn _exe, _args, opts ->
+          File.write!(Map.new(opts[:env])["JUGGERNAUT_COMPILE_OUT"], binary)
+          {"printed\n", 0}
+        end
+
+        assert {:error, error} = Compile.run(sandbox, cmd: cmd)
+        assert error.message == "the sandbox compile left no result:\nprinted\n"
+      end
+    end
+  end
+
+  # As fake/1, the output `output` each time.
+  defp slow_each(results, output) do
+    {:ok, agent} = Agent.start_link(fn -> results end)
+
+    fn _exe, _args, opts ->
+      result = Agent.get_and_update(agent, fn [next | rest] -> {next, rest} end)
+      File.write!(Map.new(opts[:env])["JUGGERNAUT_COMPILE_OUT"], :erlang.term_to_binary(result))
+      {output, 0}
+    end
+  end
+
+  test "position/1 needs a positive line and an integer column" do
+    for position <- [{0, 3}, {-1, 3}, {1, nil}, {nil, 1}, {:a, 1}, {0, 1, 2, 3}, -2, "1"],
+        do: assert(Compile.position(position) == nil, inspect(position))
+
+    assert Compile.position({1, 0}) == {1, 0}
+    assert Compile.position(1) == 1
+  end
+
+  @tag timeout: 120_000
+  test "a compile server's output comes back whole and in order, long lines too",
+       %{tmp_dir: project} do
+    source = tiny_project(project, "talking")
+    long = String.duplicate("x", 70_000)
+
+    File.write!(source, """
+    defmodule Talking.A do
+      IO.puts("line one")
+      IO.puts("line two")
+      IO.puts(String.duplicate("x", 70_000))
+      def f, do: 1
+    end
+    """)
+
+    server = Compile.open(project)
+    assert {:ok, %{status: :ok, output: output}} = Compile.run(project, server: server)
+    assert output =~ "line one\nline two\n" <> long <> "\n"
+    assert Compile.close(server) == :ok
+  end
+
+  @tag timeout: 120_000
+  test "a server that exits says so after its output, then the subprocess's output follows",
+       %{tmp_dir: project} do
+    source = tiny_project(project, "halting_late")
+
+    File.write!(source, """
+    defmodule HaltingLate.A do
+      IO.puts("before the halt")
+      System.halt(7)
+    end
+    """)
+
+    server = Compile.open(project)
+    assert {:error, %{message: message}} = Compile.run(project, server: server)
+
+    assert message =~
+             ~r/before the halt\n\(the compile server exited with status 7\)\n.*before the halt/s
+  end
+
+  @tag timeout: 120_000
+  test "closing a server that exited between compiles takes its exit from the mailbox",
+       %{tmp_dir: project} do
+    tiny_project(project, "killed")
+    server = Compile.open(project)
+    {:os_pid, os_pid} = Port.info(server.port, :os_pid)
+    port = server.port
+    {_out, 0} = System.cmd("kill", ["-9", "#{os_pid}"])
+    assert_receive {^port, {:exit_status, _status}} = exited, 30_000
+    send(self(), exited)
+
+    assert Compile.close(server) == :ok
+    refute_received {^port, _message}
+  end
 end

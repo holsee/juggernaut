@@ -1,7 +1,7 @@
 defmodule Juggernaut.MixProject do
   use Mix.Project
 
-  @version "0.4.1"
+  @version "0.5.0"
   @source_url "https://github.com/holsee/juggernaut"
 
   def project do
@@ -107,7 +107,7 @@ defmodule Juggernaut.MixProject do
         "GitHub" => @source_url,
         "Changelog" => "https://hexdocs.pm/juggernaut/changelog.html"
       },
-      files: ~w(lib .formatter.exs mix.exs README.md LICENSE NOTICE CHANGELOG.md)
+      files: ~w(lib skills .formatter.exs mix.exs README.md LICENSE NOTICE CHANGELOG.md)
     ]
   end
 

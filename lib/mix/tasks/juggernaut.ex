@@ -12,6 +12,8 @@ defmodule Mix.Tasks.Juggernaut do
   alias Juggernaut.Plan
   alias Juggernaut.Server
   alias Juggernaut.Server.Client
+  alias Juggernaut.Store
+  alias Juggernaut.Store.History
   alias Juggernaut.View.DryRun
   alias Juggernaut.Watch
 
@@ -21,10 +23,22 @@ defmodule Mix.Tasks.Juggernaut do
     options: [
       changed: [
         type: :boolean,
-        doc: "Every function in files changed vs the merge base of `base` and HEAD (the default)."
+        doc:
+          "Every function in files changed vs the merge base of `base` and HEAD, and the " <>
+            "functions the test files changed since then covered (the default)."
       ],
-      since: [type: :string, value: "REF", doc: "Only function clauses changed since REF."],
+      since: [
+        type: :string,
+        value: "REF",
+        doc: "Only function clauses changed since REF (with `--files`, in those files only)."
+      ],
       full: [type: :boolean, doc: "Every file under `paths`."],
+      core: [
+        type: :boolean,
+        doc:
+          "Also every file the `core` of `.juggernaut.exs` names, whole (only the core " <>
+            "modules of a file that holds others); combines with any scope."
+      ],
       files: [
         type: :string,
         keep: true,
@@ -50,14 +64,25 @@ defmodule Mix.Tasks.Juggernaut do
       budget: [type: :duration, doc: "Stop dispatching after this long (90s, 5m, 1h)."],
       workers: [type: :pos_integer, doc: "Pool size for this run."],
       cache: [type: :boolean, default: true, doc: "Do not read or write the result cache."],
-      dry_run: [type: :boolean, doc: "List the planned mutants only; run nothing."],
+      dry_run: [
+        type: :boolean,
+        doc: "List the planned mutants and an estimate of the run's time; run nothing."
+      ],
+      size_ok: [
+        type: :boolean,
+        doc: "Run a plan of more mutants than `plan_limit` (`.juggernaut.exs`, default 5000)."
+      ],
       seed: [
         type: :non_neg_integer,
         doc: "ExUnit seed for every job (random and recorded if absent)."
       ],
       page: [type: :pos_integer, default: 1, doc: "Page of survivors to show."],
       per_page: [type: :pos_integer, default: 20, doc: "Survivors per page."],
-      output: [type: :string, value: "PATH", doc: "Also write the document to PATH."],
+      output: [
+        type: :string,
+        value: "PATH",
+        doc: "Also write the document to PATH (the error, when the run ends in one)."
+      ],
       strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
       watch: [
         type: :boolean,
@@ -77,17 +102,19 @@ defmodule Mix.Tasks.Juggernaut do
     ],
     aliases: [],
     positional: {0, :infinity},
-    exclusive: [[:changed, :since, :full, :files]]
+    # `--since` with `--files` intersects the two (`scope/2`).
+    exclusive: [[:changed, :since, :full], [:changed, :full, :files]]
   ]
 
   @moduledoc """
   Runs mutation testing and gates on the result.
 
-      mix juggernaut [--changed | --since REF | --full | --files PATH...] [options]
+      mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [options]
 
   With no scope flag, mutates every function in the files changed against `base`
   (`.juggernaut.exs`, default `main`; `JUGGERNAUT_BASE` overrides). Files may also be
-  given as positional arguments.
+  given as positional arguments. `--since REF` with files mutates only the clauses of
+  those files changed since REF. `--core` adds the decision core to any scope.
 
   ## Examples
 
@@ -144,9 +171,10 @@ defmodule Mix.Tasks.Juggernaut do
     do: opts[:server] != false and !opts[:dry_run] and not Map.has_key?(ctx, :pool)
 
   defp attached(opts, args, ctx) do
-    case Client.attach("run", Map.get(ctx, :argv, []), ctx) do
+    case Client.attach("run", ctx.argv, ctx) do
       {:attached, code} -> {:ok, code}
       :none -> standalone(opts, args, ctx)
+      {:error, _error} = error -> error
     end
   end
 
@@ -211,6 +239,12 @@ defmodule Mix.Tasks.Juggernaut do
   # A change with no server to run it is said, never skipped silently.
   defp watched_run({:attached, _code}), do: :ok
 
+  # A dropped connection ends that change's run, not the watch.
+  defp watched_run({:error, %Error{} = error}) do
+    shell = Mix.shell()
+    Enum.each(CLI.error_lines(error), &shell.error/1)
+  end
+
   defp watched_run(:none) do
     Mix.shell().error(
       "error: no server answered for this checkout, so this change was not run " <>
@@ -240,56 +274,39 @@ defmodule Mix.Tasks.Juggernaut do
     end
   end
 
+  @doc false
   # The inner lane's default scope is the changed clauses (`--since base`), not files.
-  defp lane_scope(%{kind: :changed, ref: nil} = scope, opts, config) do
+  @spec lane_scope(Juggernaut.Run.scope(), keyword(), Juggernaut.Config.t()) ::
+          Juggernaut.Run.scope()
+  def lane_scope(%{kind: :changed, ref: nil} = scope, opts, config) do
     if opts[:lane] == :inner and !opts[:changed],
-      do: %{kind: :since, ref: config.base, files: []},
+      do: %{scope | kind: :since, ref: config.base},
       else: scope
   end
 
-  defp lane_scope(scope, _opts, _config), do: scope
+  def lane_scope(scope, _opts, _config), do: scope
 
   defp dry_run(opts, scope, config, ctx) do
-    lane = Keyword.get(opts, :lane, :gate)
+    lane = opts[:lane]
     strict? = opts[:strict_ignores] || config.strict_ignores
 
     with {:ok, plan} <- Plan.resolve(config, scope, Map.get(ctx, :plan_opts, [])),
          {:ok, inventory} <- Plan.inventory(plan, config, lane),
          :ok <- Engine.check_ignores(inventory, strict?) do
-      input = %{lane: lane, scope: plan.scope, inventory: inventory}
-      DryRun.print(input, Keyword.get(opts, :format, :human))
+      history = History.read(Store.root(ctx.root)).records
+      size = DryRun.size(inventory, config.plan_limit, history)
+      input = %{lane: lane, scope: plan.scope, inventory: inventory, size: size}
+      DryRun.print(input, opts[:format])
     end
   end
 
   defp run(opts, scope, config, ctx) do
-    format = Keyword.get(opts, :format, :human)
+    format = opts[:format]
 
     with :ok <- check_stream(format, opts[:stream]) do
-      lane = Keyword.get(opts, :lane, :gate)
       {:ok, sink} = Agent.start_link(fn -> new_output(format, opts, config, ctx) end)
-
-      request =
-        %{
-          root: ctx.root,
-          env: ctx.env,
-          config: config,
-          lane: lane,
-          scope: scope,
-          argv: Map.get(ctx, :argv, []),
-          seed: opts[:seed],
-          workers: opts[:workers],
-          max_mutants: opts[:max_mutants],
-          budget_ms: opts[:budget],
-          fail_fast: Keyword.get(opts, :fail_fast, lane == :inner),
-          strict_ignores: opts[:strict_ignores],
-          cache: Keyword.get(opts, :cache, true),
-          plan_opts: Map.get(ctx, :plan_opts, []),
-          deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
-          worker_opts: Map.get(ctx, :worker_opts, []),
-          force_unlock: opts[:force_unlock],
-          on_event: &event(sink, &1, ctx)
-        }
-        |> put_pool(ctx)
+      # juggernaut:ignore[map_keyword] request/4 never puts :on_event, so put and put_new are one
+      request = opts |> request(scope, config, ctx) |> Map.put(:on_event, &event(sink, &1, ctx))
 
       try do
         with {:ok, run} <- Engine.run(request),
@@ -302,6 +319,58 @@ defmodule Mix.Tasks.Juggernaut do
       after
         Agent.stop(sink)
       end
+    end
+  end
+
+  @doc """
+  The `Juggernaut.Engine.run/1` request of the parsed options `opts` (`CLI.run/3` has
+  filled their defaults) in `ctx`, less its `:on_event`. An option not given is `nil`,
+  which the engine reads as not given (`--fail-fast` then follows the lane).
+  """
+  @spec request(keyword(), Juggernaut.Run.scope(), Juggernaut.Config.t(), map()) :: map()
+  def request(opts, scope, config, ctx) do
+    put_pool(
+      %{
+        root: ctx.root,
+        env: ctx.env,
+        config: config,
+        lane: opts[:lane],
+        scope: scope,
+        argv: ctx.argv,
+        seed: opts[:seed],
+        workers: opts[:workers],
+        max_mutants: opts[:max_mutants],
+        budget_ms: opts[:budget],
+        fail_fast: opts[:fail_fast],
+        strict_ignores: opts[:strict_ignores],
+        cache: opts[:cache],
+        plan_opts: ctx[:plan_opts],
+        deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
+        worker_opts: ctx[:worker_opts],
+        force_unlock: opts[:force_unlock],
+        size_ok: opts[:size_ok]
+      },
+      ctx
+    )
+  end
+
+  @doc """
+  Writes an error the run ended with to `--output` in the requested format
+  (`Juggernaut.CLI.error_output/2`), replacing what an earlier run left there, so a caller
+  that reads the file rather than stdout or stderr sees why. An error about the
+  `--output` path itself is not written again; a second failure to write is a warning on
+  stderr, after the error.
+  """
+  @impl Juggernaut.CLI.Task
+  def report_error(opts, %Error{} = error) do
+    path = opts[:output]
+    render = fn -> CLI.error_output(error, opts[:format]) end
+
+    with false <- is_nil(path) or error.details[:path] == path,
+         {:error, failed} <- write_output(path, render) do
+      Mix.shell().error("warning: " <> failed.message)
+    else
+      _written_or_none -> :ok
     end
   end
 
@@ -320,6 +389,8 @@ defmodule Mix.Tasks.Juggernaut do
       {:error, reason} ->
         {:error,
          Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{
+           category: "filesystem",
+           retry: false,
            path: path
          })}
     end
@@ -402,20 +473,32 @@ defmodule Mix.Tasks.Juggernaut do
 
   @doc """
   The scope asked for: `%{kind: :changed | :since | :full | :files, ref: ref | nil,
-  files: [path]}`. Positional files join `--files` and cannot be combined with another
-  scope flag. The `:changed` ref is filled from the config's `base` later.
+  files: [path], core: boolean}`. Positional files join `--files`; with `--since` they
+  narrow it to the changed clauses of those files, and they cannot be combined with
+  `--changed` or `--full`. The `:changed` ref is filled from the config's `base` later.
+  `core` (`--core`) adds the configured core to any of them.
   """
   @spec scope(keyword(), [String.t()]) :: {:ok, Juggernaut.Run.scope()} | {:error, Error.t()}
   def scope(opts, args) do
     files = Keyword.get(opts, :files, []) ++ args
-    other = Enum.find([:changed, :since, :full], &opts[&1])
+    other = Enum.find([:changed, :full], &opts[&1])
+    core = opts[:core] == true
 
     cond do
-      files != [] and other -> {:error, Error.usage("files cannot be combined with --#{other}")}
-      files != [] -> {:ok, %{kind: :files, ref: nil, files: files}}
-      opts[:full] -> {:ok, %{kind: :full, ref: nil, files: []}}
-      opts[:since] -> {:ok, %{kind: :since, ref: opts[:since], files: []}}
-      true -> {:ok, %{kind: :changed, ref: nil, files: []}}
+      files != [] and other ->
+        {:error, Error.usage("files cannot be combined with --#{other}")}
+
+      opts[:since] ->
+        {:ok, %{kind: :since, ref: opts[:since], files: files, core: core}}
+
+      files != [] ->
+        {:ok, %{kind: :files, ref: nil, files: files, core: core}}
+
+      opts[:full] ->
+        {:ok, %{kind: :full, ref: nil, files: [], core: core}}
+
+      true ->
+        {:ok, %{kind: :changed, ref: nil, files: [], core: core}}
     end
   end
 end

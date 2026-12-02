@@ -12,12 +12,16 @@ defmodule Juggernaut.Engine do
        no telemetry span; its events follow `run_started`;
     1. `:plan` and `:mutate` - the scope's files and their mutants
        (`Juggernaut.Plan`); ignore errors (and, under `strict_ignores`, warnings) stop
-       the run with exit 2; ignored mutants are results already, and so are those
-       whose triage claim applies (`equivalent`, `Juggernaut.Engine.Reuse`);
+       the run with exit 2; so does a plan of more mutants than `plan_limit` unless
+       `--size-ok` (`Juggernaut.Plan.Size`); ignored mutants are results already, and so
+       are those whose triage claim applies (`equivalent`, `Juggernaut.Engine.Reuse`);
     2. `:compile` - the metamutants built and compiled in the sandbox
        (`Juggernaut.Schemata`); mutants that do not compile are `compile_error`;
     3. `:pool_boot` - the warm pool (`Juggernaut.Pool`), sized by the config and
-       `--workers` within the connection budget, booted and its partitions proven;
+       `--workers` within the connection budget, booted and its partitions proven; a
+       run the cache answers whole, at code, tests and config a pool last saw, boots
+       none (`Juggernaut.Coverage.Warm`): its `probe` is the lookup alone, from the
+       index, and it has no `pool_boot` or `mutants` phase;
     4. `:probe` - coverage (`Juggernaut.Coverage`, probing only what the index says is
        stale; the index is written back), the result cache (the jobs whose cached
        result stands are reused, `Juggernaut.Cache`), then the baseline (`Juggernaut.Pool.Baseline`)
@@ -56,7 +60,9 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Config
   alias Juggernaut.Coverage
   alias Juggernaut.Coverage.Index
+  alias Juggernaut.Coverage.Warm
   alias Juggernaut.Engine.Checkout
+  alias Juggernaut.Engine.Harness
   alias Juggernaut.Engine.Reconfirm
   alias Juggernaut.Engine.Request
   alias Juggernaut.Engine.Reuse
@@ -64,17 +70,16 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.MutantId
   alias Juggernaut.Phase
   alias Juggernaut.Plan
+  alias Juggernaut.Plan.Size
   alias Juggernaut.Pool
-  alias Juggernaut.Pool.Baseline
   alias Juggernaut.Pool.Env
-  alias Juggernaut.Pool.Worker
   alias Juggernaut.Result
   alias Juggernaut.Run
   alias Juggernaut.Runner
   alias Juggernaut.Runner.BootLane
   alias Juggernaut.Runner.Schedule
   alias Juggernaut.Sandbox
-  alias Juggernaut.Schemata
+  alias Juggernaut.Sandbox.Watch
   alias Juggernaut.Store
   alias Juggernaut.Store.History
   alias Juggernaut.Store.Layout
@@ -144,11 +149,14 @@ defmodule Juggernaut.Engine do
         mutants: [],
         reuse: reuse,
         t0: t0,
-        warm_safe: warm_safe
+        warm_safe: warm_safe,
+        cache_written: nil,
+        warm_fingerprint: nil,
+        takeover: nil
       }
 
       locked(store, run.id, request, fn takeover ->
-        spanned(Map.put(state, :takeover, takeover))
+        spanned(%{state | takeover: takeover})
       end)
     end
   end
@@ -183,9 +191,27 @@ defmodule Juggernaut.Engine do
   # A run ended by an infrastructure error (exit 3) is recorded with the phases it got
   # through, the results it had and the error, so `profile` and `report` can show where
   # its time went. The state is the one the last phase left (`phase/3`).
+  # A run that records nothing (a check) returns the error as it is: no run id names it.
   defp record_failure({:error, %Error{type: :infrastructure} = error}) do
-    state = Process.get(@progress)
-    summary = %{summarize(state) | verdict: :error, exit_code: 3, error: error.message}
+    case Process.get(@progress) do
+      %{request: %{record?: false}} -> {:error, error}
+      state -> recorded_failure(state, error)
+    end
+  end
+
+  defp record_failure(result), do: result
+
+  defp recorded_failure(state, error) do
+    written = %{written: false, entries: 0, reason: "the run ended with an error"}
+
+    summary = %{
+      summarize(state)
+      | verdict: :error,
+        exit_code: 3,
+        error: error.message,
+        cache_written: written
+    }
+
     run = finished_run(state, %{recycles: []}, summary)
 
     case record(state, run) do
@@ -194,15 +220,16 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  defp record_failure(result), do: result
-
   defp stop_meta({:ok, %Run{summary: summary}}),
     do: %{verdict: summary.verdict, exit_code: summary.exit_code, counts: summary.counts}
 
   defp stop_meta({:error, error}),
     do: %{verdict: :error, exit_code: ExitCode.of(error), counts: %{}}
 
-  defp defaults(request) do
+  @doc false
+  # The request's optional keys filled in (`t:request/0`).
+  @spec defaults(map()) :: map()
+  def defaults(request) do
     Map.merge(
       %{
         env: System.get_env(),
@@ -224,7 +251,9 @@ defmodule Juggernaut.Engine do
         inventory_filter: &{:ok, &1},
         lock?: true,
         force_unlock: false,
-        warm_safe: true
+        size_ok: false,
+        warm_safe: true,
+        harness: Harness
       },
       request
     )
@@ -256,12 +285,11 @@ defmodule Juggernaut.Engine do
   defp pipeline(state) do
     state.request.on_event.({:run_started, state.run})
 
-    for phase <- Enum.reverse(state.phases) do
-      state.request.on_event.({:phase_started, phase.name})
-      state.request.on_event.({:phase_finished, phase})
-    end
-
-    takeover_warning(state)
+    # The `:prepare` phase, timed before the run's span (`prepared/1`), is told first.
+    [prepare] = state.phases
+    state.request.on_event.({:phase_started, prepare.name})
+    state.request.on_event.({:phase_finished, prepare})
+    Enum.each(takeover_warnings(state), &state.request.on_event.({:warning, &1}))
 
     with {:ok, state} <- plan(state),
          {:ok, outcome, state} <- test_mutants(state.mutants, state) do
@@ -271,13 +299,10 @@ defmodule Juggernaut.Engine do
 
   # A checkout lock taken over from a run that is gone (or removed by --force-unlock) is
   # said once the run has started, so every output format shows it.
-  defp takeover_warning(%{takeover: message} = state) when is_binary(message),
-    do:
-      state.request.on_event.(
-        {:warning, %{code: :lock_takeover, message: message, file: nil, line: nil}}
-      )
+  defp takeover_warnings(%{takeover: nil}), do: []
 
-  defp takeover_warning(_state), do: :ok
+  defp takeover_warnings(%{takeover: message}),
+    do: [%{code: :lock_takeover, message: message, file: nil, line: nil}]
 
   defp plan(state) do
     %{config: config, scope: scope, lane: lane} = request = state.request
@@ -294,9 +319,20 @@ defmodule Juggernaut.Engine do
 
   defp inventory(plan, config, lane, request) do
     with {:ok, inventory} <- Plan.inventory(plan, config, lane),
-         :ok <- check_ignores(inventory, request.strict_ignores || config.strict_ignores) do
-      request.inventory_filter.(inventory)
+         :ok <- check_ignores(inventory, request.strict_ignores || config.strict_ignores),
+         {:ok, inventory} <- request.inventory_filter.(inventory),
+         :ok <- check_size(inventory, request) do
+      {:ok, inventory}
     end
+  end
+
+  # The size guard (`plan_limit`): a plan larger than it is refused unless `--size-ok`.
+  defp check_size(inventory, request) do
+    Size.check(inventory, request.config.plan_limit,
+      size_ok: request.size_ok,
+      max_mutants: request.max_mutants,
+      history: fn -> History.read(Store.root(request.root)).records end
+    )
   end
 
   @doc """
@@ -333,9 +369,126 @@ defmodule Juggernaut.Engine do
     state = put_results(%{state | reuse: reuse}, equivalent, true)
 
     with {:ok, build, state} <- compile(live, state),
-         {:ok, outcome, state} <- pooled(build, state) do
+         {:ok, outcome, state} <- reused_or_pooled(build, state) do
       {:ok, outcome, %{state | mutants: merge_switches(mutants, build.mutants)}}
     end
+  end
+
+  # HOL-132: when the cache answers every job, the pool is not booted at all. The boot
+  # info a pool would give (the test inventory and the boot set) comes from the last runs
+  # at the same code, tests and config (`Juggernaut.Coverage.Warm`), and the selections
+  # from a coverage index that needs no probe. Otherwise the run boots its pool as before.
+  defp reused_or_pooled(build, state) do
+    state = %{state | warm_fingerprint: warm_fingerprint(build, state)}
+    started_ms = now() - state.t0
+
+    case unpooled(build, state) do
+      {:ok, plan} -> {:ok, %{plan: nil, recycles: []}, settle(plan, started_ms, state)}
+      :pool -> pooled(build, state)
+    end
+  end
+
+  # Only a run that reads the cache can be answered by it.
+  defp warm_fingerprint(%{mutants: []}, _state), do: nil
+  defp warm_fingerprint(_build, %{reuse: %{mode: :off}}), do: nil
+
+  defp warm_fingerprint(_build, state),
+    do: Warm.fingerprint(state.request.config, test_paths(state.request.config))
+
+  # juggernaut:ignore[clause_drop] Warm.read/2 finds no record for a nil fingerprint, so it pools anyway
+  defp unpooled(_build, %{warm_fingerprint: nil}), do: :pool
+
+  defp unpooled(build, state) do
+    store = state.store
+    keys = Enum.map(build.mutants, & &1.key)
+
+    with %{} = warm <- Warm.read(Layout.coverage_warm_file(store), state.warm_fingerprint),
+         %MapSet{} = boot <- Warm.boot_keys(warm, keys),
+         # A boot-set mutant is never cached (`Cache.entries/2`), so the lookup would miss it too.
+         # juggernaut:ignore[conditional] the lookup in answered/6 misses a boot-set mutant
+         true <- MapSet.size(boot) == 0,
+         %Index{} = index <- Index.read(Layout.coverage_index_file(store)),
+         current = warm_current(build, warm, state.request),
+         inventory = Coverage.inventory(warm.tests),
+         {:files, stale} <- Index.stale(index, current),
+         false <- Enum.any?(Map.keys(stale), &Map.has_key?(inventory, &1)) do
+      answered(build, warm, index, current, inventory, state)
+    else
+      _no_record_boot_set_or_stale -> :pool
+    end
+  end
+
+  defp warm_current(build, warm, request) do
+    current_hashes(build, warm, request)
+    |> Map.put(:keys, Index.keys_by_source(build.mutants))
+    |> Map.put(:key_functions, Index.key_functions(build.mutants))
+  end
+
+  # The plan when the cache answers every job and none goes to the boot lane, else :pool.
+  # Only the runnable test files are probed (`Juggernaut.Coverage.run/2`), so a test file
+  # whose every test is excluded is never in the index and does not count as stale.
+  defp answered(build, warm, index, current, inventory, state) do
+    request = state.request
+    selections = Coverage.selections(build.mutants, Index.labels(index), MapSet.new(), inventory)
+    # `Schedule.plan/2` orders each job's tests itself.
+    runnable = inventory |> Map.values() |> Enum.concat()
+
+    schedule =
+      Schedule.plan(build.mutants,
+        selections: selections,
+        tests: runnable,
+        durations: %{},
+        killers: %{},
+        timeout: TestLanes.timeout(request.config, :unit),
+        integration: TestLanes.integration(warm.tests, request.config),
+        integration_timeout: TestLanes.timeout(request.config, :integration)
+      )
+
+    {reused, misses, reuse} =
+      Reuse.lookup(state.reuse, schedule.jobs, reuse_ctx(state, current, warm.tests))
+
+    # The boot set was checked in `unpooled/2`, so no job goes to the boot lane here.
+    if misses == [],
+      do: {:ok, Map.merge(schedule, %{reused: reused, reuse: reuse})},
+      else: :pool
+  end
+
+  defp reuse_ctx(state, current, inventory) do
+    request = state.request
+
+    %{
+      root: request.root,
+      run_id: state.run.id,
+      store: state.store,
+      fingerprint: request.config.fingerprint,
+      test_paths: test_paths(request.config),
+      git: request.git,
+      current: current,
+      inventory: inventory
+    }
+  end
+
+  # The answered run's `probe` phase (coverage from the index and the cache lookup), timed
+  # from `started_ms`, and its results.
+  defp settle(plan, started_ms, state) do
+    on_event = state.request.on_event
+
+    phase = %Phase{
+      name: :probe,
+      started_ms: started_ms,
+      duration_ms: now() - state.t0 - started_ms
+    }
+
+    on_event.({:phase_started, :probe})
+    on_event.({:phase_finished, phase})
+    reused_event(plan.reused, plan.reuse, on_event)
+    reason = plan.reuse.unwritable || "every result came from the cache"
+    written = %{written: false, entries: 0, reason: reason}
+    state = %{state | phases: [phase | state.phases], reuse: plan.reuse, cache_written: written}
+    state = put_results(state, plan.reused, true)
+    state = put_results(state, no_coverage_results(plan), true)
+    Process.put(@progress, state)
+    state
   end
 
   # The `:plan` event: every mutant of the inventory by file. Cache reuse is decided after
@@ -352,7 +505,7 @@ defmodule Juggernaut.Engine do
   defp put_results(state, results, notify?) do
     if notify? do
       by_id = Map.new(state.mutants, &{&1.id, &1})
-      Enum.each(results, &notify_result(state, &1, Map.get(by_id, &1.mutant_id)))
+      Enum.each(results, &notify_result(state, &1, Map.fetch!(by_id, &1.mutant_id)))
     end
 
     results = Map.new(results, &{&1.mutant_id, &1})
@@ -360,11 +513,11 @@ defmodule Juggernaut.Engine do
   end
 
   defp notify_result(state, result, mutant) do
-    if mutant, do: state.request.on_event.({:mutant, mutant, result})
+    state.request.on_event.({:mutant, mutant, result})
 
     Telemetry.mutant_stop(state.run.id, %{
       mutant_id: result.mutant_id,
-      operator: mutant && mutant.operator,
+      operator: mutant.operator,
       status: result.status,
       kill_kind: result.kill_kind,
       selection: result.selection,
@@ -391,14 +544,14 @@ defmodule Juggernaut.Engine do
     Enum.map(mutants, &%{&1 | switch: Map.get(switches, &1.id)})
   end
 
-  defp compile([], state), do: {:ok, %{mutants: [], sites: %{}}, state}
+  defp compile([], state), do: {:ok, %{mutants: []}, state}
 
   defp compile(live, state) do
     request = state.request
 
     {result, state} =
       phase(state, :compile, fn ->
-        Schemata.build(request.root, inputs(request.root, live),
+        request.harness.build(request.root, inputs(request.root, live),
           sandbox: Sandbox.dir(request.root),
           deps_path: request.deps_path,
           paths: request.config.paths
@@ -423,23 +576,50 @@ defmodule Juggernaut.Engine do
     end)
   end
 
-  defp pooled(%{mutants: []}, state), do: {:ok, %{plan: nil, main: nil, recycles: []}, state}
+  defp pooled(%{mutants: []}, state), do: {:ok, %{plan: nil, recycles: []}, state}
 
   # The server's warm pool (design notes §12): reused, never stopped here; its workers load
   # the beams this run's compile changed before any job (`Juggernaut.Pool.Worker.reload/1`).
-  defp pooled(build, %{request: %{pool: provider}} = state) when is_function(provider, 1) do
+  defp pooled(build, state), do: watched(build, state, fn -> pool_run(build, state) end)
+
+  # The sandbox is watched while the pool boots and the jobs run (`Juggernaut.Sandbox.Watch`):
+  # checked before every boot and after every job, and put back from the project.
+  defp watched(build, state, fun) do
+    request = state.request
+    sandbox = Sandbox.dir(request.root)
+    # A watch left by a run that crashed holds the name: it watched another build.
+    :ok = Watch.stop(sandbox)
+
+    {:ok, _watch} =
+      Watch.start_link(
+        root: Path.expand(request.root),
+        sandbox: sandbox,
+        overrides: Map.get(build, :overrides, %{}),
+        paths: request.config.paths,
+        test_paths: test_paths(request.config)
+      )
+
+    try do
+      fun.()
+    after
+      Watch.stop(sandbox)
+    end
+  end
+
+  defp pool_run(build, %{request: %{pool: provider}} = state) when is_function(provider, 1) do
     with {:ok, pool} <- provider.(state.request), do: with_pool(pool, build, state, :warm)
   end
 
-  defp pooled(build, state) do
+  defp pool_run(build, state) do
+    harness = state.request.harness
+
     with {:ok, pool_opts} <- pool_options(state.request) do
-      {:ok, pool} = Pool.start_link(pool_opts)
+      {:ok, pool} = harness.start_pool(pool_opts)
 
       try do
         with_pool(pool, build, state, :cold)
       after
-        Process.unlink(pool)
-        Supervisor.stop(pool, :shutdown)
+        harness.stop_pool(pool)
       end
     end
   end
@@ -475,32 +655,33 @@ defmodule Juggernaut.Engine do
   end
 
   defp with_pool(pool, build, state, temperature) do
-    {booted, state} = phase(state, :pool_boot, fn -> ready(pool, temperature) end)
+    harness = state.request.harness
+    {booted, state} = phase(state, :pool_boot, fn -> ready(harness, pool, temperature) end)
 
     with {:ok, infos} <- booted,
-         workers = Pool.workers(pool),
-         seen = seen_recycles(workers),
+         workers = harness.workers(pool),
+         seen = seen_recycles(harness, workers),
          {:ok, plan, state} <- probe(build, workers, infos, state) do
       state = %{state | run: %{state.run | workers: length(workers)}}
       {state, main} = phase_with_state(state, :mutants, &run_jobs(plan, workers, &1))
-      recycles = new_recycles(workers, seen)
+      recycles = new_recycles(harness, workers, seen)
       Enum.each(recycles, &notify_recycle(state, &1))
       live = if temperature == :warm, do: length(workers), else: 0
       {:ok, %{plan: plan, main: main, recycles: recycles, live: live}, state}
     end
   end
 
-  defp ready(pool, :cold), do: Pool.await(pool)
+  defp ready(harness, pool, :cold), do: harness.await(pool)
 
-  defp ready(pool, :warm) do
-    with {:ok, _infos} <- Pool.await(pool),
-         :ok <- reload_all(Pool.workers(pool)),
-         do: Pool.await(pool)
+  defp ready(harness, pool, :warm) do
+    with {:ok, _infos} <- harness.await(pool),
+         :ok <- reload_all(harness, harness.workers(pool)),
+         do: harness.await(pool)
   end
 
-  defp reload_all(workers) do
+  defp reload_all(harness, workers) do
     Enum.reduce_while(workers, :ok, fn {_index, pid}, :ok ->
-      case Worker.reload(pid) do
+      case harness.reload(pid) do
         :ok -> {:cont, :ok}
         error -> {:halt, error}
       end
@@ -508,12 +689,12 @@ defmodule Juggernaut.Engine do
   end
 
   # A warm pool's workers carry the recycles of earlier runs; a run reports its own.
-  defp seen_recycles(workers),
-    do: Map.new(workers, fn {index, pid} -> {index, length(Worker.stats(pid).recycles)} end)
+  defp seen_recycles(harness, workers),
+    do: Map.new(workers, fn {index, pid} -> {index, length(harness.stats(pid).recycles)} end)
 
-  defp new_recycles(workers, seen) do
+  defp new_recycles(harness, workers, seen) do
     Enum.flat_map(workers, fn {index, pid} ->
-      Enum.drop(Worker.stats(pid).recycles, Map.get(seen, index, 0))
+      Enum.drop(harness.stats(pid).recycles, Map.fetch!(seen, index))
     end)
   end
 
@@ -526,7 +707,8 @@ defmodule Juggernaut.Engine do
     {result, state} =
       phase(state, :probe, fn ->
         with {:ok, coverage} <- coverage(build, workers, info, current, index_file, state.request),
-             :ok <- Index.write(index_file, coverage.index) do
+             :ok <- Index.write(index_file, coverage.index),
+             :ok <- write_warm(build, info, state) do
           baseline(build, coverage, workers, info, current, state)
         end
       end)
@@ -537,14 +719,42 @@ defmodule Juggernaut.Engine do
     end
   end
 
+  # What this run's pool told it, for a later run the cache answers whole (HOL-132).
+  defp write_warm(_build, _info, %{warm_fingerprint: nil}), do: :ok
+
+  defp write_warm(build, info, state) do
+    site_mutants = Coverage.site_mutants(build.sites, build.mutants)
+
+    record = %{
+      fingerprint: state.warm_fingerprint,
+      tests: info.tests,
+      keys: MapSet.new(build.mutants, & &1.key),
+      boot_keys: Coverage.boot_keys(info.boot_sites, site_mutants)
+    }
+
+    path = Layout.coverage_warm_file(state.store)
+
+    case Warm.write(path, record) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        {:error,
+         Error.infrastructure("cannot write #{path}: #{inspect(reason)}", %{
+           category: "filesystem",
+           retry: false
+         })}
+    end
+  end
+
   defp current_hashes(build, info, request) do
-    tests = info.tests |> Map.values() |> Enum.map(& &1.file) |> Enum.uniq()
-    sources = build.mutants |> Enum.map(& &1.file) |> Enum.uniq()
+    tests = info.tests |> Map.values() |> Enum.map(& &1.file)
+    sources = Enum.map(build.mutants, & &1.file)
     Index.current(request.root, test_paths(request.config), tests, sources)
   end
 
   defp coverage(build, workers, info, current, index_file, request) do
-    Coverage.run(build.mutants,
+    request.harness.coverage(build.mutants,
       workers: workers,
       info: info,
       sites: build.sites,
@@ -570,32 +780,20 @@ defmodule Juggernaut.Engine do
     ]
 
     {reused, _jobs, reuse} =
-      Reuse.lookup(state.reuse, Schedule.plan(build.mutants, opts).jobs, %{
-        root: request.root,
-        run_id: state.run.id,
-        store: state.store,
-        fingerprint: request.config.fingerprint,
-        test_paths: test_paths(request.config),
-        git: request.git,
-        current: current,
-        inventory: info.tests
-      })
-
-    if reuse.mode != :off do
-      request.on_event.(
-        {:reuse,
-         %{
-           reused: length(reused),
-           recorded_ms: reused |> Enum.map(& &1.duration_ms) |> Enum.sum()
-         }}
+      Reuse.lookup(
+        state.reuse,
+        Schedule.plan(build.mutants, opts).jobs,
+        reuse_ctx(state, current, info.tests)
       )
-    end
+
+    reused_event(reused, reuse, request.on_event)
 
     reused_ids = MapSet.new(reused, & &1.mutant_id)
     mutants = Enum.reject(build.mutants, &MapSet.member?(reused_ids, &1.id))
     needed = needed_tests(Schedule.plan(mutants, opts), runnable)
 
-    with {:ok, measured} <- run_baseline(workers, needed, request.seed) do
+    with {:ok, measured} <- run_baseline(request.harness, workers, needed, request.seed) do
+      # juggernaut:ignore[map_keyword] opts always holds :durations, so put and replace are one
       opts = Keyword.put(opts, :durations, measured.durations)
 
       {:ok,
@@ -614,13 +812,23 @@ defmodule Juggernaut.Engine do
     end
   end
 
+  # A run that reads no cache tells no reuse.
+  defp reused_event(reused, reuse, on_event) do
+    if reuse.mode != :off do
+      recorded_ms = reused |> Enum.map(& &1.duration_ms) |> Enum.sum()
+      on_event.({:reuse, %{reused: length(reused), recorded_ms: recorded_ms}})
+    end
+  end
+
   defp needed_tests(%{boot: [_ | _]}, runnable), do: runnable
 
   defp needed_tests(%{jobs: jobs}, _runnable),
     do: jobs |> Enum.flat_map(& &1.tests) |> Enum.uniq()
 
-  defp run_baseline(_workers, [], _seed), do: {:ok, %{durations: %{}}}
-  defp run_baseline(workers, tests, seed), do: Baseline.run(workers, tests, seed: seed)
+  defp run_baseline(_harness, _workers, [], _seed), do: {:ok, %{durations: %{}}}
+
+  defp run_baseline(harness, workers, tests, seed),
+    do: harness.baseline(workers, tests, seed: seed)
 
   defp no_coverage_results(plan) do
     for {mutant, reason} <- plan.no_coverage,
@@ -658,7 +866,14 @@ defmodule Juggernaut.Engine do
   defp run_jobs(plan, workers, state) do
     request = state.request
     hold? = Reconfirm.wanted?(request, nil)
-    main = Runner.run(plan.jobs, workers, runner_opts(state, plan, request.lane != :inner, hold?))
+
+    main =
+      request.harness.run_jobs(
+        plan.jobs,
+        workers,
+        runner_opts(state, plan, request.lane != :inner, hold?)
+      )
+
     state = put_results(state, Map.values(main.results), false)
     held = for job <- plan.jobs, hold?, held?(main.results, job), do: job.mutant.id
 
@@ -683,6 +898,7 @@ defmodule Juggernaut.Engine do
       max_mutants: request.max_mutants,
       budget_ms: remaining_budget(state),
       fail_fast: fail_fast(state),
+      sandbox_check: fn -> Watch.take(Sandbox.dir(request.root)) end,
       on_result: fn {result, job} ->
         unless hold? and Reconfirm.candidate?(result, job.mutant),
           do: notify_result(state, result, job.mutant)
@@ -701,6 +917,7 @@ defmodule Juggernaut.Engine do
   defp reconfirm(plan, workers, results, state) do
     opts =
       state
+      # juggernaut:ignore[boolean] holding only changes on_result, which the merge below replaces
       |> runner_opts(plan, true, false)
       |> Keyword.merge(
         max_mutants: nil,
@@ -709,7 +926,7 @@ defmodule Juggernaut.Engine do
         on_result: &Runner.ignore/1
       )
 
-    Reconfirm.run(plan, workers, results, opts)
+    state.request.harness.reconfirm(plan, workers, results, opts)
   end
 
   # The result cache is written in its own `:cache` phase before the verdict (the
@@ -736,7 +953,7 @@ defmodule Juggernaut.Engine do
   defp cache_phase(state, outcome) do
     case cache_ctx(state, outcome) do
       nil ->
-        {:ok, state}
+        {:ok, %{state | cache_written: unwritten(state)}}
 
       ctx ->
         write = fn -> Reuse.record(state.reuse, state.run, outcome.plan.jobs, ctx) end
@@ -744,8 +961,14 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  defp cached({:ok, state}), do: {:ok, state}
+  defp cached({{:ok, written}, state}), do: {:ok, %{state | cache_written: written}}
   defp cached({{:error, _error} = error, _state}), do: error
+
+  # What a run that has no cache phase wrote: nothing, and why (none for a run that
+  # records nothing, such as a check).
+  defp unwritten(%{request: %{record?: false}}), do: nil
+  defp unwritten(%{cache_written: %{} = written}), do: written
+  defp unwritten(state), do: Reuse.skipped(state.reuse)
 
   # What the cache is written with, or nil when this run cannot write: it records
   # nothing, ran no plan, or the cache is not writable (not a lane that writes, or the
@@ -783,9 +1006,9 @@ defmodule Juggernaut.Engine do
   # (`Runner.strikes?/1`).
   defp strikes(plan, deferred) do
     for job <- plan.jobs,
-        Map.get(job, :warm_first, false),
+        job[:warm_first],
         result = deferred[job.mutant.id],
-        result != nil and Runner.strikes?(result),
+        Runner.strikes?(result),
         into: %{},
         do: {job.mutant.id, job.tests}
   end
@@ -794,14 +1017,14 @@ defmodule Juggernaut.Engine do
   # many a warm worker tried and killed (and the job time that took), how many the boot
   # lane ran, how many of those a strike killed, and at what concurrency and why.
   defp boot_record(plan, main, strikes, lane, state) do
-    warm = for job <- plan.jobs, Map.get(job, :warm_first, false), do: job.mutant.id
+    warm = for job <- plan.jobs, job[:warm_first], do: job.mutant.id
     tried = for id <- warm, result = main.deferred[id], do: result
 
     %{
       boot_set: length(plan.boot),
       warm_tried: Enum.count(tried, &(&1.status != :pending)),
       warm_killed: map_size(strikes),
-      warm_ms: tried |> Enum.map(&(&1.duration_ms || 0)) |> Enum.sum(),
+      warm_ms: tried |> Enum.map(& &1.duration_ms) |> Enum.sum(),
       boot_lane: lane.jobs,
       strike_killed: Enum.count(strikes, &struck?(&1, state.run.results)),
       concurrency: lane.concurrency,
@@ -818,13 +1041,12 @@ defmodule Juggernaut.Engine do
     for %Result{status: status, mutant_id: id} <- tried,
         status in [:killed, :survived],
         mutant = by_id[id],
-        mutant != nil,
         into: %{},
         do: {id, %{status: status, hash: function_hash(plan.current, mutant)}}
   end
 
   defp function_hash(current, mutant) do
-    hashes = Map.get(current.functions, mutant.file) || Footprint.file("")
+    hashes = Map.fetch!(current.functions, mutant.file)
     Footprint.resolve(hashes, WarmSafe.function_key(mutant))
   end
 
@@ -851,39 +1073,44 @@ defmodule Juggernaut.Engine do
     control? = request.lane != :inner
     jobs = boot_jobs(plan, main.deferred, strikes, request)
     {jobs, cut} = boot_share(jobs, request.max_mutants, main.results)
-    pool = %{jobs: length(jobs), pool: state.run.workers || 1, live: live}
+    pool = %{jobs: length(jobs), pool: state.run.workers, live: live}
     {concurrency, reason} = BootLane.concurrency(request.config, pool)
     lane = %{jobs: length(jobs), concurrency: concurrency, reason: reason}
     request.on_event.({:boot_lane, lane})
     opts = state |> runner_opts(plan, control?, false) |> Keyword.put(:max_mutants, nil)
-    results = boot_results(jobs, concurrency, reason, opts, request.config.spares)
+
+    results =
+      boot_results(request.harness, jobs, {concurrency, reason}, opts, request.config.spares)
+
+    # juggernaut:ignore[operand_swap] the two lists hold different mutants, so their order is moot
     {put_results(state, results ++ cut, false), lane}
   end
 
   # With no room in the connection budget for a boot worker the lane does not run: its
   # mutants are pending, with the reason.
-  defp boot_results(jobs, 0, reason, _opts, _spares?),
+  defp boot_results(_harness, jobs, {0, reason}, _opts, _spares?),
     do: boot_pending(Enum.map(jobs, & &1.mutant), "not run: " <> reason)
 
-  defp boot_results(jobs, concurrency, _reason, opts, spares?)
+  defp boot_results(harness, jobs, {concurrency, _reason}, opts, spares?)
        when jobs == [] or not spares? do
     slots = for slot <- 1..concurrency, do: {:boot, slot}
-    Map.values(Runner.run(jobs, slots, opts).results)
+    Map.values(harness.run_jobs(jobs, slots, opts).results)
   end
 
   # With spares, each slot has a held worker that parks the next job's VM while the
   # current job runs (`BootLane.start_held/2`). A parked VM holds no connection, so the
   # lane's budget is the same.
-  defp boot_results([job | _] = jobs, concurrency, reason, opts, true) do
+  defp boot_results(harness, [job | _] = jobs, {concurrency, _reason} = lane, opts, true) do
     # Every job carries the same lane options; the held workers take theirs from the first.
-    held = BootLane.start_held(Enum.to_list(1..concurrency), job.boot)
+    held = harness.start_held(Enum.to_list(1..concurrency), job.boot)
 
     try do
       jobs
+      # juggernaut:ignore[map_keyword] a job's lane options never hold :held before this
       |> Enum.map(&%{&1 | boot: Keyword.put(&1.boot, :held, held)})
-      |> boot_results(concurrency, reason, opts, false)
+      |> then(&boot_results(harness, &1, lane, opts, false))
     after
-      BootLane.stop_held(held)
+      harness.stop_held(held)
     end
   end
 
@@ -919,6 +1146,7 @@ defmodule Juggernaut.Engine do
         tests: plan.runnable,
         strike: nil,
         cost_ms: 0,
+        # juggernaut:ignore[map_keyword] the lane options never hold :strike before this
         boot: if(strike == [], do: lane, else: Keyword.put(lane, :strike, strike))
       })
     end
@@ -988,7 +1216,14 @@ defmodule Juggernaut.Engine do
         wall_ms: now() - state.t0
       )
 
-    %{summary | triage_claims: state.reuse.claims, weakening: state.reuse.weakening}
+    %{
+      summary
+      | triage_claims: state.reuse.claims,
+        weakening: state.reuse.weakening,
+        # juggernaut:ignore[map_keyword] Verdict's reused has no :miss, so put and put_new are one
+        reused: Map.put(summary.reused, :miss, state.reuse.miss),
+        cache_written: state.cache_written
+    }
   end
 
   defp finished_run(state, outcome, summary) do
@@ -1053,17 +1288,20 @@ defmodule Juggernaut.Engine do
     store = Store.root(request.root)
 
     with {:ok, previous} <- latest_run(store),
-         {:ok, named} <- find_all(previous.mutants, request.ids) do
+         {:ok, named} <- named(previous.mutants, request.ids) do
+      # juggernaut:ignore[call_removal, collection_arity] Plan.resolve/3 dedups and sorts --files
       files = named |> Enum.map(& &1.file) |> Enum.uniq() |> Enum.sort()
       keys = MapSet.new(named, & &1.key)
 
       request =
         request
+        # juggernaut:ignore[atom, call_removal] the run reads no :ids; dropping it keeps the request run/1's
         |> Map.delete(:ids)
         |> Map.merge(%{
+          # juggernaut:ignore[atom] with reconfirm, cache and fail-fast set here, only :inner would change the run
           lane: :gate,
+          # juggernaut:ignore[atom] a :files scope never reads its ref
           scope: %{kind: :files, ref: nil, files: files},
-          fail_fast: false,
           record?: false,
           cache: false,
           reconfirm?: false,
@@ -1095,7 +1333,13 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  defp find_all(mutants, ids) do
+  @doc """
+  The mutants `ids` name among `mutants`, in the order named (`Juggernaut.MutantId.find/2`),
+  or the usage error for the first id that names none or more than one.
+  """
+  @spec named([Juggernaut.Mutant.t()], [String.t()]) ::
+          {:ok, [Juggernaut.Mutant.t()]} | {:error, Error.t()}
+  def named(mutants, ids) do
     Enum.reduce_while(ids, {:ok, []}, fn id, {:ok, acc} ->
       case MutantId.find(mutants, id) do
         {:ok, mutant} -> {:cont, {:ok, acc ++ [mutant]}}

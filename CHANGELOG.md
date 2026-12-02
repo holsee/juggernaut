@@ -7,6 +7,213 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-02
+
+### Added
+
+- A coverage probe that fails says why in its error's details: the `reason`
+  (`tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`) and, for
+  failing tests, `tests` (the failing tests) and `failures` (the first five, each with its
+  failure message, cut at 2 000 characters), so an agent or a CI gate can read them from
+  the agent and JSON error document. A `hint` says where those tests ran: in the sandbox, a
+  copy of the project without `.git`, so a test that passes in the checkout but fails there
+  (one that runs `git`, say) depends on something the copy lacks. The human format prints
+  it after the error as `hint: ...`.
+- Every error says what kind of failure it is and whether running the same command again
+  can help: `category` and `retry` in the agent and JSON error document, and for an exit 3
+  a `category: <category>; a retry can help` (or `will not help until the cause is fixed`)
+  line on stderr. The categories are `lock`, `probe`, `baseline`, `pool`, `database`,
+  `compile`, `sandbox`, `filesystem`, `server` and `internal` (exit 3), and `usage` and
+  `config` (exit 2); the agent output guide lists when each is retryable. A database that
+  ran out of connections is `database`, retryable, wherever it happened. A run that ends
+  with harness errors has `summary.error` (`category`, `retry`, `message`; `null` for other
+  runs), each `not_scored` entry its own `category` and `retry`, and `mix juggernaut.check`
+  an `error` object of the same shape.
+- The configuration guide says what becomes of the workers' test databases: each worker's
+  partition gets one from the project's setup steps, and Juggernaut keeps them for the next
+  run rather than dropping them. A throwaway checkout, such as a CI clone with a partition
+  of its own, should drop them when it ends; the guide gives the command for PostgreSQL,
+  which refuses to run without a partition and drops only that partition's databases.
+- A coverage probe job that passes its deadline names the test that was running when it
+  hit (`running` in the error's details, and in its message), or the test module when it
+  hung outside its tests (in `setup_all` or `on_exit`). Before, the error named the test
+  file only. The worker asks the stopped job's VM what it was running before it stops it.
+- A failing test's own output (what it printed, as a command's message often is) goes with
+  its failure: a probe or baseline error's `failures` entries carry `output`, the last 4 000
+  bytes of what that test wrote, and the error message adds its first line (`it wrote:
+  ...`). Output that bypasses the test's group leader, such as an OS command's own stderr
+  (`System.cmd/3` without `stderr_to_stdout: true`), is not captured.
+- `mix juggernaut --core` adds the decision core (`core` in `.juggernaut.exs`) to any
+  scope, so a release run on the core plus the files changed since the last tag is one
+  command: `JUGGERNAUT_BASE=v0.4.1 mix juggernaut --lane release --core`. A core glob adds
+  its files whole; a module pattern adds the file that holds the module (only the core
+  modules' functions when the file holds others too). An empty `core`, or a pattern that
+  names no file under `paths`, is a usage error rather than a run that quietly added
+  nothing. The agent document, the stream and `--dry-run` show `scope.core`.
+- The default `--changed` scope also takes the functions that each test file changed
+  since the base (edited or deleted) covered when it was last probed, from the coverage
+  index, so a commit that only weakens a test runs again the code it guarded and the gate
+  catches it; before, such a commit planned no mutant and passed. A test file the index
+  does not know (a fresh clone has no index) gives its conventional source file whole
+  (`test/a/b_test.exs` gives `lib/a/b.ex`). A gate that passed on 0.4 can therefore
+  fail on a commit that changes only tests; the upgrading guide says how to read and
+  handle that.
+- `--since REF` combines with `--files` (or files given as arguments): only the clauses
+  of those files changed since REF are mutated. Before, the two could not be combined, so
+  a wrapper had to run the wider scope and filter the report.
+- Every run says why its cache missed and what it wrote. `summary.reused.miss` gives
+  `globals`, what changed since the cache was written when nothing was reused at all
+  (such as `data files changed: personas/chief.md`), and `mutants`, the misses by reason
+  (`new`, `code`, `tests`, `coverage`, `weakened`, `boot`). `summary.cache_written` gives
+  `written`, `entries` and the `reason` nothing was written (the lane, `--no-cache`, the
+  uncommitted files when the run started or by its end, no new result). The human summary
+  has a `Cache` line with the same. A cache write also records what its inputs were, in
+  `_build/juggernaut/cache/results/inputs.json`. The first run over a cache written by
+  0.4, which kept no such record, says the cache predates 0.5.0 rather than that nothing
+  has been cached.
+- `docs/agent-guide-analysis.md`: how coding agents can use Juggernaut quickly without
+  losing what mutation testing proves. It lists every lane, scope, flag and config key with
+  what each costs and proves, and gives a cost model from recorded runs: 20 s to 2 min of
+  fixed cost per run, then 50 ms to 25 s per mutant depending on how its tests are chosen.
+  It sets out what to run after an edit, before a handover, at a merge and at a release,
+  how to read each exit code and exit 3 message, and the anti-patterns, each with the
+  incident that showed it. It also proposes wording for the release run, scoped to the
+  decision core and the files changed since the last tag rather than the whole tree, and
+  eight changes to Juggernaut.
+- The agent skill can be installed with the GitHub CLI as well:
+  `gh skill install holsee/juggernaut juggernaut` (gh 2.102 or later, a preview command)
+  installs it for Claude Code, Copilot, Cursor, Codex and the other agents gh supports.
+  The skill is now one file, `skills/juggernaut/SKILL.md`, that meets the Agent Skills
+  specification and ships in the Hex package, and `mix juggernaut.install --agents` writes
+  exactly that file. The README's "Use with an AI agent" section shows both ways.
+- The boot-set guide and the agent skill explain what happens to a test that runs git
+  under Juggernaut: the sandbox has no `.git`, so the test fails at the coverage probe
+  (exit 3) when `_build` is a separate mount, as in most containers, or else reads the
+  project's checkout instead of the sandbox. They show how to write such tests: pass the
+  repository path in, set `GIT_CEILING_DIRECTORIES`, and set
+  `GIT_DISCOVERY_ACROSS_FILESYSTEM` only where reading the checkout is the intent.
+
+### Changed
+
+- `--full` (or any scope) on a large tree no longer runs unbounded: a plan of more mutants
+  than `plan_limit` (a new `.juggernaut.exs` key, default 5,000) is refused before
+  anything compiles, with exit 2, the count, the five largest files and an estimate of the
+  run's time from the run history. On 0.4 such a run started at once; a whole-tree run or
+  CI job that plans more than 5,000 mutants now stops with exit 2 instead. `--size-ok`
+  runs it anyway, as does `--max-mutants N` within the limit, and `plan_limit: :none`
+  turns the guard off. Whole-tree plans of 19,901 to 31,877 mutants had run unbounded for
+  an hour; the largest gate runs measured hold 1,665 to 3,193. `--dry-run` prints the same
+  estimate (`size` in its agent document). `plan_limit` is not part of the config
+  fingerprint, so changing it keeps cached results.
+- `cache_inputs: :tracked`, the default, no longer counts the documentation: Markdown
+  files at the project root (`CHANGELOG.md`, `README.md`, `AGENTS.md`), `docs/**` and
+  `.github/**`. A commit that only adds a changelog line, as every user-facing commit
+  does, no longer drops every cached result, and a modified doc no longer keeps a gate run
+  from writing the cache. Markdown elsewhere, such as `personas/*.md`, still counts. If a
+  test reads a root Markdown file or something under `docs/`, set
+  `cache_inputs: :all_tracked`, the previous default.
+- A run whose results all come from the cache boots no pool: it reads the test inventory
+  and the boot set from the last runs at the same code, tests and config
+  (`_build/juggernaut/coverage/warm.etf`), takes its selections from a coverage index
+  that needs no probe, and looks the cache up before any worker starts. It has no
+  `pool_boot` or `mutants` phase. On notbrain's decision core (3,225 mutants, 3,193
+  cached) a rerun at the same commit took 11.6 s against 17.9 s, the 9.7 s pool boot gone.
+  Any change to the code, the tests or the config, a cache miss or a boot-set mutant boots
+  the pool as before.
+- The agent skill and the `AGENTS.md` section that `mix juggernaut.install --agents`
+  writes now keep runs fast without losing what they prove. Mutation is scoped to the
+  decision core and what changed. Before a tag, the release run is the decision core plus
+  the files changed since the last tag
+  (`JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core`); `--full` is left to
+  a person who asks for it. A run bigger than an edit is sized with `--dry-run` first, and
+  a plan over `plan_limit` goes to a person rather than running with `--size-ok`. The
+  skill explains what each run costs, which runs read and write the result cache, what
+  drops it and how to read why a run missed it (`summary.reused.miss`,
+  `summary.cache_written`), what each exit code means, what to do about each exit 3
+  `category` and when to run it again (`retry`), where an exit 3 puts its message (the
+  run document with verdict `error`, or an error document), that a capped run is never a
+  pass, and what to report in a handover, with the `--output` file that holds the
+  document even when the run ended in an error. The README and the agent output guide
+  say the same in brief. Run `mix juggernaut.install --agents` again to get the new
+  skill.
+- For contributors: the parts of a run that live outside the controlling VM sit behind
+  seams the tests can fake. The engine reaches the sandbox compile, the pool, the probe,
+  the baseline and the jobs through `Juggernaut.Engine.Harness` (a request's `:harness`);
+  a pool worker starts, calls and stops its VM through `Juggernaut.Pool.Vm` (the worker's
+  `:vm` option); and the server runs each request kind's task through its `:tasks`
+  option. With fakes in test support (`Juggernaut.FakeHarness`, `Juggernaut.FakeVm`,
+  `Juggernaut.FakeServerTask`), the engine, the pool and its workers, the server, its
+  client and `mix juggernaut.server` are tested in the test VM, so Juggernaut's own
+  self-run can judge them; the fixture tests still run the real code end to end.
+  Juggernaut's 0.5.0 release self-run (the decision core plus every clause changed since
+  0.4.1, 7,556 mutants) scores the core 100 and every file it mutates 80 or more, with no
+  harness error.
+- For contributors: the self-run excludes `lib/juggernaut/peer/**`, the code that runs
+  inside workers, which a worker loads from Juggernaut's own beams, so its mutants could
+  never run. It also leaves out the tests that act on the environment a worker runs on
+  (tagged `:harness`): the poison build tests, which compile metamutants into the test VM
+  where a job's own mutant could fail them, and the sandbox guard's test against the real
+  working directory, which a mutant of the guard would turn into a sync that empties the
+  worker's sandbox; the guard is tested against a working directory given as an option.
+  The lock tests take a heartbeat's age from the lock file's mtime, so they no longer fail
+  when the clock crosses a second.
+
+### Fixed
+
+- A kill whose control failed (a harness error, category `control`) said only "test
+  fails without the mutant" and the test, or "the job's tests" when the control never
+  finished, so a flaky test could not be told from a slow one. The reason now says why
+  (the first failure and what the test wrote, the deadline passed and the tests it was
+  running, or how the worker died), and `control_failure` in `not_scored`, `check` and
+  `explain`, and in the run record, gives the failing tests and their failures.
+- A job that removes or rewrites files the workers boot from (`mix.exs`, `mix.lock`,
+  `config/`, the sources, a test path's `test_helper.exs` and `support/`) no longer breaks
+  the rest of the run. The sandbox is checked against its last sync before every worker
+  boot and recycle and after every job: those files by the hash of their content, so a file
+  changed in place is caught as well as one deleted, and the others by their presence.
+  What differs is synced again from the project (with the build's metamutant sources),
+  so a recycle inside the job that damaged the sandbox boots on it whole, and a boot that
+  failed while the sandbox was put back under it boots once more. The job's mutant is a
+  harness error that names it and the files (category `sandbox`), and the run goes on.
+  Only when the same files go again after being put back, or cannot be put back, does
+  the run stop, with the rest reported as not run. Before, every later worker boot failed
+  and each remaining mutant was a harness error, "no worker left to run it", that named
+  no cause. Any other file a test removes, such as a scratch directory's
+  `test/tmp/.gitkeep`, is put back quietly and is no error, as in 0.4.1, and a directory a
+  test replaced with a link out of the sandbox is made again, never written through.
+  Nothing is kept beside the sandbox. Every file Juggernaut writes, links or deletes while
+  it runs (the sync, the store, the cache, the lock, the sandbox's build) goes through one
+  guard that refuses an empty or relative path, a path outside the directory the
+  operation may touch or reached through a link, and the working directory or anything
+  above it (category `sandbox`, naming the caller), so a mutant of Juggernaut's own code
+  run by its tests cannot write into the sandbox every worker boots from. The agent skill
+  and the agent output guide describe each `sandbox` case (git cannot list the files, a
+  refused file operation, a job that removed or changed boot files) and list `sandbox`
+  among the `not_scored` categories.
+- With `--format agent` or `--format json`, an error (exit 2 or 3) was printed only as the
+  JSON document on stdout, so a caller that kept stderr and dropped stdout, such as a CI
+  gate that reads the report file instead, saw the exit code and nothing else. Every
+  format now also prints `error: <message>` on stderr; stdout still holds the one
+  document.
+- `mix juggernaut --output PATH` wrote the file only when the run finished, so a run that
+  ended in an error (exit 2 or 3) left the previous run's document there, or none, and a
+  CI gate reading the file could not tell why it failed. The error is now written to PATH
+  in the requested format: the error document in `agent` and `json`, an `::error`
+  annotation in `github`, and the `error:` and `hint:` lines in `human` and `markdown`.
+- A run that finished with harness errors (exit 3) said why only in the stdout document and
+  `--output`, so a caller reading stderr saw exit 3 and nothing else, and the survivors of
+  the same run were hidden behind it. Such a run now ends, in every format and with
+  `--stream`, with stderr lines naming each mutant that hit a harness error with the first
+  line of its reason (the first ten; `not_scored` in the agent document lists all), then
+  the survivors' counts and whether the thresholds fail on them too.
+- A run or check attached to `mix juggernaut.server` whose connection dropped printed only
+  an `error:` line on stderr, with no error document on stdout in the agent and JSON
+  formats and nothing in `--output`. It is now reported as every other error is: exit 3,
+  category `server`, retryable. A watch prints it and keeps watching.
+- `mix juggernaut.check` that ended in an infrastructure error (exit 3) named a `run_id` in
+  the error's details, the id of a run it never records, so the id led nowhere. A check
+  now reports the error as it happened; a run still names the run it recorded.
+
 ## [0.4.1] - 2026-11-28
 
 The 0.4.0 package on Hex was built after the v0.4.0 tag, from the README refresh below, so it
@@ -857,7 +1064,8 @@ them.
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
 
-[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/holsee/juggernaut/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/holsee/juggernaut/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/holsee/juggernaut/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/holsee/juggernaut/compare/v0.2.2...v0.3.0

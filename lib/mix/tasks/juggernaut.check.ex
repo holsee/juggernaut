@@ -6,6 +6,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
   alias Juggernaut.CLI
   alias Juggernaut.Config
   alias Juggernaut.Engine
+  alias Juggernaut.Error
   alias Juggernaut.Run
   alias Juggernaut.Server.Client
   alias Juggernaut.View
@@ -65,7 +66,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   @impl Juggernaut.CLI.Task
   def execute(opts, ids, ctx) do
-    format = Keyword.get(opts, :format, :human)
+    format = opts[:format]
 
     if RunTask.attach?(opts, ctx),
       do: attached(opts, ids, format, ctx),
@@ -73,9 +74,10 @@ defmodule Mix.Tasks.Juggernaut.Check do
   end
 
   defp attached(opts, ids, format, ctx) do
-    case Client.attach("check", Map.get(ctx, :argv, []), ctx) do
+    case Client.attach("check", ctx.argv, ctx) do
       {:attached, code} -> {:ok, code}
       :none -> standalone(opts, ids, format, ctx)
+      {:error, _error} = error -> error
     end
   end
 
@@ -156,6 +158,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
         {"format", 1},
         {"kind", "check"},
         {"exit_code", code},
+        {"error", Agent.error(View.harness_error(checked.mutants, checked.results))},
         {"mutants", Enum.map(checked.mutants, &agent_mutant(&1, checked.results, timeouts))}
       ])
     )
@@ -169,7 +172,14 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   defp render(:human, checked, code, timeouts) do
     lines = Enum.map(checked.mutants, &line(&1, checked.results[&1.id], timeouts))
-    Enum.join(lines ++ ["exit #{code}"], "\n")
+
+    kind =
+      case View.harness_error(checked.mutants, checked.results) do
+        nil -> []
+        error -> [Error.retry_line(error.category, error.retry)]
+      end
+
+    Enum.join(lines ++ kind ++ ["exit #{code}"], "\n")
   end
 
   defp files(checked), do: checked.mutants |> Enum.map(& &1.file) |> Enum.uniq() |> Enum.sort()

@@ -32,11 +32,13 @@ defmodule Juggernaut.PoolTest do
         2 => info(%{}, ["app_test", "other_jg2"])
       }
 
-      assert {:error, %Juggernaut.Error{message: message, details: %{phase: "pool"}}} =
+      assert {:error, %Juggernaut.Error{message: message} = error} =
                Pool.check_partitions(infos, %{})
 
       assert message =~ "workers share a database"
       assert message =~ ~s([{"app_test", [1, 2]}])
+      assert {error.type, error.category, error.retry} == {:infrastructure, "pool", false}
+      assert error.details == %{phase: "pool", partitions: ~s([{"app_test", [1, 2]}])}
     end
   end
 
@@ -190,6 +192,8 @@ defmodule Juggernaut.PoolTest do
       assert error.message == "worker 2 failed to boot (setup): ecto.create failed"
       assert error.details.stage == :setup
       assert error.details.worker == 2
+      # The project failed to start: it fails again until fixed.
+      assert {error.category, error.retry} == {"pool", false}
       assert String.starts_with?(error.details.output, "line 11\n")
 
       assert %{message: "worker 1 failed to boot (peer): the peer did not start: :enoent"} =
@@ -199,10 +203,147 @@ defmodule Juggernaut.PoolTest do
                lost = Worker.boot_error(1, {:call, {:exit, :noconnection}}, "")
 
       assert lost.details.lost == :down
+      # The peer did not answer, as on a loaded host: a retry can help.
+      assert {lost.category, lost.retry} == {"pool", true}
       refute Map.has_key?(error.details, :lost)
 
       hung = Worker.boot_error(1, {:call, {:exit, {:timeout, {:peer, :call, []}}}}, "")
       assert hung.details.lost == :timeout
+
+      # A project whose database ran out of connections may start next time.
+      db =
+        Worker.boot_error(
+          3,
+          %{stage: :app, message: "start failed"},
+          "FATAL 53300 (too_many_connections)"
+        )
+
+      assert {db.category, db.retry} == {"database", true}
+    end
+  end
+
+  describe "a pool on fake VMs (HOL-151)" do
+    alias Juggernaut.FakeVm
+    alias Juggernaut.Peer.Boot
+
+    # Each fake VM boots seeing the environment it was started with, and uses the
+    # databases `databases.(env)` names.
+    defp vm(databases \\ fn _env -> [] end) do
+      fn
+        {:start, peer_opts} ->
+          env = for {name, value} <- peer_opts.env, value, into: %{}, do: {"#{name}", "#{value}"}
+          Process.put(:env, env)
+          :ok
+
+        {Boot, :park, [_opts]} ->
+          {:ok, %{}}
+
+        {Boot, :resume, [_overrides]} ->
+          env = Process.get(:env)
+          {:ok, %{env: env, databases: databases.(env)}}
+      end
+    end
+
+    defp pool(opts) do
+      opts = Keyword.merge([sandbox: "/nowhere/sandbox", vm: {FakeVm, vm()}], opts)
+
+      start_supervised!(%{
+        id: :pool,
+        start: {Pool, :start_link, [opts]},
+        type: :supervisor,
+        restart: :temporary
+      })
+    end
+
+    defp partition(info), do: info.env["MIX_TEST_PARTITION"]
+
+    test "boots size workers, each with the templates rendered for it, and proves them" do
+      pool =
+        pool(
+          size: 3,
+          templates: [{"MIX_TEST_PARTITION", "${BASE}_w{worker}"}, {"FIXED", "f"}],
+          controller_env: %{"BASE" => "_t"}
+        )
+
+      assert [{1, one}, {2, _two}, {3, _three}] = Pool.workers(pool)
+      assert {:ok, infos} = Pool.await(pool)
+      assert Map.keys(infos) == [1, 2, 3]
+      assert Enum.map(1..3, &partition(infos[&1])) == ["_t_w1", "_t_w2", "_t_w3"]
+      assert infos[2].env["FIXED"] == "f"
+      assert Worker.stats(one).env == [{"MIX_TEST_PARTITION", "_t_w1"}, {"FIXED", "f"}]
+    end
+
+    test "the default template gives each worker its own partition of the controller's" do
+      pool = pool(size: 2, controller_env: %{"MIX_TEST_PARTITION" => "_p"})
+      assert {:ok, infos} = Pool.await(pool)
+      assert {partition(infos[1]), partition(infos[2])} == {"_p_jg1", "_p_jg2"}
+    end
+
+    test "without a controller environment, the templates read this VM's" do
+      partition = System.get_env("MIX_TEST_PARTITION", "")
+      pool = pool(size: 1)
+      assert {:ok, %{1 => info}} = Pool.await(pool)
+      assert partition(info) == partition <> "_jg1"
+    end
+
+    test "workers sharing a database fail the pool's proof" do
+      pool = pool(size: 2, vm: {FakeVm, vm(fn _env -> ["app_test"] end)})
+
+      assert {:error, %Juggernaut.Error{message: message}} = Pool.await(pool)
+      assert message =~ ~s(workers share a database)
+      assert message =~ ~s([{"app_test", [1, 2]}])
+    end
+
+    test "a worker that fails to boot fails the pool with its error" do
+      failing = fn
+        {:start, peer_opts} ->
+          if Enum.member?(peer_opts.env, {~c"MIX_TEST_PARTITION", ~c"_jg2"}),
+            do: {:error, :no_exec},
+            else: vm().({:start, peer_opts})
+
+        call ->
+          vm().(call)
+      end
+
+      pool = pool(size: 2, controller_env: %{}, vm: {FakeVm, failing})
+
+      assert {:error, %Juggernaut.Error{message: message}} = Pool.await(pool)
+      assert message == "worker 2 failed to boot (peer): the peer did not start: :no_exec"
+    end
+
+    test "a worker that crashes is restarted, up to size times a minute" do
+      pool = pool(size: 2)
+      ref = Process.monitor(pool)
+      assert {:ok, _infos} = Pool.await(pool)
+
+      for _restart <- 1..2 do
+        [{1, worker} | _rest] = Pool.workers(pool)
+        Process.exit(worker, :kill)
+        assert_restarted(pool, worker)
+      end
+
+      [{1, worker} | _rest] = Pool.workers(pool)
+      Process.exit(worker, :kill)
+      assert_receive {:DOWN, ^ref, :process, ^pool, :shutdown}, 5_000
+    end
+
+    defp assert_restarted(pool, old) do
+      case Pool.workers(pool) do
+        [{1, ^old} | _rest] -> assert_restarted(pool, old)
+        [{1, :restarting} | _rest] -> assert_restarted(pool, old)
+        [{1, new} | _rest] when is_pid(new) -> :ok
+      end
+    end
+
+    test "the options the pool does not take go to each worker" do
+      Process.flag(:trap_exit, true)
+      opts = [size: 1, sandbox: "/nowhere/sandbox", vm: {FakeVm, vm()}, sizes: 2]
+
+      assert {:error,
+              {:shutdown, {:failed_to_start_child, {Worker, 1}, {:EXIT, {error, _stack}}}}} =
+               Pool.start_link(opts)
+
+      assert %NimbleOptions.ValidationError{message: "unknown options [:sizes]" <> _} = error
     end
   end
 end

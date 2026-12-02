@@ -66,12 +66,18 @@ defmodule Juggernaut.CLI.RunOutput do
     output = track(output, event)
 
     if output.stream? do
-      {[{:stdout, Stream.lines(event, output.run_id, t_ms, output.opts)}], output}
+      lines = {:stdout, Stream.lines(event, output.run_id, t_ms, output.opts)}
+      {[lines | stream_stderr(event)], output}
     else
       {writes, live} = Live.handle(output.live, event, t_ms)
       {keep(writes, output.format), %{output | live: live}}
     end
   end
+
+  # The stream is the whole of stdout; a run that ends with harness errors still says so
+  # on stderr, as in every other format.
+  defp stream_stderr({:run_finished, %Run{} = run}), do: Live.harness_errors(run)
+  defp stream_stderr(_event), do: []
 
   defp track(output, {:run_started, %Run{id: id}}), do: %{output | run_id: id}
   defp track(output, _event), do: output

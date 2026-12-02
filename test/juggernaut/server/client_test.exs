@@ -1,0 +1,207 @@
+defmodule Juggernaut.Server.ClientTest do
+  # Mix.shell/1 is global, so these tests run serially.
+  use Juggernaut.UnitCase, async: false
+
+  @moduletag :tmp
+
+  alias Juggernaut.CLI
+  alias Juggernaut.Server
+  alias Juggernaut.Server.Client
+  alias Juggernaut.Server.Protocol
+  alias Mix.Tasks.Juggernaut, as: RunTask
+  alias Mix.Tasks.Juggernaut.Check
+
+  setup %{tmp_dir: dir} do
+    Mix.shell(Mix.Shell.Process)
+    on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
+    %{ctx: %{env: %{}, root: dir, progress: fn _line -> :ok end}}
+  end
+
+  # A server for `root` that takes one request, then drops the connection.
+  defp dropping_server(root) do
+    {:ok, listen} = :gen_tcp.listen(0, Protocol.socket_opts() ++ [ip: {127, 0, 0, 1}])
+    {:ok, port} = :inet.port(listen)
+    {address, token} = Server.files(root)
+    File.mkdir_p!(Path.dirname(address))
+    File.write!(address, Jason.encode!(%{port: port}))
+    File.write!(token, "secret")
+
+    test = self()
+
+    spawn_link(fn ->
+      {:ok, socket} = :gen_tcp.accept(listen)
+      {:ok, _request} = :gen_tcp.recv(socket, 0)
+      :ok = :gen_tcp.close(socket)
+      send(test, :dropped)
+    end)
+
+    listen
+  end
+
+  defp shell(kind) do
+    receive do
+      {:mix_shell, ^kind, [message]} -> [message | shell(kind)]
+    after
+      0 -> []
+    end
+  end
+
+  test "attach/3 returns the dropped connection as a retryable server error", %{ctx: ctx} do
+    dropping_server(ctx.root)
+
+    assert {:error, %Juggernaut.Error{category: "server", retry: true} = error} =
+             Client.attach("run", [], ctx)
+
+    assert error.message =~ "lost the server connection"
+    # The server says so after it closes the socket, which the client may see first.
+    assert_receive :dropped, 5_000
+  end
+
+  for {task, argv} <- [{RunTask, []}, {Check, ["4be1c09"]}],
+      format <- ~w(agent json) do
+    test "#{inspect(task)} --format #{format}: a dropped connection is one error document",
+         %{ctx: ctx} do
+      dropping_server(ctx.root)
+      argv = unquote(argv) ++ ["--format", unquote(format)]
+      assert CLI.run(unquote(task), argv, ctx) == 3
+
+      assert [json] = shell(:info)
+
+      assert %{
+               "kind" => "error",
+               "exit_code" => 3,
+               "error" => %{
+                 "type" => "infrastructure",
+                 "category" => "server",
+                 "retry" => true,
+                 "message" => "lost the server connection: " <> _
+               }
+             } = Jason.decode!(json)
+
+      assert ["error: lost the server connection: " <> _, "category: server; a retry can help"] =
+               shell(:error)
+    end
+  end
+
+  test "in the human format the error is on stderr only", %{ctx: ctx} do
+    dropping_server(ctx.root)
+    assert CLI.run(RunTask, [], ctx) == 3
+    assert shell(:info) == []
+    assert ["error: lost the server connection: " <> _, "category: server; " <> _] = shell(:error)
+  end
+
+  test "a watch whose run loses the server says why and keeps on", %{ctx: ctx} do
+    File.mkdir_p!(Path.join(ctx.root, "lib"))
+    dropping_server(ctx.root)
+    notify = fn _snapshot -> File.write!(Path.join(ctx.root, "lib/a.ex"), "# a\n") end
+    opts = [runs: 1, poll_ms: 20, debounce_ms: 20, notify: notify]
+    {:ok, config} = RunTask.watch_config(ctx)
+
+    assert RunTask.watch_loop([], Map.put(ctx, :watch_opts, opts), config) == :ok
+
+    assert ["error: lost the server connection: " <> _, "category: server; a retry can help"] =
+             shell(:error)
+  end
+
+  test "with --output the error is written there too", %{ctx: ctx} do
+    dropping_server(ctx.root)
+    path = Path.join(ctx.root, "run.json")
+    assert CLI.run(RunTask, ["--format", "agent", "--output", path], ctx) == 3
+    assert [json] = shell(:info)
+    assert File.read!(path) == json <> "\n"
+  end
+
+  describe "the client's own work (HOL-153)" do
+    alias Juggernaut.FakeServerTask
+
+    defp fake_server(root) do
+      # The server loads the project's config for each request, which needs its paths.
+      File.mkdir_p!(Path.join(root, "lib"))
+
+      {:ok, server} =
+        Server.start(
+          root: root,
+          env: %{},
+          idle_timeout_ms: 0,
+          tasks: %{"run" => FakeServerTask, "check" => FakeServerTask}
+        )
+
+      on_exit(fn -> Server.stop(server) end)
+      server
+    end
+
+    test "print/2 shows each kind of frame where it belongs", %{ctx: ctx} do
+      test = self()
+      ctx = Map.put(ctx, :progress, &send(test, {:progress, &1}))
+
+      assert Client.print(%{"out" => "stdout", "data" => "\nkept \n\n"}, ctx) == :ok
+      assert shell(:info) == ["\nkept "]
+
+      assert Client.print(%{"out" => "stderr", "data" => "one\ntwo\n"}, ctx) == :ok
+      assert_received {:progress, "one"}
+      assert_received {:progress, "two"}
+      refute_received {:progress, _line}
+
+      assert Client.print(%{"queued" => 0}, ctx) == :ok
+      assert Client.print(%{"queued" => 3}, ctx) == :ok
+      assert_received {:progress, "juggernaut: queued on the server, 3 ahead"}
+      refute_received {:progress, _line}
+
+      assert Client.print(%{"error" => "refused"}, ctx) == :ok
+      assert shell(:error) == ["error: refused"]
+      assert Client.print(%{"exit" => 0}, ctx) == :ok
+      assert {shell(:info), shell(:error)} == {[], []}
+    end
+
+    test "print/2 without a progress function writes stderr itself", %{ctx: ctx} do
+      ctx = Map.delete(ctx, :progress)
+
+      assert ExUnit.CaptureIO.capture_io(:stderr, fn ->
+               assert Client.print(%{"out" => "stderr", "data" => "raw\n"}, ctx) == :ok
+             end) == "raw\n"
+    end
+
+    test "attach/3 sends the argv and the client's variables, relays the job, and returns " <>
+           "its code",
+         %{ctx: ctx} do
+      fake_server(ctx.root)
+      test = self()
+      ctx = %{ctx | env: FakeServerTask.env(test), progress: &send(test, {:progress, &1})}
+
+      assert Client.attach("run", ["say", "out", "err"], ctx) == {:attached, 0}
+      assert_received {:job, _pid, ["say", "out", "err"]}
+      assert shell(:info) == ["out"]
+      assert_received {:progress, "err"}
+
+      assert Client.attach("check", ["exit", "2"], ctx) == {:attached, 2}
+    end
+
+    test "an address file whose port is not a number, or whose token is gone, is no server",
+         %{ctx: ctx} do
+      {address, token} = Server.files(ctx.root)
+      File.mkdir_p!(Path.dirname(address))
+      File.write!(address, ~s({"port": "4000"}))
+      File.write!(token, "secret\n")
+      assert Client.address(ctx.root) == :none
+
+      File.write!(address, ~s({"port": 4000}))
+      assert Client.address(ctx.root) == {:ok, %{port: 4000, token: "secret"}}
+
+      File.rm!(token)
+      assert Client.address(ctx.root) == :none
+    end
+
+    test "a server that no longer listens is no server", %{ctx: ctx} do
+      {:ok, listen} = :gen_tcp.listen(0, Protocol.socket_opts() ++ [ip: {127, 0, 0, 1}])
+      {:ok, port} = :inet.port(listen)
+      :ok = :gen_tcp.close(listen)
+      {address, token} = Server.files(ctx.root)
+      File.mkdir_p!(Path.dirname(address))
+      File.write!(address, Jason.encode!(%{port: port}))
+      File.write!(token, "secret")
+
+      assert Client.request(ctx.root, "status", %{}) == :none
+      assert Client.attach("run", [], ctx) == :none
+    end
+  end
+end

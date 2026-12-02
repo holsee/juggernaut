@@ -19,7 +19,10 @@ the rest. Strings are UTF-8 (invalid bytes are replaced with U+FFFD).
 | 3 | Infrastructure or harness error. Never a verdict about your tests. |
 
 When several apply, the precedence is 2, then 3, then 1, then 0: a run with any harness
-error exits 3 even when mutants survived, and its survivors are still reported.
+error exits 3 even when mutants survived, and its survivors are still reported. In every
+format, and with `--stream`, such a run ends with lines on stderr that name each mutant
+that hit a harness error (the first ten; `not_scored` lists all) with its reason, then the
+survivors' counts and whether the thresholds fail on them too.
 
 ## A run (`mix juggernaut`)
 
@@ -32,8 +35,9 @@ error exits 3 even when mutants survived, and its survivors are still reported.
     "verdict": "fail",
     "exit_code": 1,
     "advisory": false,
+    "error": null,
     "lane": "gate",
-    "scope": {"kind": "changed", "base": "main", "files": 3},
+    "scope": {"kind": "changed", "base": "main", "files": 3, "core": false},
     "commit": "84d4297",
     "dirty": true,
     "seed": 412093,
@@ -53,7 +57,10 @@ error exits 3 even when mutants survived, and its survivors are still reported.
     "durations_ms": {"wall": 41230, "phases": {"plan": 210, "sync": 95, "compile": 3120,
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
     "reused": {"results": 120, "recorded_ms": 51200,
-               "basis": "recorded durations of the reused results"},
+               "basis": "recorded durations of the reused results",
+               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}}},
+    "cache_written": {"written": false, "entries": 0,
+                      "reason": "the tree was not clean when the run started: uncommitted changes in lib/my_app/client.ex"},
     "recycles": 0
   },
   "survivors": [
@@ -86,8 +93,13 @@ error exits 3 even when mutants survived, and its survivors are still reported.
 
 ### `summary`
 
+- `scope` is the scope asked for: `kind` (`changed`, `since`, `files` or `full`), `base`
+  (the ref of `changed` and `since`), `files` (how many files have mutants) and `core`
+  (`true` when `--core` added the decision core).
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
+- `error` is `null`, or for a run that ends with harness errors (exit 3) their `category`,
+  whether a `retry` can help and a `message` (see [Errors](#errors)).
 - `counts` holds every status, plus `reused` (results taken from the cache) and
   `integration_only` (kills only an integration test made; they count in `killed` too).
 - `kill_kinds` splits the kills: `assertion`, `exception`, `timeout`, `crash` (the test
@@ -103,6 +115,25 @@ error exits 3 even when mutants survived, and its survivors are still reported.
   `detail`, `commit`); any finding invalidates the cached results of that commit.
 - `durations_ms` are the run's measured phase clocks. `reused.recorded_ms` is what the
   reused results took when they were recorded, not time measured in this run.
+- `reused.miss` says why the cache did not answer, `null` when the run did not read it
+  (the release lane, `--no-cache`, `cache: false`). `globals` is why nothing was cached
+  under this run's inputs, `null` when something was: `"nothing has been cached yet"`; for
+  results cached with no record of their inputs (by 0.4 or earlier), `"the cache was written
+  before 0.5.0 (...)"`; or what changed since the cache was written, such as
+  `"data files changed: personas/chief.md"`, `"priv/ changed: ..."`, `"mix.lock, config/
+  or the test support changed"` or `"the configuration changed (...)"`. Any of these
+  drops every cached result. `mutants` counts the jobs whose entry did not stand, by
+  reason: `new` (no entry), `code` (a function its result rests on changed), `tests` (a
+  test file it rests on changed), `coverage` (a survivor now reached by a test outside its
+  files), `weakened` (tests weakened since its commit) and `boot` (a boot-set mutant,
+  always decided afresh).
+- `cache_written` says what the run left for the next one: `written`, the number of
+  `entries`, and the `reason` it wrote none. Results are written only by a gate run that
+  started and ended on a clean, committed tree, so the reason names what stopped it: the
+  inner lane only reads, the release lane and `--no-cache` neither read nor write,
+  `uncommitted changes in ...` (when the run started, or during it), `HEAD moved during the
+  run`, `no new result to record`, or `the run ended with an error`. `null` for a run
+  recorded before 0.5.0.
 
 ### `survivors`
 
@@ -123,7 +154,15 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
 
 - `not_scored` lists every mutant that could not be judged (`harness_error`,
   `compile_error`, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
-  `function`, `operator` and `reason`. It is never paged.
+  `function`, `operator`, `reason`, `category` and `retry` (see [Errors](#errors);
+  `null` but for a harness error), and `control_failure`. It is never paged.
+- `control_failure` says why a kill's control failed (category `control`; `null` for
+  any other mutant): the control run's `status` (`ok` when its tests ran and failed,
+  `timeout` when it passed its deadline, `down` when its worker died), a one-line
+  `message`, the failing `tests`, their `failures` (`test`, `message`, and `output`, what
+  the test wrote itself), and `running`, the tests it was running at its deadline. The
+  reason carries the same message. `mix juggernaut.check` and `mix juggernaut.explain`
+  give each mutant's `control_failure` too.
 - `integration_only` lists every mutant that only an integration test killed (`id`,
   `core`, `file`, `line`, `function`, `operator`, `variant`, `killed_by`): a change no
   unit test catches. It is never paged.
@@ -137,9 +176,9 @@ Every task that offers `--format agent` writes the same envelope, `{"format": 1,
 
 | Task | `kind` | Contents |
 | --- | --- | --- |
-| `mix juggernaut --dry-run` | `plan` | the mutants a run would make, by file and operator |
-| `mix juggernaut.check ID...` | `check` | `exit_code` and `mutants`: each mutant with its status, `kill_kind`, `test_lane`, `killed_by`, `control`, the tests that ran, `duration_ms`, `verify`, and `survivor` (whether the gate counts it as one) |
-| `mix juggernaut.explain ID` | `explain` | `run_id` and `mutant`: the survivor object above plus `key`, `kill_kind`, `test_lane`, `killed_by`, `duration_ms`, `reused_from`, `control`, `reason`, `ignore` and `triage` |
+| `mix juggernaut --dry-run` | `plan` | the mutants a run would make, by file and operator, and `size`: the mutants that would run, `plan_limit`, whether the plan is `over` it, and an `estimate` [E] of the run's time from the run history (`runs`, `per_mutant_ms`, `fixed_ms`, `wall_ms`, each range with `p50`, `min` and `max`; `null` with no recorded run) |
+| `mix juggernaut.check ID...` | `check` | `exit_code`, `error` (as `summary.error`) and `mutants`: each mutant with its status, `kill_kind`, `test_lane`, `killed_by`, `control`, `control_failure`, the tests that ran, `duration_ms`, `verify`, and `survivor` (whether the gate counts it as one) |
+| `mix juggernaut.explain ID` | `explain` | `run_id` and `mutant`: the survivor object above plus `key`, `kill_kind`, `test_lane`, `killed_by`, `duration_ms`, `reused_from`, `control`, `reason`, `control_failure`, `ignore` and `triage` |
 | `mix juggernaut.survivors` | `survivors` | a recorded run's survivors, grouped and paged |
 | `mix juggernaut.history` | `history` | one entry per recorded run |
 | `mix juggernaut.profile` | `profile` | where a run's time went |
@@ -152,11 +191,71 @@ A usage, configuration or infrastructure error is a document of its own, on stdo
 
 ```json
 {"format": 1, "kind": "error", "exit_code": 2,
- "error": {"type": "config", "message": "...", "file": ".juggernaut.exs"}}
+ "error": {"type": "config", "message": "...", "category": "config", "retry": false,
+           "file": ".juggernaut.exs"}}
 ```
 
-`type` is `usage`, `config` (both exit 2) or `infrastructure` (exit 3); any further keys
-of `error` are details, sorted by name.
+`type` is `usage`, `config` (both exit 2) or `infrastructure` (exit 3). `category` names the
+cause and `retry` says whether running the same command again, with nothing changed, can
+help; any further keys of `error` are details, sorted by name. The message is also printed on stderr as
+`error: <message>`, so a caller that keeps only stderr still sees it. With `--output PATH`,
+`mix juggernaut` writes the same document to PATH, replacing what an earlier run left there,
+so a gate that reads the file rather than stdout sees the error too.
+
+A plan larger than `plan_limit` is a `usage` error whose details are `estimate` (as in the
+dry run), `mutants`, `plan_limit` and `top_files` (`file`, `mutants`): narrow the scope,
+or ask a person before passing `--size-ok`.
+
+An exit 3 also prints `category: <category>; a retry can help` (or `...; a retry will not
+help until the cause is fixed`) on stderr, after the error and its hint. The categories:
+
+| `category` | `retry` | Cause |
+| --- | --- | --- |
+| `lock` | `true` | another run holds the checkout lock, or is taking it |
+| `probe` | `true` for `reason` `timeout`, `worker_down` or `worker_error`, else `false` | the coverage probe failed |
+| `baseline` | `true` for a flaky baseline or a worker that timed out or died, else `false` | the tests fail, drift or cannot run with every mutant off |
+| `pool` | `true` when a worker did not start or answer in time, `false` when the project failed to boot or workers share an environment or a database | the pool of workers |
+| `database` | `true` | the database ran out of connections (`too_many_connections`), wherever it happened |
+| `compile` | `false` | the sandbox compile failed outside the mutants |
+| `sandbox` | `false` | git cannot list the checkout's files (for a worktree, its gitdir must be reachable), or a file operation was refused (`<caller> refused to touch <path>: <why>`: an empty or relative path, one outside the directory it may touch or reached through a link, or the working directory or above it); as a mutant's harness error, its job (or one beside it) removed or changed files the workers boot from (below) |
+| `filesystem` | `false` | a file or directory could not be written (`--output`, the store, the cache) |
+| `server` | `true` | the connection to `mix juggernaut.server` dropped, or the server stopped |
+| `internal` | `false` | an exception in Juggernaut itself: please report it |
+| `usage`, `config` | `false` | exit 2 |
+
+A run that finishes with harness errors (exit 3) is a `run` document, not an error one: its
+`summary.error` holds `category`, `retry` and `message` (`null` for any other run), and
+each `not_scored` harness error its own `category` and `retry`: `database` and `pool`
+(`true`), `control` (`false`: a test fails with every mutant off, so it is flaky or depends
+on the order the tests run in), `sandbox` (`false`) or `harness_error` (`false`). The
+summary's category is the one they share, else `harness_error`, and `retry` is `true` only
+when it is for each of them. `mix juggernaut.check` puts the same object at `error` in its
+document.
+
+A `sandbox` harness error reads `the sandbox lost N files the workers boot from by the end
+of ID's job (its mutant, or a job running beside it, removed them): FILES`, and then how it
+ended. The files a worker boots from are `mix.exs`, `mix.lock`, `config/`, the source
+`paths` and, under each test path, `test_helper.exs` and `support/`; a file of them that a
+job deleted or changed in place counts. The sandbox is checked against its last sync
+before every worker boot and recycle and after every job, and what differs is synced
+again from the project; the mutant is reported this way and the run goes on (`; they
+were put back and the run went on`). The run stops, with the rest `pending`, when they
+could not be put back or the same files go again after being put back. Any other file a
+test removes (a scratch placeholder such as `test/tmp/.gitkeep`) is put back quietly and
+is no error, and so is one gone before the jobs start, as when the coverage probe ran the
+test that removes it.
+
+A coverage probe that fails (exit 3) has `phase` `probe`, the `file` and `worker`, and a
+`reason`: `tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`.
+For `tests_failed`, `tests` lists the failing tests and `failures` the first five with
+their failure messages (`test`, `message`, each message cut at 2 000 characters, and
+`output`, the last 4 000 bytes of what the test wrote itself, when it wrote anything), and
+`hint` says where they ran: the probe runs the tests in the sandbox, a copy of the project
+without `.git`, so a test that passes in the checkout but fails there depends on
+something the copy lacks (git, a file outside the mirrored paths). For `timeout` (the job
+passed its deadline, `timeout_ms` per test in the file), `running` lists the tests the
+worker was still running, which the message names too, or their module when no test was
+running (it hung in `setup_all` or `on_exit`).
 
 ## The event stream
 
@@ -176,6 +275,9 @@ agent document as `document`.
 4. Follow `page.next` until `page.more` is 0, and read `not_scored`.
 5. Run `mix juggernaut.advise --format agent` when runs are slow or survivors sit behind
    `suite`, `file` or `boot` selections.
+
+Scope runs to the decision core and what changed: count the mutants with `--dry-run`
+before anything bigger than an edit, and leave `--full` to a person who asks for it.
 
 Exit 3 is never a verdict about your tests: report it rather than change tests for it.
 Do not add ignore comments or triage claims to make a gate pass without saying so.

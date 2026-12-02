@@ -39,6 +39,7 @@ defmodule Juggernaut.Store.Lock do
   """
 
   alias Juggernaut.Error
+  alias Juggernaut.FileGuard
   alias Juggernaut.Store.Layout
 
   @format 1
@@ -63,7 +64,8 @@ defmodule Juggernaut.Store.Lock do
   Takes the lock for `run_id`. Options: `:force` (remove any existing lock first, see the
   module doc); for tests `:os_pid`, `:host`, `:alive?` (`fn os_pid -> boolean end`),
   `:now` (a `DateTime`), `:heartbeat_ms` (the interval this holder states),
-  `:unreadable_after_ms`.
+  `:unreadable_after_ms`, `:file_guard` (the module whose write, link, rename and removal
+  the acquire uses, `Juggernaut.FileGuard` by default).
 
   Returns the lock; `replaced` holds the stale holder that was replaced (or
   `%{"unreadable" => true}` for an unreadable lock file), so the caller can warn about it.
@@ -73,6 +75,7 @@ defmodule Juggernaut.Store.Lock do
   def acquire(root, run_id, opts \\ []) do
     path = Layout.lock_file(root)
     me = identity(opts)
+    # juggernaut:ignore[list:empty] a negative integer names a temporary file as uniquely
     tmp = "#{path}.new-#{System.unique_integer([:positive])}"
 
     with :ok <- Layout.check(root),
@@ -81,7 +84,7 @@ defmodule Juggernaut.Store.Lock do
       try do
         claim(%{path: path, tmp: tmp, run_id: run_id, me: me, opts: opts}, forced, @attempts)
       after
-        File.rm(tmp)
+        fs(opts).rm(tmp, guard(tmp))
       end
     end
   end
@@ -92,7 +95,7 @@ defmodule Juggernaut.Store.Lock do
   defp force(path, true) do
     case File.read(path) do
       {:ok, bytes} ->
-        File.rm(path)
+        FileGuard.rm(path, guard(path))
         holder = decode(bytes) || %{"unreadable" => true}
         {:ok, Map.put(holder, "takeover", forced_message(holder))}
 
@@ -123,7 +126,7 @@ defmodule Juggernaut.Store.Lock do
   end
 
   defp write_record(tmp, run_id, me, opts) do
-    case File.write(tmp, contents(run_id, me, opts)) do
+    case fs(opts).write(tmp, contents(run_id, me, opts), guard(tmp)) do
       :ok -> :ok
       {:error, reason} -> {:error, infrastructure("cannot write #{tmp}", reason)}
     end
@@ -148,15 +151,15 @@ defmodule Juggernaut.Store.Lock do
   defp claim(req, _replaced, 0), do: contended(req.path)
 
   defp claim(req, replaced, attempts) do
-    case publish(req.tmp, req.path) do
+    case publish(req) do
       :ok -> {:ok, lock(req, replaced)}
       :exists -> judge(req, File.read(req.path), attempts)
       {:error, _} = error -> error
     end
   end
 
-  defp publish(tmp, path) do
-    case File.ln(tmp, path) do
+  defp publish(%{tmp: tmp, path: path} = req) do
+    case fs(req.opts).ln(tmp, path, guard(path)) do
       :ok -> :ok
       {:error, :eexist} -> :exists
       {:error, reason} -> {:error, infrastructure("cannot create #{path}", reason)}
@@ -185,12 +188,12 @@ defmodule Juggernaut.Store.Lock do
   defp replace(req, bytes, holder, attempts) do
     marker = replace_marker(req.path, bytes)
 
-    case File.ln(req.tmp, marker) do
+    case fs(req.opts).ln(req.tmp, marker, guard(marker)) do
       :ok ->
         try do
           swap_in(req, File.read(req.path), bytes, holder, attempts)
         after
-          File.rm(marker)
+          fs(req.opts).rm(marker, guard(marker))
         end
 
       {:error, :eexist} ->
@@ -211,7 +214,7 @@ defmodule Juggernaut.Store.Lock do
 
   # Still the stale record: put ours in its place. Changed or gone: judge again.
   defp swap_in(req, {:ok, bytes}, bytes, replaced, _attempts) do
-    case File.rename(req.tmp, req.path) do
+    case fs(req.opts).rename(req.tmp, req.path, guard(req.path)) do
       :ok -> {:ok, lock(req, replaced)}
       {:error, reason} -> {:error, infrastructure("cannot replace #{req.path}", reason)}
     end
@@ -222,7 +225,7 @@ defmodule Juggernaut.Store.Lock do
   # Another acquirer is replacing the same stale record, or crashed while doing so.
   defp marker_taken(req, marker, attempts) do
     if older_than?(marker, unreadable_after_ms(req.opts), req.opts) do
-      File.rm(marker)
+      fs(req.opts).rm(marker, guard(marker))
       claim(req, nil, attempts - 1)
     else
       contended(req.path)
@@ -301,7 +304,7 @@ defmodule Juggernaut.Store.Lock do
      Error.infrastructure(
        "checkout lock #{path} is unreadable and was modified moments ago, " <>
          "so another run may be taking it; " <> retry_hint(path),
-       %{lock: path, holder: nil}
+       %{category: "lock", retry: true, lock: path, holder: nil}
      )}
   end
 
@@ -310,7 +313,7 @@ defmodule Juggernaut.Store.Lock do
      Error.infrastructure(
        "checkout lock held by OS pid #{holder["os_pid"]} on #{holder["host"]} " <>
          "(run #{holder["run_id"]}, since #{holder["started_at"]}); " <> retry_hint(path),
-       %{lock: path, holder: holder}
+       %{category: "lock", retry: true, lock: path, holder: holder}
      )}
   end
 
@@ -319,7 +322,7 @@ defmodule Juggernaut.Store.Lock do
      Error.infrastructure(
        "checkout lock #{path} is being taken by another run at the same time; " <>
          retry_hint(path),
-       %{lock: path, holder: holder(path)}
+       %{category: "lock", retry: true, lock: path, holder: holder(path)}
      )}
   end
 
@@ -336,8 +339,19 @@ defmodule Juggernaut.Store.Lock do
   def takeover_message(%{replaced: %{"takeover" => message}}), do: message
   def takeover_message(_lock), do: nil
 
+  defp fs(opts), do: Keyword.get(opts, :file_guard, FileGuard)
+
+  # Every lock file sits in the store root, beside the lock.
+  defp guard(path), do: [root: Path.dirname(path), caller: "the checkout lock"]
+
+  defp infrastructure(_what, %Error{} = refused), do: refused
+
   defp infrastructure(what, reason),
-    do: Error.infrastructure("#{what}: #{:file.format_error(reason)}")
+    do:
+      Error.infrastructure("#{what}: #{:file.format_error(reason)}", %{
+        category: "filesystem",
+        retry: false
+      })
 
   @doc "Whether an OS process with this pid exists on this host."
   @spec os_pid_alive?(String.t()) :: boolean()
@@ -360,7 +374,7 @@ defmodule Juggernaut.Store.Lock do
 
   @doc "Releases the lock if this holder still owns it; otherwise leaves it alone."
   @spec release(t()) :: :ok
-  def release(%{path: path} = lock), do: if_mine(lock, fn -> File.rm(path) end)
+  def release(%{path: path} = lock), do: if_mine(lock, fn -> FileGuard.rm(path, guard(path)) end)
 
   # Runs `fun` only when the lock file holds this holder's record; always `:ok`.
   defp if_mine(%{path: path} = lock, fun) do
