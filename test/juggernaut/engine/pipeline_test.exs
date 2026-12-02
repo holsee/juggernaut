@@ -1539,9 +1539,12 @@ defmodule Juggernaut.Engine.PipelineTest do
     )
 
     {:ok, second} = Engine.run(request(dir, config))
-    probe = Enum.find(second.phases, &(&1.name == :probe))
+    {before, [probe, next | _]} = Enum.split_while(second.phases, &(&1.name != :probe))
+    assert before != []
     assert probe.started_ms >= 200
-    assert probe.duration_ms in 0..199
+    # Ends by the time the next phase starts (1 ms for rounding). Timed from the run's start
+    # it would end at least 200 ms later; no fixed bound on its length holds on a loaded host.
+    assert probe.started_ms + probe.duration_ms <= next.started_ms + 1
   end
 
   describe "the boot lane's bookkeeping" do
