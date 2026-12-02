@@ -455,7 +455,7 @@ defmodule Juggernaut.Engine.Reuse do
     globals = Cache.globals_of(ctx.fingerprint, ctx.current.globals, priv, reuse.data)
     inputs = Inputs.new(globals, ctx.fingerprint, ctx.current.globals, priv, reuse.data_hashes)
     path = Layout.cache_file(ctx.store)
-    files = jobs |> Enum.map(& &1.mutant.file) |> Enum.uniq()
+    files = Enum.map(jobs, & &1.mutant.file)
     cache = Cache.load(path, globals, files)
     weakened = Weakening.check(ctx.root, Cache.commits(cache), ctx.test_paths, ctx.git)
     invalid = MapSet.new(weakened.failed ++ Enum.map(weakened.findings, & &1.commit))
