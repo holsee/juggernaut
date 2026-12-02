@@ -217,7 +217,7 @@ help until the cause is fixed`) on stderr, after the error and its hint. The cat
 | `pool` | `true` when a worker did not start or answer in time, `false` when the project failed to boot or workers share an environment or a database | the pool of workers |
 | `database` | `true` | the database ran out of connections (`too_many_connections`), wherever it happened |
 | `compile` | `false` | the sandbox compile failed outside the mutants |
-| `sandbox` | `false` | git cannot list the checkout's files (for a worktree, its gitdir must be reachable) |
+| `sandbox` | `false` | git cannot list the checkout's files (for a worktree, its gitdir must be reachable), or a sync was refused because it would empty the directory this VM runs in; as a mutant's harness error, its job (or one beside it) removed files the workers boot from (below) |
 | `filesystem` | `false` | a file or directory could not be written (`--output`, the store, the cache) |
 | `server` | `true` | the connection to `mix juggernaut.server` dropped, or the server stopped |
 | `internal` | `false` | an exception in Juggernaut itself: please report it |
@@ -227,9 +227,21 @@ A run that finishes with harness errors (exit 3) is a `run` document, not an err
 `summary.error` holds `category`, `retry` and `message` (`null` for any other run), and
 each `not_scored` harness error its own `category` and `retry`: `database` and `pool`
 (`true`), `control` (`false`: a test fails with every mutant off, so it is flaky or depends
-on the order the tests run in) or `harness_error` (`false`). The summary's category is
-the one they share, else `harness_error`, and `retry` is `true` only when it is for each of
-them. `mix juggernaut.check` puts the same object at `error` in its document.
+on the order the tests run in), `sandbox` (`false`) or `harness_error` (`false`). The
+summary's category is the one they share, else `harness_error`, and `retry` is `true` only
+when it is for each of them. `mix juggernaut.check` puts the same object at `error` in its
+document.
+
+A `sandbox` harness error reads `the sandbox lost N files the workers boot from by the end
+of ID's job (its mutant, or a job running beside it, removed them): FILES`, and then how it
+ended. The files a worker boots from are `mix.exs`, `mix.lock`, `config/`, the source
+`paths` and, under each test path, `test_helper.exs` and `support/`. After each job they
+are put back from a copy made when the jobs started, the mutant is reported this way, and
+the run goes on (`; they were put back and the run went on`). The run stops, with the rest
+`pending`, when they could not be put back or the same files go again after being put
+back. Any other file a test removes (a scratch placeholder such as `test/tmp/.gitkeep`) is
+put back quietly and is no error, and a file gone before the jobs start, as when the
+coverage probe ran the test that removes it, is not missed.
 
 A coverage probe that fails (exit 3) has `phase` `probe`, the `file` and `worker`, and a
 `reason`: `tests_failed`, `harness_error`, `timeout`, `worker_down` or `worker_error`.

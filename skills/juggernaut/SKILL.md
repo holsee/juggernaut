@@ -124,14 +124,22 @@ fixed, so do not re-run it; act on it below and report it. By `category`:
   answering), host load: run again once when the host is quiet. With `retry: false`, the
   project did not start in a worker (`worker N failed to boot`, with its `output`) or the
   workers share a database or an environment: fix that.
-- `sandbox`: git cannot list the checkout's files. For a worktree, its gitdir must be
-  reachable (in a container, run from a clone).
+- `sandbox`, as the run's error: git cannot list the checkout's files (for a worktree,
+  its gitdir must be reachable; in a container, run from a clone), or a sync was refused
+  because it would empty the directory this VM runs in. As a mutant's harness error in
+  `not_scored` (`the sandbox lost N files the workers boot from by the end of ID's
+  job`): that job's mutant, or one running beside it, removed files a worker boots from
+  (`mix.exs`, `mix.lock`, `config/`, the sources, `test_helper.exs`, test `support/`).
+  They were put back and the rest of the run was scored; report the mutant, whose code
+  deletes files. If the same files went again, the run stopped there: the rest is
+  pending. Other files a test removes are put back quietly and are not an error.
 - `compile`, `filesystem`: the sandbox compile failed outside the mutants, or a file
   could not be written. `server`: the connection to `mix juggernaut.server` dropped; run
   again. `internal`: a bug in Juggernaut; report it with the message.
 - In a finished run, each `not_scored` harness error has its own `category`: `control`
   (a test fails without the mutant on a fresh worker, so it is flaky or depends on
-  order), `pool`, `database` or `harness_error`. Report them with the ids.
+  order), `pool`, `database`, `sandbox` (above) or `harness_error`. Report them with the
+  ids.
 - The same exit 3 twice: stop and report it; do not loop.
 
 ## Kill a survivor

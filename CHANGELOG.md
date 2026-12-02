@@ -172,7 +172,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   file a test removes, such as a scratch directory's `test/tmp/.gitkeep`, is put back
   quietly and is no error, as in 0.4.1. A sync also refuses to write into the directory
   it runs in, or one above it (category `sandbox`), so a dependency path that resolves
-  there can no longer empty the sandbox every worker boots from.
+  there can no longer empty the sandbox every worker boots from. The agent skill and the
+  agent output guide describe each `sandbox` case (git cannot list the files, a refused
+  sync, a job that removed boot files) and list `sandbox` among the `not_scored`
+  categories.
 - With `--format agent` or `--format json`, an error (exit 2 or 3) was printed only as the
   JSON document on stdout, so a caller that kept stderr and dropped stdout, such as a CI
   gate that reads the report file instead, saw the exit code and nothing else. Every
