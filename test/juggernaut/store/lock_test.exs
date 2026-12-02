@@ -19,6 +19,8 @@ defmodule Juggernaut.Store.LockTest do
     DateTime.from_unix!(mtime)
   end
 
+  defp written_at(path), do: DateTime.from_unix!(File.stat!(path, time: :posix).mtime)
+
   defp opts(extra),
     do: Keyword.merge([os_pid: "100", host: "box", alive?: fn _ -> true end], extra)
 
@@ -165,8 +167,9 @@ defmodule Juggernaut.Store.LockTest do
     path = Layout.lock_file(dir)
     File.write!(path, "")
 
+    # "Now" is the file's own mtime: no wait, on however loaded a host, makes it old (HOL-165).
     assert {:error, %Error{type: :infrastructure} = error} =
-             Lock.acquire(dir, "run-2", opts([]))
+             Lock.acquire(dir, "run-2", opts(now: written_at(path)))
 
     assert error.message ==
              "checkout lock #{path} is unreadable and was modified moments ago, " <>
@@ -250,10 +253,17 @@ defmodule Juggernaut.Store.LockTest do
     {:ok, _} = Lock.acquire(dir, "dead", opts(os_pid: "1"))
     path = Layout.lock_file(dir)
     stale = File.read!(path)
-    File.write!(Lock.replace_marker(path, stale), "someone else")
+    marker = Lock.replace_marker(path, stale)
+    File.write!(marker, "someone else")
 
+    # "Now" is the marker's own mtime: the rival is replacing the lock right now, however
+    # long this host takes to get here (HOL-165).
     assert {:error, %Error{type: :infrastructure} = error} =
-             Lock.acquire(dir, "run-3", opts(os_pid: "3", alive?: &(&1 != "1")))
+             Lock.acquire(
+               dir,
+               "run-3",
+               opts(os_pid: "3", alive?: &(&1 != "1"), now: written_at(marker))
+             )
 
     assert error.message ==
              "checkout lock #{path} is being taken by another run at the same time; " <>
