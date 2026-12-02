@@ -214,7 +214,14 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
       |> install(["--from-mutare"])
       |> assert_creates(
         ".juggernaut.exs",
-        Install.config_file(raw_calls: Install.ecto_raw_calls(), skip_calls: [])
+        Install.config_file(
+          raw_calls: [
+            {Ecto.Query, :from},
+            {Ecto.Schema, :schema},
+            {Ecto.Schema, :embedded_schema}
+          ],
+          skip_calls: []
+        )
       )
     end
 
