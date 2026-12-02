@@ -45,7 +45,9 @@ defmodule Juggernaut.Sandbox.Sync do
   (`%{relative path => content}`) `:skip` (directory names left out, default `#{inspect(@skip)}`) and
   `:prune` (default `true`; `false` deletes only files the manifest names, leaving files
   others wrote in the sandbox, such as a dependency's build output) and `:cwd` (the working
-  directory the sandbox may not hold, default this VM's).
+  directory the sandbox may not hold, default this VM's). `:file_guard` is the module its
+  removals go through, default `Juggernaut.FileGuard` (for tests, as `Juggernaut.Store.Lock`
+  takes it).
   """
   @spec run(Path.t(), Path.t(), keyword()) :: {:ok, report()} | {:error, Error.t()}
   def run(root, sandbox, opts) do
@@ -56,6 +58,7 @@ defmodule Juggernaut.Sandbox.Sync do
 
     cwd = Keyword.get_lazy(opts, :cwd, &File.cwd!/0)
     guard = [root: sandbox, caller: "the sandbox sync", cwd: cwd]
+    fs = file_guard(opts)
 
     with :ok <- check_cwd(sandbox, cwd),
          :ok <- check_place(root, sandbox, dirs, skip) do
@@ -70,7 +73,7 @@ defmodule Juggernaut.Sandbox.Sync do
         |> Enum.map_reduce([], fn rel, written ->
           sync_one(
             rel,
-            {root, sandbox, guard},
+            {root, sandbox, guard, fs},
             Map.get(old, rel),
             Map.get(overrides, rel),
             written
@@ -79,7 +82,7 @@ defmodule Juggernaut.Sandbox.Sync do
 
       on_disk = if Keyword.get(opts, :prune, true), do: list(sandbox, "", skip), else: []
       deleted = stale(old, on_disk, wanted)
-      Enum.each(deleted, &delete(&1, sandbox, guard))
+      Enum.each(deleted, &delete(&1, sandbox, guard, fs))
       write_manifest(manifest(sandbox), Map.new(entries), cwd)
       # juggernaut:ignore[collection_arity] built over sorted paths, reversed it is sorted
       written = Enum.reverse(written)
@@ -94,7 +97,8 @@ defmodule Juggernaut.Sandbox.Sync do
   whatever the sandbox holds now (a file lost, or changed in place, by a job), with the
   same `:overrides` as the sync that made the sandbox; the manifest keeps its other
   entries. Files the manifest does not name, or whose input is gone, are left out.
-  `{:ok, written}` or the refusal of a write (`Juggernaut.FileGuard`).
+  `{:ok, written}` or the refusal of a write (`Juggernaut.FileGuard`). Options: `:overrides`,
+  `:cwd` and `:file_guard`, as for `run/3`.
   """
   @spec restore(Path.t(), Path.t(), [String.t()], keyword()) ::
           {:ok, [String.t()]} | {:error, Error.t()}
@@ -103,6 +107,7 @@ defmodule Juggernaut.Sandbox.Sync do
     sandbox = Path.expand(sandbox)
     cwd = Keyword.get_lazy(opts, :cwd, &File.cwd!/0)
     guard = [root: sandbox, caller: "the sandbox restore", cwd: cwd]
+    fs = file_guard(opts)
     overrides = Keyword.get(opts, :overrides, %{})
     old = read_manifest(manifest(sandbox))
 
@@ -111,7 +116,7 @@ defmodule Juggernaut.Sandbox.Sync do
       |> Enum.filter(&(Map.has_key?(old, &1) and restorable?(root, &1, overrides)))
       |> Enum.map_reduce([], fn rel, written ->
         # No old entry: the sandbox file is read and compared, never trusted by its stat.
-        sync_one(rel, {root, sandbox, guard}, nil, Map.get(overrides, rel), written)
+        sync_one(rel, {root, sandbox, guard, fs}, nil, Map.get(overrides, rel), written)
       end)
 
     write_manifest(manifest(sandbox), Map.merge(old, Map.new(entries)), cwd)
@@ -139,10 +144,14 @@ defmodule Juggernaut.Sandbox.Sync do
 
   # A stale file goes; one under a directory a test made a link goes with the link, never
   # through it. A file already gone is no error.
-  defp delete(rel, sandbox, guard) do
-    unlink_dirs(rel, guard)
-    guarded!(FileGuard.rm(Path.join(sandbox, rel), guard))
+  defp delete(rel, sandbox, guard, fs) do
+    unlink_dirs(rel, guard, fs)
+    guarded!(fs.rm(Path.join(sandbox, rel), guard))
   end
+
+  # The module the sync removes files through: `Juggernaut.FileGuard`, or a test's stand-in
+  # (`:file_guard`, as `Juggernaut.Store.Lock` takes it), so a test can fail a removal.
+  defp file_guard(opts), do: Keyword.get(opts, :file_guard, FileGuard)
 
   # A refused operation stops the sync: nothing more is written.
   # (A caller that raises on a file error matches that first and hands the rest here: a
@@ -248,7 +257,7 @@ defmodule Juggernaut.Sandbox.Sync do
 
   # One file -----------------------------------------------------------------------------
 
-  defp sync_one(rel, {root, sandbox, guard}, old, override, written) do
+  defp sync_one(rel, {root, sandbox, guard, fs}, old, override, written) do
     source = Path.join(root, rel)
     target = Path.join(sandbox, rel)
     stat = stat(source)
@@ -259,7 +268,7 @@ defmodule Juggernaut.Sandbox.Sync do
     if target_kept? and unchanged_input?(old, stat, override_hash) do
       {{rel, old}, written}
     else
-      unlink_dirs(rel, guard)
+      unlink_dirs(rel, guard, fs)
       content = override || content(rel, source, root)
       entry = Map.merge(%{"hash" => hash(content), "override" => override_hash}, stat)
       # juggernaut:ignore[conditional:false] speed only: the file read gives the same answer
@@ -337,20 +346,20 @@ defmodule Juggernaut.Sandbox.Sync do
   # A directory of the sandbox that a test replaced with a symbolic link (to a shared
   # scratch directory, say) is a directory again: the link is removed, never written
   # through, so nothing is written outside the sandbox (HOL-166).
-  defp unlink_dirs(rel, guard) do
+  defp unlink_dirs(rel, guard, fs) do
     rel
     |> Path.dirname()
     |> Path.split()
     # A root file's directory is ".": the sandbox itself, never a link it holds.
     |> Enum.scan(guard[:root], &Path.join(&2, &1))
     |> Enum.each(fn dir ->
-      if match?({:ok, %{type: :symlink}}, File.lstat(dir)), do: unlinked!(dir, guard)
+      if match?({:ok, %{type: :symlink}}, File.lstat(dir)), do: unlinked!(dir, guard, fs)
     end)
   end
 
   # Removing the link must work: a directory left a link would be written through.
-  defp unlinked!(link, guard) do
-    case FileGuard.rm(link, guard) do
+  defp unlinked!(link, guard, fs) do
+    case fs.rm(link, guard) do
       {:error, reason} when is_atom(reason) ->
         raise File.Error, reason: reason, action: "remove the link", path: link
 

@@ -7,6 +7,8 @@ defmodule Juggernaut.Sandbox.SyncTest do
   use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Error
+  alias Juggernaut.FakeFileGuard
+  alias Juggernaut.FileGuard
   alias Juggernaut.Sandbox.Sync
 
   @moduletag :tmp
@@ -32,6 +34,24 @@ defmodule Juggernaut.Sandbox.SyncTest do
 
   defp manifest(ctx), do: ctx.sandbox |> Sync.manifest() |> File.read!() |> Jason.decode!()
   defp sandbox_file(ctx, rel), do: File.read!(Path.join(ctx.sandbox, rel))
+
+  # The sandbox's lib/ made a link to an empty directory beside it, whose removal fails
+  # with :eacces: as root no real removal can be made to fail.
+  defp unremovable_link(ctx) do
+    outside = Path.join(Path.dirname(ctx.sandbox), "outside")
+    File.mkdir_p!(outside)
+    lib = Path.join(ctx.sandbox, "lib")
+    File.rm_rf!(lib)
+    :ok = File.ln_s(outside, lib)
+
+    FakeFileGuard.script(%{
+      rm: fn [target, guard] ->
+        if target == lib, do: {:error, :eacces}, else: FileGuard.rm(target, guard)
+      end
+    })
+
+    {lib, outside}
+  end
 
   test "hash/1 is the lower-case hex SHA-256 the manifest records" do
     assert Sync.hash("x") == "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881"
@@ -134,6 +154,18 @@ defmodule Juggernaut.Sandbox.SyncTest do
       assert error.reason in [:eexist, :enotdir]
     end
 
+    test "a link that cannot be removed raises, naming it, and nothing is written through it",
+         ctx do
+      {:ok, _report} = sync(ctx)
+      {lib, outside} = unremovable_link(ctx)
+
+      error = assert_raise File.Error, fn -> sync(ctx, file_guard: FakeFileGuard) end
+      assert error.action == "remove the link"
+      assert error.path == lib
+      assert error.reason == :eacces
+      assert File.ls!(outside) == []
+    end
+
     test "a manifest the guard refuses is a sandbox error naming the sync", ctx do
       # The working directory is the manifest itself: no guard writes over it.
       cwd = Sync.manifest(ctx.sandbox)
@@ -195,6 +227,21 @@ defmodule Juggernaut.Sandbox.SyncTest do
 
       assert details.caller == "the sandbox restore"
       refute File.exists?(Path.join(ctx.sandbox, "lib/b.ex"))
+    end
+
+    test "a link that cannot be removed raises in a restore too", ctx do
+      {lib, outside} = unremovable_link(ctx)
+
+      error =
+        assert_raise File.Error, fn ->
+          Sync.restore(ctx.root, ctx.sandbox, ["lib/b.ex"],
+            cwd: ctx.cwd,
+            file_guard: FakeFileGuard
+          )
+        end
+
+      assert {error.action, error.path, error.reason} == {"remove the link", lib, :eacces}
+      assert File.ls!(outside) == []
     end
 
     test "a link the guard refuses to remove stops the restore, nothing written through it",
