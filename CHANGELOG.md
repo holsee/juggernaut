@@ -7,7 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [0.5.0] - 2026-12-01
+## [0.5.0] - 2026-12-02
 
 ### Added
 
@@ -61,14 +61,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `--since REF` combines with `--files` (or files given as arguments): only the clauses
   of those files changed since REF are mutated. Before, the two could not be combined, so
   a wrapper had to run the wider scope and filter the report.
-- A size guard: a plan of more mutants than `plan_limit` (a new `.juggernaut.exs` key,
-  default 5,000) is refused before anything compiles, with exit 2, the count, the five
-  largest files and an estimate of the run's time from the run history; `--size-ok` runs
-  it anyway, as does `--max-mutants N` within the limit, and `plan_limit: :none` turns
-  the guard off. Whole-tree plans of 19,901 to 31,877 mutants had run unbounded for an
-  hour; the largest gate runs measured hold 1,665 to 3,193. `--dry-run` prints the same
-  estimate (`size` in its agent document). `plan_limit` is not part of the config
-  fingerprint, so changing it keeps cached results.
 - Every run says why its cache missed and what it wrote. `summary.reused.miss` gives
   `globals`, what changed since the cache was written when nothing was reused at all
   (such as `data files changed: personas/chief.md`), and `mutants`, the misses by reason
@@ -103,6 +95,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- `--full` (or any scope) on a large tree no longer runs unbounded: a plan of more mutants
+  than `plan_limit` (a new `.juggernaut.exs` key, default 5,000) is refused before
+  anything compiles, with exit 2, the count, the five largest files and an estimate of the
+  run's time from the run history. On 0.4 such a run started at once; a whole-tree run or
+  CI job that plans more than 5,000 mutants now stops with exit 2 instead. `--size-ok`
+  runs it anyway, as does `--max-mutants N` within the limit, and `plan_limit: :none`
+  turns the guard off. Whole-tree plans of 19,901 to 31,877 mutants had run unbounded for
+  an hour; the largest gate runs measured hold 1,665 to 3,193. `--dry-run` prints the same
+  estimate (`size` in its agent document). `plan_limit` is not part of the config
+  fingerprint, so changing it keeps cached results.
 - `cache_inputs: :tracked`, the default, no longer counts the documentation: Markdown
   files at the project root (`CHANGELOG.md`, `README.md`, `AGENTS.md`), `docs/**` and
   `.github/**`. A commit that only adds a changelog line, as every user-facing commit
