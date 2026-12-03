@@ -337,11 +337,12 @@ defmodule Juggernaut.Engine.Reuse do
       line: nil
     }
 
-  # The top of the repository the project is in, or the project itself without git.
+  # `{git?, top}`: whether the project is in a git repository, and the top of it (without
+  # git, the project itself).
   defp top(request) do
     case request.git.(["rev-parse", "--show-cdup"], request.root) do
-      {:ok, cdup} -> Path.expand(String.trim(cdup), request.root)
-      {:error, _reason} -> Path.expand(request.root)
+      {:ok, cdup} -> {true, Path.expand(String.trim(cdup), request.root)}
+      {:error, _reason} -> {false, Path.expand(request.root)}
     end
   end
 
@@ -349,24 +350,21 @@ defmodule Juggernaut.Engine.Reuse do
 
   # `{:ok, warnings}`, or the config error of `cache_inputs` globs that leave the
   # repository (or use `..` after a wildcard, so where they lead cannot be told before
-  # matching) in a run that uses the cache: git could not say whether those files are
-  # committed. A run that does not use the cache reads no glob, so it is warned and goes on.
+  # matching) in a run that can read or write the cache: git could not say whether those
+  # files are committed. A run that does not use the cache reads no glob, and one without
+  # git never writes it, so each is warned and goes on.
   defp inside_repository(%{config: %{cache_inputs: globs}} = request, mode) when is_list(globs) do
-    case leaving(globs, request) do
+    {git?, top} = top(request)
+
+    case leaving(globs, request, top) do
       [] ->
         {:ok, []}
 
       outside when mode == :off ->
-        {:ok,
-         [
-           %{
-             code: :cache_inputs_outside_repository,
-             message:
-               outside_message(outside) <> "; this run does not use the cache, so it goes on",
-             file: Loader.file_name(),
-             line: nil
-           }
-         ]}
+        {:ok, [glob_warning(outside, "this run does not use the cache")]}
+
+      outside when not git? ->
+        {:ok, [glob_warning(outside, "without git this run writes no cache")]}
 
       outside ->
         {:error,
@@ -381,9 +379,16 @@ defmodule Juggernaut.Engine.Reuse do
 
   defp inside_repository(_tracked, _mode), do: {:ok, []}
 
-  defp leaving(globs, request) do
+  defp glob_warning(outside, why),
+    do: %{
+      code: :cache_inputs_outside_repository,
+      message: outside_message(outside) <> "; #{why}, so it goes on",
+      file: Loader.file_name(),
+      line: nil
+    }
+
+  defp leaving(globs, request, top) do
     root = Path.expand(request.root)
-    top = top(request)
 
     Enum.reject(globs, fn glob ->
       {literal, pattern} = split(glob)

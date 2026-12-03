@@ -948,11 +948,12 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   leaves the project but stays in the git repository (`../shared/lib/**/*`) is hashed
   as named from the root. Before, `Path.relative_to/2` kept such a match absolute and the
   hash read it rejoined to the root, so it hashed `"missing"` whatever it held. A glob
-  that leaves the repository (or, without git, the project) is a config error (exit 2)
-  when a run that reads or writes the cache starts: it is also a `git status` pathspec,
-  which git refuses there. A run that does not use the cache (`--no-cache`, the release
-  lane, `cache: false`) reads no glob, so it only warns (`cache_inputs_outside_repository`)
-  and goes on (the owner's decision on review F3). Only the literal prefix (up to the
+  that leaves the repository is a config error (exit 2) when a run that reads or writes
+  the cache starts: it is also a `git status` pathspec, which git refuses there. A run
+  that does not use the cache (`--no-cache`, the release lane, `cache: false`) reads no
+  glob, and one without git never writes the cache (it is never clean), so each only
+  warns (`cache_inputs_outside_repository`) and goes on (the owner's decision on review
+  F3; R2-3 for the run without git, which 0.5.1 ran correctly). Only the literal prefix (up to the
   last `/` before the first wildcard) is expanded, the pattern is kept as written, and a
   `..` in the pattern (`{../x,lib}/*`, `lib/*/../..`) is refused: where it leads cannot be
   told before matching (review F8: `Path.expand/2` read `{..` as a directory, so such a

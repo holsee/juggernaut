@@ -16,11 +16,12 @@
     an uncommitted change there keeps a gate run from writing it. A path dependency outside the repository is still in no key; a run that
     uses the cache now warns of each one (`path_dep_outside_repository`) and names it in
     `summary.reused.miss.unkeyed`. After changing one, run with `--no-cache`.
-  - A `cache_inputs` glob that leaves the git repository (or, without git, the project),
-    or uses `..` after a wildcard, now stops a gate or inner-lane run with exit 2
-    (category `config`). It was ignored before: its matches hashed the same whatever they
-    held. Name files inside the repository instead. With `--no-cache` or in the release
-    lane such a glob only warns (`cache_inputs_outside_repository`) and the run goes on.
+  - A `cache_inputs` glob that leaves the git repository, or uses `..` after a wildcard,
+    now stops a gate or inner-lane run in a git repository with exit 2 (category
+    `config`). It was ignored before: its matches hashed the same whatever they held. Name
+    files inside the repository instead. With `--no-cache`, in the release lane, or in a
+    project without git (which never writes the cache) such a glob only warns
+    (`cache_inputs_outside_repository`) and the run goes on.
 - **0.5.0 to 0.5.1:** no configuration changes.
 - **0.4 to 0.5:** two defaults changed. `cache_inputs: :tracked` now leaves the
   documentation out of the cache inputs (the Markdown files at the root, `docs/**` and

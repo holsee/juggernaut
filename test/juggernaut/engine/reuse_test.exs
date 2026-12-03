@@ -763,8 +763,7 @@ more"}))) ==
       {shared, spec} = shared!(ctx)
       write!(ctx.root, "data/limit.txt", "5\n")
 
-      for cdup <- [{:ok, "\n"}, {:error, "fatal: not a git repository"}],
-          glob <- [
+      for glob <- [
             "#{spec}/lib/*.ex",
             Path.join(shared, "lib/*.ex"),
             "data/../../x/*",
@@ -783,7 +782,7 @@ more"}))) ==
           ],
           lane <- [:gate, :inner] do
         config = %{ctx.config | cache_inputs: ["data/*.txt", glob]}
-        request = request(ctx, lane, repo_git(cdup: cdup), config: config)
+        request = request(ctx, lane, repo_git([]), config: config)
 
         assert {:error, %Error{type: :config, category: "config", message: message}} =
                  Reuse.start(request, ["test"])
@@ -837,6 +836,42 @@ more"}))) ==
                  line: nil
                }
       end
+    end
+
+    test "without git, a glob that leaves the project only warns: such a run writes no cache (R2-3)",
+         ctx do
+      write!(ctx.root, "data/limit.txt", "5\n")
+      config = %{ctx.config | cache_inputs: ["../a/*", "data/*.txt"]}
+      no_git = fn _args, _root -> {:error, "fatal: not a git repository"} end
+
+      for lane <- [:gate, :inner] do
+        assert {:ok, reuse} = Reuse.start(request(ctx, lane, no_git, config: config), ["test"])
+        refute reuse.writable?
+        assert reuse.mode != :off
+        assert [{"data/limit.txt", _sha}] = reuse.data_hashes
+
+        assert reuse.warnings == [
+                 %{
+                   code: :cache_inputs_outside_repository,
+                   message:
+                     "cache_inputs names files outside the git repository, or uses .. after " <>
+                       "a wildcard (\"../a/*\"); without git this run writes no cache, so it " <>
+                       "goes on",
+                   file: ".juggernaut.exs",
+                   line: nil
+                 }
+               ]
+      end
+
+      # Its path dependencies are in no key either: the glob is told first.
+      {shared, spec} = shared!(ctx)
+      request = request(ctx, :gate, no_git, config: config, path_deps: [shared])
+      assert {:ok, %{unkeyed: [^spec], warnings: warnings}} = Reuse.start(request, ["test"])
+
+      assert Enum.map(warnings, & &1.code) == [
+               :cache_inputs_outside_repository,
+               :path_dep_outside_repository
+             ]
     end
 
     test "against a real repository: the project below its top, a symlinked dependency",

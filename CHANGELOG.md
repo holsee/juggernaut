@@ -31,12 +31,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `cache_inputs` glob that leaves the project but stays inside its git repository,
   such as `"../shared/lib/**/*"`, now hashes the files it matches. Before, each match
   hashed as `missing` whatever it held, so changing it never dropped the cache. A glob
-  that leaves the repository (or, without git, the project) now stops a run that reads
-  or writes the cache (the gate and inner lanes) with exit 2 (category `config`) instead
-  of being ignored the same way, and so does one that uses `..` after a wildcard (such
-  as `"{../../x,lib}/*.txt"`), since where it leads cannot be told before matching. A
-  run that does not use the cache (`--no-cache`, the release lane, `cache: false`) warns
-  of such a glob and goes on. Only a glob's literal prefix, up to its first wildcard, is
+  that leaves the repository now stops a run that reads or writes the cache (the gate
+  and inner lanes, in a git repository) with exit 2 (category `config`) instead of being
+  ignored the same way, and so does one that uses `..` after a wildcard (such as
+  `"{../../x,lib}/*.txt"`), since where it leads cannot be told before matching. A run
+  that does not use the cache (`--no-cache`, the release lane, `cache: false`), or one
+  without git, which never writes it, warns of such a glob and goes on. Only a glob's literal prefix, up to its first wildcard, is
   resolved from the project root.
 - A warning about a whole file, such as `.juggernaut.exs`, names the file alone in the
   live output (`(.juggernaut.exs)`), not with an empty line number after a colon.
