@@ -510,6 +510,7 @@ defmodule Juggernaut.Store.Codec do
 
     case m do
       %{"unmatched_core" => _patterns} ->
+        # juggernaut:ignore[map_keyword] the decoded scope has no unmatched_core key yet
         Map.put(scope, :unmatched_core, get(m, "unmatched_core", [], :strings))
 
       _none ->
@@ -527,6 +528,7 @@ defmodule Juggernaut.Store.Codec do
     }
 
     case scope do
+      # juggernaut:ignore[map_keyword] the encoded map has no unmatched_core key yet
       %{unmatched_core: patterns} -> Map.put(encoded, "unmatched_core", patterns)
       _none -> encoded
     end

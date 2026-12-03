@@ -66,6 +66,7 @@ defmodule Juggernaut.Plan.Tested do
         relative = test |> Path.relative_to(dir) |> String.replace_suffix("_test.exs", ".ex")
         roots = Enum.map(paths, &String.trim_trailing(&1, "/"))
         mirrored = if under?(relative, roots), do: [relative], else: []
+        # juggernaut:ignore[operand_swap] order only: files/5 groups the candidates by path
         mirrored ++ Enum.map(roots, &Path.join(&1, relative))
     end
   end

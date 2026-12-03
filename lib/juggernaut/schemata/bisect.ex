@@ -104,6 +104,7 @@ defmodule Juggernaut.Schemata.Bisect do
 
   defp advance(unit, %{compiles: compiles, max: max} = state, error) when compiles + 1 >= max do
     parked = List.flatten(state.queue)
+    # juggernaut:ignore[operand_swap] order only: sorted/2 sorts by each mutant's own place
     unit = %{unit | live: sorted(state.proven ++ parked, state), bisect: nil} |> spent(state)
     Unit.exclude(unit, Enum.map(parked, & &1.mutant.key), stopped(max, error), :unproven)
   end

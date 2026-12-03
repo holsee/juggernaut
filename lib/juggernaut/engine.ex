@@ -337,6 +337,7 @@ defmodule Juggernaut.Engine do
   defp unmatched_core(scope, warnings) do
     case for(%{code: :unmatched_core, patterns: patterns} <- warnings, do: patterns) do
       [] -> scope
+      # juggernaut:ignore[map_keyword] a resolved scope has no unmatched_core yet
       [patterns] -> Map.put(scope, :unmatched_core, patterns)
     end
   end
@@ -792,6 +793,7 @@ defmodule Juggernaut.Engine do
 
   defp baseline(build, coverage, workers, info, current, state) do
     request = state.request
+    # juggernaut:ignore[call_removal] order only: `Schedule.plan/2` orders each job's tests itself
     runnable = info.tests |> Coverage.inventory() |> Map.values() |> Enum.concat() |> Enum.sort()
 
     opts = [
@@ -885,6 +887,7 @@ defmodule Juggernaut.Engine do
 
   # A flaky baseline with more than one worker may be tests sharing files (HOL-177).
   defp hinted({:error, %Error{message: "flaky baseline" <> _} = error}, [_, _ | _]),
+    # juggernaut:ignore[map_keyword] a baseline error has no hint, so put and put_new are one
     do: {:error, %{error | details: Map.put(error.details, :hint, Error.shared_files_hint())}}
 
   defp hinted(result, _workers), do: result

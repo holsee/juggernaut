@@ -196,6 +196,7 @@ defmodule Juggernaut.Schemata.Unit do
 
   defp exclude_one(unit, mutant, reason, status \\ :compile_error) do
     excluded = %{mutant: mutant, status: status, reason: reason}
+    # juggernaut:ignore[map_keyword] a key is excluded once: exclude/4 takes live mutants only
     %{unit | excluded: Map.put(unit.excluded, mutant.key, excluded)}
   end
 
@@ -208,6 +209,7 @@ defmodule Juggernaut.Schemata.Unit do
     keys = MapSet.new(keys)
     {out, live} = Enum.split_with(unit.live, &MapSet.member?(keys, &1.mutant.key))
     unit = Enum.reduce(out, %{unit | live: live}, &exclude_one(&2, &1.mutant, reason, status))
+    # juggernaut:ignore[operand_swap] order only: Map.take/2 takes the keys in any order
     %{unit | lifts: Map.take(unit.lifts, live_lifts(live ++ parked(unit))), rendered: nil}
   end
 

@@ -148,6 +148,8 @@ defmodule Juggernaut.Engine.Reuse do
   def clean(request, test_paths) do
     git = &request.git.(&1, request.root)
     deps = request |> path_deps() |> elem(0) |> Enum.flat_map(&dep_specs/1)
+
+    # juggernaut:ignore[operand_swap] pathspec order changes neither what git status lists nor its order
     specs = inputs(request.config.paths, test_paths) ++ deps
 
     with :ok <- unchanged(git.(["status", "--porcelain", "--" | specs])),
@@ -210,6 +212,7 @@ defmodule Juggernaut.Engine.Reuse do
   """
   @spec data_files(map(), [String.t()]) :: [String.t()]
   def data_files(request, test_paths) do
+    # juggernaut:ignore[operand_swap] order only: the list is made unique and sorted
     (inputs_files(request.config.cache_inputs, request, test_paths) ++ dep_files(request))
     |> Enum.uniq()
     |> Enum.sort()
@@ -471,6 +474,7 @@ defmodule Juggernaut.Engine.Reuse do
     files = Enum.map(jobs, & &1.mutant.file)
     cache = Cache.load(path, globals, files)
     weakened = Weakening.check(ctx.root, Cache.commits(cache), ctx.test_paths, ctx.git)
+    # juggernaut:ignore[operand_swap] order only: a set
     invalid = MapSet.new(weakened.failed ++ Enum.map(weakened.findings, & &1.commit))
 
     outcome =
