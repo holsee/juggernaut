@@ -188,15 +188,20 @@ defmodule Juggernaut.Install do
   defp replace(before, old, tail) do
     old = String.replace(old, "\r\n", "\n")
 
-    if old in written_sections() do
-      {:ok, before <> agents_section() <> tail}
-    else
-      known = written_sections() |> Enum.flat_map(&String.split(&1, "\n")) |> MapSet.new()
-      # Every written section has a blank line, so a blank line is never listed.
-      case for line <- String.split(old, "\n"), line not in known, do: line do
-        [] -> {:error, {:edited_copy, lacking(old)}}
-        lines -> {:error, {:edited, lines}}
-      end
+    if old in written_sections(),
+      do: {:ok, before <> agents_section() <> tail},
+      else: {:error, edited(old)}
+  end
+
+  # Why `old`, no section Juggernaut wrote, is refused: the lines no such section has, or,
+  # with none, the lines of the nearest one it lacks.
+  defp edited(old) do
+    known = written_sections() |> Enum.flat_map(&String.split(&1, "\n")) |> MapSet.new()
+
+    # Every written section has a blank line, so a blank line is never listed.
+    case for line <- String.split(old, "\n"), line not in known, do: line do
+      [] -> {:edited_copy, lacking(old)}
+      lines -> {:edited, lines}
     end
   end
 
