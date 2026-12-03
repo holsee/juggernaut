@@ -214,9 +214,11 @@ depends on `ecto_sql`: `from`, the query macros a pipe chains after it, and the 
 macros, each whole. A whole entry keeps the arguments in its brackets and mutates the value
 piped in, so in `query |> where([o], o.paid) |> order_by(:id) |> limit(10)` each listed
 stage keeps its query language, and the code that builds `query`, and the `10`, are still
-mutated. Leave out a macro the chain uses and its query language is mutated: such mutants
-do not compile and show up as `compile_error` or `unproven`. Add any other macro your
-queries pipe through, such as `limit` when you write `limit([p], p.max)`.
+mutated. That holds only when the query is piped in: in the direct form,
+`where(base(shop), [o], o.paid)`, `base(shop)` is in the brackets and kept as written.
+Leave out a macro the chain uses and its query language is mutated: such mutants do not
+compile and show up as `compile_error` or `unproven`. Add any other macro your queries
+pipe through, such as `limit` when you write `limit([p], p.max)`.
 
 `mix juggernaut.install` writes a starting file, and `mix juggernaut.install
 --from-mutare` converts the call routes of an existing `.mutare.exs`.
