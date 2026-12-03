@@ -4,6 +4,7 @@ defmodule Juggernaut.VerdictTest do
   alias Juggernaut.Config
   alias Juggernaut.Mutant
   alias Juggernaut.Result
+  alias Juggernaut.Summary
   alias Juggernaut.Verdict
 
   @moduletag :tmp
@@ -155,6 +156,18 @@ defmodule Juggernaut.VerdictTest do
     assert summary.failures == [
              %{rule: :incomplete, file: nil, mutant_id: nil, score: nil, threshold: nil}
            ]
+  end
+
+  test "an unproven mutant is counted, not scored, and fails no rule yet", %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+    results = [result("a", :killed, kill_kind: :assertion), result("b", :unproven)]
+
+    summary = summarize(mutants, results, config(dir))
+
+    assert summary.verdict == :pass and summary.exit_code == 0 and summary.failures == []
+    assert summary.counts.unproven == 1 and summary.counts.compile_error == 0
+    assert summary.score.core == 100.0
+    assert :unproven in Summary.count_keys() and not Result.scored?(:unproven)
   end
 
   test "a harness error is exit 3 whatever else failed", %{tmp_dir: dir} do

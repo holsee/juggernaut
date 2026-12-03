@@ -73,7 +73,7 @@ defmodule Juggernaut.View.AgentTest do
     assert keys(doc["summary"]["cache_written"]) == ~w(written entries reason)
 
     assert keys(doc["summary"]["counts"]) ==
-             ~w(mutants killed survived no_coverage timeout ignored equivalent compile_error harness_error pending reused integration_only)
+             ~w(mutants killed survived no_coverage timeout ignored equivalent compile_error unproven harness_error pending reused integration_only)
 
     assert keys(doc["summary"]["durations_ms"]["phases"]) ==
              ~w(config plan compile pool_boot probe mutants report)
@@ -203,6 +203,22 @@ defmodule Juggernaut.View.AgentTest do
 
     assert [%{"status" => "harness_error", "category" => "control", "retry" => false}] =
              doc["not_scored"]
+  end
+
+  test "an unproven mutant goes in not_scored with its reason, as a compile error does" do
+    run = Fixtures.unproven_run()
+    [first | _] = run.mutants
+    compile_error = %Result{mutant_id: first.id, status: :compile_error, reason: "nope"}
+    run = %{run | results: Map.put(run.results, first.id, compile_error)}
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run, [])))
+
+    assert %{"status" => "compile_error", "reason" => "nope"} =
+             Enum.find(doc["not_scored"], &(&1["id"] == first.id))
+
+    unproven = Enum.filter(doc["not_scored"], &(&1["status"] == "unproven"))
+
+    assert length(unproven) == 3 and doc["summary"]["counts"]["unproven"] == 3
+    assert Enum.all?(unproven, &(&1["reason"] =~ "poison isolation stopped after 32 compiles"))
   end
 
   test "a control failure goes with its mutant in not_scored" do

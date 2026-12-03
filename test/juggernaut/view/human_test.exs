@@ -55,6 +55,16 @@ defmodule Juggernaut.View.HumanTest do
     refute output =~ "Triage"
   end
 
+  test "the summary counts unproven mutants per file, core files first" do
+    output = text(Human.summary(Fixtures.unproven_run(version: "0.0.0-test"), @opts))
+    assert output =~ "Mutants   8: 2 killed, 1 survived, 1 no coverage, 1 ignored, 3 unproven\n"
+
+    assert output =~
+             "Unproven  3, not scored: lib/demo/grant.ex 2 (core), lib/demo/client.ex 1\n"
+
+    refute text(Human.summary(run(), @opts)) =~ "Unproven"
+  end
+
   test "pages survivors and says how many more there are" do
     output = text(Human.render(run(), Keyword.put(@opts, :per_page, 1)))
     assert output =~ "Survivors (2)"

@@ -149,6 +149,31 @@ defmodule Juggernaut.ViewTest do
     end
   end
 
+  test "unproven/1 lists files core first, then by name, each with its count and reason" do
+    run = Fixtures.run()
+    [mutant | _] = run.mutants
+
+    mutants =
+      for {file, core?, i} <- [
+            {"lib/a.ex", false, 1},
+            {"lib/c.ex", true, 2},
+            {"lib/b.ex", false, 3}
+          ],
+          do: %{mutant | id: "m#{i}", file: file, core?: core?}
+
+    results =
+      Map.new(
+        mutants,
+        &{&1.id, %Result{mutant_id: &1.id, status: :unproven, reason: "#{&1.id}\nmore"}}
+      )
+
+    assert View.unproven(%{run | mutants: mutants, results: results}) == [
+             %{file: "lib/c.ex", core?: true, count: 1, reason: "m2"},
+             %{file: "lib/a.ex", core?: false, count: 1, reason: "m1"},
+             %{file: "lib/b.ex", core?: false, count: 1, reason: "m3"}
+           ]
+  end
+
   test "survivor_status/2 maps each status" do
     assert View.survivor_status(%Result{mutant_id: "m", status: :survived}, :killed) == :survived
 

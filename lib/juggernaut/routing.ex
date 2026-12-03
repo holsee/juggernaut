@@ -2,9 +2,12 @@ defmodule Juggernaut.Routing do
   @moduledoc """
   Raw, skipped and arid calls (design notes §8.2, §8.4).
 
-    * `raw_calls` - the call is still a site, but the listed argument positions (all
-      when none are listed) are never walked: Mutare's `:raw`, used for compile-time
-      DSL macros such as `Ecto.Query.from/2`;
+    * `raw_calls` - the call is still a site, but the listed argument positions are never
+      walked, used for compile-time DSL macros such as `Ecto.Query.from/2`. With none
+      listed, the arguments in the call's brackets are never walked, and the value piped
+      into it (position 0) is: unlike Mutare's whole `:raw`, which keeps the piped value
+      and the pipe upstream of it as written. Listing every position, 0 included, is
+      Mutare's `:raw`;
     * `skip_calls` - the call, its arguments and the value piped into it are never
       walked: Mutare's `:skip`;
     * arid calls, in the inner lane only and never in core code: `Logger`, `IO` and

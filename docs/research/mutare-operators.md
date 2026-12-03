@@ -187,7 +187,10 @@ Defined in `call_routing.ex:1-120` and README "Call routes".
   `{Ecto.Schema, :embedded_schema, :raw}`. Its comment says "do not widen this list".
 
 **Juggernaut mapping.** The spec's `raw_calls` key covers Mutare's `:raw` (all
-positions) and `:skip`. Proposed shape: `raw_calls: [{Ecto.Query, :from}, {Ecto.Schema,
+positions) and `:skip`. Since 0.5.2 (HOL-172) a `raw_calls` entry without positions
+differs from Mutare's whole `:raw` on a pipe: Mutare keeps the piped first argument, and
+the pipe upstream of it, as written, where the entry mutates them; the entry listing
+every position, 0 included, is Mutare's `:raw`. Proposed shape: `raw_calls: [{Ecto.Query, :from}, {Ecto.Schema,
 :schema}, {Ecto.Schema, :embedded_schema}]` for every arity, with `{M, :f, arity}` and
 `{M, :f, arity, [positions]}` forms for precision, and `skip_calls:` for whole-call skips.
 An importer for `.mutare.exs` `call_routes` would accept the `:raw` and `:skip` forms and

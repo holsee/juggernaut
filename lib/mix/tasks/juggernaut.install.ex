@@ -14,8 +14,12 @@ if Code.ensure_loaded?(Igniter) do
 
       * creates `.juggernaut.exs` with small defaults; an existing one is kept, and the
         recommended keys are shown as a notice instead. When the project depends on
-        `ecto_sql`, `raw_calls` lists `Ecto.Query.from` and `Ecto.Schema.schema` and
-        `embedded_schema` (compile-time macros whose arguments cannot be mutated).
+        `ecto_sql`, `raw_calls` lists `Ecto.Query`'s `from` and the query macros a pipe
+        chains after it (`join`, `where`, `or_where`, `select`, `select_merge`,
+        `order_by`, `group_by`, `having`, `or_having`, `distinct`, `preload`, `update`,
+        `windows`, `dynamic`), and `Ecto.Schema`'s `schema` and `embedded_schema`
+        (compile-time macros whose arguments cannot be mutated), the configuration
+        guide's example list.
         `test_lanes` names the integration tests: the `:integration` tag, plus the
         conventional integration tags the test files set (`:external`, `:e2e`, `:db`,
         ...), which a notice lists;
@@ -28,7 +32,9 @@ if Code.ensure_loaded?(Igniter) do
         in Juggernaut's repository, which `gh skill install holsee/juggernaut juggernaut`
         installs);
       * with `--from-mutare`, converts the `call_routes` of `.mutare.exs` to `raw_calls`
-        and `skip_calls`, warning about any it cannot convert.
+        and `skip_calls`, warning about any it cannot convert. A `:raw` route without an
+        arity becomes a whole entry, which, unlike Mutare, mutates the value piped into
+        the call; a notice names each such route.
 
     No test helper change is needed. A second run changes nothing. Igniter's own flags
     (`--yes`, `--dry-run`, `--check`) apply; their exit codes are Igniter's.
@@ -133,6 +139,7 @@ if Code.ensure_loaded?(Igniter) do
     defp convert(igniter, {:ok, term}) do
       conversion = Mutare.convert(term)
       igniter = Enum.reduce(conversion.warnings, igniter, &Igniter.add_warning(&2, &1))
+      igniter = Enum.reduce(conversion.notes, igniter, &Igniter.add_notice(&2, &1))
       {igniter, raw_calls: conversion.raw_calls, skip_calls: conversion.skip_calls}
     end
 

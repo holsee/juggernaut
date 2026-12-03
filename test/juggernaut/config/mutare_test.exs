@@ -14,18 +14,28 @@ defmodule Juggernaut.Config.MutareTest do
   ]
   """
 
-  test "converts notbot's three Ecto routes to raw_calls" do
+  test "converts notbot's three Ecto routes to raw_calls, with a note on the piped value" do
     assert {:ok, config} = Mutare.parse(@notbot)
 
-    assert Mutare.convert(config) == %{
+    assert %{
              raw_calls: [
                {Ecto.Query, :from},
                {Ecto.Schema, :schema},
                {Ecto.Schema, :embedded_schema}
              ],
              skip_calls: [],
-             warnings: []
-           }
+             warnings: [],
+             notes: [from, schema, embedded_schema]
+           } = Mutare.convert(config)
+
+    assert from ==
+             "call route {Ecto.Query, :from, :raw} became {Ecto.Query, :from}, which mutates " <>
+               "the value piped into the call, where Mutare kept it as written; to keep it, " <>
+               "list the call per arity with its positions from 0, such as " <>
+               "{Ecto.Query, :from, 2, [0, 1]}"
+
+    assert schema =~ "call route {Ecto.Schema, :schema, :raw} became {Ecto.Schema, :schema},"
+    assert embedded_schema =~ "{Ecto.Schema, :embedded_schema, 2, [0, 1]}"
   end
 
   test "skip routes, arities and positional raw treatments" do
@@ -41,12 +51,24 @@ defmodule Juggernaut.Config.MutareTest do
 
     assert Mutare.convert(config) == %{
              raw_calls: [
-               {Repo, :query, 2},
+               {Repo, :query, 2, [0, 1]},
                {Ecto.Query, :where, 2, [1]},
                {Ecto.Query, :select, 3, [1, 2]}
              ],
              skip_calls: [{Mixpanel, :track, 3}],
-             warnings: []
+             warnings: [],
+             notes: []
+           }
+  end
+
+  test "a raw route with an arity lists every position, so the piped value stays as written" do
+    config = [call_routes: [{Ecto.Query, :where, 3, :raw}, {Mod, :now, 0, :raw}]]
+
+    assert Mutare.convert(config) == %{
+             raw_calls: [{Ecto.Query, :where, 3, [0, 1, 2]}, {Mod, :now, 0}],
+             skip_calls: [],
+             warnings: [],
+             notes: []
            }
   end
 
@@ -79,8 +101,15 @@ defmodule Juggernaut.Config.MutareTest do
   end
 
   test "a file that is not a keyword list converts nothing, with a warning" do
-    assert %{raw_calls: [], warnings: [warning]} = Mutare.convert(%{call_routes: []})
-    assert warning =~ "not a keyword list"
+    assert Mutare.convert(%{call_routes: []}) == %{
+             raw_calls: [],
+             skip_calls: [],
+             warnings: [
+               ".mutare.exs is not a keyword list, nothing converted: %{call_routes: []}"
+             ],
+             notes: []
+           }
+
     assert %{warnings: [_]} = Mutare.convert([1, 2])
   end
 

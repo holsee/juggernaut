@@ -183,7 +183,7 @@ main { max-width: 1240px; margin: 0 auto; padding: 20px 16px 48px; }
 .chip.survived i { background: var(--critical); }
 .chip.no_coverage i { background: var(--serious); }
 .chip.timeout i { background: var(--warning); }
-.chip.harness_error i, .chip.compile_error i { background: var(--ink-2); }
+.chip.harness_error i, .chip.compile_error i, .chip.unproven i { background: var(--ink-2); }
 .chip.new { background: var(--critical); color: #fff; border-color: transparent; }
 .chip.core { background: var(--accent-wash); color: var(--accent-ink); border-color: transparent; }
 .chip.pass i { background: var(--good); }

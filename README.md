@@ -84,7 +84,7 @@ mix igniter.install juggernaut
 ```
 
 This adds `{:juggernaut, "~> 0.5", only: [:dev, :test], runtime: false}`, writes a
-`.juggernaut.exs` (Ecto projects get the Ecto query macros as `raw_calls`), and ignores
+`.juggernaut.exs` (Ecto projects get the Ecto query and schema macros as `raw_calls`), and ignores
 `/_build/juggernaut/` unless `_build` is ignored already. Running it again changes
 nothing. Options of `mix juggernaut.install`:
 
@@ -125,7 +125,7 @@ Upgrading from an earlier version, or using a read-only path dependency: see the
   workers: :auto,                                # pool size
   timeouts: :killed,                             # :survived counts a kill only by timeout as a survivor
   no_coverage: :count,                           # :fail fails the gate on any mutant no test reaches
-  raw_calls: [{Ecto.Query, :from}],              # calls whose arguments are never mutated
+  raw_calls: [{Ecto.Query, :from}],              # arguments never mutated (Ecto: the guide lists them)
   env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],  # per worker
   cache: true
 ]
@@ -250,6 +250,16 @@ compiles, with exit 2, the count, the largest files and an estimate of the time 
 run history; narrow the scope, or pass `--size-ok` to run it anyway. `--dry-run` prints
 the same estimate.
 
+Every mutant of a file is compiled at once. When that fails and the errors cannot be pinned
+on mutants, the file's mutants are compiled in groups to find those that do not compile,
+within a budget of `bisect` compiles per file (default 32). A mutant proven not to compile
+is a compile error; those not proven either way when the budget runs out are *unproven*.
+Neither is scored, but the code behind an unproven mutant was never tested, so the summary
+counts unproven mutants per file (an `Unproven` row) and the run lists them on stderr,
+core files first, in every format. No rule fails on them yet. The usual cause is a macro's
+own language being mutated, such as an Ecto query: list the macro in `raw_calls` (see the
+[configuration guide](guides/configuration.md#what-to-mutate)).
+
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache`, `--seed N`, `--page N`
 and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`. `mix help
@@ -362,7 +372,7 @@ run). The loop:
    pool.
 5. If `page.more` is not 0, `page.next` is the command for the next page: nothing is cut
    silently. `not_scored` lists the mutants that could not be judged (compile or harness
-   errors, mutants left unrun) with the reason.
+   errors, unproven mutants, mutants left unrun) with the reason.
 6. `mix juggernaut.advise --format agent` when runs are slow or survivors sit behind
    `suite`, `file` or `boot` selections: its `seams` and `misclassified` say what to
    change; `next` holds the commands an agent may run, `for_a_person` those it must not.

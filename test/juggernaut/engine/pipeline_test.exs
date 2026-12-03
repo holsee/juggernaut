@@ -189,6 +189,8 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert opts[:sandbox] == Path.join(dir, "_build/juggernaut/sandbox")
       assert opts[:deps_path] == Path.join(dir, "deps")
       assert opts[:paths] == ["lib"]
+      # The compile budget of poison isolation is the config's `bisect`.
+      assert opts[:bisect] == run_config(dir).bisect
 
       [pool_opts] = one_call(:start_pool)
       assert pool_opts[:size] >= 1
@@ -428,6 +430,34 @@ defmodule Juggernaut.Engine.PipelineTest do
     # The run keeps every mutant, each with the switch the build gave it (nil when none).
     assert Enum.find(run.mutants, &(&1.id == bad.id)).switch == nil
     assert Enum.all?(tl(run.mutants), &is_integer(&1.switch))
+  end
+
+  test "a mutant the compile budget gave up on is unproven, not a compile error",
+       %{tmp_dir: dir} do
+    config = project(dir)
+    reason = "poison isolation stopped after 32 compiles of the file's mutants"
+
+    FakeHarness.script(
+      build: fn root, inputs, opts ->
+        {:ok, build} = FakeHarness.default_build(root, inputs, opts)
+        [stopped | good] = build.mutants
+
+        {:ok,
+         %{
+           build
+           | mutants: good,
+             excluded: [%{mutant: stopped, status: :unproven, reason: reason}]
+         }}
+      end
+    )
+
+    {:ok, run} = Engine.run(request(dir, config))
+    [stopped | _] = run.mutants
+
+    assert %Result{status: :unproven, reason: ^reason} = run.results[stopped.id]
+    [[jobs, _, _]] = calls(:run_jobs)
+    refute stopped.id in Enum.map(jobs, & &1.mutant.id)
+    assert run.summary.counts.unproven == 1 and run.summary.counts.compile_error == 0
   end
 
   test "a run whose every mutant is ignored compiles nothing and boots no pool", %{

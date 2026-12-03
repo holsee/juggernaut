@@ -7,6 +7,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- An `unproven` mutant status: a mutant that was not decided, with the reason why. It is
+  counted (`counts.unproven` in the agent document), not scored, and fails no rule
+  yet.
+- The `bisect` key sets poison isolation's compile budget per file (default 32, as
+  before): the compiles spent finding the mutants of a file that do not compile, after which
+  those not proven either way are `unproven`. The README and the configuration guide
+  describe the budget. Changing it keeps cached results.
+- Unproven mutants are shown wherever a run is read. The human summary has an `Unproven`
+  row counting them per file, core files first. Every format ends such a run with a warning
+  on stderr: the count, then each file with its count and one reason, core files named.
+  The agent document lists them in `not_scored` with their reason, and the
+  mutation-testing-elements report (`--format json`) gives them `Pending` with the reason as
+  `statusReason`. The markdown format counts them per file under its table, and the
+  dashboard's Mutants tile counts them with the other mutants not scored. The compile
+  budget's reason now names the `bisect` key. The agent skill tells an agent that an
+  unproven mutant in a core file means core code was never tested, even on a pass.
+
+### Changed
+
+- `mix juggernaut.install` writes more Ecto `raw_calls` for a project that depends on
+  `ecto_sql`: the query macros a pipe chains after `from` (`join`, `where`, `or_where`,
+  `select`, `select_merge`, `order_by`, `group_by`, `having`, `or_having`, `distinct`,
+  `preload`, `update`, `windows`, `dynamic`), besides `from`, `schema` and
+  `embedded_schema`. The configuration guide's example and `mix help juggernaut.install`
+  now list the same entries, so the installer, its help and the guide give one answer. An
+  existing `.juggernaut.exs` is not changed.
+
+### Fixed
+
+- Mutants that poison isolation gave up on when a file used up its compile budget (32
+  compiles) are `unproven`, not `compile_error`. They were never shown not to compile, so
+  untested code (an Ecto query's neighbours, say) no longer hides among real compile
+  errors. They are still not scored.
+- A `raw_calls` entry without positions, such as `{Ecto.Query, :limit}`, no longer hides
+  the value piped into the call. Before, it kept every stage of the pipe before the call
+  as written, so `xs |> Enum.map(...) |> limit(10)` offered no mutant for the `Enum.map`
+  stage and a file of such code could pass with untested code in it. The piped value is
+  position 0, as in Elixir: list 0 to keep it as written. Upgrading: list every Ecto macro
+  in a piped chain, or upstream grammar is mutated; see the upgrading guide.
+- `mix juggernaut.install --from-mutare` converts a Mutare `:raw` route with an arity, such
+  as `{Ecto.Query, :where, 3, :raw}`, to an entry listing every position from 0, so the
+  value piped into the call stays as written, as in Mutare. A `:raw` route without an
+  arity still becomes a whole entry, which now mutates the piped value where Mutare did
+  not, and the task prints a notice naming each such route. The documentation no longer
+  says a whole entry is the same as Mutare's `:raw`.
+
 ## [0.5.1] - 2026-12-02
 
 ### Fixed

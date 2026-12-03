@@ -8,9 +8,10 @@ defmodule Juggernaut.Config do
 
   The fingerprint is a SHA-256 over the validated options (nested keyword lists sorted,
   so formatting and key order do not matter), Juggernaut's version, the Elixir and OTP
-  versions and the contents of `mix.lock`. The `JUGGERNAUT_BASE` override and
-  `plan_limit` are not part of it: they decide which mutants run, or whether a run
-  starts, not how a mutant is judged, so changing them keeps the cached results.
+  versions and the contents of `mix.lock`. The `JUGGERNAUT_BASE` override, `plan_limit`
+  and `bisect` are not part of it: they decide which mutants run, whether a run starts,
+  or which mutants are proven to compile, not how a mutant is judged, so changing them
+  keeps the cached results.
   """
 
   alias Juggernaut.Config.Loader
@@ -36,6 +37,7 @@ defmodule Juggernaut.Config do
     :raw_calls,
     :skip_calls,
     :arid_calls,
+    :bisect,
     :timeout,
     :test_lanes,
     :env,
@@ -78,6 +80,7 @@ defmodule Juggernaut.Config do
           raw_calls: [call()],
           skip_calls: [call()],
           arid_calls: [call()],
+          bisect: pos_integer(),
           timeout: [multiplier: number(), min_ms: pos_integer()],
           test_lanes: [
             integration: [
@@ -111,7 +114,8 @@ defmodule Juggernaut.Config do
         struct!(__MODULE__, [
           {:root, root},
           {:file, file},
-          {:fingerprint, fingerprint(Keyword.delete(opts, :plan_limit), read_lock(root))} | opts
+          {:fingerprint, fingerprint(Keyword.drop(opts, [:plan_limit, :bisect]), read_lock(root))}
+          | opts
         ])
 
       {:ok, apply_env(config, env)}

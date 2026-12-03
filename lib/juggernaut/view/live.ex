@@ -96,7 +96,7 @@ defmodule Juggernaut.View.Live do
 
   defp step({:run_finished, %Run{} = run}, live),
     do:
-      {[{:stdout, Human.summary(run, live.opts)} | harness_errors(run)],
+      {[{:stdout, Human.summary(run, live.opts)} | harness_errors(run) ++ unproven(run)],
        %{live | finished?: true}}
 
   defp step(event, live), do: {notice(event, live.tty?), track(event, live)}
@@ -129,6 +129,34 @@ defmodule Juggernaut.View.Live do
   end
 
   def harness_errors(%Run{}), do: []
+
+  @doc """
+  The stderr lines that end a run with unproven mutants (not decided, whatever the
+  reason), in every format: how many, then each file with its count, core files first and
+  named so, and the first line of one of its reasons (`View.unproven/1`). They fail no rule
+  yet, so this is how a run says that code was never tested. Nothing for any other run,
+  nor for one recorded before the status.
+  """
+  @spec unproven(Run.t()) :: output()
+  def unproven(%Run{summary: %Summary{counts: %{unproven: n}}} = run) when n > 0 do
+    lines =
+      [
+        "warning: #{View.count(n, "mutant is", "mutants are")} unproven: they were not decided, " <>
+          "so they are not scored and no rule fails on them yet, and the code they change " <>
+          "was not tested:"
+        | Enum.map(View.unproven(run), &unproven_file/1)
+      ] ++ ["not_scored in the agent document lists each one with its reason"]
+
+    [{:stderr, Enum.map(lines, &[&1, ?\n])}]
+  end
+
+  def unproven(%Run{}), do: []
+
+  defp unproven_file(file) do
+    core = if file.core?, do: " (core)", else: ""
+    such_as = if file.reason, do: ", such as: " <> String.slice(file.reason, 0, 300), else: ""
+    "  #{file.file}#{core}: #{file.count}#{such_as}"
+  end
 
   defp reason(run, mutant) do
     case run.results[mutant.id].reason do

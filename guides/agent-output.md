@@ -43,7 +43,8 @@ survivors' counts and whether the thresholds fail on them too.
     "seed": 412093,
     "counts": {"mutants": 412, "killed": 380, "survived": 9, "no_coverage": 1,
                "timeout": 2, "ignored": 18, "equivalent": 1, "compile_error": 1,
-               "harness_error": 0, "pending": 0, "reused": 120, "integration_only": 3},
+               "unproven": 0, "harness_error": 0, "pending": 0, "reused": 120,
+               "integration_only": 3},
     "kill_kinds": {"assertion": 301, "exception": 70, "timeout": 2, "crash": 1, "boot": 8},
     "score": {"run": 97.4, "core": 100.0, "files": {"lib/my_app/client.ex": 83.8}},
     "thresholds": {"core": 100, "changed": 80, "per": "file"},
@@ -153,7 +154,7 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
 ### `not_scored`, `integration_only` and `page`
 
 - `not_scored` lists every mutant that could not be judged (`harness_error`,
-  `compile_error`, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
+  `compile_error`, `unproven`: not decided, with the reason why, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
   `function`, `operator`, `reason`, `category` and `retry` (see [Errors](#errors);
   `null` but for a harness error), and `control_failure`. It is never paged.
 - `control_failure` says why a kill's control failed (category `control`; `null` for

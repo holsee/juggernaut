@@ -6,8 +6,26 @@ defmodule Juggernaut.Install do
   idempotent.
   """
 
+  # The Ecto macros whose arguments are a query or schema language, each whole: an entry
+  # without positions keeps the arguments in its brackets and still mutates what is piped
+  # in, so a piped query keeps every stage as written only when each stage is listed.
+  # `limit` and `offset` take ordinary values, which are worth mutating.
   @ecto_raw_calls [
     {Ecto.Query, :from},
+    {Ecto.Query, :join},
+    {Ecto.Query, :where},
+    {Ecto.Query, :or_where},
+    {Ecto.Query, :select},
+    {Ecto.Query, :select_merge},
+    {Ecto.Query, :order_by},
+    {Ecto.Query, :group_by},
+    {Ecto.Query, :having},
+    {Ecto.Query, :or_having},
+    {Ecto.Query, :distinct},
+    {Ecto.Query, :preload},
+    {Ecto.Query, :update},
+    {Ecto.Query, :windows},
+    {Ecto.Query, :dynamic},
     {Ecto.Schema, :schema},
     {Ecto.Schema, :embedded_schema}
   ]

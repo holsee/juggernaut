@@ -2,8 +2,8 @@ defmodule Juggernaut.Schemata.Unit do
   @moduledoc """
   One file's metamutant (design notes §10.3, §10.4): its live mutants, how each is
   switched (`Juggernaut.Schemata.Site`), the lifted functions
-  (`Juggernaut.Schemata.Lift`), the mutants taken out (with the reason) and the rendered
-  source with its span map.
+  (`Juggernaut.Schemata.Lift`), the mutants taken out (with the status and the
+  reason) and the rendered source with its span map.
 
   Each unit owns a fixed block of switches, `base..base + size - 1`, so taking mutants out
   of one file renumbers only that file and the others' rendered text stays the same (and
@@ -47,6 +47,8 @@ defmodule Juggernaut.Schemata.Unit do
     sites: %{}
   ]
 
+  @typedoc "A mutant taken out: proven not to compile, or given up on unproven."
+  @type excluded_status :: :compile_error | :unproven
   @type entry :: %{
           mutant: Mutant.t(),
           from: non_neg_integer(),
@@ -61,7 +63,9 @@ defmodule Juggernaut.Schemata.Unit do
           live: [entry()],
           lifts: %{{module(), atom(), arity()} => Lift.t()},
           functions: %{{module(), atom(), arity()} => [ModuleScan.clause()]},
-          excluded: %{String.t() => %{mutant: Mutant.t(), reason: String.t()}},
+          excluded: %{
+            String.t() => %{mutant: Mutant.t(), status: excluded_status(), reason: String.t()}
+          },
           rounds: non_neg_integer(),
           verbatim?: boolean(),
           bisect: Juggernaut.Schemata.Bisect.state() | nil,
@@ -190,15 +194,20 @@ defmodule Juggernaut.Schemata.Unit do
     end
   end
 
-  defp exclude_one(unit, mutant, reason),
-    do: %{unit | excluded: Map.put(unit.excluded, mutant.key, %{mutant: mutant, reason: reason})}
+  defp exclude_one(unit, mutant, reason, status \\ :compile_error) do
+    excluded = %{mutant: mutant, status: status, reason: reason}
+    %{unit | excluded: Map.put(unit.excluded, mutant.key, excluded)}
+  end
 
-  @doc "Takes the mutants with `keys` out of the unit, with `reason`."
-  @spec exclude(t(), [String.t()], String.t()) :: t()
-  def exclude(%__MODULE__{} = unit, keys, reason) do
+  @doc """
+  Takes the mutants with `keys` out of the unit, with `reason` and `status`: `:compile_error`
+  (the default) when they are proven not to compile, `:unproven` when nothing was proven.
+  """
+  @spec exclude(t(), [String.t()], String.t(), excluded_status()) :: t()
+  def exclude(%__MODULE__{} = unit, keys, reason, status \\ :compile_error) do
     keys = MapSet.new(keys)
     {out, live} = Enum.split_with(unit.live, &MapSet.member?(keys, &1.mutant.key))
-    unit = Enum.reduce(out, %{unit | live: live}, &exclude_one(&2, &1.mutant, reason))
+    unit = Enum.reduce(out, %{unit | live: live}, &exclude_one(&2, &1.mutant, reason, status))
     %{unit | lifts: Map.take(unit.lifts, live_lifts(live ++ parked(unit))), rendered: nil}
   end
 
@@ -242,10 +251,13 @@ defmodule Juggernaut.Schemata.Unit do
     end
   end
 
-  @doc "Takes every live mutant out with `reason`: the file is compiled as written."
-  @spec verbatim(t(), String.t()) :: t()
-  def verbatim(%__MODULE__{} = unit, reason) do
-    unit = exclude(unit, Enum.map(unit.live, & &1.mutant.key), reason)
+  @doc """
+  Takes every live mutant out with `reason` and `status` (as `exclude/4`): the file is
+  compiled as written.
+  """
+  @spec verbatim(t(), String.t(), excluded_status()) :: t()
+  def verbatim(%__MODULE__{} = unit, reason, status \\ :compile_error) do
+    unit = exclude(unit, Enum.map(unit.live, & &1.mutant.key), reason, status)
     %{unit | verbatim?: true}
   end
 

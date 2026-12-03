@@ -26,6 +26,7 @@
       "ignored": 1,
       "equivalent": 0,
       "compile_error": 0,
+      "unproven": 0,
       "harness_error": 0,
       "pending": 1,
       "reused": 1,

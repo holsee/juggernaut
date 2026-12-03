@@ -106,6 +106,13 @@ defmodule Juggernaut.Config.Schema do
               default: [],
               doc: "Extra calls whose arguments the inner lane skips."
             ],
+            bisect: [
+              type: :pos_integer,
+              default: 32,
+              doc:
+                "Compiles per file that poison isolation may spend finding the mutants that " <>
+                  "do not compile; those not proven either way when they run out are unproven."
+            ],
             timeout: [
               type: :keyword_list,
               default: [],

@@ -419,6 +419,32 @@ defmodule Juggernaut.View do
   def percent(nil), do: "-"
   def percent(score), do: :erlang.float_to_binary(score / 1, decimals: 1) <> "%"
 
+  @doc """
+  The files of `run` with unproven mutants (status `unproven`: not decided, whatever the
+  reason), core files first, then by file: each with whether it is core, how many and the
+  first line of the first one's reason (`nil` when none was recorded).
+  """
+  @spec unproven(Run.t()) :: [
+          %{file: String.t(), core?: boolean(), count: pos_integer(), reason: String.t() | nil}
+        ]
+  def unproven(%Run{mutants: mutants, results: results}) do
+    mutants
+    |> Enum.filter(&match?(%Result{status: :unproven}, results[&1.id]))
+    |> Enum.group_by(& &1.file)
+    |> Enum.map(fn {file, [first | _] = listed} ->
+      %{
+        file: file,
+        core?: Enum.any?(listed, & &1.core?),
+        count: length(listed),
+        reason: first_line(results[first.id].reason)
+      }
+    end)
+    |> Enum.sort_by(&{not &1.core?, &1.file})
+  end
+
+  defp first_line(nil), do: nil
+  defp first_line(reason), do: reason |> String.split("\n") |> hd()
+
   @doc "The files of `run` that hold core mutants."
   @spec core_files(Run.t()) :: MapSet.t(String.t())
   def core_files(%Run{mutants: mutants}),

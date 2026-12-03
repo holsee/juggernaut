@@ -390,8 +390,15 @@ Run as `mix igniter.install juggernaut` or `mix juggernaut.install`. Adds
 with `--agents` writes a marked `<!-- juggernaut:start -->`/`end` section
 in AGENTS.md and the agent skill `.claude/skills/juggernaut/SKILL.md`
 (`Install.skill/0`; the file is Juggernaut's and is written again when it differs; E4). `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
-`:skip` → `skip_calls`; other treatments are a warning naming the route). When
-`ecto_sql` is a dependency the created config lists the three Ecto raw calls (§13).
+`:skip` → `skip_calls`; other treatments are a warning naming the route). A `:raw` route
+with an arity lists every position, 0 included, so the value piped in stays as written,
+as in Mutare; one without an arity becomes a whole entry, which mutates the piped value,
+and a notice per route says so (`Config.Mutare`). When
+`ecto_sql` is a dependency the created config lists the Ecto raw calls (§13): `from`,
+the query macros a pipe chains after it and the schema macros, each whole
+(`Install.ecto_raw_calls/0`; 0.5.2 widened it from `from`, `schema` and `embedded_schema`
+once an entry without positions stopped hiding the value piped in, HOL-172). The
+configuration guide's example lists the same entries (a test holds them equal).
 E1: the created config names the integration test lane (`test_lanes`, §10.6): the
 `:integration` tag plus the conventional integration tags its test files set
 (`Install.integration_tags/1`: `@tag`, `@describetag` or `@moduletag` as `:name` or
@@ -432,6 +439,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   raw_calls: [],
   skip_calls: [],
   arid_calls: [],
+  bisect: 32,
   timeout: [multiplier: 3.0, min_ms: 1_000],
   test_lanes: [integration: [tags: [:integration], paths: ["test/integration/**"], timeout: []]],
   env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],
@@ -461,9 +469,10 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `operators` | `:default`, `:all` or list | `:default` = all 47 families. A non-empty list (an empty one is an error) holds family atoms or categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). Unknown name: error listing valid names. |
 | `ignore_prefixes` | list of strings | Comment prefixes recognised (§8.3). |
 | `strict_ignores` | boolean | Ignore warnings are exit 2. |
-| `raw_calls` | list | `{Mod, :fun}`, `{Mod, :fun, arity}`, `{Mod, :fun, arity, [pos]}`: arguments never mutated (Mutare `:raw`). `Mod` may be `:*`. |
+| `raw_calls` | list | `{Mod, :fun}`, `{Mod, :fun, arity}`, `{Mod, :fun, arity, [pos]}`: the listed arguments never mutated; with none listed, the arguments in the brackets, while the value piped in (position 0) is mutated. Mutare's whole `:raw` also keeps the piped value, so it is the entry listing every position, 0 included. `Mod` may be `:*`. |
 | `skip_calls` | list | Same shapes without positions: the call, its arguments and its piped upstream are never mutated (Mutare `:skip`). |
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
+| `bisect` | pos int | Poison isolation's compile budget per file (§10.4; 0.5.2, HOL-171), default 32. Mutants not proven either way when it runs out are `unproven`. Not in the fingerprint: it decides which mutants are proven to compile, not how a mutant is judged. |
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
 | `test_lanes` | keyword | E1, E3: `integration`: `tags` (atoms; a test with one set, by `@tag`, `@describetag` or `@moduletag`, to anything but `false` or `nil`), `paths` (globs of test files) and `timeout` (`multiplier`, `min_ms`; a key left out is the top-level `timeout`'s). Every other test is a unit test. A mutant runs its unit tests first and its integration tests only when they all pass (§10.6). `tags: [], paths: []` turns the lane off. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
@@ -479,7 +488,7 @@ Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary
 sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
 `JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
 mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`
-is left out of the fingerprint for the same reason.
+and `bisect` are left out of the fingerprint for the same reason.
 
 Loading (E1): a file that does not evaluate (syntax error, raise, throw, exit) is also a
 config error; a `paths` entry that is not a directory is `:paths entry "src" does not exist`.
@@ -530,7 +539,7 @@ removed within format 1; new keys may be added.
     "commit": "84d4297", "dirty": true,
     "counts": {"mutants": 412, "killed": 380, "survived": 9, "no_coverage": 1,
                "timeout": 2, "ignored": 18, "equivalent": 1, "compile_error": 1,
-               "harness_error": 0, "pending": 0, "reused": 120},
+               "unproven": 0, "harness_error": 0, "pending": 0, "reused": 120},
     "kill_kinds": {"assertion": 301, "exception": 70, "timeout": 2, "crash": 1, "boot": 8},
     "score": {"run": 97.4, "core": 100.0,
               "files": {"lib/notbot/brain/client.ex": 83.8}},
@@ -594,8 +603,8 @@ removed within format 1; new keys may be added.
   original text), `test_files` (existing test files), `ansi`, `report`, `ci`.
 - When more survivors exist than the page: `"more": N, "next": "mix juggernaut.survivors
   --run RUN --page 2 --per-page P --format agent"`.
-- R1: after `survivors`, `not_scored` lists every `harness_error`, `compile_error` and
-  `pending` mutant (`id`, `status`, `file`, `line`, `function`, `operator`, `reason`),
+- R1: after `survivors`, `not_scored` lists every `harness_error`, `compile_error`,
+  `unproven` and `pending` mutant (`id`, `status`, `file`, `line`, `function`, `operator`, `reason`),
   never paged, so an agent that gets exit 3 or an incomplete run sees which mutants and
   why. `summary.scope.files` is the number of files with mutants (as the human summary),
   not the length of the `--files` list.
@@ -628,6 +637,12 @@ removed within format 1; new keys may be added.
   instead). The `check` mutant object and the `explain` document add `test_lane` after
   `kill_kind`. The human summary has a `Lanes` row naming them, when there are any, and
   `explain` a `lane` row under the killing test.
+- Unproven (0.5.2, HOL-171): a mutant not decided (status `unproven`, with its reason;
+  poison isolation's compile budget ran out) is counted in `counts.unproven`, listed in
+  `not_scored`, and fails no rule yet. The human summary has an `Unproven` row counting them
+  per file, core files first (`View.unproven/1`), and every format ends a run that has any
+  with a stderr warning: the count, each file with its count and one reason, core files
+  first and named so (`View.Live.unproven/1`).
 
 ### 5.3 NDJSON stream (`--stream`), format 1
 
@@ -681,6 +696,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `ignored`, `equivalent` | `Ignored` | `statusReason`: the ignore or triage reason |
 | `compile_error` | `CompileError` | |
 | `harness_error` | `RuntimeError` | `statusReason`: the diagnostic |
+| `unproven` | `Pending` | `statusReason`: why it was not decided (0.5.2, HOL-171) |
 | `pending` | `Pending` | partial/streaming export, budget |
 
 Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `test_lane`
@@ -1087,9 +1103,11 @@ and listed with every difference from Mutare in `docs/research/mutare-operators.
 
 ### 8.2 Raw and skip calls
 
-Resolved by alias-expanded module and function. A raw call's arguments are not walked; a
-skipped call is not walked and offers no call-level mutants, and takes its piped upstream
-with it. A route that matches nothing in a `--full` scan is a warning.
+Resolved by alias-expanded module and function. A raw call's arguments are not walked: the
+listed positions, or every argument in its brackets when none are listed. The value piped
+into a raw call is position 0, and is walked unless 0 is listed (0.5.2, HOL-172; before, an
+entry without positions hid every stage piped into the call). A skipped call is not walked
+and offers no call-level mutants, and takes its piped upstream with it. A route that matches nothing in a `--full` scan is a warning.
 
 ### 8.3 Ignore comments
 
@@ -1395,8 +1413,8 @@ because a file is what is rendered and written).
   the mutants already proven. A group that compiles is proven; a failing group with
   inline mutants has them all lifted and is tried again; a failing group of lifted
   mutants is split in two; a failing single lifted mutant is `compile_error`. After the
-  budget, the mutants not yet proven are `compile_error` ("poison isolation stopped
-  after N compiles") and the proven stay switched. A group is proven only by a compile
+  budget, the mutants not yet proven are `unproven` ("poison isolation stopped after N
+  compiles"; they were proven neither to compile nor not to) and the proven stay switched. A group is proven only by a compile
   that passed: Mix gives no diagnostic to a file it never compiled (one that requires a
   module that failed), so a failed compile with no error in a bisected file proves
   nothing and its group waits for the next compile. The group fails when its file has
@@ -1823,7 +1841,8 @@ Baseline and probe:
   `harness_error`, retried twice on a recycled worker first. A worker death while every
   mutant is off (a control) is a failed control (§10.8).
 - Statuses: `killed`, `survived`, `no_coverage`, `ignored`, `equivalent`,
-  `compile_error`, `harness_error`, `pending`. Score = killed / (killed + survived +
+  `compile_error`, `unproven` (not decided, with the reason why; counted, not scored, and no
+  rule fails on it yet), `harness_error`, `pending`. Score = killed / (killed + survived +
   no_coverage) × 100, where `timeouts: :survived` moves timeout kills to survived and
   `no_coverage: :fail` additionally fails the gate on any NoCoverage. Scores are shown
   rounded down to one decimal; rules compare the exact value.
@@ -2230,7 +2249,7 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 
 | notbot today | Juggernaut |
 | --- | --- |
-| `.mutare.exs` `call_routes: [{Ecto.Query, :from, :raw}, {Ecto.Schema, :schema, :raw}, {Ecto.Schema, :embedded_schema, :raw}]` | `raw_calls: [{Ecto.Query, :from}, {Ecto.Schema, :schema}, {Ecto.Schema, :embedded_schema}]` |
+| `.mutare.exs` `call_routes: [{Ecto.Query, :from, :raw}, {Ecto.Schema, :schema, :raw}, {Ecto.Schema, :embedded_schema, :raw}]` | `raw_calls: [{Ecto.Query, :from}, {Ecto.Schema, :schema}, {Ecto.Schema, :embedded_schema}]`, which differ from Mutare's on a pipe: Mutare keeps the value piped in as written, a whole entry mutates it (0.5.2, HOL-172). These three are rarely piped into; `--from-mutare` notes each such route |
 | 35 `# mutare:ignore[...]` comments in `lib/` (the plan counts 36) | unchanged: `mutare:ignore` is in `ignore_prefixes` by default; families and labels identical |
 | `.gates.exs` `mutation.core` (10 files) | `core:` the same file paths |
 | `.gates.exs` `mutation.min_score: 80` | `thresholds: [changed: 80, per: :file]` |
@@ -2345,7 +2364,7 @@ functions that only send a message (to `Store.Writer`, or any pid through
 
 %Juggernaut.Result{
   mutant_id: String.t(),
-  status: :killed | :survived | :no_coverage | :ignored | :equivalent | :compile_error | :harness_error | :pending,
+  status: :killed | :survived | :no_coverage | :ignored | :equivalent | :compile_error | :unproven | :harness_error | :pending,
   kill_kind: :assertion | :exception | :timeout | :crash | :boot | nil,
   test_lane: :unit | :integration | nil,
   selection: :tests | :file | :suite | :warm_first | :boot | :reconfirm | :none,

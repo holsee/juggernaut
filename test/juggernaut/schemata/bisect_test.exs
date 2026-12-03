@@ -52,6 +52,7 @@ defmodule Juggernaut.Schemata.BisectTest do
     refute done.verbatim?
     assert Map.keys(done.excluded) == [poisoned]
     assert done.excluded[poisoned].reason == "compile error: lib/t.ex:3: boom"
+    assert done.excluded[poisoned].status == :compile_error
     assert keys(done.live) == keys(unit.live) -- [poisoned]
     # The proven mutants keep the order they were classified in.
     assert Enum.map(done.live, & &1.mutant.key) ==
@@ -85,11 +86,12 @@ defmodule Juggernaut.Schemata.BisectTest do
 
     assert Enum.all?(
              Map.values(done.excluded),
-             &(&1.reason == "compile error outside its mutants: lib/t.ex:3: boom")
+             &(&1.reason == "compile error outside its mutants: lib/t.ex:3: boom" and
+                 &1.status == :compile_error)
            )
   end
 
-  test "after its compiles, the mutants not proven are compile errors and the proven stay" do
+  test "after its compiles, the mutants not proven are unproven and the proven stay" do
     unit = unit()
     poisoned = List.last(for %{kind: {:lift, _}} = entry <- unit.live, do: entry.mutant.key)
 
@@ -107,6 +109,12 @@ defmodule Juggernaut.Schemata.BisectTest do
 
     stopped = for {_key, %{reason: reason}} <- done.excluded, reason =~ "stopped", do: reason
     assert stopped != []
+
+    # Those the budget gave up on are not proven not to compile: they are unproven.
+    assert Enum.all?(
+             Map.values(done.excluded),
+             &(&1.status == if(&1.reason =~ "stopped", do: :unproven, else: :compile_error))
+           )
 
     assert Enum.all?(
              stopped,
@@ -141,8 +149,25 @@ defmodule Juggernaut.Schemata.BisectTest do
     assert out.live == []
 
     assert out.excluded[proven.mutant.key].reason ==
-             "poison isolation stopped after #{first + 2} compiles of the file's mutants: " <>
+             "poison isolation stopped after #{first + 2} compiles of the file's mutants " <>
+               "(its bisect budget): " <>
                "lib/t.ex:3: boom"
+
+    assert out.excluded[proven.mutant.key].status == :unproven
+  end
+
+  test "taking out every lifted mutant of a function drops its lift plan; others keep theirs" do
+    unit = unit()
+    lifted = for %{kind: {:lift, function}} = entry <- unit.live, do: {function, entry.mutant.key}
+    [{function, _} | _] = lifted
+    keys = for {^function, key} <- lifted, do: key
+    assert Map.has_key?(unit.lifts, function)
+
+    out = Unit.exclude(unit, keys, "gone")
+
+    refute Map.has_key?(out.lifts, function)
+    assert Map.keys(out.lifts) == Map.keys(unit.lifts) -- [function]
+    assert Enum.all?(keys, &(out.excluded[&1].status == :compile_error))
   end
 
   # Two files, each with one poisoned lifted mutant (the key per file).
