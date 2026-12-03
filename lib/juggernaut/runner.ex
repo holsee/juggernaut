@@ -829,15 +829,15 @@ defmodule Juggernaut.Runner do
         []
       )
 
+  defp control_failure(result, _inventory),
+    do: why(to_string(result.status), Map.get(result, :message) || "", [], [], [])
+
   defp by_signal(result) do
     case signal(result) do
       nil -> ""
       signal -> " by " <> signal
     end
   end
-
-  defp control_failure(result, _inventory),
-    do: why(to_string(result.status), Map.get(result, :message) || "", [], [], [])
 
   defp why(status, message, tests, failures, running) do
     %{
