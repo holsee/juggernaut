@@ -15,8 +15,9 @@ defmodule Juggernaut.Result do
   stage clocks (ms by stage, `Juggernaut.Peer.Boot`) of each fresh boot a boot-lane job
   made: the mutant's, then its own control's when it had one.
   `signals` names the signals the mutant's worker died by while it ran with the mutant on
-  (`Juggernaut.Pool.Signal`), in order: one when a retry on a fresh worker settled it,
-  two when it died again (design notes §10.7).
+  (`Juggernaut.Pool.Signal`), in order (design notes §10.7): each death was followed by a
+  try on a fresh worker, and two in a row decided the mutant. A job that runs the mutant
+  again (a survivor's recheck, a control that recovered) adds that run's deaths too.
   """
 
   alias Juggernaut.TestRef

@@ -688,6 +688,51 @@ defmodule Juggernaut.RunnerTest do
       assert result.status == :survived and result.signals == ["SIGKILL", "SIGTERM"]
     end
 
+    test "deaths before a control recovers on a fresh worker count, in order" do
+      mutant = :counters.new(1, [])
+      control = :counters.new(1, [])
+
+      # The mutant dies, then kills; its control fails on the warm worker and passes on a
+      # fresh one; the mutant, run again there, dies, then kills.
+      fun = fn
+        %{switch: 0} = request ->
+          :counters.add(control, 1, 1)
+
+          if :counters.get(control, 1) == 1,
+            do: answer(%{request | switch: 4}, @b),
+            else: answer(request, nil)
+
+        request ->
+          :counters.add(mutant, 1, 1)
+
+          case :counters.get(mutant, 1) do
+            1 -> died("SIGKILL")
+            3 -> died("SIGTERM")
+            _n -> answer(request, @b)
+          end
+      end
+
+      %{results: %{"m" => result}} =
+        Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+      assert %{status: :killed, kill_kind: :assertion, control: :recovered} = result
+      assert result.signals == ["SIGKILL", "SIGTERM"]
+    end
+
+    test "a harness error between two deaths: the second death still decides" do
+      fun =
+        counted(fn
+          _request, 2 -> %{status: :harness_error, message: "x"}
+          _request, _n -> died("SIGKILL")
+        end)
+
+      %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+
+      assert result.status == :unproven and result.signals == ["SIGKILL", "SIGKILL"]
+      assert [{:w1, "harness error: x"}] = recycles()
+      assert length(requests()) == 3
+    end
+
     test "a retried boot keeps each boot's clocks in order, then its own control's" do
       calls = :counters.new(1, [])
       clock = :counters.new(1, [])
