@@ -162,7 +162,9 @@ means killed. Follow `page.next` until `page.more` is 0.
 - `no_coverage`: no test reaches the code. Write one, or the code is dead.
 - `"status": "timeout"` (a survivor under `timeouts: :survived`): often a loop the
   mutant makes unbounded, and load-dependent. Run it once more on a quiet host before
-  writing a test for it.
+  writing a test for it. Only the survivors list says `timeout`: the stream's `mutant`
+  events and the store's `mutants.ndjson` record such a mutant as `"status": "killed"`
+  with `"kill_kind": "timeout"`, and the JSON report (`--format json`) as `Timeout`.
 - `integration_only` (and `summary.counts.integration_only`): killed only by an
   integration test (`test_lane: "integration"` on the mutant). For pure code, add the
   unit test.

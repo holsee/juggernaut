@@ -60,6 +60,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   says a list replaces the default, so its `MIX_TEST_PARTITION` entry must stay.
 - `mix help juggernaut` and the README say that `--no-cache` changes nothing on the
   release lane, which never reads or writes the cache.
+- The agent skill and the agent output guide say that `"status": "timeout"` appears only
+  in the survivors list (under `timeouts: :survived`): the stream's `mutant` events and
+  `mutants.ndjson` record such a mutant as `killed` with `kill_kind` `timeout`, and the
+  JSON report as `Timeout`.
 
 ### Fixed
 

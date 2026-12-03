@@ -150,6 +150,10 @@ survivors' counts and whether the thresholds fail on them too.
 The survivors on this page: mutants that `survived`, those with `no_coverage` (no test
 reached them; `tests_ran` is empty) and, under `timeouts: :survived`, kills only by
 timeout (`"status": "timeout"`). Core mutants come first, then by file and line.
+`timeout` is a status of this list alone: the stream's `mutant` events and the store's
+`mutants.ndjson` record the same mutant as `"status": "killed"` with `"kill_kind":
+"timeout"` (whatever `timeouts` says, since it decides only the scoring), and the JSON
+report (`--format json`) as `Timeout`.
 
 To kill one: read `diff` and `excerpt` (the function's source), look at `tests_ran` (the
 tests that ran with the mutant on and still passed) and `nearest_miss` (the test that
