@@ -59,7 +59,7 @@ survivors' counts and whether the thresholds fail on them too.
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
     "reused": {"results": 120, "recorded_ms": 51200,
                "basis": "recorded durations of the reused results",
-               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}}},
+               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}, "unkeyed": []}},
     "cache_written": {"written": false, "entries": 0,
                       "reason": "the tree was not clean when the run started: uncommitted changes in lib/my_app/client.ex"},
     "recycles": 0
@@ -127,7 +127,12 @@ survivors' counts and whether the thresholds fail on them too.
   reason: `new` (no entry), `code` (a function its result rests on changed), `tests` (a
   test file it rests on changed), `coverage` (a survivor now reached by a test outside its
   files), `weakened` (tests weakened since its commit) and `boot` (a boot-set mutant,
-  always decided afresh).
+  always decided afresh). `unkeyed` names (from the project root) each path dependency
+  outside the git repository: no key covers it, so a change to it reuses stale results;
+  run with `--no-cache` after changing one. The run also warns of each (code
+  `path_dep_outside_repository`). Empty in a run whose dependencies are all inside.
+  Juggernaut itself, as a path dependency on a checkout, is never named: its code is in
+  the config fingerprint, so a change to it drops the cache anyway.
 - `cache_written` says what the run left for the next one: `written`, the number of
   `entries`, and the `reason` it wrote none. Results are written only by a gate run that
   started and ended on a clean, committed tree, so the reason names what stopped it: the

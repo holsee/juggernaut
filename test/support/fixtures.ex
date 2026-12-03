@@ -566,7 +566,7 @@ defmodule Juggernaut.Fixtures do
       reused: %{
         results: 1,
         recorded_ms: 3020,
-        miss: %{globals: nil, mutants: %{new: 3, code: 1}}
+        miss: %{globals: nil, mutants: %{new: 3, code: 1}, unkeyed: []}
       },
       cache_written: %{
         written: false,

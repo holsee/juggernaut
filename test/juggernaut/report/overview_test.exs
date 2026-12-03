@@ -194,7 +194,7 @@ defmodule Juggernaut.Report.OverviewTest do
       assert overview.reused == %{
                results: 1,
                recorded_ms: 3020,
-               miss: %{globals: nil, mutants: %{new: 3, code: 1}}
+               miss: %{globals: nil, mutants: %{new: 3, code: 1}, unkeyed: []}
              }
 
       assert overview.wall_ms == 41_230

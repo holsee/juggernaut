@@ -481,7 +481,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `lasting_servers` | list of modules | Project servers (workers of the app's tree whose module is one of these) whose state tests change but no later test reads: state keyed by each test's own fresh ids, a debug ring. They are left out of the snapshot (§10.5), so their state is never residue: a probe job that changed it does not recycle its worker, and a survivor found after it is not run again on a fresh worker. A memo must never be listed: a value it kept can spare a mutant (`Mix.Tasks.JuggernautLastingServersRunTest`). |
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
 | `cache` | boolean | Per-mutant result cache (§7.3). |
-| `cache_inputs` | `:tracked`, `:all_tracked` or list of globs | Files outside `paths` and the test paths that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but those, the triage file and the documentation (root `*.md`, `docs/**`, `.github/**`); `:all_tracked` = the same with the documentation (the 0.4 default); a list of globs narrows it, for a project whose tests read only known data files. |
+| `cache_inputs` | `:tracked`, `:all_tracked` or list of globs | Files besides the code and the tests that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but the compiled Elixir sources under `paths` (`.ex`), the files under the test paths, the triage file and the documentation (root `*.md`, `docs/**`, `.github/**`); `:all_tracked` = the same with the documentation (the 0.4 default); a list of globs narrows it, for a project whose tests read only known data files. |
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
 
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
@@ -553,7 +553,7 @@ removed within format 1; new keys may be added.
     "durations_ms": {"wall": 41230, "phases": {"plan": 210, "sync": 95, "compile": 3120,
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
     "reused": {"results": 120, "recorded_ms": 51200, "basis": "recorded durations of the reused results",
-               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}}},
+               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}, "unkeyed": []}},
     "cache_written": {"written": false, "entries": 0, "reason": "the inner lane only reads the cache"}
   },
   "survivors": [
@@ -932,6 +932,10 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   nor a test, such as notbot's `personas/*.md`. The sandbox mirrors it, so a change
   reaches the tests, but no footprint hashes it; a cached verdict stood while the honest
   run failed. By default every tracked file outside `paths` and the test paths counts.
+  0.5.2 (HOL-173): so does every file under `paths` that is not a compiled Elixir source
+  (`.ex`): a data file a function reads, an `.exs` file read with `Code.eval_file`, or an
+  EEx template compiled in with `@external_resource`, is in no function hash, and until then a commit that changed one
+  reused the old verdicts. A template commit now drops the whole cache, as `priv/` does.
   0.5.0 (HOL-130) leaves the documentation out of `:tracked`: the Markdown files at the
   root (`*.md`, git's glob, which does not cross `/`), `docs/**` and `.github/**`. Every
   user-facing commit adds a CHANGELOG line, so under the 0.4 default reuse never carried
@@ -939,6 +943,40 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   `personas/*.md` still count. `:all_tracked` is the 0.4 default, for a project whose
   tests read a root Markdown file or `docs/` (notcomputer's standards canary reads a copy
   of `STANDARDS.md`); a list of globs narrows further.
+- Path dependencies (0.5.2, HOL-174): a path dependency is not in `mix.lock` and its
+  sources are outside `paths`, so no footprint hashes them; a change to `Shared.limit/0`
+  in a sibling app reused 4 results (PASS) where a fresh run failed (75.0). The mix task
+  hands the engine the directories of the project's path dependencies (`Mix.SCM.Path`,
+  `request.path_deps`; an umbrella child cannot run in the sandbox yet, so umbrella
+  siblings are not claimed). An API caller that leaves `:path_deps` out gets none. Git places each one (`git -C <dir>
+  rev-parse --show-toplevel --show-prefix`, which resolves a symlink and gives the
+  spelling git uses, so a `../Shared` on a case-insensitive disk is `shared/`, and a
+  project below the top of its repository is placed the same way). Those in the
+  project's repository join the data files with every file git tracks in them but their documentation
+  (root `*.md`, `docs/`, `.github/`, as `:tracked` leaves out the project's) and their
+  `test/` (round 2, R2-1: keying only `mix.exs`, `mix.lock`, `lib/`, `priv/` and
+  `config/` missed `src/*.erl` and data files and gave a stale PASS), named
+  from the root (`../shared/lib/shared.ex`), whatever `cache_inputs` says, and
+  join the clean-HEAD rule. One outside the repository cannot be listed or diffed and is
+  in no input; a run that uses the cache warns of it (`path_dep_outside_repository`) and
+  names it in `summary.reused.miss.unkeyed` (review F4: it was silent). The mix task
+  leaves `:juggernaut` out of `path_deps`: its code is in the config fingerprint
+  (`Juggernaut.code_id/0`), and warning of it on every run of a project that uses a
+  read-only checkout would teach users to skip the line (review R2-2).
+- `cache_inputs` globs (0.5.2, HOL-174): a glob is expanded from the root, so one that
+  leaves the project but stays in the git repository (`../shared/lib/**/*`) is hashed
+  as named from the root. Before, `Path.relative_to/2` kept such a match absolute and the
+  hash read it rejoined to the root, so it hashed `"missing"` whatever it held. A glob
+  that leaves the repository is a config error (exit 2) when a run that reads or writes
+  the cache starts: it is also a `git status` pathspec, which git refuses there. A run
+  that does not use the cache (`--no-cache`, the release lane, `cache: false`) reads no
+  glob, and one without git never writes the cache (it is never clean), so each only
+  warns (`cache_inputs_outside_repository`) and goes on (the owner's decision on review
+  F3; R2-3 for the run without git, which 0.5.1 ran correctly). Only the literal prefix (up to the
+  last `/` before the first wildcard) is expanded, the pattern is kept as written, and a
+  `..` in the pattern (`{../x,lib}/*`, `lib/*/../..`) is refused: where it leads cannot be
+  told before matching (review F8: `Path.expand/2` read `{..` as a directory, so such a
+  glob passed the check and matched outside).
 - The footprint is measured in the worker with call counting in a trace session of its
   own (deps:trace-call-count), armed once per worker, for jobs of runs that may write.
   It is every function of the project's own modules (sources under the sandbox, kept

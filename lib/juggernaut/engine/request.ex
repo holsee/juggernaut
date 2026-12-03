@@ -15,6 +15,12 @@ defmodule Juggernaut.Engine.Request do
     strict_ignores: [type: :boolean, doc: "Ignore warnings stop the run too."],
     plan_opts: [type: :keyword_list, doc: "Options of `Juggernaut.Plan.resolve/3`."],
     deps_path: [type: :string, doc: "The project's dependencies (`deps` under the root)."],
+    path_deps: [
+      type: {:list, :string},
+      doc:
+        "The directories of the project's path dependencies, whose files inside the " <>
+          "repository the result cache rests on (none)."
+    ],
     worker_opts: [type: :keyword_list, doc: "Extra `Juggernaut.Pool.Worker` options."],
     git: [type: {:fun, 2}, doc: "A git runner (`Juggernaut.Engine.Checkout.quiet/2`)."],
     on_event: [

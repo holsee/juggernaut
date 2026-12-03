@@ -245,6 +245,7 @@ defmodule Juggernaut.View.Live do
   defp suffix(_separator, nil), do: ""
   defp suffix(separator, text), do: separator <> text
 
+  defp location(%{file: file, line: nil}) when is_binary(file), do: " (#{file})"
   defp location(%{file: file} = warning) when is_binary(file), do: " (#{file}:#{warning[:line]})"
   defp location(_warning), do: ""
 

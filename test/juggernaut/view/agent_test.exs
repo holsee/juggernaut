@@ -69,6 +69,7 @@ defmodule Juggernaut.View.AgentTest do
 
     assert doc["summary"]["reused"]["miss"]["globals"] == nil
     assert keys(doc["summary"]["reused"]["miss"]["mutants"]) == ~w(new code)
+    assert doc["summary"]["reused"]["miss"]["unkeyed"] == []
 
     assert keys(doc["summary"]["cache_written"]) == ~w(written entries reason)
 

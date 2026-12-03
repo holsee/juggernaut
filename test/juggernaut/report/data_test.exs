@@ -196,7 +196,7 @@ defmodule Juggernaut.Report.DataTest do
     assert perf.reused == %{
              results: 1,
              recorded_ms: 3020,
-             miss: %{globals: nil, mutants: %{new: 3, code: 1}},
+             miss: %{globals: nil, mutants: %{new: 3, code: 1}, unkeyed: []},
              basis: "recorded durations of the reused results"
            }
 

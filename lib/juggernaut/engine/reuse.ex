@@ -6,10 +6,12 @@ defmodule Juggernaut.Engine.Reuse do
     * `start/2`, when the run starts: the cache mode of the lane and request
       (`Juggernaut.Cache.mode/3`), the triage file, and whether this run may write the
       cache: the gate lane with the cache on, a commit, and a tree clean under `paths`,
-      the test paths, `config/`, `priv/`, `mix.lock` and the data files of `cache_inputs`
-      (the clean-HEAD rule). Only such a run measures footprints. The digest of the data
-      files (`data_files/2`) joins the cache's globals; a run that may not write says why
-      (`unwritable`);
+      the test paths, `config/`, `priv/`, `mix.lock`, the path dependencies inside the
+      repository and the data files of `cache_inputs` (the clean-HEAD rule). Only such a
+      run measures footprints. The digest of the data files (`data_files/2`) joins the
+      cache's globals; a run that may not write says why (`unwritable`). A `cache_inputs`
+      glob that leaves the git repository is a config error when the run uses the cache,
+      and a warning when it does not;
     * `triage/3`, before compile: the mutants whose claim applies become `equivalent`
       results and are not compiled; every claim on a mutant of the run is surfaced;
     * `lookup/5`, after the probe: the cache is loaded under the run's globals, the tests
@@ -27,6 +29,7 @@ defmodule Juggernaut.Engine.Reuse do
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Cache.Weakening
+  alias Juggernaut.Config.Loader
   alias Juggernaut.Error
   alias Juggernaut.Store.Layout
   alias Juggernaut.Telemetry
@@ -45,30 +48,44 @@ defmodule Juggernaut.Engine.Reuse do
           data_hashes: [{String.t(), String.t()}],
           unwritable: String.t() | nil,
           inputs: Inputs.t() | nil,
-          miss: miss() | nil
+          miss: miss() | nil,
+          unkeyed: [String.t()],
+          warnings: [map()]
         }
 
   @typedoc """
   Why the cache did not answer (`summary.reused.miss`): `globals`, why nothing was cached
   under this run's globals (`Juggernaut.Cache.Inputs.changed/2`; nil when something
-  was), and `mutants`, the misses by `t:Juggernaut.Cache.miss/0`. Nil when the run did
-  not read the cache.
+  was), `mutants`, the misses by `t:Juggernaut.Cache.miss/0`, and `unkeyed`, the path
+  dependencies outside the git repository, which no key covers (named from the root).
+  Nil when the run did not read the cache.
   """
-  @type miss :: %{globals: String.t() | nil, mutants: %{Cache.miss() => pos_integer()}}
+  @type miss :: %{
+          globals: String.t() | nil,
+          mutants: %{Cache.miss() => pos_integer()},
+          unkeyed: [String.t()]
+        }
 
   @doc """
-  The reuse state of a run of `request` (`:root`, `:config`, `:lane`, `:cache`, `:git`)
-  with test paths `test_paths`, or the config error of a malformed triage file.
+  The reuse state of a run of `request` (`:root`, `:config`, `:lane`, `:cache`, `:git`,
+  `:path_deps`) with test paths `test_paths`, or the config error of a `cache_inputs`
+  glob that leaves the git repository in a run that uses the cache, or of a malformed
+  triage file. Its `warnings` (`t:Juggernaut.View.Stream.event/0`) name such a glob in a
+  run that does not use the cache, and each path dependency outside the repository
+  (`unkeyed`) in one that does.
   """
   @spec start(map(), [String.t()]) :: {:ok, t()} | {:error, Error.t()}
   def start(request, test_paths) do
     mode = Cache.mode(request.lane, request.config.cache, Map.get(request, :cache, true))
 
-    with {:ok, triage} <- Triage.read(request.root) do
+    with {:ok, glob_warnings} <- inside_repository(request, mode),
+         {:ok, triage} <- Triage.read(request.root) do
       {commit, unwritable} = writable(mode, request, test_paths)
 
       hashes =
         if mode != :off, do: Cache.data_hashes(request.root, data_files(request, test_paths))
+
+      unkeyed = if mode != :off, do: elem(path_deps(request), 1), else: []
 
       {:ok,
        %{
@@ -84,7 +101,9 @@ defmodule Juggernaut.Engine.Reuse do
          data: hashes && Cache.digest(hashes),
          data_hashes: hashes || [],
          inputs: nil,
-         miss: nil
+         miss: nil,
+         unkeyed: unkeyed,
+         warnings: glob_warnings ++ Enum.map(unkeyed, &unkeyed_warning/1)
        }}
     end
   end
@@ -118,8 +137,9 @@ defmodule Juggernaut.Engine.Reuse do
 
   @doc """
   `{:ok, full commit}` when the project at `request.root` is clean under what cached
-  results rest on, else `{:dirty, reason}`. Clean means `git status` lists nothing there
-  nor among the data files of `cache_inputs` (with `:tracked`, no tracked file outside the
+  results rest on, else `{:dirty, reason}`. Clean means `git status` lists nothing there,
+  in the path dependencies inside the repository (`request.path_deps`) nor among the
+  data files of `cache_inputs` (with `:tracked`, no tracked file outside the
   documentation is modified; with `:all_tracked`, none at all) and the project's `mix.exs`
   is tracked: a project inside a directory its repository ignores (whose files git status
   never lists) is never clean. Without git, or before the first commit, it is not clean.
@@ -127,7 +147,8 @@ defmodule Juggernaut.Engine.Reuse do
   @spec clean(map(), [String.t()]) :: {:ok, String.t()} | {:dirty, String.t()}
   def clean(request, test_paths) do
     git = &request.git.(&1, request.root)
-    specs = inputs(request.config.paths, test_paths)
+    deps = request |> path_deps() |> elem(0) |> Enum.flat_map(&dep_specs/1)
+    specs = inputs(request.config.paths, test_paths) ++ deps
 
     with :ok <- unchanged(git.(["status", "--porcelain", "--" | specs])),
          :ok <- unchanged(git.(data_status(request.config.cache_inputs))),
@@ -174,41 +195,219 @@ defmodule Juggernaut.Engine.Reuse do
     do: ["status", "--porcelain", "--" | Enum.map(globs, &(":(glob)" <> &1))]
 
   @doc """
-  The files outside the code and the tests that cached results rest on (`cache_inputs`),
-  relative to `request.root` and sorted: with `:all_tracked`, every file git tracks
-  except those under `paths` and `test_paths` (their functions and test files are hashed
-  one by one) and the triage file (claims apply on their own); with `:tracked` (the
-  default), the same less the documentation (the Markdown files at the root, `docs/**`,
-  `.github/**`);
-  none without git. With a list of globs, every regular file matching one.
+  The files outside the code and the tests that cached results rest on, relative to
+  `request.root` (a file outside it starts with `../`) and sorted: those of
+  `cache_inputs`, and every file git tracks in each path dependency inside the repository
+  but its documentation and its tests (`request.path_deps`; its code is in no footprint,
+  design notes §7.3).
+
+  With `:all_tracked`, every file git tracks except the compiled Elixir sources (`.ex`)
+  under `paths` (their functions are hashed one by one), the files under `test_paths`
+  (test files are hashed one by one, the rest is in the coverage index's globals) and the
+  triage file (claims apply on their own); with `:tracked` (the default), the same less
+  the documentation (the Markdown files at the root, `docs/**`, `.github/**`); none
+  without git. With a list of globs, every regular file matching one.
   """
   @spec data_files(map(), [String.t()]) :: [String.t()]
-  def data_files(%{config: %{cache_inputs: tracked}} = request, test_paths)
-      when tracked in [:tracked, :all_tracked] do
+  def data_files(request, test_paths) do
+    (inputs_files(request.config.cache_inputs, request, test_paths) ++ dep_files(request))
+    |> Enum.uniq()
+    |> Enum.sort()
+  end
+
+  defp inputs_files(tracked, request, test_paths) when tracked in [:tracked, :all_tracked] do
     case request.git.(["ls-files", "-z"], request.root) do
       {:ok, out} ->
-        dirs = Enum.map(request.config.paths ++ test_paths, &String.trim_trailing(&1, "/"))
+        paths = trimmed(request.config.paths)
+        tests = trimmed(test_paths)
 
         out
         |> String.split(<<0>>, trim: true)
         |> Enum.reject(
-          &(&1 == Triage.file_name() or under?(&1, dirs) or (tracked == :tracked and doc?(&1)))
+          &(&1 == Triage.file_name() or (under?(&1, paths) and source?(&1)) or
+              under?(&1, tests) or (tracked == :tracked and doc?(&1)))
         )
-        |> Enum.sort()
 
       {:error, _reason} ->
         []
     end
   end
 
-  def data_files(%{config: %{cache_inputs: globs}} = request, _test_paths) do
+  defp inputs_files(globs, request, _test_paths) do
+    root = Path.expand(request.root)
+
     globs
-    |> Enum.flat_map(&Path.wildcard(Path.join(request.root, &1), match_dot: true))
+    |> Enum.flat_map(&Path.wildcard(expanded(&1, root), match_dot: true))
     |> Enum.filter(&File.regular?/1)
-    |> Enum.map(&Path.relative_to(&1, request.root))
-    |> Enum.uniq()
-    |> Enum.sort()
+    |> Enum.map(&Path.relative_to(&1, root, force: true))
   end
+
+  # A glob with its literal prefix (up to the last `/` before the first wildcard) expanded
+  # from `root`, and its pattern kept as written: `Path.expand/2` would read `{..` as a
+  # directory.
+  defp expanded(glob, root) do
+    {literal, pattern} = split(glob)
+    Path.join(Path.expand(literal, root), pattern)
+  end
+
+  defp split(glob) do
+    case :binary.match(glob, ["*", "?", "[", "{"]) do
+      :nomatch ->
+        {glob, ""}
+
+      {at, _length} ->
+        cut =
+          case :binary.matches(binary_part(glob, 0, at), "/") do
+            [] -> 0
+            slashes -> slashes |> List.last() |> elem(0) |> Kernel.+(1)
+          end
+
+        {binary_part(glob, 0, cut), binary_part(glob, cut, byte_size(glob) - cut)}
+    end
+  end
+
+  # A path dependency at `spec` (from the root), as pathspecs: every file in it, less its
+  # documentation (the Markdown files at its root, `docs/`, `.github/`, as `:tracked`
+  # leaves out the project's) and its tests. Mix compiles more than `lib/` (`src/*.erl`,
+  # custom `elixirc_paths`) and a function can read any file of it, so nothing else is
+  # left out.
+  defp dep_specs(spec),
+    do: [
+      spec,
+      ":(exclude,glob)#{spec}/*.md",
+      ":(exclude)#{spec}/docs",
+      ":(exclude)#{spec}/.github",
+      ":(exclude)#{spec}/test"
+    ]
+
+  # The files git tracks in the path dependencies inside the repository (`dep_specs/1`).
+  defp dep_files(request) do
+    for spec <- elem(path_deps(request), 0),
+        {:ok, out} <- [request.git.(["ls-files", "-z", "--" | dep_specs(spec)], request.root)],
+        file <- String.split(out, <<0>>, trim: true),
+        do: file
+  end
+
+  # The path dependencies as git places them, `{inside, outside}`: the pathspec from the
+  # root of each one inside the project's repository, resolved by git (through symlinks,
+  # spelled as git spells it, whatever case `mix.exs` used), and each other one named from
+  # the root. Git can list and diff only the first.
+  defp path_deps(request) do
+    root = Path.expand(request.root)
+    here = located(request, root)
+
+    placed =
+      for dir <- Map.get(request, :path_deps, []),
+          dir = Path.expand(dir, root),
+          do: {dir, placed(here, located(request, dir))}
+
+    {for({_dir, spec} <- placed, spec, do: spec),
+     for({dir, nil} <- placed, do: Path.relative_to(dir, root, force: true))}
+  end
+
+  # The pathspec of a dependency in the project's repository (at `prefix` there), or nil.
+  defp placed({top, prefix}, {top, dep}), do: pathspec(prefix, dep)
+  defp placed(_here, _elsewhere), do: nil
+
+  # `{top, prefix}` of the repository `dir` is in, as git resolves it, or nil.
+  defp located(request, dir) do
+    with {:ok, out} <-
+           request.git.(
+             ["-C", dir, "rev-parse", "--show-toplevel", "--show-prefix"],
+             request.root
+           ),
+         [top, prefix | _rest] <- String.split(out, "\n") do
+      {top, prefix}
+    else
+      _not_in_git -> nil
+    end
+  end
+
+  # The path from the root (at `prefix` in the repository) to `dep` (at its own prefix).
+  defp pathspec(prefix, dep),
+    do: Path.relative_to(Path.join("/", dep), Path.join("/", prefix), force: true)
+
+  defp unkeyed_warning(dep),
+    do: %{
+      code: :path_dep_outside_repository,
+      message:
+        "the path dependency #{dep} is outside the git repository, so no cache key covers " <>
+          "it: after changing it, run with --no-cache",
+      file: nil,
+      line: nil
+    }
+
+  # `{git?, top}`: whether the project is in a git repository, and the top of it (without
+  # git, the project itself).
+  defp top(request) do
+    case request.git.(["rev-parse", "--show-cdup"], request.root) do
+      {:ok, cdup} -> {true, Path.expand(String.trim(cdup), request.root)}
+      {:error, _reason} -> {false, Path.expand(request.root)}
+    end
+  end
+
+  defp within?(path, dir), do: under?(path, [dir])
+
+  # `{:ok, warnings}`, or the config error of `cache_inputs` globs that leave the
+  # repository (or use `..` after a wildcard, so where they lead cannot be told before
+  # matching) in a run that can read or write the cache: git could not say whether those
+  # files are committed. A run that does not use the cache reads no glob, and one without
+  # git never writes it, so each is warned and goes on.
+  defp inside_repository(%{config: %{cache_inputs: globs}} = request, mode) when is_list(globs) do
+    {git?, top} = top(request)
+
+    case leaving(globs, request, top) do
+      [] ->
+        {:ok, []}
+
+      outside when mode == :off ->
+        {:ok, [glob_warning(outside, "this run does not use the cache")]}
+
+      outside when not git? ->
+        {:ok, [glob_warning(outside, "without git this run writes no cache")]}
+
+      outside ->
+        {:error,
+         Error.config(
+           "#{Loader.file_name()}: " <>
+             outside_message(outside) <>
+             "; git cannot tell whether they are committed, so name files inside it",
+           %{file: Loader.file_name(), cache_inputs: outside}
+         )}
+    end
+  end
+
+  defp inside_repository(_tracked, _mode), do: {:ok, []}
+
+  defp glob_warning(outside, why),
+    do: %{
+      code: :cache_inputs_outside_repository,
+      message: outside_message(outside) <> "; #{why}, so it goes on",
+      file: Loader.file_name(),
+      line: nil
+    }
+
+  defp leaving(globs, request, top) do
+    root = Path.expand(request.root)
+
+    Enum.reject(globs, fn glob ->
+      {literal, pattern} = split(glob)
+      not dotdot?(pattern) and within?(Path.expand(literal, root), top)
+    end)
+  end
+
+  defp dotdot?(pattern), do: ".." in String.split(pattern, ["/", "{", "}", ","])
+
+  defp outside_message(globs),
+    do:
+      "cache_inputs names files outside the git repository, or uses .. after a wildcard " <>
+        "(#{Enum.map_join(globs, ", ", &inspect/1)})"
+
+  defp trimmed(dirs), do: Enum.map(dirs, &String.trim_trailing(&1, "/"))
+
+  # A compiled Elixir source, whose functions a footprint hashes: Mix compiles only `.ex`
+  # files, so an `.exs` file under `paths` (read with `Code.eval_file`) is data.
+  defp source?(file), do: Path.extname(file) == ".ex"
 
   defp under?(file, dirs),
     do: Enum.any?(dirs, &(file == &1 or String.starts_with?(file, &1 <> "/")))
@@ -268,7 +467,7 @@ defmodule Juggernaut.Engine.Reuse do
     globals = Cache.globals_of(ctx.fingerprint, ctx.current.globals, priv, reuse.data)
     inputs = Inputs.new(globals, ctx.fingerprint, ctx.current.globals, priv, reuse.data_hashes)
     path = Layout.cache_file(ctx.store)
-    files = jobs |> Enum.map(& &1.mutant.file) |> Enum.uniq()
+    files = Enum.map(jobs, & &1.mutant.file)
     cache = Cache.load(path, globals, files)
     weakened = Weakening.check(ctx.root, Cache.commits(cache), ctx.test_paths, ctx.git)
     invalid = MapSet.new(weakened.failed ++ Enum.map(weakened.findings, & &1.commit))
@@ -289,7 +488,11 @@ defmodule Juggernaut.Engine.Reuse do
         tests: ctx.current.tests,
         weakening: Enum.map(weakened.findings, &finding/1),
         inputs: inputs,
-        miss: %{globals: globals_miss(path, inputs), mutants: outcome.stats.reasons}
+        miss: %{
+          globals: globals_miss(path, inputs),
+          mutants: outcome.stats.reasons,
+          unkeyed: reuse.unkeyed
+        }
     }
 
     {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, reuse}

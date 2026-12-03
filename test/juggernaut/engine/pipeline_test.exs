@@ -234,7 +234,8 @@ defmodule Juggernaut.Engine.PipelineTest do
 
       assert run.summary.reused.miss == %{
                globals: "nothing has been cached yet",
-               mutants: %{new: length(run.mutants)}
+               mutants: %{new: length(run.mutants)},
+               unkeyed: []
              }
 
       store = Store.root(dir)
@@ -337,7 +338,7 @@ defmodule Juggernaut.Engine.PipelineTest do
                reason: "every result came from the cache"
              }
 
-      assert second.summary.reused.miss == %{globals: nil, mutants: %{}}
+      assert second.summary.reused.miss == %{globals: nil, mutants: %{}, unkeyed: []}
     end
 
     test "tells its probe phase and the reuse, then each result", %{
@@ -1379,6 +1380,76 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert error.message =~ "cannot write #{warm}: "
       assert {:ok, run} = Runs.load(Store.root(dir), error.details.run_id)
       assert List.last(phase_names(run)) == :probe
+    end
+
+    test "a path dependency changed during the run keeps it from writing the cache (HOL-174)",
+         %{tmp_dir: dir} do
+      # Only the path dependency's own check sees the change: no glob names its file.
+      config = project(dir, ~s([core: [Demo], cache_inputs: ["none/*"]]))
+      dep = Path.join(dir, "vendor/dep")
+      File.mkdir_p!(Path.join(dep, "lib"))
+      File.write!(Path.join(dep, "lib/dep.ex"), "defmodule Dep do end\n")
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-qm", "dep"])
+      FakeHarness.script()
+
+      change = fn inventory ->
+        File.write!(Path.join(dep, "lib/dep.ex"), "defmodule Dep do def x, do: 1 end\n")
+        {:ok, inventory}
+      end
+
+      assert {:ok, run} =
+               Engine.run(request(dir, config, %{path_deps: [dep], inventory_filter: change}))
+
+      assert %{written: false, reason: reason} = run.summary.cache_written
+
+      assert reason ==
+               "the tree changed during the run: uncommitted changes in vendor/dep/lib/dep.ex"
+    end
+
+    test "a path dependency outside the repository is warned of and named in the summary (F4)",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      outside = dir <> "-outside"
+      on_exit(fn -> File.rm_rf!(outside) end)
+      File.mkdir_p!(outside)
+      # A lock to take over too: its warning comes first, as the run takes it first.
+      store = Store.root(dir)
+      {:ok, _} = Layout.ensure(store)
+      File.write!(Layout.lock_file(store), "not a lock")
+      FakeHarness.script()
+
+      request = request(dir, config, %{path_deps: [outside], force_unlock: true})
+      assert {:ok, run} = Engine.run(request)
+      named = Path.relative_to(outside, dir, force: true)
+      assert run.summary.reused.miss.unkeyed == [named]
+
+      assert [
+               {:warning, %{code: :lock_takeover}},
+               {:warning, %{code: :path_dep_outside_repository, message: message}}
+             ] = for({:warning, _} = event <- events(), do: event)
+
+      assert message =~ "the path dependency #{named} is outside the git repository"
+    end
+
+    test "a cache_inputs glob that leaves the repository stops only a run that uses the cache (F3)",
+         %{tmp_dir: dir} do
+      config = project(dir, ~s([core: [Demo], cache_inputs: ["../../elsewhere/*"]]))
+      FakeHarness.script()
+
+      assert {:error, %Error{type: :config, category: "config"}} =
+               Engine.run(request(dir, config))
+
+      _ = events()
+
+      # The release lane and --no-cache read no glob: they warn and run.
+      for extra <- [%{lane: :release}, %{cache: false}] do
+        FakeHarness.script()
+        assert {:ok, _run} = Engine.run(request(dir, config, extra))
+
+        assert {:warning, %{code: :cache_inputs_outside_repository}} =
+                 Enum.find(events(), &match?({:warning, _warning}, &1))
+      end
     end
 
     test "a cache that cannot be written ends the run after its cache phase", %{tmp_dir: dir} do

@@ -251,6 +251,16 @@ defmodule Juggernaut.View.LiveTest do
     {[{:stderr, warning}], _} = Live.handle(live, {:warning, %{code: :x, message: "careful"}}, 1)
     assert IO.iodata_to_binary(warning) == "warning: careful\n"
 
+    # A warning about a whole file names the file alone.
+    whole = %{code: :x, message: "careful", file: ".juggernaut.exs", line: nil}
+    {[{:stderr, warning}], _} = Live.handle(live, {:warning, whole}, 1)
+    assert IO.iodata_to_binary(warning) == "warning: careful (.juggernaut.exs)\n"
+
+    # One about no file, as a run's own warnings say it, names none.
+    none = %{code: :x, message: "careful", file: nil, line: nil}
+    {[{:stderr, warning}], _} = Live.handle(live, {:warning, none}, 1)
+    assert IO.iodata_to_binary(warning) == "warning: careful\n"
+
     worker = %{worker: :boot, state: :down, reason: nil, duration_ms: nil}
     assert {[{:stderr, down}], _} = Live.handle(live, {:worker, worker}, 2)
     assert IO.iodata_to_binary(down) == "worker boot down\n"

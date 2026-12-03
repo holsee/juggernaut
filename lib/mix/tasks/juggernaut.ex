@@ -346,6 +346,7 @@ defmodule Mix.Tasks.Juggernaut do
         cache: opts[:cache],
         plan_opts: ctx[:plan_opts],
         deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
+        path_deps: Map.get_lazy(ctx, :path_deps, &path_deps/0),
         worker_opts: ctx[:worker_opts],
         force_unlock: opts[:force_unlock],
         size_ok: opts[:size_ok]
@@ -395,6 +396,16 @@ defmodule Mix.Tasks.Juggernaut do
          })}
     end
   end
+
+  @doc """
+  The directories of the project's path dependencies (`Mix.SCM.Path`), from each
+  dependency's SCM (`scms`) and directory (`paths`); by default those of the current Mix
+  project. Juggernaut itself is left out: its code is in the config fingerprint
+  (`Juggernaut.code_id/0`), so a change to it drops the cache anyway.
+  """
+  @spec path_deps(%{atom() => module()}, %{atom() => Path.t()}) :: [Path.t()]
+  def path_deps(scms \\ Mix.Project.deps_scms(), paths \\ Mix.Project.deps_paths()),
+    do: for({app, Mix.SCM.Path} <- scms, app != :juggernaut, do: Map.fetch!(paths, app))
 
   @doc false
   @spec put_pool(map(), map()) :: map()

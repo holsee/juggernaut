@@ -70,9 +70,10 @@ every selected test.
 - The result cache is written only by a gate run on a clean, committed tree. The inner
   lane and a gate run on a dirty tree read it but never write it; the release lane and
   `--no-cache` neither read nor write it; a fresh clone has none. With the default
-  `cache_inputs: :tracked`, a change to a tracked file outside the code, the tests and
-  the documentation (the Markdown files at the root, `docs/`, `.github/`) drops all of
-  it; a commit that only touches the documentation keeps it. Commit, then run the gate.
+  `cache_inputs: :tracked`, a change to a tracked file outside the Elixir sources, the
+  tests and the documentation (the Markdown files at the root, `docs/`, `.github/`) drops
+  all of it, a template or data file under `lib/` included; a commit that only touches
+  the documentation keeps it. Commit, then run the gate.
 - A run that reused less than you expected says why: `summary.reused.miss.globals` is
   what dropped the whole cache (such as `data files changed: ...`), `miss.mutants` counts
   the misses by reason (`new`, `code`, `tests`, `coverage`, `weakened`, `boot`), and

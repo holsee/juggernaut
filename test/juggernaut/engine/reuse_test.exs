@@ -6,10 +6,13 @@ defmodule Juggernaut.Engine.ReuseTest do
   alias Juggernaut.Cache
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Config
+  alias Juggernaut.Engine.Checkout
   alias Juggernaut.Engine.Reuse
+  alias Juggernaut.Error
   alias Juggernaut.Run
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
+  alias Juggernaut.Telemetry
   alias Juggernaut.Triage
 
   setup do
@@ -170,9 +173,18 @@ more"}))) ==
       {:ok, _layout} = Layout.ensure(store)
       {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
       lookup = reuse_ctx(ctx, store)
+      handler = "reuse-#{System.unique_integer([:positive])}"
+      :ok = Telemetry.attach_forwarder(handler, self())
+      on_exit(fn -> Telemetry.detach(handler) end)
 
       {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
       assert length(jobs) == 2
+
+      # The lookup event carries the documented measurements, not the miss reasons.
+      assert_received {:juggernaut_telemetry, [:juggernaut, :cache, :lookup], measurements,
+                       %{run_id: "20261124T110000Z-bbbb"}}
+
+      assert measurements == %{hits: 0, misses: 2, recorded_ms: 0}
 
       results = results()
 
@@ -301,9 +313,70 @@ more"}))) ==
         ["ls-files", "--", "mix.exs"], _root -> {:ok, "mix.exs\n"}
         ["status", "--porcelain", "--untracked-files=no" | _], _root -> {:ok, tracked_status}
         ["status" | _], _root -> {:ok, ""}
+        # The project is the top of its repository.
+        ["rev-parse", "--show-cdup"], _root -> {:ok, "\n"}
         ["rev-parse" | _], _root -> {:ok, "c0ffee\n"}
         _args, _root -> {:ok, ""}
       end
+    end
+
+    test "files under paths that are not compiled sources are data files (HOL-173)", ctx do
+      # A data file read at run time, an EEx template (`@external_resource`) and an `.exs`
+      # file read with `Code.eval_file` are in no function's hash, so they rest on the data
+      # files; the test paths keep their rule.
+      tracked =
+        "lib/shop.ex\0lib/shop/seeds.exs\0lib/limit.txt\0lib/templates/page.html.eex\0" <>
+          "lib/shop/card.html.heex\0test/fixture.txt\0test/shop_test.exs\0data/a.txt\0"
+
+      data = [
+        "data/a.txt",
+        "lib/limit.txt",
+        "lib/shop/card.html.heex",
+        "lib/shop/seeds.exs",
+        "lib/templates/page.html.eex"
+      ]
+
+      assert Reuse.data_files(request(ctx, :gate, tracked_git(tracked)), ["test"]) == data
+
+      config = %{ctx.config | cache_inputs: :all_tracked}
+      request = request(ctx, :gate, tracked_git(tracked), config: config)
+      assert Reuse.data_files(request, ["test"]) == data
+    end
+
+    test "paths and test paths written with a trailing slash name the same files", ctx do
+      tracked = "lib/shop.ex\0lib/limit.txt\0test/fixture.txt\0data/a.txt\0"
+      config = %{ctx.config | paths: ["lib/"]}
+      request = request(ctx, :gate, tracked_git(tracked), config: config)
+      assert Reuse.data_files(request, ["test/"]) == ["data/a.txt", "lib/limit.txt"]
+    end
+
+    test "the data files are hashed only when the run uses the cache", ctx do
+      write!(ctx.root, "data/limit.txt", "5\n")
+      git = tracked_git("data/limit.txt\0")
+
+      # A request that does not say is a run with the cache, as the lane allows.
+      request = Map.delete(request(ctx, :gate, git), :cache)
+
+      assert {:ok, %{mode: :read_write, data_hashes: [_] = hashes, data: data}} =
+               Reuse.start(request, ["test"])
+
+      assert data == Cache.digest(hashes)
+
+      assert {:ok, %{mode: :off, data_hashes: [], data: nil}} =
+               Reuse.start(request(ctx, :release, git), ["test"])
+    end
+
+    test "a change to a template under paths brings down every recorded result (HOL-173)",
+         ctx do
+      write!(ctx.root, "lib/templates/page.html.eex", "<%= @n %>\n")
+      git = tracked_git("lib/shop.ex\0lib/templates/page.html.eex\0")
+      {:ok, before} = Reuse.start(request(ctx, :gate, git), ["test"])
+
+      write!(ctx.root, "lib/templates/page.html.eex", "<%= @n + 1 %>\n")
+      {:ok, changed} = Reuse.start(request(ctx, :gate, git), ["test"])
+
+      assert [{"lib/templates/page.html.eex", _sha}] = changed.data_hashes
+      assert changed.data != before.data
     end
 
     test ":tracked takes every tracked file outside paths, the test paths and the triage file",
@@ -360,10 +433,11 @@ more"}))) ==
 
     test "a list of globs takes the files matching them, tracked or not", ctx do
       write!(ctx.root, "data/limit.txt", "5\n")
+      write!(ctx.root, "data/.seed.txt", "1\n")
       write!(ctx.root, "data/notes.md", "notes\n")
       config = %{ctx.config | cache_inputs: ["data/*.txt", "none/**"]}
       request = request(ctx, :gate, tracked_git(""), config: config)
-      assert Reuse.data_files(request, ["test"]) == ["data/limit.txt"]
+      assert Reuse.data_files(request, ["test"]) == ["data/.seed.txt", "data/limit.txt"]
     end
 
     test "a changed tracked file outside the code keeps a gate run from writing the cache",
@@ -397,7 +471,13 @@ more"}))) ==
 
       {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
       {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
-      assert reuse.miss == %{globals: "nothing has been cached yet", mutants: %{new: 2}}
+
+      assert reuse.miss == %{
+               globals: "nothing has been cached yet",
+               mutants: %{new: 2},
+               unkeyed: []
+             }
+
       results = results()
 
       ran =
@@ -416,7 +496,7 @@ more"}))) ==
 
       {:ok, same} = Reuse.start(request(ctx, :gate, git), ["test"])
       assert {[_, _], [], same} = Reuse.lookup(same, jobs(), lookup)
-      assert same.miss == %{globals: nil, mutants: %{}}
+      assert same.miss == %{globals: nil, mutants: %{}, unkeyed: []}
 
       write!(ctx.root, "data/limit.txt", "10\n")
       {:ok, changed} = Reuse.start(request(ctx, :gate, git), ["test"])
@@ -424,7 +504,8 @@ more"}))) ==
 
       assert changed.miss == %{
                globals: "data files changed: data/limit.txt",
-               mutants: %{new: 2}
+               mutants: %{new: 2},
+               unkeyed: []
              }
 
       # The configuration and the index's globals are named too.
@@ -468,5 +549,429 @@ more"}))) ==
       assert {[], _jobs, empty} = Reuse.lookup(empty, jobs(), upgraded)
       assert empty.miss.globals == "nothing has been cached yet"
     end
+  end
+
+  describe "path dependencies and files outside the project (HOL-174)" do
+    # A sibling of the project, as `{:shared, path: "../<name>"}` names it, and its
+    # pathspec from the project.
+    defp shared!(ctx) do
+      shared = ctx.root <> "-shared"
+      on_exit(fn -> File.rm_rf!(shared) end)
+      write!(shared, "mix.exs", "defmodule Shared.MixProject do end\n")
+      write!(shared, "lib/shared.ex", "defmodule Shared do def limit, do: 10 end\n")
+      {shared, "../" <> Path.basename(shared)}
+    end
+
+    # Where git puts a directory: `{:ok, "<top>\n<prefix>\n"}` as `git -C <dir> rev-parse
+    # --show-toplevel --show-prefix` prints it.
+    defp at(top, prefix), do: {:ok, "#{top}\n#{prefix}\n"}
+
+    # A git runner for a project whose repository puts each directory (`where`, expanded
+    # directory => `at/2`) somewhere, `cdup` below the top as `git rev-parse --show-cdup`
+    # says, listing for each dependency (by its pathspec) `files`, and answering `git
+    # status` of the pathspecs with `status`.
+    defp repo_git(opts) do
+      where = Keyword.get(opts, :where, %{})
+      files = Keyword.get(opts, :files, %{})
+      status = Keyword.get(opts, :status, fn _specs -> {:ok, ""} end)
+      cdup = Keyword.get(opts, :cdup, {:ok, "\n"})
+
+      fn
+        ["-C", dir, "rev-parse", "--show-toplevel", "--show-prefix"], _root ->
+          Map.get(where, dir, {:error, "fatal: not a git repository"})
+
+        ["rev-parse", "--show-cdup"], _root ->
+          cdup
+
+        ["ls-files", "-z", "--" | [first | _] = specs], _root ->
+          send(self(), {:ls_files, specs})
+          {:ok, Map.get(files, first, "")}
+
+        ["status", "--porcelain", "--" | specs], _root ->
+          status.(specs)
+
+        ["ls-files", "-z"], _root ->
+          {:ok, "lib/shop.ex\0"}
+
+        ["ls-files", "--", "mix.exs"], _root ->
+          {:ok, "mix.exs\n"}
+
+        ["status" | _], _root ->
+          {:ok, ""}
+
+        ["rev-parse", "HEAD"], _root ->
+          {:ok, "c0ffee\n"}
+      end
+    end
+
+    # The project one level below the top of its repository, `/r/<name>`, with `shared`
+    # beside it.
+    defp sibling_git(ctx, shared, opts \\ []) do
+      where = %{ctx.root => at("/r", "app/"), shared => at("/r", "shared/")}
+      repo_git([where: where] ++ opts)
+    end
+
+    # What a dependency at `spec` leaves out: its documentation, as `:tracked` does, and its
+    # tests.
+    defp dep_excluded(spec),
+      do: [
+        ":(exclude,glob)#{spec}/*.md",
+        ":(exclude)#{spec}/docs",
+        ":(exclude)#{spec}/.github",
+        ":(exclude)#{spec}/test"
+      ]
+
+    test "every file of a path dependency inside the repository but its docs and tests is a data file (R2-1)",
+         ctx do
+      {shared, _spec} = shared!(ctx)
+      listing = "../shared/lib/shared.ex\0../shared/mix.exs\0"
+      request = request(ctx, :gate, sibling_git(ctx, shared, files: %{"../shared" => listing}))
+      request = Map.put(request, :path_deps, [shared])
+      files = ["../shared/lib/shared.ex", "../shared/mix.exs"]
+      assert Reuse.data_files(request, ["test"]) == files
+
+      # All of it is listed, `src/`, `include/` and data files too, less its docs and tests.
+      assert_received {:ls_files, specs}
+      assert specs == ["../shared" | dep_excluded("../shared")]
+
+      # Whatever cache_inputs names, a path dependency is code the results rest on.
+      config = %{ctx.config | cache_inputs: ["none/*"]}
+      assert Reuse.data_files(%{request | config: config}, ["test"]) == files
+    end
+
+    test "a path dependency is named as git spells it, not as mix.exs does (F5)", ctx do
+      # `path: "../Shared"` on a case-insensitive file system: git's spelling is `shared`.
+      spelled = Path.join(Path.dirname(ctx.root), "Shared")
+      where = %{ctx.root => at("/r", "app/"), spelled => at("/r", "shared/")}
+      git = repo_git(where: where, files: %{"../shared" => "../shared/mix.exs\0"})
+      request = request(ctx, :gate, git, path_deps: [spelled])
+      assert Reuse.data_files(request, ["test"]) == ["../shared/mix.exs"]
+    end
+
+    test "a path dependency inside the project is named from it", ctx do
+      vendored = Path.join(ctx.root, "vendor/dep")
+      where = %{ctx.root => at("/r", ""), vendored => at("/r", "vendor/dep/")}
+      git = repo_git(where: where, files: %{"vendor/dep" => "vendor/dep/lib/dep.ex\0"})
+      request = request(ctx, :gate, git, path_deps: [vendored])
+      assert Reuse.data_files(request, ["test"]) == ["vendor/dep/lib/dep.ex"]
+
+      # :tracked lists it too; it counts once.
+      listed = fn
+        ["ls-files", "-z"], _root -> {:ok, "lib/shop.ex\0vendor/dep/lib/dep.ex\0"}
+        args, root -> git.(args, root)
+      end
+
+      request = request(ctx, :gate, listed, path_deps: [vendored])
+      assert Reuse.data_files(request, ["test"]) == ["vendor/dep/lib/dep.ex"]
+    end
+
+    test "an uncommitted change in a path dependency keeps a gate run from writing", ctx do
+      {shared, _spec} = shared!(ctx)
+
+      status = fn specs ->
+        if "../shared" in specs, do: {:ok, " M shared/lib/shared.ex\n"}, else: {:ok, ""}
+      end
+
+      git = sibling_git(ctx, shared, status: status)
+      request = request(ctx, :gate, git, path_deps: [shared])
+      assert {:ok, %{writable?: false, unwritable: reason}} = Reuse.start(request, ["test"])
+      assert reason =~ "uncommitted changes in shared/lib/shared.ex"
+      assert {:dirty, _reason} = Reuse.clean(request, ["test"])
+    end
+
+    test "a path dependency outside the repository is named, and in no key (F4)", ctx do
+      {shared, spec} = shared!(ctx)
+
+      dirty = fn specs ->
+        if Enum.any?(specs, &(&1 =~ "shared")), do: {:ok, " M x\n"}, else: {:ok, ""}
+      end
+
+      # In another repository, in none, or the project itself without git.
+      for where <- [
+            %{ctx.root => at("/r", "app/"), shared => at("/other", "")},
+            %{ctx.root => at("/r", "app/")},
+            %{}
+          ] do
+        git = repo_git(where: where, status: dirty)
+        request = request(ctx, :gate, git, path_deps: [shared])
+        assert Reuse.data_files(request, ["test"]) == []
+        assert {:ok, reuse} = Reuse.start(request, ["test"])
+        assert reuse.writable?
+        assert reuse.unkeyed == [spec]
+
+        assert reuse.warnings == [
+                 %{
+                   code: :path_dep_outside_repository,
+                   message:
+                     "the path dependency #{spec} is outside the git repository, so no " <>
+                       "cache key covers it: after changing it, run with --no-cache",
+                   file: nil,
+                   line: nil
+                 }
+               ]
+      end
+
+      # Several are named in the order mix.exs gives them, each beside the ones inside.
+      [b, c, a] = for name <- ["b", "c", "a"], do: Path.join(Path.dirname(ctx.root), name)
+      git = repo_git(where: %{ctx.root => at("/r", "app/"), shared => at("/r", "shared/")})
+      request = request(ctx, :gate, git, path_deps: [b, shared, c, a])
+      assert {:ok, %{unkeyed: ["../b", "../c", "../a"]}} = Reuse.start(request, ["test"])
+
+      # A run that does not use the cache has nothing to warn about.
+      git = repo_git(where: %{ctx.root => at("/r", "app/")})
+      request = request(ctx, :release, git, path_deps: [shared])
+      assert {:ok, %{unkeyed: [], warnings: []}} = Reuse.start(request, ["test"])
+    end
+
+    test "the path dependencies outside the repository are told with the cache's misses",
+         ctx do
+      {shared, spec} = shared!(ctx)
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      git = repo_git(where: %{ctx.root => at("/r", "app/")})
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git, path_deps: [shared]), ["test"])
+      {[], _jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+
+      assert reuse.miss == %{
+               globals: "nothing has been cached yet",
+               mutants: %{new: 2},
+               unkeyed: [spec]
+             }
+    end
+
+    test "a glob inside the repository but outside the project is hashed", ctx do
+      {shared, spec} = shared!(ctx)
+      git = repo_git(cdup: {:ok, "../\n"})
+
+      for glob <- [
+            "#{spec}/lib/*.ex",
+            Path.join(shared, "lib/*.ex"),
+            "#{spec}/{lib,none}/*.ex"
+          ] do
+        config = %{ctx.config | cache_inputs: [glob]}
+        request = request(ctx, :gate, git, config: config)
+        assert Reuse.data_files(request, ["test"]) == ["#{spec}/lib/shared.ex"]
+        assert {:ok, reuse} = Reuse.start(request, ["test"])
+        assert [{_file, sha}] = reuse.data_hashes
+        assert sha != "missing"
+      end
+    end
+
+    test "a glob that leaves the git repository stops a run that uses the cache (F3)", ctx do
+      {shared, spec} = shared!(ctx)
+      write!(ctx.root, "data/limit.txt", "5\n")
+
+      for glob <- [
+            "#{spec}/lib/*.ex",
+            Path.join(shared, "lib/*.ex"),
+            "data/../../x/*",
+            # `..` after a wildcard: where it leads cannot be told before matching (F8).
+            "{../../x,lib}/*.txt",
+            "lib/*/../../../x/*",
+            # Each wildcard starts the pattern, and a `..` beside a brace or a comma counts,
+            # even where the path would come back inside.
+            "lib/*/../data/*.txt",
+            "lib/?/../data/limit.txt",
+            "lib/[ab]/../data/limit.txt",
+            "{..,lib}/*.txt",
+            "{lib,..}/*.txt",
+            # The file system's root: its `/` is the whole literal prefix.
+            "/*"
+          ],
+          lane <- [:gate, :inner] do
+        config = %{ctx.config | cache_inputs: ["data/*.txt", glob]}
+        request = request(ctx, lane, repo_git([]), config: config)
+
+        assert {:error, %Error{type: :config, category: "config", message: message}} =
+                 Reuse.start(request, ["test"])
+
+        assert message ==
+                 ".juggernaut.exs: cache_inputs names files outside the git repository, or " <>
+                   "uses .. after a wildcard (#{inspect(glob)}); git cannot tell whether " <>
+                   "they are committed, so name files inside it"
+      end
+
+      # Every such glob is named, and kept in the details.
+      globs = ["../a/*", "../b/*"]
+      config = %{ctx.config | cache_inputs: ["data/*.txt" | globs]}
+      request = request(ctx, :gate, repo_git([]), config: config)
+      assert {:error, error} = Reuse.start(request, ["test"])
+      assert error.message =~ ~s{("../a/*", "../b/*");}
+      assert error.details == %{file: ".juggernaut.exs", cache_inputs: globs}
+
+      # A glob that leaves a directory and comes back before any wildcard stays inside, as
+      # does a plain file name or a glob that starts with a wildcard.
+      for glob <- ["lib/../data/*.txt", "data/limit.txt", "{data,none}/*.txt"] do
+        config = %{ctx.config | cache_inputs: [glob]}
+        request = request(ctx, :gate, repo_git([]), config: config)
+
+        assert {:ok, %{data_hashes: [{"data/limit.txt", _sha}]}} =
+                 Reuse.start(request, ["test"])
+      end
+    end
+
+    test "a glob that leaves the git repository only warns where the cache is not used (F3)",
+         ctx do
+      config = %{ctx.config | cache_inputs: ["../a/*", "data/*.txt"]}
+
+      for request <- [
+            request(ctx, :release, repo_git([]), config: config),
+            request(ctx, :gate, repo_git([]), config: config, cache: false),
+            request(ctx, :gate, repo_git([]), config: %{config | cache: false}),
+            # Without git, the same rule against the project.
+            request(ctx, :release, repo_git(cdup: {:error, "fatal: not a git repository"}),
+              config: config
+            )
+          ] do
+        assert {:ok, %{mode: :off, warnings: [warning]}} = Reuse.start(request, ["test"])
+
+        assert warning == %{
+                 code: :cache_inputs_outside_repository,
+                 message:
+                   "cache_inputs names files outside the git repository, or uses .. after a " <>
+                     "wildcard (\"../a/*\"); this run does not use the cache, so it goes on",
+                 file: ".juggernaut.exs",
+                 line: nil
+               }
+      end
+    end
+
+    test "without git, a glob that leaves the project only warns: such a run writes no cache (R2-3)",
+         ctx do
+      write!(ctx.root, "data/limit.txt", "5\n")
+      config = %{ctx.config | cache_inputs: ["../a/*", "data/*.txt"]}
+      no_git = fn _args, _root -> {:error, "fatal: not a git repository"} end
+
+      for lane <- [:gate, :inner] do
+        assert {:ok, reuse} = Reuse.start(request(ctx, lane, no_git, config: config), ["test"])
+        refute reuse.writable?
+        assert reuse.mode != :off
+        assert [{"data/limit.txt", _sha}] = reuse.data_hashes
+
+        assert reuse.warnings == [
+                 %{
+                   code: :cache_inputs_outside_repository,
+                   message:
+                     "cache_inputs names files outside the git repository, or uses .. after " <>
+                       "a wildcard (\"../a/*\"); without git this run writes no cache, so it " <>
+                       "goes on",
+                   file: ".juggernaut.exs",
+                   line: nil
+                 }
+               ]
+      end
+
+      # Its path dependencies are in no key either: the glob is told first.
+      {shared, spec} = shared!(ctx)
+      request = request(ctx, :gate, no_git, config: config, path_deps: [shared])
+      assert {:ok, %{unkeyed: [^spec], warnings: warnings}} = Reuse.start(request, ["test"])
+
+      assert Enum.map(warnings, & &1.code) == [
+               :cache_inputs_outside_repository,
+               :path_dep_outside_repository
+             ]
+    end
+
+    test "against a real repository: the project below its top, a symlinked dependency",
+         ctx do
+      # /top/app (the project), /top/real/shared (the dependency) and /top/shared_link, a
+      # link to it, as `{:shared, path: "../shared_link"}` reaches it (F2, F10).
+      top = ctx.root <> "-repo"
+      on_exit(fn -> File.rm_rf!(top) end)
+      app = Path.join(top, "app")
+      write!(app, "mix.exs", "defmodule App.MixProject do end\n")
+      write!(app, "lib/app.ex", "defmodule App do end\n")
+      real = Path.join(top, "real/shared")
+      write!(real, "mix.exs", "defmodule Shared.MixProject do end\n")
+      write!(real, "lib/shared.ex", "defmodule Shared do def limit, do: 10 end\n")
+      write!(real, "README.md", "# Shared\n")
+      write!(real, "test/shared_test.exs", "# a test\n")
+      # Mix compiles `src/*.erl` too (N1), and a function can read a data file anywhere in
+      # the dependency (N2); its docs are left out as the project's are.
+      write!(real, "src/shared_erl.erl", "-module(shared_erl).\n")
+      write!(real, "limits/limit.txt", "10\n")
+      write!(real, "docs/guide.md", "# Guide\n")
+      write!(real, ".github/ci.yml", "on: push\n")
+      :ok = File.ln_s("real/shared", Path.join(top, "shared_link"))
+      outside = ctx.root <> "-outside"
+      on_exit(fn -> File.rm_rf!(outside) end)
+      write!(outside, "mix.exs", "defmodule Outside.MixProject do end\n")
+      git!(top, ["init", "-q", "-b", "main"])
+      git!(top, ["add", "."])
+      git!(top, ["commit", "-q", "-m", "init"])
+
+      {:ok, config} = Config.load(app, %{})
+      deps = [Path.join(top, "shared_link"), outside]
+
+      request = %{
+        root: app,
+        config: config,
+        lane: :gate,
+        git: &Checkout.quiet/2,
+        cache: true,
+        path_deps: deps
+      }
+
+      files = [
+        "../real/shared/lib/shared.ex",
+        "../real/shared/limits/limit.txt",
+        "../real/shared/mix.exs",
+        "../real/shared/src/shared_erl.erl",
+        "mix.exs"
+      ]
+
+      assert Reuse.data_files(request, ["test"]) == files
+      assert {:ok, reuse} = Reuse.start(request, ["test"])
+      assert reuse.writable?
+      assert Enum.map(reuse.data_hashes, &elem(&1, 0)) == files
+      assert reuse.unkeyed == [Path.relative_to(outside, app, force: true)]
+
+      File.write!(Path.join(real, "lib/shared.ex"), "defmodule Shared do def limit, do: 15 end\n")
+      assert {:ok, changed} = Reuse.start(request, ["test"])
+      refute changed.writable?
+      assert changed.unwritable =~ "uncommitted changes in real/shared/lib/shared.ex"
+      assert changed.data != reuse.data
+
+      git!(top, ["commit", "-qam", "limit 15"])
+
+      # So is one to its Erlang source (N1) or to a data file it reads (N2).
+      for {file, body} <- [
+            {"src/shared_erl.erl", "-module(shared_erl). % 15\n"},
+            {"limits/limit.txt", "15\n"}
+          ] do
+        {:ok, before} = Reuse.start(request, ["test"])
+        File.write!(Path.join(real, file), body)
+        assert {:ok, %{writable?: false} = dirty} = Reuse.start(request, ["test"])
+        assert dirty.unwritable =~ "uncommitted changes in real/shared/#{file}"
+        assert dirty.data != before.data
+        git!(top, ["commit", "-qam", file])
+      end
+
+      # A change to its docs or tests is not a change to the dependency.
+      {:ok, committed} = Reuse.start(request, ["test"])
+
+      for {file, body} <- [
+            {"README.md", "# Shared, again\n"},
+            {"docs/guide.md", "# Guide, again\n"},
+            {".github/ci.yml", "on: pull_request\n"},
+            {"test/shared_test.exs", "# another test\n"}
+          ],
+          do: File.write!(Path.join(real, file), body)
+
+      assert {:ok, %{writable?: true, data: data}} = Reuse.start(request, ["test"])
+      assert data == committed.data
+    end
+  end
+
+  defp git!(dir, args) do
+    {_out, 0} =
+      System.cmd("git", ["-c", "user.email=t@t", "-c", "user.name=t" | args],
+        cd: dir,
+        stderr_to_stdout: true
+      )
+
+    :ok
   end
 end

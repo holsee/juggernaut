@@ -54,6 +54,38 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   arity still becomes a whole entry, which now mutates the piped value where Mutare did
   not, and the task prints a notice naming each such route. The documentation no longer
   says a whole entry is the same as Mutare's `:raw`.
+- A change to a file under `paths` that is not a compiled Elixir source, such as a data
+  file a function reads, an `.exs` file read with `Code.eval_file`, or an EEx or HEEx
+  template compiled in with `@external_resource`, now drops cached results. Before, such
+  a commit reused the old verdicts, so a run could pass on results the changed file would
+  have failed. Under `paths`, only the `.ex` files, which Mix compiles, are left out of
+  the data files (the default `cache_inputs: :tracked` also leaves out the test paths,
+  the triage file and the documentation). The cost: a commit that changes a template
+  drops the whole cache, as a change under `priv/` does.
+- A change to a path dependency inside the project's git repository, such as
+  `{:shared, path: "../shared"}` in a monorepo, now drops cached results, and an
+  uncommitted change to one keeps a gate run from writing the cache. Before, such a
+  dependency was in no cache key, so a run reused results its old code made. Every file
+  git tracks in it counts, whatever `cache_inputs` says (its `src/*.erl` and its data
+  files too), except its documentation (the Markdown files at its root, `docs/`,
+  `.github/`) and its `test/`. Git finds the dependency as it is on disk, through a
+  symlink and whatever case `mix.exs` spells its path in. A path dependency outside the
+  repository is still in no key, but no longer silently: a run that uses the cache warns
+  of each one and names it in `summary.reused.miss.unkeyed` (and the human report), so
+  run with `--no-cache` after changing one. Juggernaut itself, as a path dependency, is
+  not one of them: its code is in the config fingerprint already.
+- A `cache_inputs` glob that leaves the project but stays inside its git repository,
+  such as `"../shared/lib/**/*"`, now hashes the files it matches. Before, each match
+  hashed as `missing` whatever it held, so changing it never dropped the cache. A glob
+  that leaves the repository now stops a run that reads or writes the cache (the gate
+  and inner lanes, in a git repository) with exit 2 (category `config`) instead of being
+  ignored the same way, and so does one that uses `..` after a wildcard (such as
+  `"{../../x,lib}/*.txt"`), since where it leads cannot be told before matching. A run
+  that does not use the cache (`--no-cache`, the release lane, `cache: false`), or one
+  without git, which never writes it, warns of such a glob and goes on. Only a glob's literal prefix, up to its first wildcard, is
+  resolved from the project root.
+- A warning about a whole file, such as `.juggernaut.exs`, names the file alone in the
+  live output (`(.juggernaut.exs)`), not with an empty line number after a colon.
 
 ## [0.5.1] - 2026-12-02
 

@@ -124,7 +124,9 @@ Read from `Cache`, `Engine.Reuse` and `Cache.mode/3`:
   **every git-tracked file outside `paths` and the test paths**. So a commit that only edits
   `CHANGELOG.md`, `AGENTS.md`, `README.md`, `.gates.exs` or `docs/` drops every cached result.
   The owner's rules put a changelog entry in every user-facing commit, so under the default,
-  reuse rarely carries across commits. All three projects keep the default.
+  reuse rarely carries across commits. All three projects keep the default. (Since then,
+  0.5.0 left the documentation out of `:tracked`, and 0.5.2 counts every tracked file
+  but the `.ex` files under `paths`, and the path dependencies inside the repository.)
 - **A single entry stands** while the mutated function, every function its runs executed
   and the test files it rests on hash the same, and the tests have not been weakened since
   its commit. A survivor also needs current coverage to select no new test file.

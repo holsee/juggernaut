@@ -32,7 +32,14 @@ defmodule Mix.Tasks.JuggernautRequestTest do
         format: :agent
       ]
 
-      ctx = ctx(dir, %{plan_opts: [git: :g], deps_path: "/deps", worker_opts: [extra: 1]})
+      ctx =
+        ctx(dir, %{
+          plan_opts: [git: :g],
+          deps_path: "/deps",
+          path_deps: ["/shared"],
+          worker_opts: [extra: 1]
+        })
+
       config = struct(Juggernaut.Config, root: dir)
 
       assert RunTask.request(opts, @scope, config, ctx) == %{
@@ -51,6 +58,7 @@ defmodule Mix.Tasks.JuggernautRequestTest do
                cache: false,
                plan_opts: [git: :g],
                deps_path: "/deps",
+               path_deps: ["/shared"],
                worker_opts: [extra: 1],
                force_unlock: true,
                size_ok: true
@@ -67,6 +75,7 @@ defmodule Mix.Tasks.JuggernautRequestTest do
           do: assert(request[key] == nil, "#{key}")
 
       assert request.deps_path == Mix.Project.deps_path()
+      assert request.path_deps == RunTask.path_deps()
     end
 
     test "inside the server the request takes its pool and no lock", %{tmp_dir: dir} do
@@ -75,6 +84,28 @@ defmodule Mix.Tasks.JuggernautRequestTest do
       assert request.pool == :provider
       assert request.lock? == false
     end
+  end
+
+  test "path_deps/2: the directories of the dependencies whose SCM is Mix.SCM.Path" do
+    # Juggernaut itself is left out (R2-2): its code is in the config fingerprint already.
+    scms = %{
+      shared: Mix.SCM.Path,
+      sibling: Mix.SCM.Path,
+      juggernaut: Mix.SCM.Path,
+      ecto: Mix.SCM.Git,
+      jason: Hex.SCM
+    }
+
+    paths = %{
+      shared: "/r/shared",
+      sibling: "/r/apps/b",
+      juggernaut: "/juggernaut",
+      ecto: "/r/deps/ecto",
+      jason: "/j"
+    }
+
+    assert Enum.sort(RunTask.path_deps(scms, paths)) == ["/r/apps/b", "/r/shared"]
+    assert RunTask.path_deps(%{}, %{}) == []
   end
 
   describe "report_error/2" do
