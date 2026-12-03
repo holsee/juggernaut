@@ -332,7 +332,8 @@ defmodule Juggernaut.Engine.Reuse do
       code: :path_dep_outside_repository,
       message:
         "the path dependency #{dep} is outside the git repository, so no cache key covers " <>
-          "it: after changing it, run with --no-cache",
+          "it: after changing it, run with --lane release, and delete _build/juggernaut/cache " <>
+          "to drop the old results (--no-cache neither reads nor refreshes them)",
       file: nil,
       line: nil
     }

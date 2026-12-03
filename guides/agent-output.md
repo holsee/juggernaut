@@ -132,7 +132,8 @@ survivors' counts and whether the thresholds fail on them too.
   files), `weakened` (tests weakened since its commit) and `boot` (a boot-set mutant,
   always decided afresh). `unkeyed` names (from the project root) each path dependency
   outside the git repository: no key covers it, so a change to it reuses stale results;
-  run with `--no-cache` after changing one. The run also warns of each (code
+  run with `--lane release` after changing one, and delete `_build/juggernaut/cache` to
+  drop the old results (`--no-cache` does not refresh them). The run also warns of each (code
   `path_dep_outside_repository`). Empty in a run whose dependencies are all inside.
   Juggernaut itself, as a path dependency on a checkout, is never named: its code is in
   the config fingerprint, so a change to it drops the cache anyway.
