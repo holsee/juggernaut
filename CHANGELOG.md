@@ -82,8 +82,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ignored the same way, and so does one that uses `..` after a wildcard (such as
   `"{../../x,lib}/*.txt"`), since where it leads cannot be told before matching. A run
   that does not use the cache (`--no-cache`, the release lane, `cache: false`), or one
-  without git, which never writes it, warns of such a glob and goes on. Only a glob's literal prefix, up to its first wildcard, is
-  resolved from the project root.
+  without git, which never writes it, warns of such a glob and goes on. Only a glob's
+  literal prefix, up to its first wildcard, is resolved from the project root.
 - A warning about a whole file, such as `.juggernaut.exs`, names the file alone in the
   live output (`(.juggernaut.exs)`), not with an empty line number after a colon.
 

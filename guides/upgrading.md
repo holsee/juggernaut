@@ -3,23 +3,23 @@
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:
-  - A `raw_calls` entry without positions no
-    longer hides what is piped into the call: list every Ecto macro in a piped chain, or
-    upstream grammar is mutated. In 0.5.1 `{Ecto.Query, :limit}` also kept every stage piped
-    into `limit` as written, so `query |> where(...) |> limit(10)` mutated neither the
-    `where` nor any ordinary code piped in before it. Now that code is mutated, so a gate
-    can go from PASS to FAIL on survivors it never saw. When an earlier stage is an Ecto
-    macro too (`where`, `order_by`, `select`), list it as well, or its query language is
-    mutated, fails to compile and shows up as `unproven` or `compile_error` mutants (see the
+  - A `raw_calls` entry without positions no longer hides what is piped into the call: list
+    every Ecto macro in a piped chain, or upstream grammar is mutated. In 0.5.1
+    `{Ecto.Query, :limit}` also kept every stage piped into `limit` as written, so
+    `query |> where(...) |> limit(10)` mutated neither the `where` nor any ordinary code
+    piped in before it. Now that code is mutated, so a gate can go from PASS to FAIL on
+    survivors it never saw. When an earlier stage is an Ecto macro too (`where`,
+    `order_by`, `select`), list it as well, or its query language is mutated, fails to
+    compile and shows up as `unproven` or `compile_error` mutants (see the
     [configuration guide](configuration.md#what-to-mutate)). The guide's
-    [example](configuration.md#an-example) lists the Ecto entries the installer now writes;
-    copy them into an existing `.juggernaut.exs`. To keep the 0.5.1 behaviour for
-    one call, list position 0: `{Ecto.Query, :limit, 2, [0, 1]}`. If your `raw_calls` came
-  from `mix juggernaut.install --from-mutare`, a route written `{M, :f, :raw}` became the
-  whole entry `{M, :f}`, which now mutates what is piped into the call where Mutare did
-  not; run the conversion again, which notes each such route, and list positions from 0
-  where the call is piped into. `bisect` is new and
-    optional: the compile budget per file, 32 as before.
+    [example](configuration.md#an-example) lists the Ecto entries the installer now
+    writes; copy them into an existing `.juggernaut.exs`. To keep the 0.5.1 behaviour for
+    one call, list position 0: `{Ecto.Query, :limit, 2, [0, 1]}`.
+  - If your `raw_calls` came from `mix juggernaut.install --from-mutare`, a route written
+    `{M, :f, :raw}` became the whole entry `{M, :f}`, which now mutates what is piped into
+    the call where Mutare did not. Run the conversion again, which notes each such route,
+    and list positions from 0 where the call is piped into.
+  - `bisect` is new and optional: the compile budget per file, 32 as before.
   - Every git-tracked file under `paths` that is not an `.ex` file is a cache input under
     the default `cache_inputs: :tracked`: data files a function reads, `.exs` files read
     with `Code.eval_file`, and EEx or HEEx templates compiled in with
@@ -31,11 +31,12 @@
   - A path dependency inside the project's git repository (`{:shared, path: "../shared"}`
     in a monorepo) is a cache input: a change to any file git tracks in it but its
     documentation (root `*.md`, `docs/`, `.github/`) and its `test/` drops the cache, and
-    an uncommitted change there keeps a gate run from writing it. A path dependency outside the repository is still in no key; a run that
-    uses the cache now warns of each one (`path_dep_outside_repository`) and names it in
-    `summary.reused.miss.unkeyed`. After changing one, run with `--no-cache`. Juggernaut
-    itself, as a path dependency on a read-only checkout, is not warned of: its code is in
-    the config fingerprint, so a change to it drops the cache anyway.
+    an uncommitted change there keeps a gate run from writing it. A path dependency
+    outside the repository is still in no key; a run that uses the cache now warns of
+    each one (`path_dep_outside_repository`) and names it in `summary.reused.miss.unkeyed`.
+    After changing one, run with `--no-cache`. Juggernaut itself, as a path dependency on
+    a read-only checkout, is not warned of: its code is in the config fingerprint, so a
+    change to it drops the cache anyway.
   - A `cache_inputs` glob that leaves the git repository, or uses `..` after a wildcard,
     now stops a gate or inner-lane run in a git repository with exit 2 (category
     `config`). It was ignored before: its matches hashed the same whatever they held. Name
