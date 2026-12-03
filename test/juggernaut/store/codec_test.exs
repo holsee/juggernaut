@@ -195,6 +195,10 @@ defmodule Juggernaut.Store.CodecTest do
 
     old = run |> Codec.encode() |> update_in(["scope"], &Map.delete(&1, "core"))
     assert {:ok, %{scope: %{core: false}}} = Codec.decode(:run, old)
+
+    # A scope made before the core was known to it is encoded as not core.
+    bare = %{run | scope: %{kind: :full, ref: nil, files: []}}
+    assert Codec.encode(bare)["scope"]["core"] == false
   end
 
   test "a scope's unmatched core patterns round trip; a run without any has none" do

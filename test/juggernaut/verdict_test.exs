@@ -72,6 +72,21 @@ defmodule Juggernaut.VerdictTest do
            ]
   end
 
+  # The rule compares the exact score: 39 of 49 is 79.59%, under 80 by less than 1%.
+  test "a file just under the threshold fails it", %{tmp_dir: dir} do
+    mutants = for i <- 1..49, do: mutant("m#{i}", "lib/a.ex")
+
+    results =
+      for(i <- 1..39, do: result("m#{i}", :killed, kill_kind: :assertion)) ++
+        for(i <- 40..49, do: result("m#{i}", :survived))
+
+    summary = summarize(mutants, results, config(dir))
+
+    assert summary.failures == [
+             %{rule: :changed, file: "lib/a.ex", mutant_id: nil, score: 79.5, threshold: 80}
+           ]
+  end
+
   test "per: :file fails each file below the threshold; per: :run only the whole",
        %{tmp_dir: dir} do
     mutants = [mutant("a1", "lib/a.ex"), mutant("a2", "lib/a.ex"), mutant("b1", "lib/b.ex")]

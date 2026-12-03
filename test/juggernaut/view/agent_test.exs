@@ -173,6 +173,17 @@ defmodule Juggernaut.View.AgentTest do
     scope = %{kind: :files, ref: nil, files: [], unmatched_core: ["lib/biling/**", "Demo.Nope"]}
     doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))
     assert doc["summary"]["scope"]["unmatched_core"] == ["lib/biling/**", "Demo.Nope"]
+    # A scope with no :core key is not a core run.
+    assert doc["summary"]["scope"]["core"] == false
+
+    core =
+      Jason.decode!(
+        IO.iodata_to_binary(
+          Agent.render(run(scope: %{scope | files: []} |> Map.put(:core, true)), [])
+        )
+      )
+
+    assert core["summary"]["scope"]["core"] == true
 
     doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), [])))
     assert doc["summary"]["scope"]["unmatched_core"] == []

@@ -115,6 +115,22 @@ defmodule Juggernaut.View.LiveTest do
       refute to([{:run_finished, finish(%{pool | workers: 2})}], :stderr) =~ "hint:"
     end
 
+    test "with many errors the count of the rest comes before the survivors and the hint" do
+      stderr = 12 |> harness_run() |> finish() |> then(&to([{:run_finished, &1}], :stderr))
+
+      assert stderr =~
+               "lists every one\nsurvivors: 1 survived, 1 with no coverage; " <>
+                 "they are reported as in any run, and the thresholds fail on them too\n" <>
+                 "category: control; a retry will not help until the cause is fixed\n" <>
+                 "hint: " <> Juggernaut.Error.shared_files_hint() <> "\n"
+    end
+
+    test "one failed control among other harness errors is enough for the hint" do
+      run = harness_run(2)
+      run = put_in(run.results["Client.retry/2:integer:20000a2"].reason, "no worker left")
+      assert to([{:run_finished, finish(%{run | workers: 2})}], :stderr) =~ "\nhint: "
+    end
+
     test "a run with no harness error adds nothing on stderr" do
       assert [{:stdout, _summary}] = finish(run())
     end

@@ -14,6 +14,9 @@ defmodule Juggernaut.View.MTETest do
 
   defp run(opts \\ []), do: Fixtures.run(Keyword.merge([version: "0.0.0-test"], opts))
 
+  defp field(%Jason.OrderedObject{values: values}, key),
+    do: values |> List.keyfind!(key, 0) |> elem(1)
+
   defp report(run, opts \\ @opts),
     do: run |> MTE.render(opts) |> IO.iodata_to_binary() |> Jason.decode!()
 
@@ -59,6 +62,20 @@ defmodule Juggernaut.View.MTETest do
              mutants(report(run()))["Client.retry/2:integer:77ab012"]["juggernaut"],
              "category"
            )
+  end
+
+  test "a harness error's category and retry follow the mutant's other fields" do
+    ext =
+      Fixtures.harness_run(1, version: "0.0.0-test")
+      |> MTE.render(@opts)
+      |> IO.iodata_to_binary()
+      |> Jason.decode!(objects: :ordered_objects)
+      |> get_in(["files", "lib/demo/client.ex", "mutants"])
+      |> Enum.find(&(&1["id"] == "Client.retry/2:integer:77ab012"))
+      |> field("juggernaut")
+
+    assert Enum.map(ext.values, &elem(&1, 0)) ==
+             ~w(key kill_kind test_lane selection reused_from worker category retry)
   end
 
   test "the schema check catches what it should" do

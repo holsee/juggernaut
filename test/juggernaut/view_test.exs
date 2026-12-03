@@ -32,6 +32,15 @@ defmodule Juggernaut.ViewTest do
     end
   end
 
+  describe "harness_error_line/1" do
+    test "says the run exits 3 and whether a retry helps; nothing without harness errors" do
+      assert View.harness_error_line(Fixtures.harness_run(1)) ==
+               "1 mutant hit a harness error, so the run exits 3 (not a verdict on the tests); category: control; a retry will not help until the cause is fixed"
+
+      assert View.harness_error_line(Fixtures.run()) == nil
+    end
+  end
+
   describe "harness_error/2" do
     defp harness(reasons) do
       run = Fixtures.run()

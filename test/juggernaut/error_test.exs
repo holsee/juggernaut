@@ -13,6 +13,15 @@ defmodule Juggernaut.ErrorTest do
              Error.infrastructure("down")
   end
 
+  # HOL-177: the hint a flaky baseline or a failed control gives with more than one worker.
+  test "shared_files_hint/0 names the cause and both ways out" do
+    assert Error.shared_files_hint() ==
+             "with more than one worker, tests that write the same files (such as " <>
+               "@tag :tmp_dir tests, whose tmp/ every worker shares) can fail each other: " <>
+               "run with --workers 1, or give each partition its own directory " <>
+               "(MIX_TEST_PARTITION; see \"Tests that write files\" in the configuration guide)"
+  end
+
   test "is an exception whose message is its message" do
     error = Error.config("invalid")
     assert Exception.message(error) == "invalid"

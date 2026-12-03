@@ -40,6 +40,12 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~ "tests ran: none (no test executes this code)"
   end
 
+  test "the summary names a harness error on its own row" do
+    output = text(Human.summary(Fixtures.harness_run(1, version: "0.0.0-test"), @opts))
+    assert output =~ "\nError     1 mutant hit a harness error, so the run exits 3"
+    refute text(Human.summary(run(), @opts)) =~ "\nError"
+  end
+
   test "the summary has the verdict, failed rules, measured timings and labelled reuse" do
     output = text(Human.summary(run(), @opts))
     assert output =~ "Mutants   6: 2 killed, 1 survived, 1 no coverage, 1 ignored, 1 pending"

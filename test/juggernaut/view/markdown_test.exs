@@ -15,6 +15,15 @@ defmodule Juggernaut.View.MarkdownTest do
     assert_golden("summary.md", Markdown.render(run(), []))
   end
 
+  test "a run with harness errors says so under the verdict line" do
+    output = text(Fixtures.harness_run(1, version: "0.0.0-test"))
+
+    assert output =~
+             "\n\n**Error:** 1 mutant hit a harness error, so the run exits 3 (not a verdict on the tests); category: control; a retry will not help until the cause is fixed\n\n"
+
+    refute text(run()) =~ "**Error:**"
+  end
+
   test "counts unproven mutants per file under the table, core files first" do
     output = text(Fixtures.unproven_run(version: "0.0.0-test"))
 
