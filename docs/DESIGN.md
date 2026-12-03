@@ -388,7 +388,9 @@ Run as `mix igniter.install juggernaut` or `mix juggernaut.install`. Adds
 (skipped with a notice if present), appends `/_build/juggernaut/` to `.gitignore` unless
 `_build` is already ignored (the triage file is committed, so it is never ignored), and
 with `--agents` writes a marked `<!-- juggernaut:start -->`/`end` section
-in AGENTS.md and the agent skill `.claude/skills/juggernaut/SKILL.md`
+in AGENTS.md (replaced only when it is a section some release wrote, `Install.agents/1`;
+other text between the markers, or a missing end marker, stops the task with the lines to
+move, HOL-194) and the agent skill `.claude/skills/juggernaut/SKILL.md`
 (`Install.skill/0`; the file is Juggernaut's and is written again when it differs; E4). `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
 `:skip` → `skip_calls`; other treatments are a warning naming the route). A `:raw` route
 with an arity lists every position, 0 included, so the value piped in stays as written,

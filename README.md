@@ -89,7 +89,9 @@ This adds `{:juggernaut, "~> 0.5", only: [:dev, :test], runtime: false}`, writes
 nothing. Options of `mix juggernaut.install`:
 
 - `--agents` writes a marked section into `AGENTS.md` telling coding agents how to use
-  Juggernaut (replaced in place on later runs), and the agent skill
+  Juggernaut (replaced in place on later runs; keep your own text outside the markers, as
+  a section holding other text, or with no end marker, is left alone and the task stops
+  with exit 2 naming the lines to move), and the agent skill
   `.claude/skills/juggernaut/SKILL.md`: how to choose a lane, read the agent output,
   kill survivors, tell when a fresh boot or the integration tests are needed, and what an
   agent never does (written again when it differs from the installed version's).

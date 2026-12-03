@@ -25,7 +25,9 @@ if Code.ensure_loaded?(Igniter) do
         ...), which a notice lists;
       * appends `/_build/juggernaut/` to `.gitignore` unless `_build` is already ignored;
       * with `--agents`, writes a marked section to `AGENTS.md` telling coding agents how to
-        use Juggernaut, replacing the section in place on later runs, and the agent skill
+        use Juggernaut, replacing the section in place on later runs when it is one
+        Juggernaut wrote; a section holding other text, or with no end marker, is left
+        alone and the run stops with what to move outside the markers. And the agent skill
         `.claude/skills/juggernaut/SKILL.md` (how to use it, choose a lane, read its output,
         and tell when a fresh boot or the integration tests are needed), written again
         whenever it differs from this version's (the same bytes as `skills/juggernaut/SKILL.md`
@@ -174,13 +176,12 @@ if Code.ensure_loaded?(Igniter) do
 
     defp agents(igniter, true) do
       igniter
-      |> Igniter.create_or_update_file("AGENTS.md", Install.agents(nil), fn source ->
-        # `Rewrite.Source.update/3` leaves a source whose content is unchanged as it is.
-        Rewrite.Source.update(
-          source,
-          :content,
-          Install.agents(Rewrite.Source.get(source, :content))
-        )
+      |> Igniter.create_or_update_file("AGENTS.md", Install.agents_section() <> "\n", fn source ->
+        case Install.agents(Rewrite.Source.get(source, :content)) do
+          # `Rewrite.Source.update/3` leaves a source whose content is unchanged as it is.
+          {:ok, contents} -> Rewrite.Source.update(source, :content, contents)
+          {:error, refusal} -> {:error, Install.agents_refusal(refusal)}
+        end
       end)
       |> Igniter.create_or_update_file(Install.skill_path(), Install.skill(), fn source ->
         case Install.skill_file(Rewrite.Source.get(source, :content)) do

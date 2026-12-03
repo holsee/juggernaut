@@ -147,20 +147,33 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
     test "creates AGENTS.md with the section" do
       test_project()
       |> install(["--agents"])
-      |> assert_creates("AGENTS.md", Install.agents(nil))
+      |> assert_creates("AGENTS.md", Install.agents_section() <> "\n")
     end
 
     test "appends to an existing AGENTS.md and replaces an outdated section in place" do
       outdated =
-        "# Rules\n\n<!-- juggernaut:start -->\nold advice\n<!-- juggernaut:end -->\n\nMore.\n"
+        "# Rules\n\n" <>
+          File.read!("lib/juggernaut/install/sections/0.1.0.md") <> "\n\nMore.\n"
 
       igniter = test_project(files: %{"AGENTS.md" => outdated}) |> install(["--agents"])
 
       assert_has_patch(igniter, "AGENTS.md", """
       3 3   |<!-- juggernaut:start -->
-      4   - |old advice
-        4 + |## Mutation testing (Juggernaut)
       """)
+
+      assert apply_igniter!(igniter).assigns.test_files["AGENTS.md"] ==
+               "# Rules\n\n" <> Install.agents_section() <> "\n\nMore.\n"
+    end
+
+    test "refuses a section holding text it did not write, and changes nothing" do
+      edited = "# Rules\n\n<!-- juggernaut:start -->\nold advice\n<!-- juggernaut:end -->\n"
+
+      igniter = test_project(files: %{"AGENTS.md" => edited}) |> install(["--agents"])
+
+      assert apply_igniter(igniter) ==
+               {:error, ["AGENTS.md: " <> Install.agents_refusal({:edited, ["old advice"]})]}
+
+      assert igniter.assigns.test_files["AGENTS.md"] == edited
     end
 
     test "without --agents AGENTS.md is not touched" do

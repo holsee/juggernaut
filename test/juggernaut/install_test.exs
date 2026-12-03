@@ -141,37 +141,96 @@ defmodule Juggernaut.InstallTest do
   end
 
   describe "agents/1" do
-    test "creates, appends and then replaces the marked section in place" do
-      created = Install.agents(nil)
+    # The sections earlier releases wrote, as they wrote them (HOL-194).
+    @written for version <- ~w(0.1.0 0.2.0 0.5.0),
+                 do: File.read!("lib/juggernaut/install/sections/#{version}.md")
+
+    # notbrain's AGENTS.md before its 0.5.1 refresh: its own "Time in tests" section
+    # inside the markers, above the section 0.2 to 0.4 wrote.
+    @notbrain "# notbrain\n\n<!-- usage-rules-end -->\n\n" <>
+                "<!-- juggernaut:start -->\n## Time in tests\n\n" <>
+                "- Time is data in the core: logic that depends on time takes `now`.\n" <>
+                "- No global clock module and no mocking of the clock.\n\n" <>
+                String.replace_prefix(
+                  File.read!("lib/juggernaut/install/sections/0.2.0.md"),
+                  "<!-- juggernaut:start -->\n",
+                  ""
+                ) <> "\n\n## After\n"
+
+    test "creates, appends and then leaves the current section alone" do
+      assert {:ok, created} = Install.agents(nil)
       assert created == Install.agents_section() <> "\n"
 
-      appended = Install.agents("# Agents\n\nBe kind.")
+      assert {:ok, appended} = Install.agents("# Agents\n\nBe kind.")
       assert appended == "# Agents\n\nBe kind.\n\n" <> Install.agents_section() <> "\n"
-
-      edited = String.replace(appended, "never an agent, acknowledges", "OLD TEXT")
-      replaced = Install.agents(edited <> "\nAfter.\n")
-      assert replaced == appended <> "\nAfter.\n"
-      assert Install.agents(replaced) == replaced
+      assert Install.agents(appended <> "\nAfter.\n") == {:ok, appended <> "\nAfter.\n"}
     end
 
-    test "a start marker without an end marker is completed once, then left alone" do
-      broken = "# Agents\n\n<!-- juggernaut:start -->\n## Mutation testing (Juggernaut)\n"
-      fixed = Install.agents(broken)
-      assert fixed == "# Agents\n\n" <> Install.agents_section() <> "\n"
-      assert Install.agents(fixed) == fixed
+    test "a section an earlier release wrote is replaced in place, CRLF or not" do
+      for old <- @written, ending <- ["\n", "\r\n"] do
+        old = String.replace(old, "\n", ending)
+        contents = "# Agents\n\n" <> old <> "\nAfter.\n"
+
+        assert Install.agents(contents) ==
+                 {:ok, "# Agents\n\n" <> Install.agents_section() <> "\nAfter.\n"}
+      end
     end
 
     test "only the first marked section is replaced; text after it is kept" do
-      contents =
-        "<!-- juggernaut:start -->\nold\n<!-- juggernaut:end -->\nmiddle\n" <>
-          "<!-- juggernaut:end -->\ntail\n"
+      [old | _] = @written
+      contents = old <> "\nmiddle\n<!-- juggernaut:end -->\ntail\n"
 
-      updated = Install.agents(contents)
+      assert {:ok, updated} = Install.agents(contents)
 
       assert updated ==
                Install.agents_section() <> "\nmiddle\n<!-- juggernaut:end -->\ntail\n"
 
-      assert Install.agents(updated) == updated
+      assert Install.agents(updated) == {:ok, updated}
+    end
+
+    test "text the installer did not write inside the markers is never deleted" do
+      assert Install.agents(@notbrain) ==
+               {:error,
+                {:edited,
+                 [
+                   "## Time in tests",
+                   "- Time is data in the core: logic that depends on time takes `now`.",
+                   "- No global clock module and no mocking of the clock."
+                 ]}}
+
+      edited = String.replace(Install.agents_section(), "never an agent", "OLD TEXT")
+      assert {:error, {:edited, [line]}} = Install.agents("# Agents\n\n" <> edited <> "\n")
+      assert line =~ "OLD TEXT"
+    end
+
+    test "a start marker without an end marker deletes nothing after it" do
+      broken =
+        "# Agents\n\n<!-- juggernaut:start -->\n## Mutation testing (Juggernaut)\n\n" <>
+          "## My own rules\n- keep them\n"
+
+      assert Install.agents(broken) == {:error, {:unterminated, 3, 4}}
+    end
+
+    test "a refusal says what it kept, why, and what to do" do
+      edited = Install.agents_refusal({:edited, ["## Time in tests", "- mine"]})
+      assert String.starts_with?(edited, "not changed. ")
+      assert edited =~ "text the installer did not write"
+      assert edited =~ "\n    ## Time in tests\n    - mine\n"
+      assert edited =~ "move it outside the markers"
+      assert edited =~ "mix juggernaut.install --agents"
+
+      unterminated = Install.agents_refusal({:unterminated, 3, 4})
+      assert String.starts_with?(unterminated, "not changed. ")
+      assert unterminated =~ "<!-- juggernaut:start --> on line 3"
+      assert unterminated =~ "no <!-- juggernaut:end --> after it"
+      assert unterminated =~ "the 4 lines after it"
+    end
+
+    test "the section says that it is rewritten and where a project's own text goes" do
+      assert Install.agents_section() =~
+               "<!-- juggernaut:start -->\n<!-- Written by `mix juggernaut.install --agents`"
+
+      assert Install.agents_section() =~ "put your own text outside these markers"
     end
 
     test "the section tells agents the runs, the scope, the exit codes and never to ack" do
@@ -338,7 +397,7 @@ defmodule Juggernaut.InstallTest do
                {Install.skill_path(), :created}
              ]
 
-      assert File.read!(Path.join(root, "AGENTS.md")) == Install.agents(nil)
+      assert File.read!(Path.join(root, "AGENTS.md")) == Install.agents_section() <> "\n"
       assert File.read!(skill) == Install.skill()
 
       assert Install.write_agents(root) == [
@@ -354,9 +413,30 @@ defmodule Juggernaut.InstallTest do
                {Install.skill_path(), :updated}
              ]
 
-      assert File.read!(Path.join(root, "AGENTS.md")) == Install.agents("# Agents\n")
+      assert File.read!(Path.join(root, "AGENTS.md")) ==
+               "# Agents\n\n" <> Install.agents_section() <> "\n"
+
       assert File.read!(skill) == Install.skill()
       assert File.read!(skill) == File.read!("skills/juggernaut/SKILL.md")
+    end
+
+    test "refuses an edited or unterminated section and leaves the file as it was",
+         %{tmp_dir: root} do
+      agents = Path.join(root, "AGENTS.md")
+
+      for contents <- [
+            "# Agents\n\n<!-- juggernaut:start -->\nmine\n<!-- juggernaut:end -->\n",
+            "# Agents\n\n<!-- juggernaut:start -->\nmine\n"
+          ] do
+        File.write!(agents, contents)
+
+        assert [{"AGENTS.md", {:refused, refusal}}, {skill, _written}] =
+                 Install.write_agents(root)
+
+        assert refusal in [{:edited, ["mine"]}, {:unterminated, 3, 1}]
+        assert skill == Install.skill_path()
+        assert File.read!(agents) == contents
+      end
     end
   end
 end

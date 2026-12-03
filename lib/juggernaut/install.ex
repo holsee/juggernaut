@@ -37,6 +37,21 @@ defmodule Juggernaut.Install do
   @start "<!-- juggernaut:start -->"
   @stop "<!-- juggernaut:end -->"
 
+  # The `AGENTS.md` sections earlier releases wrote, byte for byte, each named after the
+  # first release that wrote it: a refresh replaces one of these, and refuses any other
+  # text between the markers (HOL-194). Add the current section here when it changes.
+  @written_sources Path.wildcard(Path.expand("install/sections/*.md", __DIR__))
+  for source <- @written_sources, do: @external_resource(source)
+  @written_sections Enum.map(@written_sources, &File.read!/1)
+
+  @typedoc """
+  Why `agents/1` left `AGENTS.md` alone: the lines between the markers that no section of
+  Juggernaut's has, or the start marker's line and the number of lines after it when no
+  end marker follows it.
+  """
+  @type agents_refusal ::
+          {:edited, [String.t()]} | {:unterminated, pos_integer(), non_neg_integer()}
+
   @build_ignored ~r{\A/?_build(/|/juggernaut/?)?\z}
 
   @doc "The `raw_calls` written when the project depends on `ecto_sql`."
@@ -132,25 +147,53 @@ defmodule Juggernaut.Install do
   end
 
   @doc """
-  `AGENTS.md` with the Juggernaut section: replaced in place from its start marker to the
-  first end marker after it, or to the end of the file when that end marker is missing;
-  appended when there is no start marker; or the whole file when there is none (`nil`).
+  `AGENTS.md` with the Juggernaut section, or why it was left alone. The section is
+  replaced in place, from its start marker to the first end marker after it, only when
+  that region is a section Juggernaut wrote (this release's or an earlier one's, with LF
+  or CRLF line endings); it is appended when there is no start marker, and it is the
+  whole file when there is none (`nil`).
+
+  It never deletes text it did not write (HOL-194): a region that holds other text gives
+  `{:error, {:edited, lines}}`, with the lines no section of Juggernaut's has, and a start
+  marker with no end marker after it gives `{:error, {:unterminated, line, after}}`, with
+  the start marker's line and the number of lines after it. `agents_refusal/2` says it.
   """
-  @spec agents(String.t() | nil) :: String.t()
-  def agents(nil), do: agents_section() <> "\n"
+  @spec agents(String.t() | nil) :: {:ok, String.t()} | {:error, agents_refusal()}
+  def agents(nil), do: {:ok, agents_section() <> "\n"}
 
   def agents(contents) do
     case :binary.split(contents, @start) do
-      [before, section] -> before <> agents_section() <> after_section(section)
-      [_none] -> ensure_newline(contents) <> "\n" <> agents_section() <> "\n"
+      [before, rest] -> replace(before, rest)
+      [_none] -> {:ok, ensure_newline(contents) <> "\n" <> agents_section() <> "\n"}
     end
   end
 
-  defp after_section(section) do
-    case :binary.split(section, @stop) do
-      [_old, rest] -> rest
-      [_unterminated] -> "\n"
+  defp replace(before, rest) do
+    case :binary.split(rest, @stop) do
+      [old, tail] -> replace(before, @start <> old <> @stop, tail)
+      [unterminated] -> {:error, {:unterminated, lines(before), lines_after(unterminated)}}
     end
+  end
+
+  defp replace(before, old, tail) do
+    old = String.replace(old, "\r\n", "\n")
+
+    if old in written_sections() do
+      {:ok, before <> agents_section() <> tail}
+    else
+      known = written_sections() |> Enum.flat_map(&String.split(&1, "\n")) |> MapSet.new()
+      lines = for line <- String.split(old, "\n"), line != "", line not in known, do: line
+      {:error, {:edited, lines}}
+    end
+  end
+
+  # The number of the line `text` ends on: one more than its newlines.
+  defp lines(text), do: length(:binary.matches(text, "\n")) + 1
+
+  # The number of lines after the one `text` starts on, a last empty one not counted.
+  defp lines_after(text) do
+    [_rest_of_line | after_it] = String.split(text, "\n")
+    after_it |> Enum.reverse() |> Enum.drop_while(&(&1 == "")) |> length()
   end
 
   defp ensure_newline(""), do: ""
@@ -159,11 +202,41 @@ defmodule Juggernaut.Install do
     if String.ends_with?(contents, "\n"), do: contents, else: contents <> "\n"
   end
 
+  @doc """
+  What `mix juggernaut.install --agents` prints after `AGENTS.md: ` when `agents/1` leaves
+  the file alone.
+  """
+  @spec agents_refusal(agents_refusal()) :: String.t()
+  def agents_refusal({:edited, lines}) do
+    """
+    not changed. Its Juggernaut section, between #{@start} and #{@stop}, \
+    holds text the installer did not write, which a refresh would delete:
+
+    #{Enum.map_join(lines, "\n", &("    " <> &1))}
+
+    Keep that text: move it outside the markers (or delete it if it is an edit of \
+    Juggernaut's own), then run mix juggernaut.install --agents again.\
+    """
+  end
+
+  def agents_refusal({:unterminated, line, count}) do
+    """
+    not changed. #{@start} on line #{line} has no #{@stop} after it, so where \
+    the Juggernaut section ends is unknown, and a refresh could delete the #{count} lines \
+    after it. Put #{@stop} back where the section ends, then run \
+    mix juggernaut.install --agents again.\
+    """
+  end
+
+  # Every section Juggernaut has written: this release's, then each earlier one's.
+  defp written_sections, do: [agents_section() | @written_sections]
   @doc "The marked `AGENTS.md` section."
   @spec agents_section() :: String.t()
   def agents_section do
     """
     #{@start}
+    <!-- Written by `mix juggernaut.install --agents`, which rewrites everything between
+    these markers: put your own text outside these markers. -->
     ## Mutation testing (Juggernaut)
 
     Set `JUGGERNAUT_FORMAT=agent` and `JUGGERNAUT_ACTOR=agent:<name>`. The skill in
@@ -232,12 +305,15 @@ defmodule Juggernaut.Install do
   @doc """
   Writes the agent guidance under `root` without Igniter: the `AGENTS.md` section
   (`agents/1`) and the skill (`skill_file/1`), each only when it differs. Returns each
-  path with `:created`, `:updated` or `:unchanged`. It is what `mix juggernaut.install
-  --agents` does, for a project that has no Igniter.
+  path with `:created`, `:updated` or `:unchanged`, or `{:refused, refusal}` for an
+  `AGENTS.md` that `agents/1` leaves alone (the file is not written). It is what `mix
+  juggernaut.install --agents` does, for a project that has no Igniter.
   """
-  @spec write_agents(Path.t()) :: [{String.t(), :created | :updated | :unchanged}]
+  @spec write_agents(Path.t()) :: [
+          {String.t(), :created | :updated | :unchanged | {:refused, agents_refusal()}}
+        ]
   def write_agents(root) do
-    agents = write(root, "AGENTS.md", &{:ok, agents(&1)})
+    agents = write(root, "AGENTS.md", &agents/1)
     skill = write(root, @skill, &skill_file/1)
     [agents, skill]
   end
@@ -257,6 +333,9 @@ defmodule Juggernaut.Install do
 
       :unchanged ->
         {path, :unchanged}
+
+      {:error, refusal} ->
+        {path, {:refused, refusal}}
     end
   end
 

@@ -91,6 +91,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   now brings in that root's file (`gates/config.ex`). Before, it was looked for at
   `gates/gates/config.ex` and `lib/gates/config.ex`, found nowhere and dropped, so a
   commit that only weakened such a test planned none of the code it guarded and passed.
+- `mix juggernaut.install --agents` no longer deletes a project's own text in `AGENTS.md`.
+  It replaced everything between `<!-- juggernaut:start -->` and `<!-- juggernaut:end -->`,
+  so a section a project had written inside the markers was lost without a word, and with
+  no end marker it removed everything to the end of the file. Now it replaces only a
+  section Juggernaut wrote (this release's or an earlier one's). Any other text between
+  the markers, or a start marker with no end marker, leaves the file as it was, and the
+  task prints the lines to move outside the markers and exits 2 (with Igniter, the run
+  stops on the issue). The section now says, in a comment under its start marker, to keep
+  your own text outside it.
 
 ## [0.5.1] - 2026-12-02
 
