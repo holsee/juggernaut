@@ -15,7 +15,9 @@
     documentation (root `*.md`, `docs/`, `.github/`) and its `test/` drops the cache, and
     an uncommitted change there keeps a gate run from writing it. A path dependency outside the repository is still in no key; a run that
     uses the cache now warns of each one (`path_dep_outside_repository`) and names it in
-    `summary.reused.miss.unkeyed`. After changing one, run with `--no-cache`.
+    `summary.reused.miss.unkeyed`. After changing one, run with `--no-cache`. Juggernaut
+    itself, as a path dependency on a read-only checkout, is not warned of: its code is in
+    the config fingerprint, so a change to it drops the cache anyway.
   - A `cache_inputs` glob that leaves the git repository, or uses `..` after a wildcard,
     now stops a gate or inner-lane run in a git repository with exit 2 (category
     `config`). It was ignored before: its matches hashed the same whatever they held. Name

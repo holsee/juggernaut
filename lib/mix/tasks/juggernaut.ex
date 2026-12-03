@@ -398,12 +398,14 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   @doc """
-  The directories of the project's path dependencies (`Mix.SCM.Path`), from each dependency's SCM (`scms`) and directory (`paths`); by default
-  those of the current Mix project.
+  The directories of the project's path dependencies (`Mix.SCM.Path`), from each
+  dependency's SCM (`scms`) and directory (`paths`); by default those of the current Mix
+  project. Juggernaut itself is left out: its code is in the config fingerprint
+  (`Juggernaut.code_id/0`), so a change to it drops the cache anyway.
   """
   @spec path_deps(%{atom() => module()}, %{atom() => Path.t()}) :: [Path.t()]
   def path_deps(scms \\ Mix.Project.deps_scms(), paths \\ Mix.Project.deps_paths()),
-    do: for({app, Mix.SCM.Path} <- scms, do: Map.fetch!(paths, app))
+    do: for({app, Mix.SCM.Path} <- scms, app != :juggernaut, do: Map.fetch!(paths, app))
 
   @doc false
   @spec put_pool(map(), map()) :: map()

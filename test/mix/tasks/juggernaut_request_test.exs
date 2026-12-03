@@ -87,8 +87,23 @@ defmodule Mix.Tasks.JuggernautRequestTest do
   end
 
   test "path_deps/2: the directories of the dependencies whose SCM is Mix.SCM.Path" do
-    scms = %{shared: Mix.SCM.Path, sibling: Mix.SCM.Path, ecto: Mix.SCM.Git, jason: Hex.SCM}
-    paths = %{shared: "/r/shared", sibling: "/r/apps/b", ecto: "/r/deps/ecto", jason: "/j"}
+    # Juggernaut itself is left out (R2-2): its code is in the config fingerprint already.
+    scms = %{
+      shared: Mix.SCM.Path,
+      sibling: Mix.SCM.Path,
+      juggernaut: Mix.SCM.Path,
+      ecto: Mix.SCM.Git,
+      jason: Hex.SCM
+    }
+
+    paths = %{
+      shared: "/r/shared",
+      sibling: "/r/apps/b",
+      juggernaut: "/juggernaut",
+      ecto: "/r/deps/ecto",
+      jason: "/j"
+    }
+
     assert Enum.sort(RunTask.path_deps(scms, paths)) == ["/r/apps/b", "/r/shared"]
     assert RunTask.path_deps(%{}, %{}) == []
   end

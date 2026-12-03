@@ -27,7 +27,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   symlink and whatever case `mix.exs` spells its path in. A path dependency outside the
   repository is still in no key, but no longer silently: a run that uses the cache warns
   of each one and names it in `summary.reused.miss.unkeyed` (and the human report), so
-  run with `--no-cache` after changing one.
+  run with `--no-cache` after changing one. Juggernaut itself, as a path dependency, is
+  not one of them: its code is in the config fingerprint already.
 - A `cache_inputs` glob that leaves the project but stays inside its git repository,
   such as `"../shared/lib/**/*"`, now hashes the files it matches. Before, each match
   hashed as `missing` whatever it held, so changing it never dropped the cache. A glob

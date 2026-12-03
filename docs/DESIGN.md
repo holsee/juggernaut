@@ -943,7 +943,10 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   from the root (`../shared/lib/shared.ex`), whatever `cache_inputs` says, and
   join the clean-HEAD rule. One outside the repository cannot be listed or diffed and is
   in no input; a run that uses the cache warns of it (`path_dep_outside_repository`) and
-  names it in `summary.reused.miss.unkeyed` (review F4: it was silent).
+  names it in `summary.reused.miss.unkeyed` (review F4: it was silent). The mix task
+  leaves `:juggernaut` out of `path_deps`: its code is in the config fingerprint
+  (`Juggernaut.code_id/0`), and warning of it on every run of a project that uses a
+  read-only checkout would teach users to skip the line (review R2-2).
 - `cache_inputs` globs (0.5.2, HOL-174): a glob is expanded from the root, so one that
   leaves the project but stays in the git repository (`../shared/lib/**/*`) is hashed
   as named from the root. Before, `Path.relative_to/2` kept such a match absolute and the

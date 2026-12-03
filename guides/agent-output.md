@@ -130,6 +130,8 @@ survivors' counts and whether the thresholds fail on them too.
   outside the git repository: no key covers it, so a change to it reuses stale results;
   run with `--no-cache` after changing one. The run also warns of each (code
   `path_dep_outside_repository`). Empty in a run whose dependencies are all inside.
+  Juggernaut itself, as a path dependency on a checkout, is never named: its code is in
+  the config fingerprint, so a change to it drops the cache anyway.
 - `cache_written` says what the run left for the next one: `written`, the number of
   `entries`, and the `reason` it wrote none. Results are written only by a gate run that
   started and ended on a clean, committed tree, so the reason names what stopped it: the
