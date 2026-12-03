@@ -73,12 +73,13 @@ defmodule Juggernaut.Error do
   @spec reason_category(String.t() | nil) :: {String.t(), boolean()}
   def reason_category(nil), do: {"harness_error", false}
 
-  def reason_category(reason) when is_binary(reason) do
+  def reason_category(reason) do
     cond do
       database_exhausted?(reason) -> {"database", true}
       reason =~ ~r/\Athe sandbox lost / -> {"sandbox", false}
       reason =~ ~r/\Ano worker left|failed to boot/ -> {"pool", true}
       reason =~ ~r/worker died by (SIG|signal \d)/ -> {"control", true}
+      # juggernaut:ignore[regex:laziness, regex:quantifier] a match is true or false, so a lazy `s??` finds the same; `s*` differs only on "failss", which no reason holds
       reason =~ ~r/fails? without the mutant|control failed/ -> {"control", false}
       true -> {"harness_error", false}
     end

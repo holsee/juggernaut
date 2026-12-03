@@ -79,6 +79,19 @@ defmodule Juggernaut.ErrorTest do
 
       assert Error.reason_category("the boot lane's control failed: boom") == {"control", false}
 
+      # The pool and sandbox reasons are the harness's own, so they count only at the start:
+      # a failing control that quotes them is still a failing control.
+      assert Error.reason_category("test fails without the mutant: no worker left to run it") ==
+               {"control", false}
+
+      assert Error.reason_category("test fails without the mutant: the sandbox lost 2 files") ==
+               {"control", false}
+
+      # A signal with no name is still a signal.
+      assert Error.reason_category(
+               "the tests fail without the mutant: the control's worker died by signal 40: x"
+             ) == {"control", true}
+
       # A control whose worker was killed by a signal (the OOM killer, CI, pkill): a retry
       # can help, as with a worker lost at boot or in the probe.
       assert Error.reason_category(
