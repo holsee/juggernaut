@@ -100,6 +100,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   task prints the lines to move outside the markers and exits 2 (with Igniter, the run
   stops on the issue). The section now says, in a comment under its start marker, to keep
   your own text outside it.
+- The release command that the `AGENTS.md` section, the agent skill and the README give
+  is now the scoped `mix juggernaut --lane release --core --since <last tag>` (the core
+  plus the clauses changed since the tag), in all three. They gave
+  `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` with no word of the
+  difference; that wider form is still named, as the one that also catches a weakened
+  test (it takes the changed files whole and the code changed tests cover). Run
+  `mix juggernaut.install --agents` again to refresh the section and the skill.
 
 ## [0.5.1] - 2026-12-02
 

@@ -23,7 +23,7 @@ and plain `mix juggernaut` in the edit loop.
 | --- | --- | --- |
 | after each edit | `mix juggernaut --lane inner` (`--since HEAD`: uncommitted work only) | advisory, not a verdict: the changed clauses, one mutant per line outside core, stops at the first failure, kills not controlled |
 | before handing over or merging | `mix juggernaut` | the gate: every mutant of each file changed against `base`, and of the functions the changed test files cover, kills controlled, core survivors re-run on a fresh worker |
-| before a tag | `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` | the decision core plus the files changed since the tag: nothing reused, every boot-set mutant on a fresh boot, warm-safe declarations ignored |
+| before a tag | `mix juggernaut --lane release --core --since <last tag>` | the decision core plus the clauses changed since the tag: nothing reused, every boot-set mutant on a fresh boot, warm-safe declarations ignored. It misses a weakened test; the wider `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` takes the changed files whole and the code changed tests cover, at more mutants |
 | only when a person asks | `mix juggernaut --lane release --full` | every file under `paths`: a whole-tree baseline, larger than `plan_limit` in most projects |
 
 - `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: the files

@@ -246,9 +246,11 @@ defmodule Juggernaut.Install do
       not mutated again.
     - Lanes: `mix juggernaut --lane inner` after each edit (changed clauses, advisory, not
       a verdict); `mix juggernaut` (the gate, changed files whole) before handing work
-      over; before a tag, `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release
-      --core`: the core plus the files changed since the last tag (nothing reused, every
-      boot-set mutant on a fresh boot).
+      over; before a tag, `mix juggernaut --lane release --core --since <last tag>`:
+      the core plus the clauses changed since the last tag (nothing reused, every
+      boot-set mutant on a fresh boot). It does not follow a weakened test: the wider
+      `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` takes the changed
+      files whole and the code changed tests cover, at more mutants.
     - Size a run first with `--dry-run`. A plan over `plan_limit` (5,000 by default) is
       refused with exit 2: narrow it or ask a person, never pass `--size-ok` yourself.
       `--full` mutates every file: thousands of mutants and hours. Run it only when a

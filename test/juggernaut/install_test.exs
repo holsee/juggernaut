@@ -240,7 +240,7 @@ defmodule Juggernaut.InstallTest do
       assert section =~ "mix juggernaut --lane inner"
       assert section =~ "mix juggernaut --lane release"
       assert section =~ "changed since the last tag"
-      assert section =~ "--core`: the core plus the files changed since the last tag"
+      assert section =~ "the core plus the clauses changed since the last tag"
       assert section =~ "never pass `--size-ok` yourself"
       assert section =~ "`--full` mutates every file"
       assert section =~ "Size a run first with `--dry-run`"
@@ -250,6 +250,26 @@ defmodule Juggernaut.InstallTest do
       assert section =~ "mix juggernaut.check ID --format agent"
       assert section =~ "3 infrastructure error"
       assert section =~ "never an agent, acknowledges"
+    end
+
+    # HOL-196: the section, the skill and the README give one release command, the
+    # scoped one, and name the wider form with its tradeoff, so they cannot drift apart.
+    test "the section, the skill and the README give the same release command" do
+      for {name, text} <- [
+            section: Install.agents_section(),
+            skill: Install.skill(),
+            readme: File.read!("README.md")
+          ] do
+        text = String.replace(text, ~r/\s+/, " ")
+        assert text =~ "before a tag", "#{name}"
+        assert text =~ "`mix juggernaut --lane release --core --since <last tag>`", "#{name}"
+
+        assert text =~ "`JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core`",
+               "#{name}"
+
+        assert text =~ "weakened test", "#{name}"
+        refute text =~ ~r/before a tag, run `JUGGERNAUT_BASE/, "#{name}"
+      end
     end
   end
 
