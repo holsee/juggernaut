@@ -44,6 +44,34 @@
     files inside the repository instead. With `--no-cache`, in the release lane, or in a
     project without git (which never writes the cache) such a glob only warns
     (`cache_inputs_outside_repository`) and the run goes on.
+  - Run `mix juggernaut.install --agents` again: the `AGENTS.md` section has a new comment
+    under its start marker saying to keep your own text outside the markers. The installer
+    now refuses, with exit 2 and the file left as it was, a section holding text it did not
+    write (it used to delete that text), an edited copy of its own section, or a start
+    marker with no end marker; it names the lines to move out or the lines the copy lacks.
+    The agent skill is still written. A script that runs the installer should expect the 2.
+  - With no coverage index (a fresh CI clone), a changed test under `test/<root>/` for a
+    source root other than `lib` (`test/gates/config_test.exs` for
+    `paths: ["lib", "gates"]`) now plans that root's file (`gates/config.ex`). It planned
+    nothing before, so a gate that passed after a commit that only weakened such a test
+    can now fail on the survivors it never saw.
+  - A `core` pattern that names no source file (a typo such as `"lib/biling/**"`, or a
+    module that was renamed) is now a warning in every run, on stderr and in every
+    document (`summary.scope.unmatched_core` in the agent document). It was silent except
+    under `--core`, so the code it meant was held to `changed`, not `core`. Fix or remove
+    the pattern; the warning never stops a run, under `strict_ignores` either.
+  - A run with more than one worker warns (code `tmp_dir`) when its jobs run a
+    `@tag :tmp_dir` test: the workers share `tmp/`, so such tests can break each other and
+    read as false kills or a flaky baseline. Run with `--workers 1`, or give each partition
+    its own directory (see
+    [Tests that write files](configuration.md#tests-that-write-files)).
+  - A run that exits 3 on harness errors now says their kind in every document: the
+    agent document's `summary.error` (`category`, `retry`), the `--format json` report's
+    top-level `juggernaut` object, the stream's `run_finished.error`, and an `Error` line
+    in the human, markdown and GitHub summaries. Nothing to change; a script can read the
+    category instead of parsing stderr.
+  - Juggernaut needs sourceror 1.12.3 or a later 1.x. A project locked to sourceror
+    1.12.0 to 1.12.2 runs `mix deps.update juggernaut sourceror` once.
 - **0.5.0 to 0.5.1:** no configuration changes.
 - **0.4 to 0.5:** two defaults changed. `cache_inputs: :tracked` now leaves the
   documentation out of the cache inputs (the Markdown files at the root, `docs/**` and
