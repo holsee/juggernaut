@@ -936,8 +936,10 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   rev-parse --show-toplevel --show-prefix`, which resolves a symlink and gives the
   spelling git uses, so a `../Shared` on a case-insensitive disk is `shared/`, and a
   project below the top of its repository is placed the same way). Those in the
-  project's repository join the data files with the build inputs git tracks in them
-  (`mix.exs`, `mix.lock`, `lib/`, `priv/`, `config/`: not their docs or tests), named
+  project's repository join the data files with every file git tracks in them but their documentation
+  (root `*.md`, `docs/`, `.github/`, as `:tracked` leaves out the project's) and their
+  `test/` (round 2, R2-1: keying only `mix.exs`, `mix.lock`, `lib/`, `priv/` and
+  `config/` missed `src/*.erl` and data files and gave a stale PASS), named
   from the root (`../shared/lib/shared.ex`), whatever `cache_inputs` says, and
   join the clean-HEAD rule. One outside the repository cannot be listed or diffed and is
   in no input; a run that uses the cache warns of it (`path_dep_outside_repository`) and

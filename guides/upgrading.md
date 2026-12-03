@@ -11,9 +11,9 @@
     A list of globs in `cache_inputs` narrows the inputs to the files your tests really
     read.
   - A path dependency inside the project's git repository (`{:shared, path: "../shared"}`
-    in a monorepo) is a cache input: a change to its `mix.exs`, `mix.lock`, `lib/`, `priv/`
-    or `config/` drops the cache, and an uncommitted change there keeps a gate run from
-    writing it. A path dependency outside the repository is still in no key; a run that
+    in a monorepo) is a cache input: a change to any file git tracks in it but its
+    documentation (root `*.md`, `docs/`, `.github/`) and its `test/` drops the cache, and
+    an uncommitted change there keeps a gate run from writing it. A path dependency outside the repository is still in no key; a run that
     uses the cache now warns of each one (`path_dep_outside_repository`) and names it in
     `summary.reused.miss.unkeyed`. After changing one, run with `--no-cache`.
   - A `cache_inputs` glob that leaves the git repository (or, without git, the project),

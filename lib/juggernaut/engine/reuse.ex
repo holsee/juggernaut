@@ -197,9 +197,9 @@ defmodule Juggernaut.Engine.Reuse do
   @doc """
   The files outside the code and the tests that cached results rest on, relative to
   `request.root` (a file outside it starts with `../`) and sorted: those of
-  `cache_inputs`, and the build inputs git tracks in each path dependency inside the
-  repository (`request.path_deps`; its `mix.exs`, `mix.lock`, `lib/`, `priv/` and
-  `config/`, whose code is in no footprint, design notes §7.3).
+  `cache_inputs`, and every file git tracks in each path dependency inside the repository
+  but its documentation and its tests (`request.path_deps`; its code is in no footprint,
+  design notes §7.3).
 
   With `:all_tracked`, every file git tracks except the compiled Elixir sources (`.ex`)
   under `paths` (their functions are hashed one by one), the files under `test_paths`
@@ -266,14 +266,21 @@ defmodule Juggernaut.Engine.Reuse do
     end
   end
 
-  # The build inputs of a path dependency: what can change it as compiled, not its docs
-  # or its tests.
-  @dep_inputs ["mix.exs", "mix.lock", "lib", "priv", "config"]
+  # A path dependency at `spec` (from the root), as pathspecs: every file in it, less its
+  # documentation (the Markdown files at its root, `docs/`, `.github/`, as `:tracked`
+  # leaves out the project's) and its tests. Mix compiles more than `lib/` (`src/*.erl`,
+  # custom `elixirc_paths`) and a function can read any file of it, so nothing else is
+  # left out.
+  defp dep_specs(spec),
+    do: [
+      spec,
+      ":(exclude,glob)#{spec}/*.md",
+      ":(exclude)#{spec}/docs",
+      ":(exclude)#{spec}/.github",
+      ":(exclude)#{spec}/test"
+    ]
 
-  defp dep_specs(spec), do: Enum.map(@dep_inputs, &(spec <> "/" <> &1))
-
-  # The files git tracks among the build inputs of the path dependencies inside the
-  # repository.
+  # The files git tracks in the path dependencies inside the repository (`dep_specs/1`).
   defp dep_files(request) do
     for spec <- elem(path_deps(request), 0),
         {:ok, out} <- [request.git.(["ls-files", "-z", "--" | dep_specs(spec)], request.root)],

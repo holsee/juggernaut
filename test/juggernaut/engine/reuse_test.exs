@@ -585,7 +585,7 @@ more"}))) ==
 
         ["ls-files", "-z", "--" | [first | _] = specs], _root ->
           send(self(), {:ls_files, specs})
-          {:ok, Map.get(files, Path.dirname(first), "")}
+          {:ok, Map.get(files, first, "")}
 
         ["status", "--porcelain", "--" | specs], _root ->
           status.(specs)
@@ -611,9 +611,18 @@ more"}))) ==
       repo_git([where: where] ++ opts)
     end
 
-    @dep_inputs ["mix.exs", "mix.lock", "lib", "priv", "config"]
+    # What a dependency at `spec` leaves out: its documentation, as `:tracked` does, and its
+    # tests.
+    defp dep_excluded(spec),
+      do: [
+        ":(exclude,glob)#{spec}/*.md",
+        ":(exclude)#{spec}/docs",
+        ":(exclude)#{spec}/.github",
+        ":(exclude)#{spec}/test"
+      ]
 
-    test "the build inputs of a path dependency inside the repository are data files", ctx do
+    test "every file of a path dependency inside the repository but its docs and tests is a data file (R2-1)",
+         ctx do
       {shared, _spec} = shared!(ctx)
       listing = "../shared/lib/shared.ex\0../shared/mix.exs\0"
       request = request(ctx, :gate, sibling_git(ctx, shared, files: %{"../shared" => listing}))
@@ -621,9 +630,9 @@ more"}))) ==
       files = ["../shared/lib/shared.ex", "../shared/mix.exs"]
       assert Reuse.data_files(request, ["test"]) == files
 
-      # Only what can change the compiled dependency is listed: not its docs or tests.
+      # All of it is listed, `src/`, `include/` and data files too, less its docs and tests.
       assert_received {:ls_files, specs}
-      assert specs == Enum.map(@dep_inputs, &("../shared/" <> &1))
+      assert specs == ["../shared" | dep_excluded("../shared")]
 
       # Whatever cache_inputs names, a path dependency is code the results rest on.
       config = %{ctx.config | cache_inputs: ["none/*"]}
@@ -660,7 +669,7 @@ more"}))) ==
       {shared, _spec} = shared!(ctx)
 
       status = fn specs ->
-        if "../shared/lib" in specs, do: {:ok, " M shared/lib/shared.ex\n"}, else: {:ok, ""}
+        if "../shared" in specs, do: {:ok, " M shared/lib/shared.ex\n"}, else: {:ok, ""}
       end
 
       git = sibling_git(ctx, shared, status: status)
@@ -844,6 +853,12 @@ more"}))) ==
       write!(real, "lib/shared.ex", "defmodule Shared do def limit, do: 10 end\n")
       write!(real, "README.md", "# Shared\n")
       write!(real, "test/shared_test.exs", "# a test\n")
+      # Mix compiles `src/*.erl` too (N1), and a function can read a data file anywhere in
+      # the dependency (N2); its docs are left out as the project's are.
+      write!(real, "src/shared_erl.erl", "-module(shared_erl).\n")
+      write!(real, "limits/limit.txt", "10\n")
+      write!(real, "docs/guide.md", "# Guide\n")
+      write!(real, ".github/ci.yml", "on: push\n")
       :ok = File.ln_s("real/shared", Path.join(top, "shared_link"))
       outside = ctx.root <> "-outside"
       on_exit(fn -> File.rm_rf!(outside) end)
@@ -864,7 +879,14 @@ more"}))) ==
         path_deps: deps
       }
 
-      files = ["../real/shared/lib/shared.ex", "../real/shared/mix.exs", "mix.exs"]
+      files = [
+        "../real/shared/lib/shared.ex",
+        "../real/shared/limits/limit.txt",
+        "../real/shared/mix.exs",
+        "../real/shared/src/shared_erl.erl",
+        "mix.exs"
+      ]
+
       assert Reuse.data_files(request, ["test"]) == files
       assert {:ok, reuse} = Reuse.start(request, ["test"])
       assert reuse.writable?
@@ -877,11 +899,34 @@ more"}))) ==
       assert changed.unwritable =~ "uncommitted changes in real/shared/lib/shared.ex"
       assert changed.data != reuse.data
 
-      # A change to its docs or tests is not a change to the dependency.
       git!(top, ["commit", "-qam", "limit 15"])
-      File.write!(Path.join(real, "README.md"), "# Shared, again\n")
-      File.write!(Path.join(real, "test/shared_test.exs"), "# another test\n")
-      assert {:ok, %{writable?: true}} = Reuse.start(request, ["test"])
+
+      # So is one to its Erlang source (N1) or to a data file it reads (N2).
+      for {file, body} <- [
+            {"src/shared_erl.erl", "-module(shared_erl). % 15\n"},
+            {"limits/limit.txt", "15\n"}
+          ] do
+        {:ok, before} = Reuse.start(request, ["test"])
+        File.write!(Path.join(real, file), body)
+        assert {:ok, %{writable?: false} = dirty} = Reuse.start(request, ["test"])
+        assert dirty.unwritable =~ "uncommitted changes in real/shared/#{file}"
+        assert dirty.data != before.data
+        git!(top, ["commit", "-qam", file])
+      end
+
+      # A change to its docs or tests is not a change to the dependency.
+      {:ok, committed} = Reuse.start(request, ["test"])
+
+      for {file, body} <- [
+            {"README.md", "# Shared, again\n"},
+            {"docs/guide.md", "# Guide, again\n"},
+            {".github/ci.yml", "on: pull_request\n"},
+            {"test/shared_test.exs", "# another test\n"}
+          ],
+          do: File.write!(Path.join(real, file), body)
+
+      assert {:ok, %{writable?: true, data: data}} = Reuse.start(request, ["test"])
+      assert data == committed.data
     end
   end
 
