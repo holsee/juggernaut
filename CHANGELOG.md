@@ -31,8 +31,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `ecto_sql`: the query macros a pipe chains after `from` (`join`, `where`, `or_where`,
   `select`, `select_merge`, `order_by`, `group_by`, `having`, `or_having`, `distinct`,
   `preload`, `update`, `windows`, `dynamic`), besides `from`, `schema` and
-  `embedded_schema`. The configuration guide's example now lists the same entries, so the
-  installer and the guide give one answer. An existing `.juggernaut.exs` is not changed.
+  `embedded_schema`. The configuration guide's example and `mix help juggernaut.install`
+  now list the same entries, so the installer, its help and the guide give one answer. An
+  existing `.juggernaut.exs` is not changed.
 
 ### Fixed
 

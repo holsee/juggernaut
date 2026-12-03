@@ -14,8 +14,12 @@ if Code.ensure_loaded?(Igniter) do
 
       * creates `.juggernaut.exs` with small defaults; an existing one is kept, and the
         recommended keys are shown as a notice instead. When the project depends on
-        `ecto_sql`, `raw_calls` lists `Ecto.Query.from` and `Ecto.Schema.schema` and
-        `embedded_schema` (compile-time macros whose arguments cannot be mutated).
+        `ecto_sql`, `raw_calls` lists `Ecto.Query`'s `from` and the query macros a pipe
+        chains after it (`join`, `where`, `or_where`, `select`, `select_merge`,
+        `order_by`, `group_by`, `having`, `or_having`, `distinct`, `preload`, `update`,
+        `windows`, `dynamic`), and `Ecto.Schema`'s `schema` and `embedded_schema`
+        (compile-time macros whose arguments cannot be mutated), the configuration
+        guide's example list.
         `test_lanes` names the integration tests: the `:integration` tag, plus the
         conventional integration tags the test files set (`:external`, `:e2e`, `:db`,
         ...), which a notice lists;
