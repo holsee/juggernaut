@@ -457,6 +457,48 @@ defmodule Juggernaut.PlanTest do
       assert core_warnings(project(dir, [{"lib/a.ex", @a}], "[]")) == []
     end
 
+    test "warns of an unused route only in a full scan", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}], "[raw_calls: [{Nope, :never}]]")
+      {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"]})
+      assert {:ok, %{warnings: []}} = Plan.inventory(plan, config, :gate)
+    end
+
+    test "orders the warnings: the files' own, then unused routes, then core patterns",
+         %{tmp_dir: dir} do
+      source = "defmodule A do\n  # juggernaut:ingore\n  def f(x), do: x + 1\nend\n"
+
+      config =
+        project(
+          dir,
+          [{"lib/a.ex", source}],
+          ~S|[raw_calls: [{Nope, :never}], skip_calls: [{Gone, :never}], core: ["Gone.*"]]|
+        )
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+
+      assert [
+               %{code: :unknown_verb},
+               %{message: nope},
+               %{message: gone},
+               %{code: :unmatched_core}
+             ] =
+               inventory.warnings
+
+      assert nope == "route {Nope, :never} matched no call"
+      assert gone == "route {Gone, :never} matched no call"
+    end
+
+    # A module pattern is looked for only in files that hold its last name: these find
+    # their module in a file that does not hold the whole pattern's text.
+    test "finds a nested or wildcard module pattern by its last name", %{tmp_dir: dir} do
+      nested = "defmodule Shop do\n  defmodule Cart do\n    def f(x), do: x\n  end\nend\n"
+      files = [{"lib/a.ex", @a}, {"lib/shop.ex", nested}]
+
+      assert core_warnings(project(dir, files, "[core: [Shop.Cart]]")) == []
+      assert core_warnings(project(dir, files, ~S|[core: ["Shop.*"]]|)) == []
+    end
+
     defp core_warnings(config) do
       {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
       {:ok, inventory} = Plan.inventory(plan, config, :gate)

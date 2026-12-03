@@ -133,12 +133,9 @@ defmodule Juggernaut.Plan do
     {globs, modules} = Enum.split_with(config.core, &file_pattern?/1)
     sources = sources(config)
     names = Enum.map(modules, &last_name/1)
-
+    # With no module pattern, `names` is `[]`, which no text contains: nothing is scanned.
     scanned =
-      for path <- sources,
-          names != [],
-          mentions?(config.root, path, names),
-          do: scan(config.root, path)
+      for path <- sources, mentions?(config.root, path, names), do: scan(config.root, path)
 
     unmatched(globs, modules, sources, scanned)
   end
@@ -149,14 +146,14 @@ defmodule Juggernaut.Plan do
   end
 
   defp last_name(pattern) do
+    # juggernaut:ignore[collection, string:empty] a looser name scans more files, same result
     pattern |> pattern_name() |> String.trim_trailing(".*") |> String.split(".") |> List.last()
   end
 
+  # An unreadable file is let through: `scan/2` finds nothing in it.
   defp mentions?(root, path, names) do
-    case File.read(Path.join(root, path)) do
-      {:ok, text} -> String.contains?(text, names)
-      {:error, _reason} -> false
-    end
+    # juggernaut:ignore[return_value] letting every file through scans more, same result
+    with {:ok, text} <- File.read(Path.join(root, path)), do: String.contains?(text, names)
   end
 
   defp pattern_name(pattern) when is_atom(pattern), do: inspect(pattern)
