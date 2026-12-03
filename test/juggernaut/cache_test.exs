@@ -87,6 +87,16 @@ defmodule Juggernaut.CacheTest do
           do: assert(Cache.entry(m.killed, struct!(r.killed, status: status), foot, ctx) == :skip)
     end
 
+    # Design notes §10.7: only the run that died goes uncached; a retry that settles the
+    # mutant on a fresh worker is a whole run, recorded with the death it followed.
+    test "a result a retry settled after a death by signal is recorded",
+         %{root: root, mutants: m, results: r} do
+      settled = struct!(r.killed, signals: ["SIGKILL"])
+
+      assert {:ok, entry} = Cache.entry(m.killed, settled, killed_footprint(), record_ctx(root))
+      assert entry["result"]["signals"] == ["SIGKILL"]
+    end
+
     test "an uncontrolled lane records its kills", %{root: root, mutants: m, results: r} do
       ctx = %{record_ctx(root) | controlled?: false}
 

@@ -25,8 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and that verdict stands. If the worker dies by a signal again, a fault the VM raised on
   itself (`SIGSEGV`, `SIGABRT`, ...) is a crash kill whose reason names the signal, and a
   signal from outside (`SIGKILL`, `SIGTERM`, ...) leaves the mutant `unproven`. Before,
-  killing every worker once turned a 57.1% FAIL into a 100.0% PASS. Such a death was
-  already never cached; a test now keeps it so. A worker now dies by `SIGTERM` instead of
+  killing every worker once turned a 57.1% FAIL into a 100.0% PASS. The run that died was
+  already never cached, and a test now keeps it so; a retry that settles is a whole run on
+  a fresh worker, so its result is cached as any. A worker now dies by `SIGTERM` instead of
   stopping cleanly, so a terminated worker is no longer mistaken for a mutant that halts.
   This changes one verdict: a mutant whose own memory use brings in the OOM killer was a
   crash kill and is now `unproven`, so its file's score can fall. To keep such a mutant
