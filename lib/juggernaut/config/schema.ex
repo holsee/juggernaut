@@ -174,7 +174,8 @@ defmodule Juggernaut.Config.Schema do
               default: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}],
               doc:
                 "OS environment per worker as `{name, template}`; `${NAME}` is the " <>
-                  "controller's value, `{worker}` the worker index or `boot`."
+                  "controller's value, `{worker}` the worker index or `boot`. A list replaces the " <>
+                  "default, so keep its `MIX_TEST_PARTITION` entry when adding one."
             ],
             worker_setup: [
               type: {:or, [{:in, [:test_alias]}, {:list, :string}]},

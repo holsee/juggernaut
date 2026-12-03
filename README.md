@@ -217,6 +217,23 @@ mutates inside `when`, *patterns* inside patterns.
 | clause | `clause_drop` | one clause of a multi-clause `def` or `defp` removed |
 | otp | `genserver` | the replies of `handle_call`, `handle_cast`, `handle_info`, `handle_continue`: `{:reply, r, s}` → `{:noreply, s}`, `{:noreply, s}` → `{:stop, :normal, s}`, `{:stop, reason, s}` → `{:noreply, s}` |
 
+### What is never mutated
+
+Juggernaut mutates the function clauses written at a module's top level (`def`, `defp` and
+the like). Code that only becomes a function at compile time, or never runs as one,
+offers no mutant:
+
+- functions that a `for` or an `if` in the module body defines;
+- functions defined through a project's own `def`-like macros;
+- the code inside a `__using__` quote (it is mutated in no module that `use`s it);
+- `defguard` bodies;
+- struct defaults (`defstruct`) and schema field defaults (Ecto's `field ..., default:`);
+- EEx templates and HEEx (`~H`).
+
+A test can stop checking such code and no run will notice. A file in scope with no
+scored mutant fails no rule, so a core file made only of such code passes with
+`Mutants 0`: check what a scope plans with `--dry-run`.
+
 ## Run
 
 ```sh

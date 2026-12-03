@@ -73,7 +73,10 @@ every selected test.
   `cache_inputs: :tracked`, a change to a tracked file outside the Elixir sources, the
   tests and the documentation (the Markdown files at the root, `docs/`, `.github/`) drops
   all of it, a template or data file under `lib/` included; a commit that only touches
-  the documentation keeps it. Commit, then run the gate.
+  the documentation keeps it. Commit, then run the gate. No key covers a change to
+  compile-time code (a struct default, a macro, `@attr B.f()`, a `use`) or to an
+  environment variable: after one, run `--lane release`, and delete
+  `_build/juggernaut/cache` to drop the old results (`--no-cache` does not refresh them).
 - A run that reused less than you expected says why: `summary.reused.miss.globals` is
   what dropped the whole cache (such as `data files changed: ...`), `miss.mutants` counts
   the misses by reason (`new`, `code`, `tests`, `coverage`, `weakened`, `boot`), and

@@ -46,6 +46,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   1.12: 1.12.0 to 1.12.2 lack range fixes the mutators rely on. 1.13 is still allowed. The
   upgrading guide says why switching Juggernaut between a Hex, git and path dependency
   moves its dependencies to newer versions, and how to hold them.
+- The documentation now names what a run cannot see. The configuration guide's new
+  "What the cache does not see" section says a cached run reuses results after a change
+  to compile-time code (a struct default, a macro, `@attr B.f()`, a `use`) or to an
+  environment variable, and that `--lane release` gives a fresh verdict while deleting
+  `_build/juggernaut/cache` drops the old results; `--no-cache` does not refresh them. The
+  agent skill says the same. The README's new "What is never mutated" section lists the
+  code no mutant reaches (functions a `for` or `if` defines, custom `def` macros,
+  `__using__` quotes, `defguard`, struct and schema defaults, EEx, `~H`), so a core file
+  of only such code passes with no mutant. The `timeouts` row says a kill only by timeout
+  can differ between runs and that `timeouts: :survived` keeps it from flipping the
+  verdict. The `env` row shows how to cap worker memory with `ERL_FLAGS` (`+hmax`) and
+  says a list replaces the default, so its `MIX_TEST_PARTITION` entry must stay.
 
 ### Fixed
 

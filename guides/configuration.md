@@ -83,7 +83,7 @@ defaults, so you only write the keys you change.
 | `core` | `[]` | What is held to `thresholds.core`: file globs (`"lib/my_app/auth/**"`) and module patterns, either a module (`MyApp.Billing`) or a string ending in `.*` (`"MyApp.Billing.*"`, its submodules). `mix juggernaut --core` adds these files to any scope. A pattern that names no source file is a warning in every run (the agent summary lists it in `scope.unmatched_core`), as the code it means is held to `changed`, not `core`; with `--core` it is a usage error. |
 | `thresholds` | `[core: 100, changed: 80, per: :file]` | `core` (0..100) is the minimum score of core mutants; `changed` (0..100) the minimum elsewhere; `per` applies `changed` to each non-core file on its own (`:file`) or to the whole run (`:run`). |
 | `no_coverage` | `:count` | A mutant no test reaches: `:count` scores it as not killed; `:fail` also fails the gate. |
-| `timeouts` | `:killed` | How a kill only by timeout is scored: `:killed`, or `:survived` to count it as a survivor. |
+| `timeouts` | `:killed` | How a kill only by timeout is scored: `:killed`, or `:survived` to count it as a survivor. A kill only by timeout can differ between runs: a mutant that slows its tests to near their deadline (see `timeout`) lands on either side of it with the host's load, so the same commit can pass once and fail the next time. `:survived` keeps such a mutant from flipping the verdict, at the price of counting every timeout as a survivor. |
 | `base` | `"main"` | The git ref that the default "changed" scope is measured against. The `JUGGERNAUT_BASE` environment variable overrides it. A ref that does not resolve is an error, never a silent fallback. |
 
 ## Workers and the test environment
@@ -93,7 +93,7 @@ defaults, so you only write the keys you change.
 | `workers` | `:auto` | The pool size. `:auto` is `min(8, max(1, div(schedulers, worker_schedulers)))`; otherwise a positive integer. |
 | `worker_schedulers` | `2` | Schedulers (`+S`) each worker VM runs with. |
 | `spares` | `true` | Keep spare worker VMs parked with the project loaded (no application started, no database connection held), so a worker recycle or a boot-lane job skips starting a VM. `false` starts a VM for every boot. |
-| `env` | `[{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}]` | OS environment for each worker, as `{name, template}`. `${NAME}` is the value in the shell that started the run (empty when unset); `{worker}` is the worker index, or `bootN` for slot N of the boot lane. With `MIX_TEST_PARTITION=_myapp`, worker 3 gets `_myapp_jg3`, so each worker has its own test database. |
+| `env` | `[{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}]` | OS environment for each worker, as `{name, template}`. `${NAME}` is the value in the shell that started the run (empty when unset); `{worker}` is the worker index, or `bootN` for slot N of the boot lane. With `MIX_TEST_PARTITION=_myapp`, worker 3 gets `_myapp_jg3`, so each worker has its own test database. A list replaces the default, so keep that entry when you add one, or the workers share a database. Worker VM flags go here too: `env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}, {"ERL_FLAGS", "+hmax 33554432 +hmaxk true"}]` kills a process whose heap grows past 33,554,432 words (256 MB on a 64-bit VM) inside its worker, as a crash, rather than letting a runaway mutant take the host's memory. |
 | `worker_setup` | `:test_alias` | Mix tasks each worker runs once before its application starts. `:test_alias` takes the string steps of the project's `test` alias other than `test` itself (in a Phoenix project, `ecto.create --quiet` and `ecto.migrate --quiet`); a function step gives none, so list the tasks yourself in that case. Each task is retried 4 times before the boot fails. |
 | `lasting_supervisors` | `[]` | Registered supervisors under which tests may leave state that is meant to last (a pool started on first use such as `Req.FinchSupervisor`, sessions the app keeps). Changes in their subtrees between jobs are not treated as drift. A supervisor that is not running is ignored. |
 | `lasting_servers` | `[]` | Project server modules whose state tests change but no later test reads: state keyed by each test's own fresh ids, a debug event ring. Their state is left out of the check after each job, so a probe job that changed it does not restart its worker, and a survivor found after it is not run again on a fresh worker. Never list a memo or cache, or a server a later test can read (a fake whose scripted answers are keyed by something tests reuse): a value it kept can let a mutant survive. |
@@ -184,9 +184,32 @@ integration test kills is reported apart (it still counts as killed). `tags: [],
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `cache` | `true` | The per-mutant result cache: a mutant whose function, tests and inputs are unchanged reuses its earlier result. |
+| `cache` | `true` | The per-mutant result cache: a mutant whose function, tests and inputs are unchanged reuses its earlier result. Some changes are in no key: see [What the cache does not see](#what-the-cache-does-not-see). |
 | `cache_inputs` | `:tracked` | The files besides the code and the tests that cached results rest on: a change to one drops every cached result, and a modified one keeps a gate run from writing the cache. `:tracked` is every git-tracked file except the compiled Elixir sources under `paths` (the `.ex` files, whose functions are hashed one by one), the files under the test paths, the triage file and the documentation: the Markdown files at the root (`*.md`, such as `CHANGELOG.md`, `README.md` and `AGENTS.md`), `docs/**` and `.github/**`. Any other file under `paths` counts: a data file a function reads, an `.exs` file read with `Code.eval_file`, or an EEx or HEEx template compiled in with `@external_resource`, which no function hash covers. The cost: a commit that changes such a file (in a Phoenix project, any template under `lib/`) drops the whole cache, as a change under `priv/` does. `:all_tracked` keeps the documentation in (the default before 0.5.0): use it when a test reads one of those files, as a test that checks a copy of `STANDARDS.md` does. A list of globs narrows it further, for a project whose tests read only known data files. A glob is read from the project root and may name files outside it but inside its git repository (`"../shared/data/**"`); one that leaves the repository, or uses `..` after a wildcard (`"{../x,lib}/*"`), stops a run that reads or writes the cache with exit 2 (category `config`), since git cannot tell whether those files are committed. A run that does not use the cache (`--no-cache`, the release lane, `cache: false`), or a run without git, which never writes it, only warns of such a glob (code `cache_inputs_outside_repository`) and goes on. Markdown elsewhere (`personas/*.md`) stays an input under `:tracked`. Whatever this key says, every file git tracks in a path dependency inside the repository counts too, except its documentation (root `*.md`, `docs/`, `.github/`) and its `test/` (the dependency is found through a symlink) (`{:shared, path: "../shared"}` in a monorepo): its code is in no function hash, so a change to it drops the whole cache, and an uncommitted one keeps a gate run from writing it. A path dependency outside the repository is in no input: a run that uses the cache warns of each one and names it in `summary.reused.miss.unkeyed`; after changing one, run with `--no-cache`. Juggernaut itself, as a path dependency on a checkout (`{:juggernaut, path: ...}`), is not one of them: its code is in the config fingerprint, so a change to it drops the cache anyway. |
 | `refuse_env` | `:secrets` | Environment variable name patterns that make a run refuse to start (exit 2). Only the names are printed, never the values. `:secrets` matches, case-insensitively, names containing `API_KEY`, `API-KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_` or `AWS_`. A list of regex strings replaces it; `[]` refuses nothing. Only set, non-empty variables count. |
+
+### What the cache does not see
+
+A cached result is keyed by the hash of the mutated function and of each function its
+tests ran, with the config fingerprint and the `cache_inputs`. Two kinds of change are in
+no key, so after one a cached run can reuse results the new code would not give, and pass
+where a run without the cache fails:
+
+- **Compile-time dependencies.** Code another module compiles into the mutated one is not
+  run from its own file, so its hash is in no key: a struct's defaults (`defstruct
+  limit: 10`), a macro's body, a module attribute computed by a call to another module
+  (`@limit B.limit()`), and what a `use` injects (`__using__`). Changing `limit: 10` to
+  `limit: 5` in the struct keeps every result of the code that builds it.
+- **Environment variables.** The fingerprint holds the `env` templates (`${NAME}` as
+  written), but not the values they take from the shell, and no other variable. A test
+  or config file that reads `System.get_env/1` gives the same key whatever the variable
+  holds.
+
+After such a change, `--lane release` gives a verdict from scratch: the release lane
+neither reads nor writes the cache. To drop the old results for later runs too, delete
+`_build/juggernaut/cache`. `--no-cache` is not enough for that: like the release lane,
+it neither reads nor writes the cache, so the next run that uses the cache reuses the
+old results again.
 
 ## Environment variables
 
