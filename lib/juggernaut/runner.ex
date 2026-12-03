@@ -103,7 +103,7 @@ defmodule Juggernaut.Runner do
     * `:on_result` - called with each `{result, job}` as it arrives;
     * `:run_job`, `:recycle`, `:boot_run` - the worker calls (see the module doc);
     * `:sandbox_check` - asked after each job whether the sandbox the workers boot from
-      is whole (`Juggernaut.Sandbox.integrity/2`, which puts back what is gone; whole by
+      is whole (`Juggernaut.Sandbox.Watch.take/1`, which puts back what is gone; whole by
       default). A job after which files the workers boot from were gone is a
       `harness_error` naming them (category `sandbox`), and the run goes on. When they
       could not be put back, or the same files go again, the run stops there: what is

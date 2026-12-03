@@ -27,7 +27,7 @@ defmodule Juggernaut.Plan.Tested do
   end
 
   @doc """
-  The file plans (`Juggernaut.Plan.file_plan/0`) of the code the test files `tests`
+  The file plans (`t:Juggernaut.Plan.file_plan/0`) of the code the test files `tests`
   cover, by the coverage `index` (nil when there is none). `keep?` says whether a source
   file can be mutated (under `paths`, not excluded, present).
   """

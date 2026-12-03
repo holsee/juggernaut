@@ -10,9 +10,9 @@ defmodule Juggernaut.Summary do
   JSON (§5.2).
   `reused.recorded_ms` is the sum of the recorded durations of the reused results: the
   only basis on which time saved is ever reported. `reused.miss` says why the cache did not
-  answer (`Juggernaut.Engine.Reuse.miss/0`; nil when the run did not read it), and
+  answer (`t:Juggernaut.Engine.Reuse.miss/0`; nil when the run did not read it), and
   `cache_written` what the run wrote to it, or why nothing
-  (`Juggernaut.Engine.Reuse.written/0`; nil for a run recorded before 0.5.0). `timeouts` is the `timeouts` setting
+  (`t:Juggernaut.Engine.Reuse.written/0`; nil for a run recorded before 0.5.0). `timeouts` is the `timeouts` setting
   the run was scored with (`nil` for a run recorded before it was kept). `error` is the
   message of the infrastructure error that ended a run with exit 3 before its verdict
   (`nil` otherwise): such a run is recorded with the phases it got through.

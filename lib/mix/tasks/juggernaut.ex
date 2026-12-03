@@ -398,7 +398,7 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   @doc """
-  The directories of the project's path dependencies (`Mix.SCM.Path`), from each
+  The directories of the project's path dependencies (`path:` in `mix.exs`), from each
   dependency's SCM (`scms`) and directory (`paths`); by default those of the current Mix
   project. Juggernaut itself is left out: its code is in the config fingerprint
   (`Juggernaut.code_id/0`), so a change to it drops the cache anyway.
