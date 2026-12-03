@@ -161,7 +161,7 @@ defmodule Juggernaut.View.DryRun do
     header =
       [
         "Dry run: #{lane} lane, scope #{scope_text(scope)}, #{counts.files} files planned, " <>
-          "#{Enum.count(files, &(&1.mutants > 0))} with mutants",
+          "#{Enum.count(files, &(&1.list != []))} with mutants",
         "#{counts.mutants} mutants (#{counts.ignored} ignored), " <>
           "#{counts.compile_time} compile-time sites not mutated"
       ] ++ size_lines(input.size)
