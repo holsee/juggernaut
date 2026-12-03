@@ -514,7 +514,9 @@ defmodule Juggernaut.RunnerTest do
 
     %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
 
-    assert length(requests()) == 3 and length(recycles()) == 2
+    assert [{:w1, reason}, {:w1, reason}] = recycles()
+    assert reason == "harness error: selected 2 tests, ExUnit reported 1"
+    assert length(requests()) == 3
     assert result.status == :harness_error
     assert result.reason == "selected 2 tests, ExUnit reported 1"
   end
@@ -626,6 +628,8 @@ defmodule Juggernaut.RunnerTest do
       assert %{status: :unproven, signals: ["SIGKILL", "SIGKILL"]} = results["boot"]
       assert results["boot"].reason =~ "SIGKILL twice"
       assert %{status: :unproven, signals: ["SIGTERM", "SIGTERM"]} = results["run"]
+      # The suite's tests of the second boot, which died running them.
+      assert length(results["run"].tests) == 2
       assert boot_calls() == [1, 1, 2, 2]
     end
 
@@ -645,7 +649,68 @@ defmodule Juggernaut.RunnerTest do
       %{results: %{"live" => result}} = Runner.run([job], [{:boot, :boot}], opts)
 
       assert %{status: :survived, signals: ["SIGKILL"]} = result
+      # The verdict and its tests are the second boot's.
+      assert length(result.tests) == 2
       assert :counters.get(calls, 1) == 2
+    end
+
+    test "deaths before a rerun on a fresh worker count, in the order they happened" do
+      residue = fn request -> Map.put(answer(request, nil), :residue, ["left state"]) end
+
+      # Died, then a survivor holding state (run again), which dies, then survives.
+      fun =
+        counted(fn
+          _request, 1 -> died("SIGKILL")
+          request, 2 -> residue.(request)
+          _request, 3 -> died("SIGTERM")
+          request, _n -> answer(request, nil)
+        end)
+
+      %{results: %{"m" => result}} = Runner.run([job("m", 4)], [{1, :w1}], scripted(fun))
+
+      assert result.status == :survived and result.signals == ["SIGKILL", "SIGTERM"]
+    end
+
+    test "a retried boot keeps each boot's clocks in order, then its own control's" do
+      calls = :counters.new(1, [])
+      clock = :counters.new(1, [])
+
+      # The first boot dies running its strike; the second kills there (a struck kill,
+      # replayed with switch 0 on a boot of its own).
+      boot_run = fn
+        0, _opts ->
+          {:ran, Map.put(ran([outcome(@b, :passed)]), :boot_ms, %{start: 3})}
+
+        2, _opts ->
+          :counters.add(calls, 1, 1)
+
+          if :counters.get(calls, 1) == 1,
+            do: {:ran, Map.put(died("SIGKILL"), :boot_ms, %{start: 1})},
+            else:
+              {:ran,
+               ran([outcome(@b, :failed)])
+               |> Map.put(:runs, [[@b]])
+               |> Map.put(:boot_ms, %{start: 2})}
+      end
+
+      opts =
+        [
+          control?: true,
+          boot_run: boot_run,
+          # Each read 10 ms later: the run's start, the job's start, its end.
+          clock: fn ->
+            :counters.add(clock, 1, 10)
+            :counters.get(clock, 1)
+          end
+        ] ++ scripted(&answer(&1, nil))
+
+      job = job("k", 2, selection: :boot, boot: [tests: [@a, @b], strike: [@b]])
+      %{results: %{"k" => result}} = Runner.run([job], [{:boot, 1}], opts)
+
+      assert %{status: :killed, kill_kind: :assertion, control: :passed} = result
+      assert result.signals == ["SIGKILL"]
+      assert result.boots == [%{start: 1}, %{start: 2}, %{start: 3}]
+      assert result.duration_ms == 10
     end
   end
 

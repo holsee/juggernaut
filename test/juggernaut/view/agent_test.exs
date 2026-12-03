@@ -101,10 +101,11 @@ defmodule Juggernaut.View.AgentTest do
   end
 
   test "the summary counts deaths by signal with a mutant on, by signal, most first" do
-    summary = %{run().summary | signal_deaths: %{"SIGSEGV" => 1, "SIGKILL" => 2}}
+    deaths = %{"SIGABRT" => 1, "SIGKILL" => 2, "SIGTERM" => 2}
+    summary = %{run().summary | signal_deaths: deaths}
     doc = decode(Agent.render(run(summary: summary), @opts))
 
-    assert keys(doc["summary"]["signal_deaths"]) == ["SIGKILL", "SIGSEGV"]
+    assert keys(doc["summary"]["signal_deaths"]) == ["SIGKILL", "SIGTERM", "SIGABRT"]
     assert doc["summary"]["signal_deaths"]["SIGKILL"] == 2
   end
 

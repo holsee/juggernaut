@@ -108,6 +108,25 @@ defmodule Juggernaut.Store.CodecTest do
     assert {:ok, %{signal_deaths: %{}}} = Codec.decode(:summary, older)
   end
 
+  test "an advisory summary round trips; missing durations and reuse counts read as 0" do
+    summary = %{Fixtures.run().summary | advisory?: true}
+    assert Codec.encode(summary)["advisory"] == true
+    assert round_trip(:summary, summary) == summary
+
+    bare =
+      summary
+      |> Codec.encode()
+      |> Map.drop(["advisory", "wall_ms"])
+      |> Map.put("reused", %{})
+
+    assert {:ok, %{advisory?: false, wall_ms: 0, reused: %{results: 0, recorded_ms: 0}}} =
+             Codec.decode(:summary, bare)
+
+    result = %Juggernaut.Result{mutant_id: "m", status: :survived, duration_ms: 7}
+    older = result |> Codec.encode() |> Map.delete("duration_ms")
+    assert {:ok, %{duration_ms: 0}} = Codec.decode(:result, older)
+  end
+
   test "a control failure round trips; older results have none" do
     why = %{
       "status" => "timeout",

@@ -197,7 +197,8 @@ defmodule Juggernaut.PoolTest do
             {129, "SIGHUP"},
             {136, "SIGFPE"},
             {135, "signal 7"},
-            {159, "signal 31"}
+            {159, "signal 31"},
+            {191, "signal 63"}
           ] do
         assert %{status: :down, signal: ^signal} =
                  Worker.lost({:exit, {{:exit_status, status}, {:gen_server, :call, []}}})
@@ -206,8 +207,20 @@ defmodule Juggernaut.PoolTest do
       end
 
       # An exit status of the VM's own (System.halt/1, an atom table abort), or none.
-      for reason <- [{:exit_status, 1}, {:exit_status, 0}, {:exit_status, 128}, :noconnection],
+      for reason <- [
+            {:exit_status, 1},
+            {:exit_status, 0},
+            {:exit_status, 128},
+            {:exit_status, 192},
+            :noconnection
+          ],
           do: assert(Worker.lost({:exit, reason}).signal == nil)
+    end
+
+    test "lost/1 cuts a long reason at 20 items" do
+      long = Enum.to_list(1..30)
+      assert Worker.lost({:exit, long}).reason == inspect(long, limit: 20)
+      assert Worker.lost({:exit, long}).reason =~ "20, ...]"
     end
 
     test "boot_error/3 is an infrastructure error with the stage and the output's end" do

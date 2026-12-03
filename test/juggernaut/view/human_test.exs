@@ -141,7 +141,7 @@ defmodule Juggernaut.View.HumanTest do
       verdict: :pass,
       exit_code: 0,
       counts: %{mutants: 2, killed: 1, unproven: 1},
-      signal_deaths: %{"SIGKILL" => 2, "SIGSEGV" => 1}
+      signal_deaths: %{"SIGABRT" => 1, "SIGKILL" => 2, "SIGTERM" => 2}
     }
 
     output = text(Human.summary(run(summary: summary), @opts))
@@ -149,8 +149,8 @@ defmodule Juggernaut.View.HumanTest do
 "
 
     assert output =~
-             "Deaths    3 by signal with a mutant on (2 SIGKILL, 1 SIGSEGV); each mutant was " <>
-               "tried once more on a fresh worker
+             "Deaths    5 by signal with a mutant on (2 SIGKILL, 2 SIGTERM, 1 SIGABRT); each " <>
+               "mutant was tried once more on a fresh worker
 "
 
     refute text(Human.summary(run(), @opts)) =~ "Deaths"
