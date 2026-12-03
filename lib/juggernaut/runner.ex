@@ -817,8 +817,24 @@ defmodule Juggernaut.Runner do
     why("timeout", message, [], [], running)
   end
 
+  # A worker killed by a signal (the OOM killer, CI, pkill) is named, so its category
+  # says a retry can help (`Juggernaut.Error.reason_category/1`).
   defp control_failure(%{status: :down} = result, _inventory),
-    do: why("down", "the control's worker died: #{result.reason}", [], [], [])
+    do:
+      why(
+        "down",
+        "the control's worker died" <> by_signal(result) <> ": #{result.reason}",
+        [],
+        [],
+        []
+      )
+
+  defp by_signal(result) do
+    case signal(result) do
+      nil -> ""
+      signal -> " by " <> signal
+    end
+  end
 
   defp control_failure(result, _inventory),
     do: why(to_string(result.status), Map.get(result, :message) || "", [], [], [])

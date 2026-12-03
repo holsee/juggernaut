@@ -391,6 +391,23 @@ defmodule Juggernaut.RunnerTest do
     assert result.control_failure["message"] == "the control's worker died: :killed"
   end
 
+  test "a control whose worker dies by a signal names it" do
+    fun = fn
+      %{switch: 0} -> %{status: :down, reason: "{:exit_status, 137}", signal: "SIGKILL"}
+      request -> answer(request, @b)
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert result.status == :harness_error
+
+    assert result.control_failure["message"] ==
+             "the control's worker died by SIGKILL: {:exit_status, 137}"
+
+    assert Error.reason_category(result.reason) == {"control", true}
+  end
+
   test "a kill with no killing test controls with the job's tests" do
     fun = fn
       %{switch: 0} = request -> answer(request, nil)

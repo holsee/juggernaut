@@ -235,10 +235,11 @@ A run that finishes with harness errors (exit 3) is a `run` document, not an err
 `summary.error` holds `category`, `retry` and `message` (`null` for any other run), and
 each `not_scored` harness error its own `category` and `retry`: `database` and `pool`
 (`true`), `control` (`false`: a test fails with every mutant off, so it is flaky or depends
-on the order the tests run in), `sandbox` (`false`) or `harness_error` (`false`). The
-summary's category is the one they share, else `harness_error`, and `retry` is `true` only
-when it is for each of them. `mix juggernaut.check` puts the same object at `error` in its
-document.
+on the order the tests run in; `true` when the control's worker was killed by a signal, as
+by the OOM killer, a CI timeout or `pkill`, and the reason names the signal),
+`sandbox` (`false`) or `harness_error` (`false`). The summary's category is the one they
+share, else `harness_error`, and `retry` is `true` only when it is for each of them. `mix
+juggernaut.check` puts the same object at `error` in its document.
 
 A `sandbox` harness error reads `the sandbox lost N files the workers boot from by the end
 of ID's job (its mutant, or a job running beside it, removed them): FILES`, and then how it

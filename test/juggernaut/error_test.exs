@@ -78,6 +78,19 @@ defmodule Juggernaut.ErrorTest do
                {"control", false}
 
       assert Error.reason_category("the boot lane's control failed: boom") == {"control", false}
+
+      # A control whose worker was killed by a signal (the OOM killer, CI, pkill): a retry
+      # can help, as with a worker lost at boot or in the probe.
+      assert Error.reason_category(
+               "test fails without the mutant: the job's tests; the control's worker died " <>
+                 "by SIGKILL: {{:exit_status, 137}, ...}"
+             ) == {"control", true}
+
+      assert Error.reason_category(
+               "the boot lane's control failed: the tests fail without the mutant: the " <>
+                 "worker died by SIGTERM: {:exit_status, 143}"
+             ) == {"control", true}
+
       assert Error.reason_category("x (too_many_connections) y") == {"database", true}
 
       assert Error.reason_category("selected 2 tests, ExUnit reported 1") ==

@@ -27,6 +27,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   killing every worker once turned a 57.1% FAIL into a 100.0% PASS. Such a death was
   already never cached; a test now keeps it so. A worker now dies by `SIGTERM` instead of
   stopping cleanly, so a terminated worker is no longer mistaken for a mutant that halts.
+- A control whose worker dies by a signal names the signal in its reason, and its error
+  category is `control` with a retry that can help, instead of a flaky test that a retry
+  will not fix.
 
 ## [0.5.1] - 2026-12-02
 
