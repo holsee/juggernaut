@@ -96,6 +96,8 @@ defmodule Juggernaut.MixProject do
         "credo --strict",
         # In dev, as CI runs it: the gates run in test, which builds and analyses more.
         "cmd env MIX_ENV=dev mix dialyzer",
+        # In dev, where ex_doc is: a broken reference fails the gates, as it fails CI.
+        "cmd env MIX_ENV=dev mix docs --warnings-as-errors",
         "gates.test --cover",
         "gates.crap"
       ]
