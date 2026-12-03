@@ -155,8 +155,10 @@ A patch release despite its Added entries: each addition fixes a wrong verdict (
   shown score is now computed in integers. Only the display changed: the rules always
   compared the exact score.
 - A `core` pattern that names no source file, such as the typo `"lib/biling/**"`, is now
-  a warning in every run, whatever its scope, on stderr and in the stream, and the agent
-  document lists such patterns in `summary.scope.unmatched_core`. Before, only `--core`
+  a warning in every run, whatever its scope, on stderr and in the stream, and every
+  document names such patterns: the agent document in `summary.scope.unmatched_core`, the
+  `--format json` report in its top-level `juggernaut` object, and the human, markdown and
+  GitHub summaries in a `Warning` line. Before, only `--core`
   noticed, so a typo held the code it meant to the `changed` threshold instead of the core
   one without a word. A full-scope run also warns of a `raw_calls` or `skip_calls` entry
   that matched no call, which it found but did not print. Neither warning stops a run,

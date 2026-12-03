@@ -46,7 +46,8 @@ defmodule Juggernaut.View.MTETest do
                "category" => "control",
                "retry" => false,
                "message" => "2 mutants hit a harness error"
-             }
+             },
+             "unmatched_core" => []
            }
 
     assert %{"status" => "RuntimeError", "juggernaut" => %{"category" => "control"} = ext} =
@@ -62,6 +63,15 @@ defmodule Juggernaut.View.MTETest do
              mutants(report(run()))["Client.retry/2:integer:77ab012"]["juggernaut"],
              "category"
            )
+  end
+
+  # L4 of the 0.5.2 review (HOL-176): a document kept with --output names the core
+  # patterns that matched nothing, as the agent document does.
+  test "the top-level object lists the core patterns that name nothing" do
+    scope = %{kind: :files, ref: nil, files: [], unmatched_core: ["lib/biling/**", "Demo.Nope"]}
+    report = report(run(scope: scope))
+    assert report["juggernaut"]["unmatched_core"] == ["lib/biling/**", "Demo.Nope"]
+    assert SchemaCheck.errors(@schema, report) == []
   end
 
   test "a harness error's category and retry follow the mutant's other fields" do

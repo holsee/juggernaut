@@ -24,9 +24,10 @@ defmodule Juggernaut.View.MTE do
   Juggernaut's own fields go in one `juggernaut` object per mutant (`key`, `kill_kind`,
   `test_lane`, `selection`, `reused_from`, `worker`, and for a harness error its `category`
   and `retry`): `test_lane` is `"integration"` for a kill only an integration test made.
-  A top-level `juggernaut` object holds the run's `run_id`, `verdict`, `exit_code` and
+  A top-level `juggernaut` object holds the run's `run_id`, `verdict`, `exit_code`,
   `error` (the agent summary's: a harness error's kind, `null` without one), so a report
-  kept with `--output` says what kind of exit 3 it was. It is not put in `statusReason`, which on a kill
+  kept with `--output` says what kind of exit 3 it was, and `unmatched_core` (the agent
+  summary's scope's: the core patterns that named no source file, `[]` when none). It is not put in `statusReason`, which on a kill
   reads as a doubt (`Juggernaut.Import.MTE`). `thresholds` are `high` and `low`, both the
   configured `changed` threshold (as Mutare writes a single minimum score); `performance`
   comes from the recorded phase clocks; optional fields without a value are left out.
@@ -75,9 +76,9 @@ defmodule Juggernaut.View.MTE do
     ])
   end
 
-  # Juggernaut's own top-level fields: the run, its verdict and exit code, and the kind of
-  # its harness errors (`View.Agent.error/1`, null without one), so a document kept with
-  # `--output` says what an exit 3 was.
+  # Juggernaut's own top-level fields: the run, its verdict and exit code, the kind of its
+  # harness errors (`View.Agent.error/1`, null without one), so a document kept with
+  # `--output` says what an exit 3 was, and the core patterns that named nothing.
   defp outcome(%Run{} = run) do
     summary = run.summary || %Summary{verdict: nil, exit_code: nil}
 
@@ -85,7 +86,8 @@ defmodule Juggernaut.View.MTE do
       {"run_id", run.id},
       {"verdict", summary.verdict},
       {"exit_code", summary.exit_code},
-      {"error", Agent.error(View.harness_error(run.mutants, run.results))}
+      {"error", Agent.error(View.harness_error(run.mutants, run.results))},
+      {"unmatched_core", View.unmatched_core(run)}
     ])
   end
 

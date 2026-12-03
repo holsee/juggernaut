@@ -246,8 +246,8 @@ summary's category is the one they share, else `harness_error`, and `retry` is `
 when it is for each of them. `mix juggernaut.check` puts the same object at `error` in its
 document. Every other format carries it too, so a document kept with `--output` says what
 the exit 3 was: `--format json` (the mutation-testing-elements report) has a top-level
-`juggernaut` object with `run_id`, `verdict`, `exit_code` and the same `error` (`null` for
-any other run), and each `RuntimeError` mutant's `juggernaut` object has its `category`
+`juggernaut` object with `run_id`, `verdict`, `exit_code`, the same `error` (`null` for
+any other run) and `unmatched_core` (as in `scope`), and each `RuntimeError` mutant's `juggernaut` object has its `category`
 and `retry`; the human summary has an `Error` row, the markdown document an `**Error:**`
 line and the GitHub summary annotation the same row, each with the count and the
 `category: ...` line; the stream's `run_finished` event has `error`.

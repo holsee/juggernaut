@@ -40,6 +40,13 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~ "tests ran: none (no test executes this code)"
   end
 
+  test "the summary names the core patterns that name nothing on a warning row" do
+    scope = %{kind: :files, ref: nil, files: [], unmatched_core: ["Gone.*"]}
+    output = text(Human.summary(run(scope: scope), @opts))
+    assert output =~ "\nWarning   the core pattern Gone.* names no source file under paths"
+    refute text(Human.summary(run(), @opts)) =~ "\nWarning"
+  end
+
   test "the summary names a harness error on its own row" do
     output = text(Human.summary(Fixtures.harness_run(1, version: "0.0.0-test"), @opts))
     assert output =~ "\nError     1 mutant hit a harness error, so the run exits 3"

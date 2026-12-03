@@ -248,6 +248,7 @@
     "run_id": "20261123T150102Z-7f3a",
     "verdict": "incomplete",
     "exit_code": 1,
-    "error": null
+    "error": null,
+    "unmatched_core": []
   }
 }

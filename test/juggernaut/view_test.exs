@@ -32,6 +32,27 @@ defmodule Juggernaut.ViewTest do
     end
   end
 
+  # L4 of the 0.5.2 review (HOL-176): the warning a run gives of core patterns that name
+  # nothing is in every document, so it is worded once.
+  describe "unmatched_core_line/2" do
+    defp unmatched(patterns),
+      do: Fixtures.run(scope: %{kind: :files, ref: nil, files: [], unmatched_core: patterns})
+
+    test "names the core patterns that matched nothing, and nothing when every one did" do
+      assert View.unmatched_core_line(Fixtures.run()) == nil
+      assert View.unmatched_core_line(unmatched([])) == nil
+
+      assert View.unmatched_core_line(unmatched(["Gone.*"])) ==
+               "the core pattern Gone.* names no source file under paths (less exclude), so " <>
+                 "the code it means is held to the changed threshold, not the core one"
+
+      assert View.unmatched_core_line(unmatched(["lib/biling/**", "Demo.Nope"]), &"`#{&1}`") ==
+               "the core patterns `lib/biling/**`, `Demo.Nope` name no source file under " <>
+                 "paths (less exclude), so the code they mean is held to the changed " <>
+                 "threshold, not the core one"
+    end
+  end
+
   describe "harness_error_line/1" do
     test "says the run exits 3 and whether a retry helps; nothing without harness errors" do
       assert View.harness_error_line(Fixtures.harness_run(1)) ==

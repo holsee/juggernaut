@@ -26,6 +26,7 @@ defmodule Juggernaut.View.Markdown do
       "## Juggernaut mutation run `#{run.id}`\n\n",
       headline(run, summary),
       error(View.harness_error_line(run)),
+      warning(View.unmatched_core_line(run, &"`#{&1}`")),
       counts_table(summary),
       unproven(View.unproven(run)),
       failures(summary),
@@ -54,6 +55,10 @@ defmodule Juggernaut.View.Markdown do
 
   defp error(nil), do: []
   defp error(line), do: ["**Error:** ", escape(line), "\n\n"]
+
+  # The patterns are in code spans, which escaping would break; the rest is plain words.
+  defp warning(nil), do: []
+  defp warning(line), do: ["**Warning:** ", line, "\n\n"]
 
   @columns [
     {"Mutants", :mutants},

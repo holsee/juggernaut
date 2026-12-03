@@ -15,6 +15,17 @@ defmodule Juggernaut.View.MarkdownTest do
     assert_golden("summary.md", Markdown.render(run(), []))
   end
 
+  test "a run whose core patterns name nothing says so under the verdict line" do
+    scope = %{kind: :files, ref: nil, files: [], unmatched_core: ["lib/biling/**", "Demo.Nope"]}
+
+    assert text(run(scope: scope)) =~
+             "\n\n**Warning:** the core patterns `lib/biling/**`, `Demo.Nope` name no source " <>
+               "file under paths (less exclude), so the code they mean is held to the changed " <>
+               "threshold, not the core one\n\n"
+
+    refute text(run()) =~ "**Warning:**"
+  end
+
   test "a run with harness errors says so under the verdict line" do
     output = text(Fixtures.harness_run(1, version: "0.0.0-test"))
 

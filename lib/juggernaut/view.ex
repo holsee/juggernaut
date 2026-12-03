@@ -225,6 +225,35 @@ defmodule Juggernaut.View do
     end
   end
 
+  @doc """
+  The core patterns of `run` that named no source file (HOL-176): `[]` when every one
+  did, or for a run recorded before they were kept.
+  """
+  @spec unmatched_core(Run.t()) :: [String.t()]
+  def unmatched_core(%Run{scope: scope}), do: Map.get(scope, :unmatched_core, [])
+
+  @doc """
+  The line that warns of the core patterns of `run` that named no source file
+  (`unmatched_core/1`), each written by `name`, as stderr warns of them; `nil` when there
+  are none. The human, markdown and GitHub documents show it.
+  """
+  @spec unmatched_core_line(Run.t(), (String.t() -> String.t())) :: String.t() | nil
+  def unmatched_core_line(%Run{} = run, name \\ & &1) do
+    case unmatched_core(run) do
+      [] ->
+        nil
+
+      [pattern] ->
+        "the core pattern #{name.(pattern)} names no source file under paths (less " <>
+          "exclude), so the code it means is held to the changed threshold, not the core one"
+
+      patterns ->
+        "the core patterns #{Enum.map_join(patterns, ", ", name)} name no source file " <>
+          "under paths (less exclude), so the code they mean is held to the changed " <>
+          "threshold, not the core one"
+    end
+  end
+
   @doc "One page of `items` and where it sits. A page past the end is empty."
   @spec page([term()], pos_integer(), pos_integer()) :: {[term()], page()}
   def page(items, page, per_page) do

@@ -158,6 +158,7 @@ defmodule Juggernaut.View.Human do
         row("Triage", triage(summary.triage_claims)),
         row("Weakened", weakening(summary.weakening)),
         row("Error", View.harness_error_line(run)),
+        row("Warning", View.unmatched_core_line(run)),
         verdict(summary)
       ],
       opts
