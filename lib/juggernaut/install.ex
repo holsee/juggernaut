@@ -46,11 +46,17 @@ defmodule Juggernaut.Install do
 
   @typedoc """
   Why `agents/1` left `AGENTS.md` alone: the lines between the markers that no section of
-  Juggernaut's has, or the start marker's line and the number of lines after it when no
-  end marker follows it.
+  Juggernaut's has; for an edited copy of one of its sections (lines removed or
+  reordered, none added), the lines of that section it lacks; or the start marker's line
+  and the number of lines after it when no end marker follows it.
   """
   @type agents_refusal ::
-          {:edited, [String.t()]} | {:unterminated, pos_integer(), non_neg_integer()}
+          {:edited, [String.t(), ...]}
+          | {:edited_copy, [String.t()]}
+          | {:unterminated, pos_integer(), non_neg_integer()}
+
+  @take_refresh "undoing the edit. To take this release's section, delete the section, " <>
+                  "markers and all, then run mix juggernaut.install --agents again."
 
   @build_ignored ~r{\A/?_build(/|/juggernaut/?)?\z}
 
@@ -154,9 +160,11 @@ defmodule Juggernaut.Install do
   whole file when there is none (`nil`).
 
   It never deletes text it did not write (HOL-194): a region that holds other text gives
-  `{:error, {:edited, lines}}`, with the lines no section of Juggernaut's has, and a start
+  `{:error, {:edited, lines}}`, with the lines no section of Juggernaut's has; a region
+  that is a section of Juggernaut's with lines removed or reordered gives
+  `{:error, {:edited_copy, lacking}}`, with the lines of that section it lacks; and a start
   marker with no end marker after it gives `{:error, {:unterminated, line, after}}`, with
-  the start marker's line and the number of lines after it. `agents_refusal/2` says it.
+  the start marker's line and the number of lines after it. `agents_refusal/1` says it.
   """
   @spec agents(String.t() | nil) :: {:ok, String.t()} | {:error, agents_refusal()}
   def agents(nil), do: {:ok, agents_section() <> "\n"}
@@ -183,9 +191,23 @@ defmodule Juggernaut.Install do
     else
       known = written_sections() |> Enum.flat_map(&String.split(&1, "\n")) |> MapSet.new()
       # Every written section has a blank line, so a blank line is never listed.
-      lines = for line <- String.split(old, "\n"), line not in known, do: line
-      {:error, {:edited, lines}}
+      case for line <- String.split(old, "\n"), line not in known, do: line do
+        [] -> {:error, {:edited_copy, lacking(old)}}
+        lines -> {:error, {:edited, lines}}
+      end
     end
+  end
+
+  # The lines of the written section nearest `old` (the one it lacks fewest lines of) that
+  # `old` lacks: none when its lines are only reordered.
+  defp lacking(old) do
+    have = old |> String.split("\n") |> MapSet.new()
+
+    written_sections()
+    |> Enum.map(fn section ->
+      for line <- String.split(section, "\n"), line not in have, do: line
+    end)
+    |> Enum.min_by(&length/1)
   end
 
   # The number of the line `text` ends on: one more than its newlines.
@@ -215,8 +237,28 @@ defmodule Juggernaut.Install do
 
     #{Enum.map_join(lines, "\n", &("    " <> &1))}
 
-    Keep that text: move it outside the markers (or delete it if it is an edit of \
-    Juggernaut's own), then run mix juggernaut.install --agents again.\
+    Keep that text: move it outside the markers (or, if it is an edit of Juggernaut's \
+    own, delete the section, markers and all), then run mix juggernaut.install --agents \
+    again.\
+    """
+  end
+
+  def agents_refusal({:edited_copy, []}) do
+    """
+    not changed. Its Juggernaut section, between #{@start} and #{@stop}, is an edited \
+    copy of one the installer wrote, with its lines in another order. A refresh would put \
+    them back in order, #{@take_refresh}\
+    """
+  end
+
+  def agents_refusal({:edited_copy, lacking}) do
+    """
+    not changed. Its Juggernaut section, between #{@start} and #{@stop}, is an edited \
+    copy of one the installer wrote, without these lines of it:
+
+    #{Enum.map_join(lacking, "\n", &("    " <> &1))}
+
+    A refresh would put them back, #{@take_refresh}\
     """
   end
 

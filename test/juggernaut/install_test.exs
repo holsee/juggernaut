@@ -226,6 +226,53 @@ defmodule Juggernaut.InstallTest do
       assert unterminated =~ "the 4 lines after it"
     end
 
+    # L2 of the 0.5.2 review: an edit that only removes or reorders lines of a section
+    # Juggernaut wrote has no line of the project's own, so the refusal names what the
+    # edit took out, which a refresh would put back.
+    test "a copy of its own section with lines removed or reordered names what it lacks" do
+      lines = String.split(Install.agents_section(), "\n")
+      removed = lines |> List.delete_at(3) |> Enum.join("\n")
+
+      assert Install.agents("# Agents\n\n" <> removed <> "\n") ==
+               {:error, {:edited_copy, ["## Mutation testing (Juggernaut)"]}}
+
+      swapped =
+        lines |> List.replace_at(5, Enum.at(lines, 6)) |> List.replace_at(6, Enum.at(lines, 5))
+
+      assert Install.agents("# Agents\n\n" <> Enum.join(swapped, "\n") <> "\n") ==
+               {:error, {:edited_copy, []}}
+    end
+
+    test "the refusal of an edited copy names the lines it lacks, or the reordering" do
+      assert Install.agents_refusal({:edited_copy, ["## Mutation testing (Juggernaut)", "- a"]}) ==
+               """
+               not changed. Its Juggernaut section, between <!-- juggernaut:start --> and \
+               <!-- juggernaut:end -->, is an edited copy of one the installer wrote, \
+               without these lines of it:
+
+                   ## Mutation testing (Juggernaut)
+                   - a
+
+               A refresh would put them back, undoing the edit. To take this release's \
+               section, delete the section, markers and all, then run \
+               mix juggernaut.install --agents again.\
+               """
+
+      assert Install.agents_refusal({:edited_copy, []}) ==
+               "not changed. Its Juggernaut section, between <!-- juggernaut:start --> and " <>
+                 "<!-- juggernaut:end -->, is an edited copy of one the installer wrote, " <>
+                 "with its lines in another order. A refresh would put them back in order, " <>
+                 "undoing the edit. To take this release's section, delete the section, " <>
+                 "markers and all, then run mix juggernaut.install --agents again."
+    end
+
+    # An edit of Juggernaut's own lines is to be deleted with its markers: deleting only
+    # the edited line would leave an edited copy, refused in turn.
+    test "the refusal of an edited section says to delete an edit of Juggernaut's own whole" do
+      edited = Install.agents_refusal({:edited, ["- mine"]})
+      assert edited =~ "if it is an edit of Juggernaut's own, delete the section, markers and all"
+    end
+
     test "the section says that it is rewritten and where a project's own text goes" do
       assert Install.agents_section() =~
                "<!-- juggernaut:start -->\n<!-- Written by `mix juggernaut.install --agents`"
