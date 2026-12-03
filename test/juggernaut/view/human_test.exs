@@ -55,6 +55,35 @@ defmodule Juggernaut.View.HumanTest do
     refute output =~ "Triage"
   end
 
+  test "an incomplete run says which rules its unproven mutants could fail" do
+    run = run()
+
+    undecided = %{
+      rule: :incomplete,
+      file: "lib/a.ex",
+      mutant_id: nil,
+      score: 50.0,
+      threshold: 100
+    }
+
+    whole = %{undecided | file: nil, score: 75.0, threshold: 80}
+
+    summary = %{
+      run.summary
+      | failures: [undecided, whole],
+        counts: %{run.summary.counts | pending: 0}
+    }
+
+    output = text(Human.summary(%{run | summary: summary}, @opts))
+
+    assert output =~
+             "  - incomplete: lib/a.ex would score 50.0% if its mutants left unproven by " <>
+               "deaths by signal had survived, threshold 100
+"
+
+    assert output =~ "  - incomplete: the run would score 75.0% if its mutants left unproven"
+  end
+
   test "pages survivors and says how many more there are" do
     output = text(Human.render(run(), Keyword.put(@opts, :per_page, 1)))
     assert output =~ "Survivors (2)"

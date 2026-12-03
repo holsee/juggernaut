@@ -17,12 +17,15 @@ defmodule Juggernaut.Verdict do
       (`per: :run`), scored at least `thresholds.changed`;
     * `:no_coverage` - under `no_coverage: :fail`, every mutant no test covers;
     * `:incomplete` - mutants left `pending` (`--fail-fast`, `--max-mutants`,
-      `--budget`).
+      `--budget`), with no file or score; or, when no other rule fails, each core or
+      changed rule that would fail if every mutant left `unproven` by two deaths by a
+      signal (`Result` `signals`) had survived, with the file (`nil` for the run) and the
+      score it would have.
 
   Verdict and exit code: any `harness_error` → `:error`, 3 (survivors are still
-  reported); else any `pending` → `:incomplete`, 1; else any failure → `:fail`, 1; else
-  `:pass`, 0. The inner lane is advisory: it says so (`advisory?`), with the same exit
-  codes.
+  reported); else any `pending` → `:incomplete`, 1; else no failure → `:pass`, 0; else
+  only `:incomplete` failures → `:incomplete`, 1; else `:fail`, 1. The inner lane is
+  advisory: it says so (`advisory?`), with the same exit codes.
   """
 
   alias Juggernaut.Config
@@ -84,10 +87,10 @@ defmodule Juggernaut.Verdict do
         end
       end)
 
-    # No row is pending here, so the incomplete rule never fires.
+    # Only the rules that fail for sure: a mutant left unproven may still be killed.
     mutants
     |> rows(optimistic, config)
-    |> failures(config)
+    |> rule_failures(config)
     |> Enum.any?()
   end
 
@@ -138,10 +141,30 @@ defmodule Juggernaut.Verdict do
   end
 
   defp failures(rows, config) do
-    core_failures(rows, config) ++
-      changed_failures(rows, config) ++
-      no_coverage_failures(rows, config) ++ incomplete_failures(rows)
+    failed = rule_failures(rows, config)
+    failed ++ incomplete_failures(rows) ++ undecided_failures(rows, config, failed)
   end
+
+  defp rule_failures(rows, config) do
+    core_failures(rows, config) ++
+      changed_failures(rows, config) ++ no_coverage_failures(rows, config)
+  end
+
+  # A mutant whose worker died by a signal from outside twice is unproven: the mirror of
+  # failed_already?/3. When the rules pass, but would fail with those mutants counted as
+  # survived, the run is incomplete: each rule that would fail is named with the score it
+  # would have. A mutant the compile budget left unproven has no signals and fails nothing.
+  defp undecided_failures(rows, config, []) do
+    rows
+    |> Enum.map(fn
+      %{status: :unproven, signals: [_ | _]} = row -> %{row | scored?: true, killed?: false}
+      row -> row
+    end)
+    |> rule_failures(config)
+    |> Enum.map(&%{&1 | rule: :incomplete})
+  end
+
+  defp undecided_failures(_rows, _config, _failed), do: []
 
   defp core_failures(rows, config) do
     threshold = config.thresholds[:core]
@@ -219,8 +242,9 @@ defmodule Juggernaut.Verdict do
     cond do
       counts.harness_error > 0 -> {:error, 3}
       counts.pending > 0 -> {:incomplete, 1}
-      failures != [] -> {:fail, 1}
-      true -> {:pass, 0}
+      failures == [] -> {:pass, 0}
+      Enum.all?(failures, &(&1.rule == :incomplete)) -> {:incomplete, 1}
+      true -> {:fail, 1}
     end
   end
 end

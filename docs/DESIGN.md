@@ -1842,9 +1842,18 @@ Baseline and probe:
   as a signal; no operator writes one. A death while every mutant is off (a control) is
   still a failed control (§10.8). The result's `signals` lists the deaths in order, and
   the summary counts them by signal (`signal_deaths`, the `Deaths` line), since under
-  real memory pressure the retry may die too. A result whose run died is never cached:
-  its run has no footprint (§10.5) [M: `RunnerFootprintTest`]; a retry that settles is
-  a whole run with a footprint, cached as any. [M] `test/fixtures/kill_kinds` kills its
+  real memory pressure the retry may die too. A run that died is never cached: it has no
+  footprint (§10.5) [M: `RunnerFootprintTest`]; owner decision (review Finding 2): a
+  retry that settles is a whole run on a fresh worker with its own footprint, so its
+  result is cached as any, with the death it followed in `signals` [M:
+  `RunnerFootprintTest`, `CacheTest`]. Owner decision (review Finding 1, the s5 repro: a
+  second round of kills turned 57.1% FAIL into 100.0% PASS through `unproven`): when no
+  rule fails, but one would with every mutant left `unproven` by two deaths by a signal
+  counted as survived, the verdict is `incomplete` (exit 1, the rule for `pending`), and
+  each such rule is an `incomplete` failure with the file (`null` for the run) and the
+  score it would have; the mirror of `failed_already?/3`, which leaves them out, so
+  `--fail-fast` runs on. A mutant the compile budget left `unproven` has no signals and
+  fails nothing in 0.5.x. [M] `test/fixtures/kill_kinds` kills its
   own worker with SIGKILL and SIGTERM (unproven) and aborts it (crash, SIGABRT twice).
   Cost (review, measured with a 1.2 GB container): a mutant whose own memory use brings in
   the OOM killer dies by SIGKILL twice and is `unproven`, where 0.5.1 made it a crash kill,
@@ -1865,7 +1874,7 @@ Baseline and probe:
 - Statuses: `killed`, `survived`, `no_coverage`, `ignored`, `equivalent`,
   `compile_error`, `unproven`, `harness_error`, `pending`. `unproven`: tried but never
   decided, with a reason saying why; not scored, and in 0.5.x it fails no rule (0.6.0
-  decides its rule). Score = killed / (killed + survived +
+  decides its rule), though one left by deaths by signal can make the run `incomplete`. Score = killed / (killed + survived +
   no_coverage) × 100, where `timeouts: :survived` moves timeout kills to survived and
   `no_coverage: :fail` additionally fails the gate on any NoCoverage. Scores are shown
   rounded down to one decimal; rules compare the exact value.
@@ -1873,9 +1882,10 @@ Baseline and probe:
   threshold (default 100; E6: per file, which at 100 is the same as every core mutant
   killed); each non-core file (`per: :file`) or all non-core mutants together (`per:
   :run`) at least `changed`; `no_coverage: :fail`: one failure per NoCoverage; any
-  `pending` → rule `incomplete`. Verdict: any `harness_error` → `error` (exit 3; survivors
-  still reported); else any `pending` → `incomplete` (1); else any failure → `fail` (1);
-  else `pass` (0). The inner lane sets `advisory: true` with the same exit codes.
+  `pending` → rule `incomplete`, as is each rule that only mutants left `unproven` by
+  deaths by signal would fail (above). Verdict: any `harness_error` → `error` (exit 3;
+  survivors still reported); else any `pending` → `incomplete` (1); else no failure →
+  `pass` (0); else only `incomplete` failures → `incomplete` (1); else `fail` (1). The inner lane sets `advisory: true` with the same exit codes.
 
 ### 10.8 Control, reconfirm, boot lane (I7, I17)
 

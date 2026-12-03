@@ -10,7 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - An `unproven` status for a mutant that was tried but never decided, with a reason that
-  says why. It is not scored and, in 0.5.x, fails no gate rule. The run summary counts it
+  says why. It is not scored and, in 0.5.x, fails no gate rule, though one left by deaths
+  by signal can make the run incomplete (see Fixed). The run summary counts it
   (`Mutants ... N unproven`, and `unproven` in the agent and JSON `counts`).
 - A `Deaths` line in the run summary, and `signal_deaths` in the agent and JSON summary,
   count the worker deaths by a signal while a mutant was on, by signal (`3 by signal with
@@ -37,6 +38,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A control whose worker dies by a signal names the signal in its reason, and its error
   category is `control` with a retry that can help, instead of a flaky test that a retry
   will not fix.
+- A run that passes only because mutants were left `unproven` by deaths by signal is now
+  `incomplete` (exit 1) instead of passing: when a core or changed rule would fail with
+  those mutants counted as survived, the summary lists that rule as an `incomplete`
+  failure with the file and the score it would have (`incomplete: lib/a.ex would score
+  50.0% if its mutants left unproven by deaths by signal had survived, threshold 100`).
+  Before, killing every worker twice turned a 57.1% FAIL into a 100.0% PASS. A run that
+  fails anyway still fails, and `--fail-fast` does not stop on these mutants.
 
 ## [0.5.1] - 2026-12-02
 

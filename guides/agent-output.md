@@ -14,7 +14,7 @@ the rest. Strings are UTF-8 (invalid bytes are replaced with U+FFFD).
 | Code | Meaning |
 | --- | --- |
 | 0 | The gate passed, or a read-only task succeeded. |
-| 1 | The gate failed, or the run is incomplete (`--fail-fast`, `--budget` or `--max-mutants` left mutants unrun). |
+| 1 | The gate failed, or the run is incomplete (`--fail-fast`, `--budget` or `--max-mutants` left mutants unrun, or mutants left `unproven` by deaths by signal could fail it). |
 | 2 | Usage or configuration error. Nothing was scored. |
 | 3 | Infrastructure or harness error. Never a verdict about your tests. |
 
@@ -115,7 +115,11 @@ survivors' counts and whether the thresholds fail on them too.
 - `score.files` has the score of each file; `failures` lists every rule that failed.
   Each entry always has the five keys `rule` (`core`, `changed`, `no_coverage` or
   `incomplete`), `file`, `mutant_id`, `score` and `threshold`, with `null` where a key
-  does not apply.
+  does not apply. An `incomplete` entry with no `threshold` means mutants were left
+  `pending`; one with a `threshold` means a core or changed rule would fail if the
+  mutants left `unproven` by deaths by signal had survived: `file` names the file (`null`
+  for the run) and `score` the score it would have. Run again, with more memory or
+  without what killed the workers, to decide them.
 - `new_ignores` are ignore comments that are new in this run, and `triage_claims` the
   equivalence claims that apply (`state` is `applies`, `unacked` or `lapsed`). Both are
   shown to the people who review the run: say so when you add one.

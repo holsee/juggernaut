@@ -369,6 +369,12 @@ defmodule Juggernaut.View.Human do
   defp verdict_colour(:incomplete), do: :yellow
   defp verdict_colour(_verdict), do: :red
 
+  defp failure(%{rule: :incomplete, threshold: threshold} = failure, _counts)
+       when is_number(threshold) do
+    "incomplete: #{failure[:file] || "the run"} would score #{View.percent(failure[:score])} " <>
+      "if its mutants left unproven by deaths by signal had survived, threshold #{threshold}"
+  end
+
   defp failure(%{rule: :incomplete}, counts),
     do: "incomplete: #{View.count(Map.get(counts, :pending, 0), "mutant", "mutants")} not run"
 
