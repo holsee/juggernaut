@@ -27,6 +27,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   killing every worker once turned a 57.1% FAIL into a 100.0% PASS. Such a death was
   already never cached; a test now keeps it so. A worker now dies by `SIGTERM` instead of
   stopping cleanly, so a terminated worker is no longer mistaken for a mutant that halts.
+  This changes one verdict: a mutant whose own memory use brings in the OOM killer was a
+  crash kill and is now `unproven`, so its file's score can fall. To keep such a mutant
+  killed, cap each test process's heap so the test fails before the VM is killed, with
+  `env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}, {"ERL_FLAGS",
+  "+hmax N +hmaxk true"}]` in `.juggernaut.exs` (`env` replaces its default, so keep the
+  partition entry). Memory that runs out inside the VM (exit status 1, no signal) is
+  still a crash kill.
 - A control whose worker dies by a signal names the signal in its reason, and its error
   category is `control` with a retry that can help, instead of a flaky test that a retry
   will not fix.

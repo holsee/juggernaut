@@ -1846,6 +1846,19 @@ Baseline and probe:
   its run has no footprint (§10.5) [M: `RunnerFootprintTest`]; a retry that settles is
   a whole run with a footprint, cached as any. [M] `test/fixtures/kill_kinds` kills its
   own worker with SIGKILL and SIGTERM (unproven) and aborts it (crash, SIGABRT twice).
+  Cost (review, measured with a 1.2 GB container): a mutant whose own memory use brings in
+  the OOM killer dies by SIGKILL twice and is `unproven`, where 0.5.1 made it a crash kill,
+  so its file's score can fall. To keep such a mutant killed, cap each test process's heap
+  so the test fails before the VM is killed: `env: [{"MIX_TEST_PARTITION",
+  "${MIX_TEST_PARTITION}_jg{worker}"}, {"ERL_FLAGS", "+hmax N +hmaxk true"}]` (`env`
+  replaces its default, so the partition template is repeated). Memory that runs out
+  inside the VM (a failed allocation under `ulimit -v` or strict overcommit: `Cannot
+  allocate`, a crash dump) exits with status 1, no signal, so it is a crash kill at once,
+  without a retry [M review: `binary_alloc: Cannot allocate`, exit 1]; where the other
+  workers used up the memory, that kill is false, the F6 harm by another route. Reading
+  the worker's output for `Cannot allocate` is a follow-up. A control whose worker dies by
+  a signal stays a failed control, but its reason names the signal and its category is
+  `control` with a retry that can help (`Error.reason_category/1`).
 - A job that raises in the peer outside the tests, or a selected-count mismatch, is
   `harness_error`, retried twice on a recycled worker first. A worker death while every
   mutant is off (a control) is a failed control (§10.8).
