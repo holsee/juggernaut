@@ -63,7 +63,13 @@ defmodule Mix.Tasks.Juggernaut do
       max_mutants: [type: :pos_integer, doc: "Run at most N mutants; the rest are pending."],
       budget: [type: :duration, doc: "Stop dispatching after this long (90s, 5m, 1h)."],
       workers: [type: :pos_integer, doc: "Pool size for this run."],
-      cache: [type: :boolean, default: true, doc: "Do not read or write the result cache."],
+      cache: [
+        type: :boolean,
+        default: true,
+        doc:
+          "Do not read or write the result cache. The release lane never does, so there " <>
+            "it changes nothing."
+      ],
       dry_run: [
         type: :boolean,
         doc:

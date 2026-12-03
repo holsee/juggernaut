@@ -282,7 +282,8 @@ own language being mutated, such as an Ecto query: list the macro in `raw_calls`
 [configuration guide](guides/configuration.md#what-to-mutate)).
 
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
-as not run, never dropped silently), `--workers N`, `--no-cache`, `--seed N`, `--page N`
+as not run, never dropped silently), `--workers N`, `--no-cache` (neither reads nor writes
+the cache; the release lane never does, so there it changes nothing), `--seed N`, `--page N`
 and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`. `mix help
 juggernaut` lists them all; every task takes `--help`.
 

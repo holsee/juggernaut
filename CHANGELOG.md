@@ -58,6 +58,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   can differ between runs and that `timeouts: :survived` keeps it from flipping the
   verdict. The `env` row shows how to cap worker memory with `ERL_FLAGS` (`+hmax`) and
   says a list replaces the default, so its `MIX_TEST_PARTITION` entry must stay.
+- `mix help juggernaut` and the README say that `--no-cache` changes nothing on the
+  release lane, which never reads or writes the cache.
 
 ### Fixed
 
