@@ -23,9 +23,9 @@ defmodule Juggernaut.Verdict do
       score it would have.
 
   Verdict and exit code: any `harness_error` → `:error`, 3 (survivors are still
-  reported); else any `pending` → `:incomplete`, 1; else no failure → `:pass`, 0; else
-  only `:incomplete` failures → `:incomplete`, 1; else `:fail`, 1. The inner lane is
-  advisory: it says so (`advisory?`), with the same exit codes.
+  reported); else any `:incomplete` failure (any `pending`, or rules only unproven
+  mutants would fail) → `:incomplete`, 1; else any failure → `:fail`, 1; else `:pass`,
+  0. The inner lane is advisory: it says so (`advisory?`), with the same exit codes.
   """
 
   alias Juggernaut.Config
@@ -238,13 +238,14 @@ defmodule Juggernaut.Verdict do
     Map.new(Result.kill_kinds(), &{&1, Map.get(by_kind, &1, 0)})
   end
 
+  # A pending mutant always gives an incomplete failure; one from unproven mutants comes
+  # only when no other rule fails.
   defp verdict(counts, failures) do
     cond do
       counts.harness_error > 0 -> {:error, 3}
-      counts.pending > 0 -> {:incomplete, 1}
-      failures == [] -> {:pass, 0}
-      Enum.all?(failures, &(&1.rule == :incomplete)) -> {:incomplete, 1}
-      true -> {:fail, 1}
+      Enum.any?(failures, &(&1.rule == :incomplete)) -> {:incomplete, 1}
+      failures != [] -> {:fail, 1}
+      true -> {:pass, 0}
     end
   end
 end

@@ -86,6 +86,15 @@ defmodule Juggernaut.Report.OverviewTest do
                threshold_basis: :recorded,
                passed: false
              } = List.last(rules)
+
+      # Under per: :run the failure names no file.
+      whole = %{undecided | file: nil}
+
+      rules =
+        Overview.rules(%{run | summary: %{run.summary | failures: [whole]}}, options().thresholds)
+
+      assert List.last(rules).subject ==
+               "the run with its mutants left unproven by deaths by signal as survivors"
     end
 
     test "a core failure fails the core rule; per run judges the run" do

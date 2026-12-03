@@ -157,6 +157,14 @@ defmodule Juggernaut.VerdictTest do
            ]
   end
 
+  test "one pending mutant makes a failing run incomplete", %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+    summary = summarize(mutants, [result("a", :survived), result("b", :pending)], config(dir))
+
+    assert summary.verdict == :incomplete and summary.exit_code == 1
+    assert Enum.map(summary.failures, & &1.rule) == [:core, :incomplete]
+  end
+
   test "an unproven mutant is counted, not scored, and fails no rule", %{tmp_dir: dir} do
     mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
 
@@ -231,6 +239,17 @@ defmodule Juggernaut.VerdictTest do
       assert summary.failures == [
                %{rule: :incomplete, file: nil, mutant_id: nil, score: 50.0, threshold: 80}
              ]
+    end
+
+    test "come after the pending mutants' incomplete failure", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+      results = [result("a", :pending), result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])]
+
+      summary = summarize(mutants, results, config(dir))
+      assert summary.verdict == :incomplete
+
+      assert [%{rule: :incomplete, file: nil}, %{rule: :incomplete, file: "lib/a.ex"}] =
+               summary.failures
     end
 
     test "do not fail the gate already, so --fail-fast runs on", %{tmp_dir: dir} do

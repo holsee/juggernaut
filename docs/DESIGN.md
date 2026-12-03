@@ -1884,8 +1884,8 @@ Baseline and probe:
   :run`) at least `changed`; `no_coverage: :fail`: one failure per NoCoverage; any
   `pending` → rule `incomplete`, as is each rule that only mutants left `unproven` by
   deaths by signal would fail (above). Verdict: any `harness_error` → `error` (exit 3;
-  survivors still reported); else any `pending` → `incomplete` (1); else no failure →
-  `pass` (0); else only `incomplete` failures → `incomplete` (1); else `fail` (1). The inner lane sets `advisory: true` with the same exit codes.
+  survivors still reported); else any `incomplete` failure → `incomplete` (1); else any
+  failure → `fail` (1); else `pass` (0). The inner lane sets `advisory: true` with the same exit codes.
 
 ### 10.8 Control, reconfirm, boot lane (I7, I17)
 
