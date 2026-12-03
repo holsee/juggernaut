@@ -199,7 +199,9 @@ defmodule Juggernaut.Peer.HealthTest do
       {:ok, _child} = DynamicSupervisor.start_child(lasting, {Agent, fn -> :ok end})
 
       assert Health.lasting_residue(boot, [:jg_health_kept]) == [
-               "processes under :jg_health_kept: 1 at boot, 2 now"
+               "processes under lasting supervisor :jg_health_kept: 1 at boot, 2 now (a " <>
+                 "survivor is rechecked on a fresh worker by design, as such state can spare a " <>
+                 "mutant: one reboot per survivor; see lasting_supervisors)"
              ]
     end
 

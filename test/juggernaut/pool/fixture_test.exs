@@ -391,7 +391,12 @@ defmodule Juggernaut.Pool.FixtureTest do
     assert {:ok, %{shards: [%{drift: []}]}} = Baseline.run(workers, [@lasting])
     # The pool lasts on the worker: a survivor found there would run again on a fresh one.
     assert %{drift: [], lasting: [reason]} = run!(worker, job(@core))
-    assert reason == "processes under :jg_lasting_pools: 1 at boot, 2 now"
+
+    assert reason ==
+             "processes under lasting supervisor :jg_lasting_pools: 1 at boot, 2 now (a " <>
+               "survivor is rechecked on a fresh worker by design, as such state can spare a " <>
+               "mutant: one reboot per survivor; see lasting_supervisors)"
+
     assert Worker.stats(worker).recycles == []
   end
 

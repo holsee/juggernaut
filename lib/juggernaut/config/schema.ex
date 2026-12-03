@@ -188,7 +188,9 @@ defmodule Juggernaut.Config.Schema do
               doc:
                 "Registered supervisors under which tests may leave state that is meant to " <>
                   "last (a pool started on first use, such as `Req.FinchSupervisor`; " <>
-                  "sessions the app keeps): changes in their subtrees are not drift."
+                  "sessions the app keeps): changes in their subtrees are not drift, but a " <>
+                  "survivor found on a worker where one changed is still run again on a fresh " <>
+                  "worker, as such state can spare a mutant: one reboot per such survivor."
             ],
             lasting_servers: [
               type: {:list, :atom},

@@ -156,6 +156,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When the base and `HEAD` share no commit, as in a shallow CI clone, the error now says
   "no common commit: is this a shallow clone?" and how to fetch the history. It ended
   with a blank reason (`cannot find the merge base of main and HEAD:  (name files ...`).
+- The reason a worker is recycled for a survivor under `lasting_supervisors` now says the
+  recheck is deliberate. It read like the drift that setting turns off ("processes under
+  :kernel_safe_sup: 1 at boot, 3 now"). Now it names the lasting supervisor and says a
+  survivor is rechecked on a fresh worker by design, as such state can spare a mutant,
+  at one reboot per survivor. The configuration guide and the option's documentation say
+  the same.
 
 ## [0.5.1] - 2026-12-02
 

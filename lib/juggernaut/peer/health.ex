@@ -298,7 +298,8 @@ defmodule Juggernaut.Peer.Health do
 
   @doc """
   What changed in the `lasting` supervisors' subtrees since `boot` (`lasting_counts/1`),
-  as readable reasons (`[]` when nothing).
+  as readable reasons (`[]` when nothing). Each says why a survivor is rechecked on a fresh
+  worker even so, and what it costs (HOL-197).
   """
   @spec lasting_residue(%{atom() => pos_integer()}, [atom()]) :: [String.t()]
   def lasting_residue(boot, lasting) do
@@ -307,7 +308,9 @@ defmodule Juggernaut.Peer.Health do
     for name <- lasting,
         Map.get(boot, name) != Map.get(now, name),
         do:
-          "processes under #{inspect(name)}: #{count(boot, name)} at boot, #{count(now, name)} now"
+          "processes under lasting supervisor #{inspect(name)}: #{count(boot, name)} at boot, " <>
+            "#{count(now, name)} now (a survivor is rechecked on a fresh worker by design, as " <>
+            "such state can spare a mutant: one reboot per survivor; see lasting_supervisors)"
   end
 
   defp count(counts, name), do: Map.get(counts, name, 0)
