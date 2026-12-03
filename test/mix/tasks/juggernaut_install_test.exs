@@ -212,6 +212,9 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
 
       test_project(files: %{".mutare.exs" => mutare})
       |> install(["--from-mutare"])
+      |> assert_has_notice(
+        &(&1 =~ "call route {Ecto.Query, :from, :raw} became {Ecto.Query, :from}, which mutates")
+      )
       |> assert_creates(
         ".juggernaut.exs",
         Install.config_file(

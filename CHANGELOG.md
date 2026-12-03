@@ -46,6 +46,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   stage and a file of such code could pass with untested code in it. The piped value is
   position 0, as in Elixir: list 0 to keep it as written. Upgrading: list every Ecto macro
   in a piped chain, or upstream grammar is mutated; see the upgrading guide.
+- `mix juggernaut.install --from-mutare` converts a Mutare `:raw` route with an arity, such
+  as `{Ecto.Query, :where, 3, :raw}`, to an entry listing every position from 0, so the
+  value piped into the call stays as written, as in Mutare. A `:raw` route without an
+  arity still becomes a whole entry, which now mutates the piped value where Mutare did
+  not, and the task prints a notice naming each such route. The documentation no longer
+  says a whole entry is the same as Mutare's `:raw`.
 
 ## [0.5.1] - 2026-12-02
 

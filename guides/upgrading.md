@@ -11,7 +11,11 @@
   [configuration guide](configuration.md#what-to-mutate)). The guide's
   [example](configuration.md#an-example) lists the Ecto entries the installer now writes;
   copy them into an existing `.juggernaut.exs`. To keep the 0.5.1 behaviour for
-  one call, list position 0: `{Ecto.Query, :limit, 2, [0, 1]}`. `bisect` is new and
+  one call, list position 0: `{Ecto.Query, :limit, 2, [0, 1]}`. If your `raw_calls` came
+from `mix juggernaut.install --from-mutare`, a route written `{M, :f, :raw}` became the
+whole entry `{M, :f}`, which now mutates what is piped into the call where Mutare did
+not; run the conversion again, which notes each such route, and list positions from 0
+where the call is piped into. `bisect` is new and
   optional: the compile budget per file, 32 as before.
 - **0.5.0 to 0.5.1:** no configuration changes.
 - **0.4 to 0.5:** two defaults changed. `cache_inputs: :tracked` now leaves the

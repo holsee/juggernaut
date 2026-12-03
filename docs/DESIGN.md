@@ -390,7 +390,10 @@ Run as `mix igniter.install juggernaut` or `mix juggernaut.install`. Adds
 with `--agents` writes a marked `<!-- juggernaut:start -->`/`end` section
 in AGENTS.md and the agent skill `.claude/skills/juggernaut/SKILL.md`
 (`Install.skill/0`; the file is Juggernaut's and is written again when it differs; E4). `--from-mutare` converts `.mutare.exs` `call_routes` (`:raw` → `raw_calls`,
-`:skip` → `skip_calls`; other treatments are a warning naming the route). When
+`:skip` → `skip_calls`; other treatments are a warning naming the route). A `:raw` route
+with an arity lists every position, 0 included, so the value piped in stays as written,
+as in Mutare; one without an arity becomes a whole entry, which mutates the piped value,
+and a notice per route says so (`Config.Mutare`). When
 `ecto_sql` is a dependency the created config lists the Ecto raw calls (§13): `from`,
 the query macros a pipe chains after it and the schema macros, each whole
 (`Install.ecto_raw_calls/0`; 0.5.2 widened it from `from`, `schema` and `embedded_schema`
@@ -466,7 +469,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `operators` | `:default`, `:all` or list | `:default` = all 47 families. A non-empty list (an empty one is an error) holds family atoms or categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). Unknown name: error listing valid names. |
 | `ignore_prefixes` | list of strings | Comment prefixes recognised (§8.3). |
 | `strict_ignores` | boolean | Ignore warnings are exit 2. |
-| `raw_calls` | list | `{Mod, :fun}`, `{Mod, :fun, arity}`, `{Mod, :fun, arity, [pos]}`: arguments never mutated (Mutare `:raw`). `Mod` may be `:*`. |
+| `raw_calls` | list | `{Mod, :fun}`, `{Mod, :fun, arity}`, `{Mod, :fun, arity, [pos]}`: the listed arguments never mutated; with none listed, the arguments in the brackets, while the value piped in (position 0) is mutated. Mutare's whole `:raw` also keeps the piped value, so it is the entry listing every position, 0 included. `Mod` may be `:*`. |
 | `skip_calls` | list | Same shapes without positions: the call, its arguments and its piped upstream are never mutated (Mutare `:skip`). |
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
 | `bisect` | pos int | Poison isolation's compile budget per file (§10.4; 0.5.2, HOL-171), default 32. Mutants not proven either way when it runs out are `unproven`. Not in the fingerprint: it decides which mutants are proven to compile, not how a mutant is judged. |
@@ -2246,7 +2249,7 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 
 | notbot today | Juggernaut |
 | --- | --- |
-| `.mutare.exs` `call_routes: [{Ecto.Query, :from, :raw}, {Ecto.Schema, :schema, :raw}, {Ecto.Schema, :embedded_schema, :raw}]` | `raw_calls: [{Ecto.Query, :from}, {Ecto.Schema, :schema}, {Ecto.Schema, :embedded_schema}]` |
+| `.mutare.exs` `call_routes: [{Ecto.Query, :from, :raw}, {Ecto.Schema, :schema, :raw}, {Ecto.Schema, :embedded_schema, :raw}]` | `raw_calls: [{Ecto.Query, :from}, {Ecto.Schema, :schema}, {Ecto.Schema, :embedded_schema}]`, which differ from Mutare's on a pipe: Mutare keeps the value piped in as written, a whole entry mutates it (0.5.2, HOL-172). These three are rarely piped into; `--from-mutare` notes each such route |
 | 35 `# mutare:ignore[...]` comments in `lib/` (the plan counts 36) | unchanged: `mutare:ignore` is in `ignore_prefixes` by default; families and labels identical |
 | `.gates.exs` `mutation.core` (10 files) | `core:` the same file paths |
 | `.gates.exs` `mutation.min_score: 80` | `thresholds: [changed: 80, per: :file]` |

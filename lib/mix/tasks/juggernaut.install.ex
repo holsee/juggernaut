@@ -28,7 +28,9 @@ if Code.ensure_loaded?(Igniter) do
         in Juggernaut's repository, which `gh skill install holsee/juggernaut juggernaut`
         installs);
       * with `--from-mutare`, converts the `call_routes` of `.mutare.exs` to `raw_calls`
-        and `skip_calls`, warning about any it cannot convert.
+        and `skip_calls`, warning about any it cannot convert. A `:raw` route without an
+        arity becomes a whole entry, which, unlike Mutare, mutates the value piped into
+        the call; a notice names each such route.
 
     No test helper change is needed. A second run changes nothing. Igniter's own flags
     (`--yes`, `--dry-run`, `--check`) apply; their exit codes are Igniter's.
@@ -133,6 +135,7 @@ if Code.ensure_loaded?(Igniter) do
     defp convert(igniter, {:ok, term}) do
       conversion = Mutare.convert(term)
       igniter = Enum.reduce(conversion.warnings, igniter, &Igniter.add_warning(&2, &1))
+      igniter = Enum.reduce(conversion.notes, igniter, &Igniter.add_notice(&2, &1))
       {igniter, raw_calls: conversion.raw_calls, skip_calls: conversion.skip_calls}
     end
 
