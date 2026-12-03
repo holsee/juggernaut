@@ -30,6 +30,8 @@ defmodule Juggernaut.Install do
     {Ecto.Schema, :embedded_schema}
   ]
 
+  alias Juggernaut.CLI.ExitCode
+
   @skill ".claude/skills/juggernaut/SKILL.md"
   @skill_source Path.expand("../../skills/juggernaut/SKILL.md", __DIR__)
   @external_resource @skill_source
@@ -381,6 +383,26 @@ defmodule Juggernaut.Install do
 
       {:error, refusal} ->
         {path, {:refused, refusal}}
+    end
+  end
+
+  @doc """
+  Exits 2, saying so through `shell`, when `agents/1` refuses the `AGENTS.md` under
+  `root`; `:ok` otherwise. With Igniter the refusal is a warning (an issue would stop the
+  other files being written), and Igniter exits 0 on a warning, so the installer calls
+  this once Igniter is done.
+  """
+  @spec halt_if_refused(Path.t(), module()) :: :ok | no_return()
+  def halt_if_refused(root, shell) do
+    file = Path.join(root, "AGENTS.md")
+
+    case agents(if File.regular?(file), do: File.read!(file)) do
+      {:ok, _contents} ->
+        :ok
+
+      {:error, _refusal} ->
+        shell.error("AGENTS.md: not changed (see the warning above), so the install exits 2")
+        ExitCode.halt(2)
     end
   end
 

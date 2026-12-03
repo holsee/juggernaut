@@ -130,11 +130,12 @@ A patch release despite its Added entries: each addition fixes a wrong verdict (
   no end marker it removed everything to the end of the file. Now it replaces only a
   section Juggernaut wrote (this release's or an earlier one's). Any other text between
   the markers, or a start marker with no end marker, leaves the file as it was, and the
-  task prints the lines to move outside the markers and exits 2 (with Igniter, the run
-  stops on the issue). An edited copy of Juggernaut's own section, with lines removed or
-  reordered, is left alone too, and the task names the lines it lacks, which a refresh
-  would put back. The section now says, in a comment under its start marker, to keep your
-  own text outside it.
+  task prints the lines to move outside the markers, still writes the agent skill, and
+  exits 2, with or without Igniter (under `mix igniter.install`, a task queued after the
+  writes fails, so that run exits non-zero too). An edited copy of Juggernaut's own
+  section, with lines removed or reordered, is left alone too, and the task names the
+  lines it lacks, which a refresh would put back. The section now says, in a comment under
+  its start marker, to keep your own text outside it.
 - The release command that the `AGENTS.md` section, the agent skill and the README give
   is now the scoped `mix juggernaut --lane release --core --since <last tag>` (the core
   plus the clauses changed since the tag), in all three. They gave

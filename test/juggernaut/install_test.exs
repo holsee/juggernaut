@@ -506,4 +506,30 @@ defmodule Juggernaut.InstallTest do
       end
     end
   end
+
+  # L1 of the 0.5.2 review: with Igniter, a refused AGENTS.md is a warning, which exits 0,
+  # so the install task checks the file once Igniter is done and exits 2 when it is refused.
+  describe "halt_if_refused/2" do
+    @describetag :tmp
+
+    test "exits 2 with a line when AGENTS.md is refused, else returns :ok", %{tmp_dir: root} do
+      agents = Path.join(root, "AGENTS.md")
+      assert Install.halt_if_refused(root, Mix.Shell.Process) == :ok
+
+      File.write!(agents, Install.agents_section() <> "\n")
+      assert Install.halt_if_refused(root, Mix.Shell.Process) == :ok
+      refute_received {:mix_shell, _, _}
+
+      File.write!(
+        agents,
+        "# Agents\n\n<!-- juggernaut:start -->\nmine\n<!-- juggernaut:end -->\n"
+      )
+
+      assert catch_exit(Install.halt_if_refused(root, Mix.Shell.Process)) == {:shutdown, 2}
+      assert_received {:mix_shell, :error, [message]}
+
+      assert message ==
+               "AGENTS.md: not changed (see the warning above), so the install exits 2"
+    end
+  end
 end

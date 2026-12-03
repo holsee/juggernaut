@@ -165,15 +165,38 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
                "# Rules\n\n" <> Install.agents_section() <> "\n\nMore.\n"
     end
 
-    test "refuses a section holding text it did not write, and changes nothing" do
+    # L1 of the 0.5.2 review: an Igniter issue blocks every write and exits 0, so a refusal
+    # is a warning instead: AGENTS.md is left as it was and the skill is still written. The
+    # task itself then exits 2 (`Install.halt_if_refused/2`).
+    test "refuses a section holding text it did not write: warns, keeps it, writes the skill" do
       edited = "# Rules\n\n<!-- juggernaut:start -->\nold advice\n<!-- juggernaut:end -->\n"
 
       igniter = test_project(files: %{"AGENTS.md" => edited}) |> install(["--agents"])
+      assert {:ok, applied, %{warnings: warnings, tasks: []}} = apply_igniter(igniter)
+      assert warnings == ["AGENTS.md: " <> Install.agents_refusal({:edited, ["old advice"]})]
+      assert applied.assigns.test_files["AGENTS.md"] == edited
+      assert_unchanged(igniter, "AGENTS.md")
+      assert_creates(igniter, Install.skill_path(), Install.skill())
+    end
 
-      assert apply_igniter(igniter) ==
-               {:error, ["AGENTS.md: " <> Install.agents_refusal({:edited, ["old advice"]})]}
+    # Run by another task (`mix igniter.install juggernaut --agents`), this task's run/1
+    # is not called, so a task queued after the writes exits non-zero instead.
+    test "under another installer, a refusal queues the task that exits after the writes" do
+      edited = "# Rules\n\n<!-- juggernaut:start -->\nold advice\n<!-- juggernaut:end -->\n"
 
-      assert igniter.assigns.test_files["AGENTS.md"] == edited
+      igniter =
+        test_project(files: %{"AGENTS.md" => edited})
+        |> Map.put(:task, "igniter.install")
+        |> install(["--agents"])
+
+      assert {:ok, _applied, %{tasks: [{"juggernaut.install.refused", []}]}} =
+               apply_igniter(igniter)
+
+      assert {:ok, _applied, %{tasks: []}} =
+               test_project()
+               |> Map.put(:task, "igniter.install")
+               |> install(["--agents"])
+               |> apply_igniter()
     end
 
     test "without --agents AGENTS.md is not touched" do

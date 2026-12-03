@@ -26,8 +26,11 @@ if Code.ensure_loaded?(Igniter) do
       * appends `/_build/juggernaut/` to `.gitignore` unless `_build` is already ignored;
       * with `--agents`, writes a marked section to `AGENTS.md` telling coding agents how to
         use Juggernaut, replacing the section in place on later runs when it is one
-        Juggernaut wrote; a section holding other text, or with no end marker, is left
-        alone and the run stops with what to move outside the markers. And the agent skill
+        Juggernaut wrote. A section holding other text, an edited copy of Juggernaut's
+        (lines removed or reordered), or a start marker with no end marker, is left alone:
+        a warning says what it holds and what to do, the other files are still written,
+        and the run then exits 2 (under `mix igniter.install`, a queued task fails, so
+        that run exits non-zero too). And the agent skill
         `.claude/skills/juggernaut/SKILL.md` (how to use it, choose a lane, read its output,
         and tell when a fresh boot or the integration tests are needed), written again
         whenever it differs from this version's (the same bytes as `skills/juggernaut/SKILL.md`
@@ -50,6 +53,14 @@ if Code.ensure_loaded?(Igniter) do
 
     @config ".juggernaut.exs"
     @mutare ".mutare.exs"
+    @agents "AGENTS.md"
+
+    @impl Mix.Task
+    def run(argv) do
+      super(argv)
+      # The refusal of AGENTS.md was a warning, which Igniter exits 0 on: exit 2 (HOL-194).
+      if "--agents" in argv, do: Install.halt_if_refused(File.cwd!(), Mix.shell()), else: :ok
+    end
 
     @impl Igniter.Mix.Task
     def info(_argv, _composing_task) do
@@ -176,13 +187,7 @@ if Code.ensure_loaded?(Igniter) do
 
     defp agents(igniter, true) do
       igniter
-      |> Igniter.create_or_update_file("AGENTS.md", Install.agents_section() <> "\n", fn source ->
-        case Install.agents(Rewrite.Source.get(source, :content)) do
-          # `Rewrite.Source.update/3` leaves a source whose content is unchanged as it is.
-          {:ok, contents} -> Rewrite.Source.update(source, :content, contents)
-          {:error, refusal} -> {:error, Install.agents_refusal(refusal)}
-        end
-      end)
+      |> agents_file()
       |> Igniter.create_or_update_file(Install.skill_path(), Install.skill(), fn source ->
         case Install.skill_file(Rewrite.Source.get(source, :content)) do
           {:ok, contents} -> Rewrite.Source.update(source, :content, contents)
@@ -190,6 +195,33 @@ if Code.ensure_loaded?(Igniter) do
         end
       end)
     end
+
+    # A refused AGENTS.md is a warning, not an issue: an issue stops Igniter writing any
+    # file, the skill too. Igniter exits 0 on a warning, so the run exits 2 after it: run/1
+    # does, and under another task (`mix igniter.install`), which does not call run/1, a
+    # task queued after the writes does (Igniter then fails with its own exit code).
+    defp agents_file(igniter) do
+      current = if Igniter.exists?(igniter, @agents), do: read_untracked(igniter, @agents)
+
+      case Install.agents(current) do
+        {:ok, contents} ->
+          # `Rewrite.Source.update/3` leaves a source whose content is unchanged as it is.
+          Igniter.create_or_update_file(
+            igniter,
+            @agents,
+            contents,
+            &Rewrite.Source.update(&1, :content, contents)
+          )
+
+        {:error, refusal} ->
+          igniter
+          |> Igniter.add_warning("#{@agents}: " <> Install.agents_refusal(refusal))
+          |> queue_refusal()
+      end
+    end
+
+    defp queue_refusal(%{parent: nil} = igniter), do: igniter
+    defp queue_refusal(igniter), do: Igniter.add_task(igniter, "juggernaut.install.refused")
   end
 else
   defmodule Mix.Tasks.Juggernaut.Install do
