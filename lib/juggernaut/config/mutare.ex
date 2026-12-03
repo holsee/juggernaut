@@ -73,7 +73,8 @@ defmodule Juggernaut.Config.Mutare do
       :notes,
       "call route #{inspect(route)} became #{inspect(call)}, which mutates the value piped " <>
         "into the call, where Mutare kept it as written; to keep it, list the call per " <>
-        "arity with its positions from 0, such as #{inspect({mod, fun, 2, [0, 1]})}"
+        "arity with its positions from 0: {#{inspect(mod)}, #{inspect(fun)}, arity, " <>
+        "[0, ..., arity - 1]}"
     )
   end
 

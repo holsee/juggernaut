@@ -31,11 +31,13 @@ defmodule Juggernaut.Config.MutareTest do
     assert from ==
              "call route {Ecto.Query, :from, :raw} became {Ecto.Query, :from}, which mutates " <>
                "the value piped into the call, where Mutare kept it as written; to keep it, " <>
-               "list the call per arity with its positions from 0, such as " <>
-               "{Ecto.Query, :from, 2, [0, 1]}"
+               "list the call per arity with its positions from 0: " <>
+               "{Ecto.Query, :from, arity, [0, ..., arity - 1]}"
 
     assert schema =~ "call route {Ecto.Schema, :schema, :raw} became {Ecto.Schema, :schema},"
-    assert embedded_schema =~ "{Ecto.Schema, :embedded_schema, 2, [0, 1]}"
+    # embedded_schema is arity 1: no arity is guessed for a route that names none.
+    assert embedded_schema =~ "{Ecto.Schema, :embedded_schema, arity, [0, ..., arity - 1]}"
+    refute embedded_schema =~ ", 2, [0, 1]"
   end
 
   test "skip routes, arities and positional raw treatments" do
