@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+A patch release despite its Added entries: each addition fixes a wrong verdict (a wrong PASS, or with `:tmp_dir` tests a false kill) and nothing breaks, so projects on `~> 0.5.1` get it.
+
 ### Added
 
 - An `unproven` mutant status: a mutant that was not decided, with the reason why. It is
