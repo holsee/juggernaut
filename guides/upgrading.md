@@ -109,3 +109,14 @@ MIX_ENV=test mix deps.compile juggernaut --force
 ```
 
 A Hex dependency, or a writable checkout, is not affected.
+
+## Switching between a Hex, git and path dependency
+
+Switching Juggernaut from a Hex dependency to a git one (or back) resolves its own
+dependencies again, so `mix deps.get` can move them to their newest allowed versions
+(`Upgraded: sourceror 1.12.4 => 1.13.0`): Hex unlocks the children of a dependency whose
+lock entry changed. A path dependency is never in the lock, so its children move on every
+`mix deps.get`. This is how Hex works, not a change Juggernaut asks for. To hold a version,
+restore its lines in `mix.lock` after the switch, or pin it in your own `mix.exs`, and
+use `mix deps.update` only for what you mean to move. Juggernaut needs sourceror 1.12.3 or a
+later 1.x (since 0.5.2).

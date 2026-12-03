@@ -61,7 +61,8 @@ defmodule Juggernaut.MixProject do
 
   defp deps do
     [
-      {:sourceror, "~> 1.12"},
+      # 1.12.3 has the range fixes the mutators rely on (docs/dependencies/sourceror.md).
+      {:sourceror, ">= 1.12.3 and < 2.0.0"},
       {:nimble_options, "~> 1.1"},
       {:telemetry, "~> 1.3"},
       {:jason, "~> 1.4"},

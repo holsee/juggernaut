@@ -5,7 +5,7 @@ walking the AST. The metamutant (every mutant of a module behind one integer swi
 rendered back to source and compiled. The diff shown to people and agents is a text patch
 of the original file over the site's range.
 
-Locked 1.13.0, published 2026-10-22 (`deps/sourceror/CHANGELOG.md`); requirement `~> 1.12`.
+Locked 1.13.0, published 2026-10-22 (`deps/sourceror/CHANGELOG.md`); requirement `>= 1.12.3 and < 2.0.0` (0.5.2, HOL-198: the floor has the `get_start_position` default fix of 1.12.2 and the ranges for special atoms and docs of 1.12.3; `~> 1.12.3` would leave out 1.13).
 Mutare 0.5.1 pins `~> 1.12.3`, so the Mutare notes below were learnt on the same line.
 
 Sources: <https://hexdocs.pm/sourceror/1.13.0/Sourceror.html>,

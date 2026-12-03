@@ -35,6 +35,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `embedded_schema`. The configuration guide's example and `mix help juggernaut.install`
   now list the same entries, so the installer, its help and the guide give one answer. An
   existing `.juggernaut.exs` is not changed.
+- Juggernaut requires sourceror 1.12.3 or a later 1.x (`>= 1.12.3 and < 2.0.0`), not any
+  1.12: 1.12.0 to 1.12.2 lack range fixes the mutators rely on. 1.13 is still allowed. The
+  upgrading guide says why switching Juggernaut between a Hex, git and path dependency
+  moves its dependencies to newer versions, and how to hold them.
 
 ### Fixed
 

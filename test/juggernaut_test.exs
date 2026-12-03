@@ -8,6 +8,18 @@ defmodule JuggernautTest do
     assert {:ok, %Version{}} = Version.parse(Juggernaut.version())
   end
 
+  # HOL-198: below 1.12.3 Sourceror lacks the range fixes the mutators rely on
+  # (docs/dependencies/sourceror.md); 1.13 and later 1.x stay allowed.
+  test "requires sourceror 1.12.3 or a later 1.x" do
+    {:sourceror, requirement} = List.keyfind(Mix.Project.config()[:deps], :sourceror, 0)
+
+    for version <- ~w(1.12.3 1.12.4 1.13.0 1.99.0),
+        do: assert(Version.match?(version, requirement), version)
+
+    for version <- ~w(1.12.0 1.12.2 2.0.0),
+        do: refute(Version.match?(version, requirement), version)
+  end
+
   test "the code id hashes Juggernaut's modules, so a change to any of them changes it" do
     {:ok, modules} = :application.get_key(:juggernaut, :modules)
     assert Juggernaut.code_id() == Juggernaut.code_id(modules)
