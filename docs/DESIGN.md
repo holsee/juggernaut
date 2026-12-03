@@ -460,7 +460,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `exclude` | list of globs | Files never mutated. |
 | `plan_limit` | pos int or `:none` | The size guard (0.5.0, HOL-129; `Juggernaut.Plan.Size`): a run whose plan holds more mutants that would run (not ignored) than this is refused with exit 2 after the plan, before the compile, naming the count, the five largest files and an estimate from the run history, unless `--size-ok`, or `--max-mutants N` with N within the limit. `:none` sets none. Default 5,000: the largest runs meant as a gate that were measured hold 1,665 to 3,193 mutants (the cores of the three projects and of Juggernaut, an eight-file adoption), and whole-tree plans 19,901 (notbrain), 30,620 (notbot) and 31,877 (notcomputer); one of those ran unbounded for an hour. 5,000 leaves room above the first for a release scope (core plus the files changed since a tag) and sits well under the second. Not in the fingerprint: it decides whether a run starts, not how a mutant is judged. |
 | `test_paths` | `:project` or list | Where tests are. |
-| `core` | list | File globs (`"lib/a/b.ex"`, `"lib/core/**"`) or module patterns (`MyApp.Core`, `"MyApp.Core.*"`). A pattern matching nothing is a warning. |
+| `core` | list | File globs (`"lib/a/b.ex"`, `"lib/core/**"`) or module patterns (`MyApp.Core`, `"MyApp.Core.*"`). A pattern matching nothing is a warning in every run, whatever its scope (0.5.2, HOL-176: before, only `--core` noticed, so a typo held that code to `changed`), listed in the run's `scope.unmatched_core`; with `--core` it is exit 2. |
 | `thresholds` | keyword | `core` 0..100 (default 100), `changed` 0..100 (80), `per` `:file` (each non-core file on its own, as notbot's gate) or `:run`. |
 | `no_coverage` | `:count` \| `:fail` | `:count`: NoCoverage counts against the score (Stryker). `:fail`: any NoCoverage fails the gate (notbot). |
 | `timeouts` | `:killed` \| `:survived` | How a `timeout` kill is scored. notbot: `:survived`. |
@@ -661,7 +661,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `test_lane` (E1: `unit`, `integration`, or `null` but for a kill), `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
-| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1) |
+| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1; `unmatched_core`: a core pattern that names no source file, every run; `unused_route`: a `raw_calls` or `skip_calls` entry that matched no call, full scope only; both 0.5.2, HOL-176) |
 | `run_finished` | `verdict`, `exit_code`, `error` (a harness error's kind, as `summary.error`; 0.5.2, HOL-195), `counts`, `durations_ms` |
 | `report` | with `--format agent`: the agent document as `document` (after `run_finished`) |
 

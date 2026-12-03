@@ -125,6 +125,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   11.1), because rounding down to one decimal floored the binary float just under it. The
   shown score is now computed in integers. Only the display changed: the rules always
   compared the exact score.
+- A `core` pattern that names no source file, such as the typo `"lib/biling/**"`, is now
+  a warning in every run, whatever its scope, on stderr and in the stream, and the agent
+  document lists such patterns in `summary.scope.unmatched_core`. Before, only `--core`
+  noticed, so a typo held the code it meant to the `changed` threshold instead of the core
+  one without a word. A full-scope run also warns of a `raw_calls` or `skip_calls` entry
+  that matched no call, which it found but did not print. Neither warning stops a run,
+  under `strict_ignores` either.
 
 ## [0.5.1] - 2026-12-02
 

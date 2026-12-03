@@ -401,6 +401,48 @@ defmodule Juggernaut.PlanTest do
       assert message =~ "Nope"
     end
 
+    # HOL-176: a core pattern that names nothing holds that code to `changed`, not `core`,
+    # so every run warns of it, whatever its scope (only `--core` stops on it).
+    test "warns of the core patterns that name no source file, in any scope", %{tmp_dir: dir} do
+      nested = "defmodule Shop do\n  defmodule Cart do\n    def f(x), do: x\n  end\nend\n"
+
+      config =
+        project(
+          dir,
+          [{"lib/a.ex", @a}, {"lib/shop.ex", nested}],
+          ~S|[core: ["lib/biling/**", "lib/a.ex", Demo.Nope, Shop.Cart, "Shop.*", "Gone.*"]]|
+        )
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"]})
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+
+      assert [%{code: :unmatched_core, file: ".juggernaut.exs", line: nil, message: message} = w] =
+               inventory.warnings
+
+      assert message ==
+               ~S|the core patterns "lib/biling/**", Demo.Nope, "Gone.*" name no source file | <>
+                 "under paths (less exclude), so the code they mean is held to the changed " <>
+                 "threshold, not the core one"
+
+      assert w.patterns == ["lib/biling/**", "Demo.Nope", "Gone.*"]
+
+      assert [%{message: one, patterns: ["Gone.*"]}] =
+               core_warnings(project(dir, [{"lib/a.ex", @a}], ~S|[core: [A, "Gone.*"]]|))
+
+      assert one ==
+               ~S|the core pattern "Gone.*" names no source file under paths (less exclude), | <>
+                 "so the code it means is held to the changed threshold, not the core one"
+
+      assert core_warnings(project(dir, [{"lib/a.ex", @a}], "[core: [A]]")) == []
+      assert core_warnings(project(dir, [{"lib/a.ex", @a}], "[]")) == []
+    end
+
+    defp core_warnings(config) do
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      {:ok, inventory} = Plan.inventory(plan, config, :gate)
+      Enum.filter(inventory.warnings, &(&1.code == :unmatched_core))
+    end
+
     test "the inner lane keeps arid calls in core code, whether core names files or modules",
          %{tmp_dir: dir} do
       source = """

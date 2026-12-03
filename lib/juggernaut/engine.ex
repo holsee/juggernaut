@@ -95,6 +95,10 @@ defmodule Juggernaut.Engine do
 
   @progress {__MODULE__, :progress}
   @boot_reason "it runs while the app starts or the tests load"
+  # The inventory's warnings a run tells (HOL-176): a route that matched no call in a full
+  # scan, and core patterns that name nothing. Its ignore warnings stop it only under
+  # strict_ignores (`check_ignores/2`).
+  @plan_warnings [:unused_route, :unmatched_core]
 
   @typedoc """
   What to run. Required: `:root`, `:config`, `:lane`, `:scope`. Optional: `:env`
@@ -320,9 +324,20 @@ defmodule Juggernaut.Engine do
            phase(state, :plan, fn -> Plan.resolve(config, scope, request.plan_opts) end),
          {{:ok, inventory}, state} <-
            phase(state, :mutate, fn -> inventory(plan, config, lane, request) end) do
-      {:ok, %{state | run: %{state.run | scope: plan.scope}, mutants: inventory.mutants}}
+      warnings = Enum.filter(inventory.warnings, &(&1.code in @plan_warnings))
+      Enum.each(warnings, &request.on_event.({:warning, &1}))
+      scope = unmatched_core(plan.scope, warnings)
+      {:ok, %{state | run: %{state.run | scope: scope}, mutants: inventory.mutants}}
     else
       {{:error, error}, _state} -> {:error, error}
+    end
+  end
+
+  # The core patterns that named nothing go in the run's scope, so its documents list them.
+  defp unmatched_core(scope, warnings) do
+    case for(%{code: :unmatched_core, patterns: patterns} <- warnings, do: patterns) do
+      [] -> scope
+      [patterns] -> Map.put(scope, :unmatched_core, patterns)
     end
   end
 
@@ -346,12 +361,13 @@ defmodule Juggernaut.Engine do
 
   @doc """
   `:ok`, or the usage error listing ignore-comment errors and, when `strict?`, the
-  ignore warnings (a route that matched no call stays a warning).
+  ignore warnings (a route that matched no call and a core pattern that names nothing stay
+  warnings).
   """
   @spec check_ignores(Plan.inventory(), boolean()) :: :ok | {:error, Error.t()}
   def check_ignores(%{errors: errors, warnings: warnings}, strict?) do
     ignore_warnings =
-      if strict?, do: Enum.reject(warnings, &(&1.code == :unused_route)), else: []
+      if strict?, do: Enum.reject(warnings, &(&1.code in @plan_warnings)), else: []
 
     case errors ++ ignore_warnings do
       [] -> :ok

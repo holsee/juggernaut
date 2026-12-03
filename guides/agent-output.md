@@ -95,8 +95,11 @@ survivors' counts and whether the thresholds fail on them too.
 ### `summary`
 
 - `scope` is the scope asked for: `kind` (`changed`, `since`, `files` or `full`), `base`
-  (the ref of `changed` and `since`), `files` (how many files have mutants) and `core`
-  (`true` when `--core` added the decision core).
+  (the ref of `changed` and `since`), `files` (how many files have mutants), `core`
+  (`true` when `--core` added the decision core) and `unmatched_core`: the `core` patterns
+  that name no source file, so the code they mean is held to the `changed` threshold, not
+  the core one (`[]` when every pattern names one; each run also warns of them on stderr
+  and in the stream).
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
 - `error` is `null`, or for a run that ends with harness errors (exit 3) their `category`,
@@ -275,7 +278,9 @@ running (it hung in `setup_all` or `on_exit`).
 `run_id` and `t_ms` (milliseconds since the run started) first. The events are
 `run_started`, `phase_started`, `phase_finished`, `plan`, `reuse`, `worker`, `mutant`,
 `survivor` (the full survivor object, after its `mutant` line), `boot_lane`, `warning`
-and `run_finished`. With `--format agent` the last line is a `report` event holding the
+(`code` `lock_takeover`; `unmatched_core`, a core pattern that names no source file; or
+`unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
+call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.
 
 ## A loop for agents

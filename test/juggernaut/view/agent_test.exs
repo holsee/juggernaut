@@ -169,6 +169,15 @@ defmodule Juggernaut.View.AgentTest do
     assert doc["summary"]["reused"]["basis"] == "recorded durations of the reused results"
   end
 
+  test "the scope names the core patterns that matched nothing, [] when none did" do
+    scope = %{kind: :files, ref: nil, files: [], unmatched_core: ["lib/biling/**", "Demo.Nope"]}
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))
+    assert doc["summary"]["scope"]["unmatched_core"] == ["lib/biling/**", "Demo.Nope"]
+
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), [])))
+    assert doc["summary"]["scope"]["unmatched_core"] == []
+  end
+
   test "the summary counts the files mutated, whatever the scope" do
     for scope <- [%{kind: :full, ref: nil, files: []}, %{kind: :since, ref: "main", files: []}] do
       doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))

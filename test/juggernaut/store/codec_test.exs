@@ -197,6 +197,13 @@ defmodule Juggernaut.Store.CodecTest do
     assert {:ok, %{scope: %{core: false}}} = Codec.decode(:run, old)
   end
 
+  test "a scope's unmatched core patterns round trip; a run without any has none" do
+    scope = %{kind: :files, ref: nil, files: ["lib/a.ex"], core: false, unmatched_core: ["X.*"]}
+    run = %{Fixtures.run() | scope: scope}
+    assert round_trip(:run, run).scope == scope
+    refute Map.has_key?(round_trip(:run, Fixtures.run()).scope, :unmatched_core)
+  end
+
   test "a run with no summary and no finish time round trips" do
     run = Fixtures.run(summary: nil, finished_at: nil, recycles: [])
     assert round_trip(:run, run) == %{run | mutants: [], results: %{}}

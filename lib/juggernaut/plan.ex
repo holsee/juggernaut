@@ -114,15 +114,53 @@ defmodule Juggernaut.Plan do
           lines = core_lines(found, modules),
           do: %{path: path, lines: lines}
 
-    unmatched =
-      Enum.reject(globs, fn glob -> Enum.any?(sources, &Glob.match?(glob, &1)) end) ++
-        Enum.reject(modules, &defined?(&1, scanned))
+    unmatched = unmatched(globs, modules, sources, scanned)
 
     if unmatched == [],
       # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       do: {:ok, whole(by_glob) ++ by_module},
       else: {:error, unmatched_error(unmatched)}
   end
+
+  # The `core` patterns that name nothing among the `.ex` files under `paths` (less
+  # `exclude`): a glob that matches no such file, a module pattern that no such file
+  # defines. The code such a pattern means is held to the `changed` threshold, not the core
+  # one, so every run's inventory warns of them (HOL-176), as `--core` stops on them
+  # (`core_files/1`). It is cheap enough for every run: a module pattern is looked for only
+  # in the files whose text holds its last name (`Cart` for `Shop.Cart`, `Core` for
+  # `"MyApp.Core.*"`), as no other file can define such a module.
+  defp unmatched_patterns(config) do
+    {globs, modules} = Enum.split_with(config.core, &file_pattern?/1)
+    sources = sources(config)
+    names = Enum.map(modules, &last_name/1)
+
+    scanned =
+      for path <- sources,
+          names != [],
+          mentions?(config.root, path, names),
+          do: scan(config.root, path)
+
+    unmatched(globs, modules, sources, scanned)
+  end
+
+  defp unmatched(globs, modules, sources, scanned) do
+    Enum.reject(globs, fn glob -> Enum.any?(sources, &Glob.match?(glob, &1)) end) ++
+      Enum.reject(modules, &defined?(&1, scanned))
+  end
+
+  defp last_name(pattern) do
+    pattern |> pattern_name() |> String.trim_trailing(".*") |> String.split(".") |> List.last()
+  end
+
+  defp mentions?(root, path, names) do
+    case File.read(Path.join(root, path)) do
+      {:ok, text} -> String.contains?(text, names)
+      {:error, _reason} -> false
+    end
+  end
+
+  defp pattern_name(pattern) when is_atom(pattern), do: inspect(pattern)
+  defp pattern_name(pattern), do: pattern
 
   defp defined?(pattern, scanned),
     do:
@@ -321,7 +359,7 @@ defmodule Juggernaut.Plan do
   The mutants of `plan` under `config` in `lane`, with short ids, plus each file's
   compile-time site count and the ignore errors and warnings. A file that does not
   parse is a usage error. In a full scan, a raw or skip route that matched no call is a
-  warning.
+  warning, and in any scan so is a core pattern that names nothing (HOL-176).
   """
   @spec inventory(t(), Config.t(), :inner | :gate | :release) ::
           {:ok, inventory()} | {:error, Error.t()}
@@ -410,9 +448,40 @@ defmodule Juggernaut.Plan do
       mutants: results |> Enum.flat_map(& &1.mutants) |> Mutator.assign_ids(),
       files: Enum.map(results, &%{path: &1.file, compile_time: &1.compile_time}),
       errors: Enum.flat_map(results, & &1.errors),
-      warnings: Enum.flat_map(results, & &1.warnings) ++ unused
+      warnings: Enum.flat_map(results, & &1.warnings) ++ unused ++ unmatched_core_warning(config)
     }
   end
+
+  defp unmatched_core_warning(config) do
+    case unmatched_patterns(config) do
+      [] ->
+        []
+
+      [pattern] ->
+        [
+          core_warning(
+            [pattern],
+            "the core pattern #{inspect(pattern)} names",
+            "the code it means"
+          )
+        ]
+
+      patterns ->
+        names = Enum.map_join(patterns, ", ", &inspect/1)
+        [core_warning(patterns, "the core patterns #{names} name", "the code they mean")]
+    end
+  end
+
+  defp core_warning(patterns, subject, object),
+    do: %{
+      code: :unmatched_core,
+      message:
+        "#{subject} no source file under paths (less exclude), so #{object} is held to " <>
+          "the changed threshold, not the core one",
+      file: ".juggernaut.exs",
+      line: nil,
+      patterns: Enum.map(patterns, &pattern_name/1)
+    }
 
   defp unused_route(entry),
     do: %{

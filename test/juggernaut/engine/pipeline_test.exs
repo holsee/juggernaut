@@ -547,6 +547,16 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert {:error, %Error{type: :usage}} = Engine.run(request(dir, strict))
   end
 
+  # HOL-176: a core pattern that names nothing is told, not an ignore warning.
+  test "strict_ignores does not stop a run on a core pattern that names nothing",
+       %{tmp_dir: dir} do
+    config = %{project(dir) | core: [Demo.Nope], strict_ignores: true}
+    FakeHarness.script()
+
+    assert {:ok, run} = Engine.run(request(dir, config))
+    assert run.scope.unmatched_core == ["Demo.Nope"]
+  end
+
   test "an infrastructure error mid-run is recorded, as far as the run got", %{tmp_dir: dir} do
     config = project(dir)
     failure = Error.infrastructure("pool down", %{category: "pool", retry: true})
@@ -654,6 +664,34 @@ defmodule Juggernaut.Engine.PipelineTest do
              }
 
       refute File.exists?(Layout.lock_file(store))
+    end
+
+    test "a core pattern that names nothing is warned of in every run, and in its scope",
+         %{tmp_dir: dir} do
+      config = project(dir, ~S|[core: [Demo, "lib/biling/**"]]|)
+      FakeHarness.script()
+
+      assert {:ok, run} = Engine.run(request(dir, config))
+
+      assert [{:warning, %{code: :unmatched_core, message: message}}] =
+               for({:warning, _} = e <- events(), do: e)
+
+      assert message =~ ~S|the core pattern "lib/biling/**" names no source file|
+      assert run.scope.unmatched_core == ["lib/biling/**"]
+    end
+
+    test "a full-scope run warns of a route that matched no call", %{tmp_dir: dir} do
+      config = project(dir, ~S|[core: [Demo], raw_calls: [{Nope, :never}]]|)
+      FakeHarness.script()
+
+      assert {:ok, run} =
+               Engine.run(request(dir, config, %{scope: %{kind: :full, ref: nil, files: []}}))
+
+      assert [{:warning, %{code: :unused_route, message: message}}] =
+               for({:warning, _} = e <- events(), do: e)
+
+      assert message == "route {Nope, :never} matched no call"
+      refute Map.has_key?(run.scope, :unmatched_core)
     end
 
     test "lock?: false neither takes nor needs the lock", %{tmp_dir: dir} do

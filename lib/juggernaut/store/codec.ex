@@ -37,12 +37,7 @@ defmodule Juggernaut.Store.Codec do
       "elixir" => run.elixir,
       "otp" => run.otp,
       "lane" => str(run.lane),
-      "scope" => %{
-        "kind" => str(run.scope.kind),
-        "ref" => run.scope.ref,
-        "files" => run.scope.files,
-        "core" => Map.get(run.scope, :core, false)
-      },
+      "scope" => scope(run.scope),
       "started_at" => datetime(run.started_at),
       "finished_at" => datetime(run.finished_at),
       "actor" => run.actor,
@@ -506,12 +501,35 @@ defmodule Juggernaut.Store.Codec do
   defp recycle!(m), do: %{worker: worker!(m["worker"]), reason: req(m, "reason", :string)}
 
   defp scope!(m) do
-    %{
+    scope = %{
       kind: atom!(fetch!(m, "kind"), Run.scope_kinds()),
       ref: opt(m, "ref", :string),
       files: get(m, "files", [], :strings),
       core: get(m, "core", false, :boolean)
     }
+
+    case m do
+      %{"unmatched_core" => _patterns} ->
+        Map.put(scope, :unmatched_core, get(m, "unmatched_core", [], :strings))
+
+      _none ->
+        scope
+    end
+  end
+
+  # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176).
+  defp scope(scope) do
+    encoded = %{
+      "kind" => str(scope.kind),
+      "ref" => scope.ref,
+      "files" => scope.files,
+      "core" => Map.get(scope, :core, false)
+    }
+
+    case scope do
+      %{unmatched_core: patterns} -> Map.put(encoded, "unmatched_core", patterns)
+      _none -> encoded
+    end
   end
 
   defp failure(f) do
