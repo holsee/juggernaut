@@ -38,9 +38,24 @@ defmodule Juggernaut.Plan.Git do
     String.trim(out)
   end
 
-  @doc "The merge base of `ref` and `HEAD`."
+  @doc """
+  The merge base of `ref` and `HEAD`. Git says nothing when they share no commit, as in a
+  shallow clone, so that reason is given here (HOL-178).
+  """
   @spec merge_base(runner(), Path.t(), String.t()) :: {:ok, String.t()} | {:error, Error.t()}
   def merge_base(runner, root, ref) do
+    runner = fn args, dir ->
+      case runner.(args, dir) do
+        {:error, ""} ->
+          {:error,
+           "no common commit: is this a shallow clone? Fetch the history with git fetch " <>
+             "--unshallow, or fetch-depth: 0 in actions/checkout"}
+
+        result ->
+          result
+      end
+    end
+
     with {:ok, out} <-
            git(
              runner,

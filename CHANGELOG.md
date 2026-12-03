@@ -139,6 +139,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   one without a word. A full-scope run also warns of a `raw_calls` or `skip_calls` entry
   that matched no call, which it found but did not print. Neither warning stops a run,
   under `strict_ignores` either.
+- When the base and `HEAD` share no commit, as in a shallow CI clone, the error now says
+  "no common commit: is this a shallow clone?" and how to fetch the history. It ended
+  with a blank reason (`cannot find the merge base of main and HEAD:  (name files ...`).
 
 ## [0.5.1] - 2026-12-02
 

@@ -259,6 +259,26 @@ defmodule Juggernaut.PlanTest do
       assert message =~ "fatal:"
     end
 
+    # HOL-178: git merge-base exits 1 and says nothing when the histories share no commit,
+    # as in a shallow clone, which left a blank reason.
+    test "a base with no commit in common with HEAD says so", %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}])
+      git!(dir, ["checkout", "-q", "--orphan", "unrelated"])
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "other"])
+      git!(dir, ["checkout", "-q", "main"])
+
+      for kind <- [:changed, :since] do
+        assert {:error, %Error{type: :usage, message: message}} =
+                 Plan.resolve(config, %{kind: kind, ref: "unrelated", files: []})
+
+        assert message ==
+                 "cannot find the merge base of unrelated and HEAD: no common commit: is this " <>
+                   "a shallow clone? Fetch the history with git fetch --unshallow, or " <>
+                   "fetch-depth: 0 in actions/checkout (name files with --files to run " <>
+                   "without git)"
+      end
+    end
+
     test "a git warning on stderr never reaches the changed-file listings", %{tmp_dir: dir} do
       config = repo(dir, [{"lib/a.ex", @a}])
       git!(dir, ["config", "core.autocrlf", "true"])
