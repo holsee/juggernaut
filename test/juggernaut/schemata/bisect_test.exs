@@ -91,7 +91,7 @@ defmodule Juggernaut.Schemata.BisectTest do
            )
   end
 
-  test "after its compiles, the mutants not proven are compile errors and the proven stay" do
+  test "after its compiles, the mutants not proven are unproven and the proven stay" do
     unit = unit()
     poisoned = List.last(for %{kind: {:lift, _}} = entry <- unit.live, do: entry.mutant.key)
 
