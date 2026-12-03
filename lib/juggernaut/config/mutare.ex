@@ -34,10 +34,10 @@ defmodule Juggernaut.Config.Mutare do
 
   @doc "Converts an evaluated `.mutare.exs` keyword list."
   @spec convert(term()) :: conversion()
-  def convert(config) when is_list(config) do
+  def convert(config) do
     if Keyword.keyword?(config) do
       config
-      |> Keyword.get(:call_routes, [])
+      |> Keyword.get(:call_routes)
       |> List.wrap()
       |> Enum.reduce(%{raw_calls: [], skip_calls: [], warnings: [], notes: []}, &route/2)
       |> Map.new(fn {key, list} -> {key, Enum.reverse(list)} end)
@@ -46,8 +46,6 @@ defmodule Juggernaut.Config.Mutare do
       not_keyword(config)
     end
   end
-
-  def convert(config), do: not_keyword(config)
 
   defp not_keyword(config) do
     %{
