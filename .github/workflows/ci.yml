@@ -1,6 +1,6 @@
-# A first CI: formatting, compile warnings, credo, dialyzer, the unit lane of the tests and the
-# check that the package works without its optional Igniter dependency, in the same dev image
-# bin/dev uses, so a failure here reproduces with bin/dev.
+# A first CI: formatting, compile warnings, credo, dialyzer, the docs, the unit lane of the
+# tests and the check that the package works without its optional Igniter dependency, in the
+# same dev image bin/dev uses, so a failure here reproduces with bin/dev.
 #
 # To review and improve later: this is not yet `mix gates`. The integration lane (the :fixture
 # tests, which build and run fixture projects), coverage, the CRAP gate and Juggernaut's
@@ -65,6 +65,9 @@ jobs:
 
       - name: Dialyzer
         run: $DEV mix dialyzer --format github
+
+      - name: Docs without warnings
+        run: $DEV mix docs --warnings-as-errors
 
       - name: Unit tests
         run: $DEV mix test.unit
