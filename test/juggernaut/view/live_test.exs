@@ -80,6 +80,7 @@ defmodule Juggernaut.View.LiveTest do
                Client.retry/2:integer:77ab012 at lib/demo/client.ex:122: test fails without the mutant: test/demo/client_test.exs:12 (refused)
              survivors: 1 survived, 1 with no coverage; they are reported as in any run, and the thresholds fail on them too
              category: control; a retry will not help until the cause is fixed
+             hint: #{Juggernaut.Error.shared_files_hint()}
              """
     end
 
@@ -101,6 +102,17 @@ defmodule Juggernaut.View.LiveTest do
     test "on a terminal the lines come after the progress line is cleared" do
       assert [{:stderr, "\r\e[2K"}, {:stdout, _summary}, {:stderr, _lines}] =
                finish(harness_run(), Keyword.put(@opts, :tty, true))
+    end
+
+    # HOL-177: a control that fails with more than one worker may be tests sharing files.
+    test "a failed control with more than one worker hints at one worker, else not" do
+      hint = "hint: " <> Juggernaut.Error.shared_files_hint() <> "\n"
+      run = harness_run()
+      assert to([{:run_finished, finish(%{run | workers: 2})}], :stderr) =~ "fixed\n" <> hint
+      refute to([{:run_finished, finish(%{run | workers: 1})}], :stderr) =~ "hint:"
+
+      pool = put_in(run.results["Client.retry/2:integer:77ab012"].reason, "no worker left")
+      refute to([{:run_finished, finish(%{pool | workers: 2})}], :stderr) =~ "hint:"
     end
 
     test "a run with no harness error adds nothing on stderr" do

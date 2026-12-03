@@ -106,7 +106,9 @@ defmodule Juggernaut.View.Live do
   many mutants hit one, each of the first #{@listed} with its file, line and the first
   line of its reason, the survivors' counts with whether the thresholds fail on them
   (exit 3 outranks the gate's exit 1), then their category and whether a retry can help
-  (`View.harness_error/2`). Nothing for any other run.
+  (`View.harness_error/2`), and when a control failed with more than one worker, a hint
+  that tests may share files (`Juggernaut.Error.shared_files_hint/0`). Nothing for any other
+  run.
   """
   @spec harness_errors(Run.t()) :: output()
   def harness_errors(%Run{summary: %Summary{counts: %{harness_error: n} = counts}} = run)
@@ -123,7 +125,9 @@ defmodule Juggernaut.View.Live do
         "error: #{View.count(n, "mutant", "mutants")} hit a harness error, so the run exits 3; " <>
           "this is not a verdict on the tests:"
         | Enum.map(listed, &"  #{&1.id} at #{&1.file}:#{Mutant.line(&1)}: #{reason(run, &1)}")
-      ] ++ more(length(rest)) ++ [survivors(counts, run.summary.failures) | kind(run)]
+      ] ++
+        more(length(rest)) ++
+        [survivors(counts, run.summary.failures) | kind(run)] ++ shared_files(run, errors)
 
     [{:stderr, Enum.map(lines, &[&1, ?\n])}]
   end
@@ -172,6 +176,17 @@ defmodule Juggernaut.View.Live do
       error -> [Error.retry_line(error.category, error.retry)]
     end
   end
+
+  # HOL-177: with more than one worker, a failed control may be tests sharing files.
+  defp shared_files(%Run{workers: workers} = run, errors)
+       when is_integer(workers) and workers > 1 do
+    control? =
+      Enum.any?(errors, &match?({"control", _}, Error.reason_category(run.results[&1.id].reason)))
+
+    if control?, do: ["hint: " <> Error.shared_files_hint()], else: []
+  end
+
+  defp shared_files(_run, _errors), do: []
 
   defp more(0), do: []
   defp more(n), do: ["  ... and #{n} more: not_scored in the agent document lists every one"]

@@ -2007,4 +2007,76 @@ defmodule Juggernaut.Engine.PipelineTest do
     # Put back quietly by the watch, before the first job.
     assert File.exists?(gitkeep)
   end
+
+  # HOL-177: the workers share one working directory, so ExUnit's `tmp/` of a `:tmp_dir`
+  # test is shared, and two workers running the test at once break each other's files.
+  describe "tests that write files, with more than one worker" do
+    defp two_workers(overrides) do
+      FakeHarness.script(
+        Map.merge(
+          %{
+            workers: fn _pool -> [{1, :w1}, {2, :w2}] end,
+            await: fn _pool -> {:ok, %{1 => FakeHarness.info(), 2 => FakeHarness.info()}} end
+          },
+          overrides
+        )
+      )
+    end
+
+    defp tmp_dir_tests,
+      do: %{
+        FakeHarness.test_id() => %{file: "test/demo_test.exs", excluded?: false, tags: [:tmp_dir]}
+      }
+
+    test "a :tmp_dir test the jobs run is warned of", %{tmp_dir: dir} do
+      config = project(dir)
+      two_workers(%{tests: tmp_dir_tests()})
+
+      assert {:ok, _run} = Engine.run(request(dir, config))
+
+      assert [{:warning, %{code: :tmp_dir, file: nil, line: nil, message: message}}] =
+               for({:warning, _} = e <- events(), do: e)
+
+      assert message ==
+               "1 test the jobs run uses @tag :tmp_dir (in test/demo_test.exs), but the 2 " <>
+                 "workers share one working directory and so one tmp/: two workers running " <>
+                 "such a test at once break each other's files, which reads as false kills " <>
+                 "or a flaky baseline. Run with --workers 1, or give each partition its own " <>
+                 "directory (MIX_TEST_PARTITION; see \"Tests that write files\" in the " <>
+                 "configuration guide)"
+    end
+
+    test "no warning with one worker, or without a :tmp_dir test", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script(tests: tmp_dir_tests())
+      assert {:ok, _run} = Engine.run(request(dir, config))
+      two_workers(%{})
+      assert {:ok, _run} = Engine.run(request(dir, config))
+      assert for({:warning, _} = e <- events(), do: e) == []
+    end
+
+    test "a flaky baseline hints at one worker or a directory per partition", %{tmp_dir: dir} do
+      config = project(dir)
+
+      flaky =
+        Error.infrastructure("flaky baseline: tests failed, then passed: [...]", %{
+          category: "baseline",
+          retry: true,
+          phase: "baseline"
+        })
+
+      two_workers(%{baseline: fn _, _, _ -> {:error, flaky} end})
+      assert {:error, %Error{details: %{hint: hint}}} = Engine.run(request(dir, config))
+      assert hint == Error.shared_files_hint()
+
+      FakeHarness.script(baseline: fn _, _, _ -> {:error, flaky} end)
+      assert {:error, %Error{details: details}} = Engine.run(request(dir, config))
+      refute Map.has_key?(details, :hint)
+
+      failing = %{flaky | message: "tests fail with every mutant off: [...]"}
+      two_workers(%{baseline: fn _, _, _ -> {:error, failing} end})
+      assert {:error, %Error{details: details}} = Engine.run(request(dir, config))
+      refute Map.has_key?(details, :hint)
+    end
+  end
 end

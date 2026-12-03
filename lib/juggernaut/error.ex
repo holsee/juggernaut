@@ -95,6 +95,19 @@ defmodule Juggernaut.Error do
     do: "category: #{category}; a retry will not help until the cause is fixed"
 
   @doc """
+  The hint for a failure that tests sharing files can cause when more than one worker runs
+  (HOL-177): the workers share one working directory, so a `@tag :tmp_dir` test's `tmp/`
+  is shared too. A flaky baseline gives it, as does a run whose controls failed.
+  """
+  @spec shared_files_hint() :: String.t()
+  def shared_files_hint,
+    do:
+      "with more than one worker, tests that write the same files (such as @tag :tmp_dir " <>
+        "tests, whose tmp/ every worker shares) can fail each other: run with --workers 1, " <>
+        "or give each partition its own directory (MIX_TEST_PARTITION; see \"Tests that " <>
+        "write files\" in the configuration guide)"
+
+  @doc """
   The `error` object of the agent and JSON error document (see the
   [agent output guide](agent-output.md)): `type`, `message`, `category`, `retry` and each
   detail, all under string keys.

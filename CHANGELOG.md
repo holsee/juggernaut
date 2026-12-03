@@ -25,6 +25,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   dashboard's Mutants tile counts them with the other mutants not scored. The compile
   budget's reason now names the `bisect` key. The agent skill tells an agent that an
   unproven mutant in a core file means core code was never tested, even on a pass.
+- A run with more than one worker warns when its jobs will run a `@tag :tmp_dir` test.
+  Every worker runs in the same working directory, so such a test's `tmp/` is shared, and
+  two workers running it at once break each other's files: false kills, or a flaky
+  baseline (exit 3). A flaky baseline, or a run whose controls failed, with more than one
+  worker now ends with a hint: run with `--workers 1`, or give each partition its own
+  directory. The configuration guide's new "Tests that write files" section shows how,
+  with `MIX_TEST_PARTITION`, which each worker has its own of.
 
 ### Changed
 

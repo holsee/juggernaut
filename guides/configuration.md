@@ -132,6 +132,36 @@ starts with the same characters (`_ci1` and `_ci12`), and, because the partition
 set, not the databases of every checkout on the server. A run with fewer workers than an
 earlier one leaves the extra databases in place too, unused; the same command clears them.
 
+### Tests that write files
+
+Every worker runs in the same working directory, the sandbox copy of the project. A
+test that writes a file at a fixed path relative to it can therefore break the same
+test running on another worker at the same moment. ExUnit's `@tag :tmp_dir` is such a
+path: it is always `tmp/<module>/<test>` under the working directory, and ExUnit
+empties it when the test starts. Two workers running one `:tmp_dir` test at once
+destroy each other's files, so a mutant is killed by a test that passes without it (a
+false kill), or the baseline fails and then passes (`flaky baseline`, exit 3). A run
+with more than one worker warns when the jobs will run a `:tmp_dir` test, and a flaky
+baseline or a failed control with more than one worker ends with a hint.
+
+Until each worker has a directory of its own, either run such a project with
+`--workers 1` (or `workers: 1`), or give each worker its own directory in the tests.
+Each worker has its own `MIX_TEST_PARTITION` (the default `env`), so a directory named
+with it is the worker's own:
+
+```elixir
+setup context do
+  partition = System.get_env("MIX_TEST_PARTITION", "")
+  dir = Path.join([System.tmp_dir!(), "my_app#{partition}", "#{context.module}", "#{context.test}"])
+  File.rm_rf!(dir)
+  File.mkdir_p!(dir)
+  %{dir: dir}
+end
+```
+
+The same holds for any file a test writes at a fixed path, and for
+`System.unique_integer/1` in a path, which each worker counts on its own and so repeats.
+
 ### `test_lanes`
 
 ```elixir
