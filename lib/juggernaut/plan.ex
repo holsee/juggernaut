@@ -152,7 +152,7 @@ defmodule Juggernaut.Plan do
 
   # An unreadable file is let through: `scan/2` finds nothing in it.
   defp mentions?(root, path, names) do
-    # juggernaut:ignore[return_value] letting every file through scans more, same result
+    # juggernaut:ignore[return_value, convention] letting every file through scans more, same result
     with {:ok, text} <- File.read(Path.join(root, path)), do: String.contains?(text, names)
   end
 
