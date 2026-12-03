@@ -133,6 +133,11 @@ defmodule Juggernaut.Plan.Size do
   error that refuses it. `opts`: `:size_ok` (`--size-ok`), `:max_mutants` (a run of at
   most that many, within the limit, passes) and `:history`, a function giving the history
   records for the estimate (called only for a refusal).
+
+  It assumes valid arguments, as the task gives it: an inventory with `:mutants` and a
+  keyword list `opts`. It reads `opts` before it compares, so other `opts` raise even for
+  a plan within the limit, and the `clause_drop` ignore on the `:none` clause holds only
+  for valid arguments (both found by the Lynx spike).
   """
   @spec check(%{mutants: [Juggernaut.Mutant.t()]}, pos_integer() | :none, keyword()) ::
           :ok | {:error, Error.t()}

@@ -7,8 +7,10 @@ defmodule Juggernaut.Verdict do
   scored. Under `timeouts: :survived` a kill of kind `timeout` counts as survived. A
   kill that only an integration test made counts as killed, and is counted apart too
   (`counts.integration_only`).
-  Scores are shown rounded down to one decimal, so a score never looks better than it
-  is; rules compare the exact value.
+  Scores are shown rounded down to one decimal (`display/1`, in integers), so a score never
+  looks better than it is. Rules compare the exact value, `killed × 100 / scored` as a
+  float, against the integer threshold: that is exact while fewer than about 2^50 mutants
+  are scored (beyond it the float can round across the threshold), far past any run.
 
   Rules, each a failure in the summary:
 
@@ -116,17 +118,25 @@ defmodule Juggernaut.Verdict do
 
   defp killed?(%Result{status: status}, _config), do: status == :killed
 
+  # The killed and the scored mutants among `rows`, `nil` when none is scored.
   defp score(rows) do
     scored = Enum.filter(rows, & &1.scored?)
 
     case length(scored) do
       0 -> nil
-      n -> Enum.count(scored, & &1.killed?) * 100 / n
+      n -> {Enum.count(scored, & &1.killed?), n}
     end
   end
 
-  defp display(nil), do: nil
-  defp display(score), do: Float.floor(score * 1.0, 1)
+  @doc """
+  A score as shown: `killed` of `scored` mutants as a percentage rounded down to one
+  decimal, so it never looks better than it is (`nil` when nothing is scored). It is
+  computed in integers: `Float.floor/2` floors the binary value, so it showed 3 of 125
+  (2.4) as 2.3.
+  """
+  @spec display({non_neg_integer(), pos_integer()} | nil) :: float() | nil
+  def display(nil), do: nil
+  def display({killed, scored}), do: div(killed * 1000, scored) / 10
 
   defp file_score(file, rows) do
     case score(rows) do
@@ -166,8 +176,9 @@ defmodule Juggernaut.Verdict do
     |> Enum.flat_map(fn {file, file_rows} -> rule(file, score(file_rows), threshold, rule) end)
   end
 
-  defp rule(file, score, threshold, rule) when is_number(score) and score < threshold,
-    do: [failure(rule, file, nil, display(score), threshold)]
+  defp rule(file, {killed, scored} = score, threshold, rule)
+       when killed * 100 / scored < threshold,
+       do: [failure(rule, file, nil, display(score), threshold)]
 
   defp rule(_file, _score, _threshold, _rule), do: []
 

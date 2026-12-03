@@ -196,6 +196,32 @@ defmodule Juggernaut.VerdictTest do
     assert summarize(mutants, results, config(dir)).score.run == 66.6
   end
 
+  # Found by the Lynx spike: Float.floor(2.4, 1) is 2.3, as it floors the binary value
+  # 2.39999..., so from n = 125 an exact one-decimal score was shown 0.1 too low.
+  test "a score that is exactly one decimal is shown as it is", %{tmp_dir: dir} do
+    mutants = for i <- 1..125, do: mutant("m#{i}", "lib/a.ex")
+    results = for i <- 1..125, do: result("m#{i}", if(i <= 3, do: :killed, else: :survived))
+
+    summary = summarize(mutants, results, config(dir))
+    assert summary.score.run == 2.4
+    assert summary.score.files["lib/a.ex"] == 2.4
+    assert Verdict.display({14, 125}) == 11.2
+  end
+
+  test "display/1 shows every score of up to 1000 mutants rounded down to one decimal" do
+    for n <- 1..1000, k <- 0..n do
+      tenths = div(1000 * k, n)
+      shown = Verdict.display({k, n})
+
+      assert :erlang.float_to_binary(shown, [:short]) == "#{div(tenths, 10)}.#{rem(tenths, 10)}",
+             "#{k}/#{n}"
+
+      assert shown <= k * 100 / n, "#{k}/#{n} looks better than it is"
+    end
+
+    assert Verdict.display(nil) == nil
+  end
+
   test "without options the lane is the gate's and the wall clock 0; reuse sums its time",
        %{tmp_dir: dir} do
     mutants = [mutant("a", "lib/a.ex"), mutant("b", "lib/a.ex")]

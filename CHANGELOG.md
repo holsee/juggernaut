@@ -116,6 +116,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `juggernaut` object a `category` and `retry`; the human summary and the GitHub summary
   annotation have an `Error` row, the markdown document an `**Error:**` line, and the
   stream's `run_finished` event an `error` field.
+- A score that is exactly one decimal is shown as it is. From 125 scored mutants such a
+  score was often shown 0.1 too low (3 of 125, 2.4%, as 2.3; 14 of 125, 11.2%, as
+  11.1), because rounding down to one decimal floored the binary float just under it. The
+  shown score is now computed in integers. Only the display changed: the rules always
+  compared the exact score.
 
 ## [0.5.1] - 2026-12-02
 
