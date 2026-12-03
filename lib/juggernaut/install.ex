@@ -182,7 +182,8 @@ defmodule Juggernaut.Install do
       {:ok, before <> agents_section() <> tail}
     else
       known = written_sections() |> Enum.flat_map(&String.split(&1, "\n")) |> MapSet.new()
-      lines = for line <- String.split(old, "\n"), line != "", line not in known, do: line
+      # Every written section has a blank line, so a blank line is never listed.
+      lines = for line <- String.split(old, "\n"), line not in known, do: line
       {:error, {:edited, lines}}
     end
   end
