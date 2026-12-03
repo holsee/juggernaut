@@ -2048,11 +2048,41 @@ defmodule Juggernaut.Engine.PipelineTest do
 
     test "no warning with one worker, or without a :tmp_dir test", %{tmp_dir: dir} do
       config = project(dir)
+      # With no cache, each run plans its jobs, so the check runs each time.
       FakeHarness.script(tests: tmp_dir_tests())
-      assert {:ok, _run} = Engine.run(request(dir, config))
+      assert {:ok, _run} = Engine.run(request(dir, config, %{cache: false}))
       two_workers(%{})
-      assert {:ok, _run} = Engine.run(request(dir, config))
+      assert {:ok, _run} = Engine.run(request(dir, config, %{cache: false}))
       assert for({:warning, _} = e <- events(), do: e) == []
+
+      two_workers(%{tests: tmp_dir_tests()})
+      assert {:ok, _run} = Engine.run(request(dir, config, %{cache: false}))
+      assert [{:warning, %{code: :tmp_dir}}] = for({:warning, _} = e <- events(), do: e)
+    end
+
+    test "counts the :tmp_dir tests and names each of their files once", %{tmp_dir: dir} do
+      config = project(dir)
+      ids = [{DemoTest, :"test a"}, {DemoTest, :"test b"}, {OtherTest, :"test c"}]
+      files = ["test/demo_test.exs", "test/demo_test.exs", "test/other_test.exs"]
+
+      tests =
+        Map.new(Enum.zip(ids, files), fn {id, file} ->
+          {id, %{file: file, excluded?: false, tags: [:tmp_dir]}}
+        end)
+
+      two_workers(%{tests: tests, hits: fn _mutant -> Enum.map(ids, &{:test, &1}) end})
+      assert {:ok, _run} = Engine.run(request(dir, config, %{cache: false}))
+
+      assert [{:warning, %{message: message}}] = for({:warning, _} = e <- events(), do: e)
+
+      assert [_, named] =
+               Regex.run(
+                 ~r/\A3 tests the jobs run use @tag :tmp_dir \(in (.*?)\), but the 2 /,
+                 message
+               )
+
+      assert named |> String.split(", ") |> Enum.sort() ==
+               ["test/demo_test.exs", "test/other_test.exs"]
     end
 
     test "a flaky baseline hints at one worker or a directory per partition", %{tmp_dir: dir} do

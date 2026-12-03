@@ -817,7 +817,9 @@ defmodule Juggernaut.Engine do
     reused_ids = MapSet.new(reused, & &1.mutant_id)
     mutants = Enum.reject(build.mutants, &MapSet.member?(reused_ids, &1.id))
     needed = needed_tests(Schedule.plan(mutants, opts), runnable)
-    shared_tmp_warning(needed, info.tests, length(workers), request.on_event)
+
+    for warning <- shared_tmp_warnings(needed, info.tests, length(workers)),
+        do: request.on_event.({:warning, warning})
 
     with {:ok, measured} <-
            request.harness |> run_baseline(workers, needed, request.seed) |> hinted(workers) do
@@ -855,34 +857,31 @@ defmodule Juggernaut.Engine do
 
   # HOL-177: the workers share one working directory, and so the `tmp/` ExUnit gives a
   # `@tag :tmp_dir` test: two workers running one at once break each other's files.
-  defp shared_tmp_warning(needed, inventory, workers, on_event) when workers > 1 do
+  defp shared_tmp_warnings(needed, inventory, workers) when workers > 1 do
     files =
       for id <- needed,
           %{tags: tags, file: file} <- [inventory[id]],
           :tmp_dir in tags,
           do: file
 
-    if files != [] do
-      on_event.(
-        {:warning,
-         %{
-           code: :tmp_dir,
-           message:
-             "#{View.count(length(files), "test the jobs run uses", "tests the jobs run use")} " <>
-               "@tag :tmp_dir (in #{files |> Enum.uniq() |> Enum.join(", ")}), but the " <>
-               "#{workers} workers share one working directory and so one tmp/: two " <>
-               "workers running such a test at once break each other's files, which reads " <>
-               "as false kills or a flaky baseline. Run with --workers 1, or give each " <>
-               "partition its own directory (MIX_TEST_PARTITION; see \"Tests that write " <>
-               "files\" in the configuration guide)",
-           file: nil,
-           line: nil
-         }}
-      )
+    for [_ | _] <- [files] do
+      %{
+        code: :tmp_dir,
+        message:
+          "#{View.count(length(files), "test the jobs run uses", "tests the jobs run use")} " <>
+            "@tag :tmp_dir (in #{files |> Enum.uniq() |> Enum.join(", ")}), but the " <>
+            "#{workers} workers share one working directory and so one tmp/: two " <>
+            "workers running such a test at once break each other's files, which reads " <>
+            "as false kills or a flaky baseline. Run with --workers 1, or give each " <>
+            "partition its own directory (MIX_TEST_PARTITION; see \"Tests that write " <>
+            "files\" in the configuration guide)",
+        file: nil,
+        line: nil
+      }
     end
   end
 
-  defp shared_tmp_warning(_needed, _inventory, _workers, _on_event), do: :ok
+  defp shared_tmp_warnings(_needed, _inventory, _workers), do: []
 
   # A flaky baseline with more than one worker may be tests sharing files (HOL-177).
   defp hinted({:error, %Error{message: "flaky baseline" <> _} = error}, [_, _ | _]),
