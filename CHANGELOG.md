@@ -86,6 +86,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   literal prefix, up to its first wildcard, is resolved from the project root.
 - A warning about a whole file, such as `.juggernaut.exs`, names the file alone in the
   live output (`(.juggernaut.exs)`), not with an empty line number after a colon.
+- With no coverage index (a fresh CI clone), a changed test under a test dir that mirrors
+  a source root by its name, such as `test/gates/config_test.exs` for the `gates` path,
+  now brings in that root's file (`gates/config.ex`). Before, it was looked for at
+  `gates/gates/config.ex` and `lib/gates/config.ex`, found nowhere and dropped, so a
+  commit that only weakened such a test planned none of the code it guarded and passed.
 
 ## [0.5.1] - 2026-12-02
 

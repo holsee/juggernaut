@@ -69,6 +69,39 @@ defmodule Juggernaut.Plan.TestedTest do
       assert plans == [%{path: "lib/a/b.ex", lines: :all}, %{path: "src/a/b.ex", lines: :all}]
     end
 
+    # notbrain's layout (HOL-193): `test/gates/` mirrors the `gates` root, name included,
+    # so `test/gates/config_test.exs` tests `gates/config.ex`, not `gates/gates/config.ex`.
+    test "a test dir that mirrors a path by its name gives that path's file", %{tmp_dir: dir} do
+      config = config(dir, ["lib", "credo", "gates/"])
+      exists? = &(&1 in ["gates/config.ex", "credo/check.ex", "lib/a/b.ex"])
+
+      assert Tested.files(["test/gates/config_test.exs"], config, ["test"], nil, exists?) ==
+               [%{path: "gates/config.ex", lines: :all}]
+
+      assert Tested.files(["test/credo/check_test.exs"], config, ["test"], nil, exists?) ==
+               [%{path: "credo/check.ex", lines: :all}]
+
+      assert Tested.files(["test/a/b_test.exs"], config, ["test"], nil, exists?) ==
+               [%{path: "lib/a/b.ex", lines: :all}]
+    end
+
+    test "the mirror by name comes with the candidates under each path", %{tmp_dir: dir} do
+      plans =
+        Tested.files(
+          ["test/gates/config_test.exs"],
+          config(dir, ["lib", "gates"]),
+          ["test"],
+          nil,
+          &keep_all/1
+        )
+
+      assert Enum.sort_by(plans, & &1.path) == [
+               %{path: "gates/config.ex", lines: :all},
+               %{path: "gates/gates/config.ex", lines: :all},
+               %{path: "lib/gates/config.ex", lines: :all}
+             ]
+    end
+
     test "a test file outside the test paths gives nothing", %{tmp_dir: dir} do
       assert Tested.files(["other/b_test.exs"], config(dir, ["lib"]), ["test"], nil, &keep_all/1) ==
                []

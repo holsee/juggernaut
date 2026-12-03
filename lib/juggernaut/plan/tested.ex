@@ -10,7 +10,8 @@ defmodule Juggernaut.Plan.Tested do
   clauses it has now. A record from before functions were kept gives its source files
   whole (`hit_sources`). A test file the index does not know (a fresh clone has no index)
   gives its conventional source file whole, when there is one (`test/a/b_test.exs` gives
-  `lib/a/b.ex` under each of `paths`), and nothing otherwise.
+  `lib/a/b.ex` under each of `paths`; `test/gates/x_test.exs` also gives `gates/x.ex` for
+  a `gates` path, a test dir that mirrors the path by its name), and nothing otherwise.
   """
 
   alias Juggernaut.Cache.Footprint
@@ -53,7 +54,9 @@ defmodule Juggernaut.Plan.Tested do
   defp covered(test, nil, config, test_paths),
     do: test |> conventional(config.paths, test_paths) |> Enum.map(&{&1, :all})
 
-  # `test/a/b_test.exs` → `<path>/a/b.ex` for each of `paths`.
+  # `test/a/b_test.exs` → `<path>/a/b.ex` for each of `paths`, and, when the test dir
+  # mirrors a path by its name (`test/gates/x_test.exs` for the `gates` path), that file
+  # itself (`gates/x.ex`).
   defp conventional(test, paths, test_paths) do
     case Enum.find(test_paths, &under?(test, [String.trim_trailing(&1, "/")])) do
       nil ->
@@ -61,7 +64,9 @@ defmodule Juggernaut.Plan.Tested do
 
       dir ->
         relative = test |> Path.relative_to(dir) |> String.replace_suffix("_test.exs", ".ex")
-        Enum.map(paths, &Path.join(&1, relative))
+        roots = Enum.map(paths, &String.trim_trailing(&1, "/"))
+        mirrored = if under?(relative, roots), do: [relative], else: []
+        mirrored ++ Enum.map(roots, &Path.join(&1, relative))
     end
   end
 

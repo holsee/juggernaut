@@ -73,7 +73,8 @@ since the base, so a commit that changed only tests planned no mutant and passed
 it also mutates the functions each changed or deleted test file covered when it was last
 probed (from the coverage index). With no index, as in a fresh CI clone, a changed test
 file brings in its conventional source file whole (`test/a/b_test.exs` gives
-`lib/a/b.ex`). A commit that weakens a test now reruns the code that test guarded.
+`lib/a/b.ex`, and since 0.5.2 `test/gates/x_test.exs` gives `gates/x.ex` for a `gates`
+path). A commit that weakens a test now reruns the code that test guarded.
 
 So a 0.4 CI gate can newly fail, on a commit that touches only tests or on code nobody
 edited. That failure is real: the code's tests do not kill those mutants now, and in 0.4
