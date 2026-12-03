@@ -79,7 +79,8 @@ defmodule Juggernaut.Error do
       reason =~ ~r/\Athe sandbox lost / -> {"sandbox", false}
       reason =~ ~r/\Ano worker left|failed to boot/ -> {"pool", true}
       reason =~ ~r/worker died by (SIG|signal \d)/ -> {"control", true}
-      # juggernaut:ignore[regex:laziness, regex:quantifier] a match is true or false, so a lazy `s??` finds the same; `s*` differs only on "failss", which no reason holds
+      # A match is true or false, so a lazy `s??` finds the same; `s*` differs only on "failss".
+      # juggernaut:ignore[regex:laziness, regex:quantifier] equivalent here: no reason holds "failss"
       reason =~ ~r/fails? without the mutant|control failed/ -> {"control", false}
       true -> {"harness_error", false}
     end
