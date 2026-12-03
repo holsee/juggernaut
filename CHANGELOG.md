@@ -162,6 +162,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   survivor is rechecked on a fresh worker by design, as such state can spare a mutant,
   at one reboot per survivor. The configuration guide and the option's documentation say
   the same.
+- The dry run's first line names both file counts, `4 files planned, 3 with mutants`. It
+  said `4 files`, counting a file with no mutant (only comments, say), while the run's
+  `summary.scope.files` counts only the files with mutants, so the two seemed to
+  disagree. The `--dry-run` help, the README, the agent skill and the configuration
+  guide now say the time estimate is a lower bound: drawn from recent runs of any lane,
+  it leaves out the boot lane when those runs had none.
 
 ## [0.5.1] - 2026-12-02
 

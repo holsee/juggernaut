@@ -66,7 +66,10 @@ defmodule Mix.Tasks.Juggernaut do
       cache: [type: :boolean, default: true, doc: "Do not read or write the result cache."],
       dry_run: [
         type: :boolean,
-        doc: "List the planned mutants and an estimate of the run's time; run nothing."
+        doc:
+          "List the planned mutants and an estimate of the run's time; run nothing. The " <>
+            "estimate is a lower bound: it leaves out the boot lane when the recorded runs " <>
+            "had none."
       ],
       size_ok: [
         type: :boolean,

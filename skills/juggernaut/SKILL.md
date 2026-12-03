@@ -39,7 +39,11 @@ and plain `mix juggernaut` in the edit loop.
 `mix juggernaut --dry-run --format agent` with the same scope lists the mutants and
 runs nothing. Its `size` gives the mutants that would run, `plan_limit`, whether the
 plan is `over` it, and an `estimate` of the wall time (`wall_ms`: `p50`, `min`, `max`)
-from the project's run history (`null` before the first recorded run). Every run first
+from the project's run history (`null` before the first recorded run). Read the
+estimate as a lower bound: drawn from recent runs of any lane, it leaves out the boot
+lane when those runs had none, and a plan with boot-set mutants takes longer.
+`counts.files` counts every file planned, one with no mutant included, where a run's
+`summary.scope.files` counts only the files with mutants. Every run first
 pays 20 s to 2 min (compile, pool boot, coverage probe), except one the cache answers
 whole: it boots no pool and takes seconds. Each mutant then costs about 50 ms of job
 time when the tests that reach it are known (`selection: tests`), 0.4 to 15 s when a

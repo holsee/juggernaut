@@ -18,6 +18,10 @@ defmodule Juggernaut.View.DryRun do
   Operators are listed in registry order. Ignored mutants are counted under their
   operator and in `ignored`; `mutants` counts every mutant, ignored included.
 
+  `counts.files` counts every file the plan holds, a file with no mutant (only comments,
+  say) included; the human text names it `files planned`, beside the files `with mutants`.
+  A run's `summary.scope.files` counts only the files with mutants, so the two can differ.
+
   `size` is the size guard's view of the plan (`Juggernaut.Plan.Size`): the mutants a
   run would run (not ignored), `plan_limit` (`"none"` when unset), whether the plan is
   `over` it (a run then needs `--size-ok`), and the estimate [E] from the run history
@@ -156,7 +160,8 @@ defmodule Juggernaut.View.DryRun do
 
     header =
       [
-        "Dry run: #{lane} lane, scope #{scope_text(scope)}, #{counts.files} files",
+        "Dry run: #{lane} lane, scope #{scope_text(scope)}, #{counts.files} files planned, " <>
+          "#{Enum.count(files, &(&1.mutants > 0))} with mutants",
         "#{counts.mutants} mutants (#{counts.ignored} ignored), " <>
           "#{counts.compile_time} compile-time sites not mutated"
       ] ++ size_lines(input.size)

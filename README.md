@@ -268,7 +268,8 @@ worker, cache read and written on a clean committed tree), `release` (no reuse).
 A plan of more than `plan_limit` mutants (default 5,000) is refused before anything
 compiles, with exit 2, the count, the largest files and an estimate of the time from your
 run history; narrow the scope, or pass `--size-ok` to run it anyway. `--dry-run` prints
-the same estimate.
+the same estimate, which is a lower bound: it leaves out the boot lane when the recorded
+runs had none.
 
 Every mutant of a file is compiled at once. When that fails and the errors cannot be pinned
 on mutants, the file's mutants are compiled in groups to find those that do not compile,

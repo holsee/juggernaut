@@ -31,7 +31,7 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
     assert {0, [output], []} = run(~w(--dry-run --full))
 
     assert output == """
-           Dry run: gate lane, scope full, 4 files
+           Dry run: gate lane, scope full, 4 files planned, 3 with mutants
            72 mutants (3 ignored), 3 compile-time sites not mutated
            estimate [E]: no recorded run to estimate from
 
@@ -84,7 +84,7 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
 
   test "--core adds the core files to a named file, and says so in both formats" do
     assert {0, [output], []} = run(~w(--dry-run --core lib/plain_lib/lookup.ex))
-    assert output =~ "Dry run: gate lane, scope files + core, 2 files"
+    assert output =~ "Dry run: gate lane, scope files + core, 2 files planned, 2 with mutants"
     assert output =~ ~r/lib\/plain_lib\/core\.ex\s+25/
     assert output =~ ~r/lib\/plain_lib\/lookup\.ex\s+9/
 
