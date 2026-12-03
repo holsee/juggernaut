@@ -101,8 +101,15 @@ defmodule Juggernaut.Config.MutareTest do
   end
 
   test "a file that is not a keyword list converts nothing, with a warning" do
-    assert %{raw_calls: [], warnings: [warning]} = Mutare.convert(%{call_routes: []})
-    assert warning =~ "not a keyword list"
+    assert Mutare.convert(%{call_routes: []}) == %{
+             raw_calls: [],
+             skip_calls: [],
+             warnings: [
+               ".mutare.exs is not a keyword list, nothing converted: %{call_routes: []}"
+             ],
+             notes: []
+           }
+
     assert %{warnings: [_]} = Mutare.convert([1, 2])
   end
 
