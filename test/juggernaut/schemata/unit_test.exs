@@ -63,6 +63,35 @@ defmodule Juggernaut.Schemata.UnitTest do
     assert unit.rendered == unit.text.source
   end
 
+  # notbrain's `with ... else: (_ -> nil)`: every mutant of the file was a compile error.
+  test "a metamutant of keyword-form clauses compiles, every mutant in it switched" do
+    unit =
+      unit("""
+      defmodule T do
+        def keyed(va, vb) do
+          va
+          |> Map.keys()
+          |> Enum.find_value(fn key ->
+            with %MapSet{} = theirs <- vb[key],
+                 true <- MapSet.disjoint?(va[key], theirs),
+                 do: {key, theirs},
+                 else: (_ -> nil)
+          end)
+        end
+
+        def kind(x), do: case(x, do: (1 -> :one; _ -> :many))
+        def sign(x), do: cond(do: (x > 0 -> :pos; true -> :other))
+        def safe(f), do: try(do: f.(), rescue: (_ -> :raised))
+      end
+      """)
+
+    assert unit.excluded == %{}
+    assert Unit.metamutant?(unit)
+    module = load(unit, KeywordFormsT)
+    assert module.kind(1) == :one
+    assert module.keyed(%{a: MapSet.new([1])}, %{a: MapSet.new([2])}) == {:a, MapSet.new([2])}
+  end
+
   test "a lifted function with a default argument keeps the default in its dispatcher" do
     source = "defmodule T do\n  def f(x, y \\\\ 1 + 2) when x > 0, do: x + y\nend\n"
     unit = unit(source)

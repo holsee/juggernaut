@@ -267,6 +267,25 @@ defmodule Juggernaut.OperatorsTest do
       assert changes("def f(a) when a in [1, 2], do: a", :list) == []
     end
 
+    # The clauses of a keyword form, `else: (_ -> nil)`, parse as a list of `->` clauses,
+    # the shape of a list literal: emptied, they are no clauses, so the function, and
+    # every mutant in it, failed to compile.
+    test "list: never the clauses of a keyword-form with, case, cond, receive or try" do
+      for code <- [
+            "def f(x), do: with({:ok, a} <- x, do: a, else: (_ -> nil))",
+            "def f(x), do: case(x, do: (1 -> :a; _ -> :b))",
+            "def f(x), do: cond(do: (x -> 1; true -> 2))",
+            "def f, do: receive(do: (x -> x), after: (100 -> nil))",
+            "def f(x), do: try(do: x.(), rescue: (_ -> nil), catch: (_ -> nil))"
+          ],
+          do: assert(changes(code, :list) == [], code)
+
+      assert changes("def f(x), do: with({:ok, a} <- x, do: [a], else: (_ -> [1]))", :list) == [
+               {"[a]", "[]", "empty"},
+               {"[1]", "[]", "empty"}
+             ]
+    end
+
     test "map: not updates, structs or patterns" do
       code = "def f(%{a: x} = m), do: {%{b: x}, %{m | a: 1}, %URI{host: x}}"
       assert changes(code, :map) == [{"%{b: x}", "%{}", nil}]

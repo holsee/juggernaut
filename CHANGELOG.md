@@ -174,6 +174,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   disagree. The `--dry-run` help, the README, the agent skill and the configuration
   guide now say the time estimate is a lower bound: drawn from recent runs of any lane,
   it leaves out the boot lane when those runs had none.
+- The clauses of a keyword-form `with`, `case`, `cond`, `receive` or `try`, such as
+  `else: (_ -> nil)`, are no longer mutated as a list literal. They parse as a list of
+  `->` clauses, and the `list` family emptied them to `[]`, which is no clauses, so the
+  function did not compile with that mutant switched in. Every other mutant of the
+  function was then lost as `compile_error` too, untested code among them, and the
+  search for the bad mutant spent the file's `bisect` budget. The block (`do ... else
+  ... end`) form was not affected, nor were `if` and `unless`.
 
 ## [0.5.1] - 2026-12-02
 
