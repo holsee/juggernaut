@@ -136,6 +136,7 @@ Consequences for import and parity:
 | survived | `Survived` |
 | no coverage | `NoCoverage` |
 | ignored or triaged equivalent | `Ignored`, with `statusReason` the reason |
+| unproven (not decided: poison isolation's compile budget ran out before it was proven either way) | `Pending`, with `statusReason` the reason |
 | infrastructure or harness error (exit 3, never a verdict) | `RuntimeError` |
 | not run yet (partial or streaming export) | `Pending` |
 

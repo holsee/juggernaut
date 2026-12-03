@@ -23,7 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mutation-testing-elements report (`--format json`) gives them `Pending` with the reason as
   `statusReason`. The markdown format counts them per file under its table, and the
   dashboard's Mutants tile counts them with the other mutants not scored. The compile
-  budget's reason now names the `bisect` key.
+  budget's reason now names the `bisect` key. The agent skill tells an agent that an
+  unproven mutant in a core file means core code was never tested, even on a pass.
 
 ### Changed
 
