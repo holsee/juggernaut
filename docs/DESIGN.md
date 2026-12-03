@@ -662,7 +662,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
 | `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1) |
-| `run_finished` | `verdict`, `exit_code`, `counts`, `durations_ms` |
+| `run_finished` | `verdict`, `exit_code`, `error` (a harness error's kind, as `summary.error`; 0.5.2, HOL-195), `counts`, `durations_ms` |
 | `report` | with `--format agent`: the agent document as `document` (after `run_finished`) |
 
 ```
@@ -702,7 +702,11 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `pending` | `Pending` | partial/streaming export, budget |
 
 Per mutant, extra keys go in one `"juggernaut"` object: `key`, `kill_kind`, `test_lane`
-(E1), `selection`, `reused_from`, `worker`. Decision: an integration-only kill is told by
+(E1), `selection`, `reused_from`, `worker`, and for a `harness_error` its `category` and
+`retry` (0.5.2, HOL-195). The report also has a top-level `"juggernaut"` object: `run_id`,
+`verdict`, `exit_code` and `error` (`summary.error` of the agent document, `null` without
+a harness error), so a report kept with `--output` says what kind of exit 3 it was.
+Decision: an integration-only kill is told by
 `test_lane` alone, not by `statusReason`, which `Import.MTE` reads as a kill in doubt. `mutatorName` is the family name; `description` is
 `family:variant`. Ids in the export are short ids (unique per run by §6).
 

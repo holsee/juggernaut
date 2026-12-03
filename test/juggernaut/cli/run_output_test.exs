@@ -33,6 +33,28 @@ defmodule Juggernaut.CLI.RunOutputTest do
       assert [] = finished(RunOutput.new(:agent), Fixtures.run())
       assert [{:stdout, _event}] = finished(RunOutput.new(:agent, stream: true), Fixtures.run())
     end
+
+    # HOL-195: what `--output` keeps must say what kind of exit 3 it was, as the stderr
+    # line does, so a wrapper can tell a cause to fix from a retry, in any format.
+    test "every format's document names their category and whether a retry can help" do
+      for {format, retry} <- [
+            human: "category: control; a retry will not help until the cause is fixed",
+            agent: ~s("error":{"category":"control","retry":false),
+            json: ~s("error":{"category":"control","retry":false),
+            markdown: "category: control; a retry will not help until the cause is fixed",
+            github: "category: control; a retry will not help until the cause is fixed"
+          ] do
+        document = RunOutput.new(format) |> RunOutput.document(Fixtures.harness_run(2))
+        assert IO.iodata_to_binary(document) =~ retry, "#{format}"
+      end
+    end
+
+    test "a document without harness errors names no category" do
+      for format <- [:human, :markdown, :github] do
+        document = RunOutput.new(format) |> RunOutput.document(Fixtures.run())
+        refute IO.iodata_to_binary(document) =~ "category:", "#{format}"
+      end
+    end
   end
 
   test "every format, --stream too, names unproven mutants on stderr when the run ends" do

@@ -199,6 +199,7 @@ defmodule Juggernaut.View.Stream do
     [
       {"verdict", summary["verdict"]},
       {"exit_code", summary["exit_code"]},
+      {"error", summary["error"]},
       {"counts", summary["counts"]},
       {"durations_ms", summary["durations_ms"]}
     ]

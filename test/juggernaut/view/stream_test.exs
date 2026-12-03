@@ -109,6 +109,19 @@ defmodule Juggernaut.View.StreamTest do
     assert report["document"]["kind"] == "run"
   end
 
+  test "run_finished names a harness error's category and retry, null without one" do
+    [finished] = EventStream.objects({:run_finished, Fixtures.harness_run()}, "r", 0, [])
+
+    assert finished["error"] |> Jason.encode!() |> Jason.decode!() == %{
+             "category" => "control",
+             "retry" => false,
+             "message" => "1 mutant hit a harness error"
+           }
+
+    [finished] = EventStream.objects({:run_finished, run()}, "r", 0, [])
+    assert finished |> Jason.encode!() |> Jason.decode!() |> Map.fetch!("error") == nil
+  end
+
   test "a boot_lane line" do
     lane = %{mutants: 40, concurrency: 8, reason: "why"}
     [line] = EventStream.objects({:boot_lane, lane}, "r1", 7, @opts)

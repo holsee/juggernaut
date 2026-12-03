@@ -25,6 +25,7 @@ defmodule Juggernaut.View.Markdown do
     [
       "## Juggernaut mutation run `#{run.id}`\n\n",
       headline(run, summary),
+      error(View.harness_error_line(run)),
       counts_table(summary),
       unproven(View.unproven(run)),
       failures(summary),
@@ -50,6 +51,9 @@ defmodule Juggernaut.View.Markdown do
 
     "#{verdict} · #{run.lane} lane#{advisory} · #{escape(View.scope(run))}#{commit}\n\n"
   end
+
+  defp error(nil), do: []
+  defp error(line), do: ["**Error:** ", escape(line), "\n\n"]
 
   @columns [
     {"Mutants", :mutants},

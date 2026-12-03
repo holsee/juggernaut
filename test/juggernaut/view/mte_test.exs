@@ -31,6 +31,36 @@ defmodule Juggernaut.View.MTETest do
     assert SchemaCheck.errors(@schema, report(run(), [])) == []
   end
 
+  # HOL-195: a finished run's exit 3 carries its kind, as the agent document does.
+  test "the run's verdict, exit code and harness error, at the top and per mutant" do
+    report = report(Fixtures.harness_run(2, version: "0.0.0-test"))
+
+    assert report["juggernaut"] == %{
+             "run_id" => "20261123T150102Z-7f3a",
+             "verdict" => "error",
+             "exit_code" => 3,
+             "error" => %{
+               "category" => "control",
+               "retry" => false,
+               "message" => "2 mutants hit a harness error"
+             }
+           }
+
+    assert %{"status" => "RuntimeError", "juggernaut" => %{"category" => "control"} = ext} =
+             mutants(report)["Client.retry/2:integer:77ab012"]
+
+    assert ext["retry"] == false
+    assert SchemaCheck.errors(@schema, report) == []
+
+    assert %{"verdict" => "incomplete", "exit_code" => 1, "error" => nil} =
+             report(run())["juggernaut"]
+
+    refute Map.has_key?(
+             mutants(report(run()))["Client.retry/2:integer:77ab012"]["juggernaut"],
+             "category"
+           )
+  end
+
   test "the schema check catches what it should" do
     bad = report(run()) |> Map.delete("thresholds") |> put_in(["schemaVersion"], "3")
     errors = SchemaCheck.errors(@schema, bad)

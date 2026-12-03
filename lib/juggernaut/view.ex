@@ -207,6 +207,24 @@ defmodule Juggernaut.View do
     end
   end
 
+  @doc """
+  The line that says what kind of exit 3 a run's harness errors make (`harness_error/2`):
+  their count, then their category and whether a retry can help
+  (`Juggernaut.Error.retry_line/2`), as the stderr lines end; `nil` for a run without
+  one. The human, markdown and GitHub documents show it.
+  """
+  @spec harness_error_line(Run.t()) :: String.t() | nil
+  def harness_error_line(%Run{} = run) do
+    case harness_error(run.mutants, run.results) do
+      nil ->
+        nil
+
+      error ->
+        "#{error.message}, so the run exits 3 (not a verdict on the tests); " <>
+          Error.retry_line(error.category, error.retry)
+    end
+  end
+
   @doc "One page of `items` and where it sits. A page past the end is empty."
   @spec page([term()], pos_integer(), pos_integer()) :: {[term()], page()}
   def page(items, page, per_page) do

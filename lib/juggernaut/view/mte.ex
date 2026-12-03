@@ -22,8 +22,11 @@ defmodule Juggernaut.View.MTE do
   | `pending`, or no result | `Pending` |
 
   Juggernaut's own fields go in one `juggernaut` object per mutant (`key`, `kill_kind`,
-  `test_lane`, `selection`, `reused_from`, `worker`): `test_lane` is `"integration"` for a
-  kill only an integration test made. It is not put in `statusReason`, which on a kill
+  `test_lane`, `selection`, `reused_from`, `worker`, and for a harness error its `category`
+  and `retry`): `test_lane` is `"integration"` for a kill only an integration test made.
+  A top-level `juggernaut` object holds the run's `run_id`, `verdict`, `exit_code` and
+  `error` (the agent summary's: a harness error's kind, `null` without one), so a report
+  kept with `--output` says what kind of exit 3 it was. It is not put in `statusReason`, which on a kill
   reads as a doubt (`Juggernaut.Import.MTE`). `thresholds` are `high` and `low`, both the
   configured `changed` threshold (as Mutare writes a single minimum score); `performance`
   comes from the recorded phase clocks; optional fields without a value are left out.
@@ -35,11 +38,14 @@ defmodule Juggernaut.View.MTE do
   Options: see `Juggernaut.View` (`thresholds`, `sources`, `ci`).
   """
 
+  alias Juggernaut.Error
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Run
+  alias Juggernaut.Summary
   alias Juggernaut.TestRef
   alias Juggernaut.View
+  alias Juggernaut.View.Agent
   alias Juggernaut.View.JSON
 
   @setup_phases ~w(prepare config plan mutate sync compile pool_boot)
@@ -64,7 +70,22 @@ defmodule Juggernaut.View.MTE do
       {"performance", performance(run)},
       {"framework", JSON.object([{"name", "Juggernaut"}, {"version", run.version}])},
       {"system", JSON.object([{"ci", opts.ci}])},
-      {"config", config(run)}
+      {"config", config(run)},
+      {"juggernaut", outcome(run)}
+    ])
+  end
+
+  # Juggernaut's own top-level fields: the run, its verdict and exit code, and the kind of
+  # its harness errors (`View.Agent.error/1`, null without one), so a document kept with
+  # `--output` says what an exit 3 was.
+  defp outcome(%Run{} = run) do
+    summary = run.summary || %Summary{verdict: nil, exit_code: nil}
+
+    JSON.object([
+      {"run_id", run.id},
+      {"verdict", summary.verdict},
+      {"exit_code", summary.exit_code},
+      {"error", Agent.error(View.harness_error(run.mutants, run.results))}
     ])
   end
 
@@ -154,15 +175,25 @@ defmodule Juggernaut.View.MTE do
   defp tests_completed(tests), do: Enum.count(tests, &(&1.outcome in [:passed, :failed]))
 
   defp extension(mutant, result) do
-    JSON.object([
-      {"key", mutant.key},
-      {"kill_kind", result.kill_kind},
-      {"test_lane", result.test_lane},
-      {"selection", result.selection},
-      {"reused_from", result.reused_from},
-      {"worker", result.worker}
-    ])
+    JSON.object(
+      [
+        {"key", mutant.key},
+        {"kill_kind", result.kill_kind},
+        {"test_lane", result.test_lane},
+        {"selection", result.selection},
+        {"reused_from", result.reused_from},
+        {"worker", result.worker}
+      ] ++ harness_error(result)
+    )
   end
+
+  # A harness error's category and whether a retry can help (`Error.reason_category/1`).
+  defp harness_error(%Result{status: :harness_error, reason: reason}) do
+    {category, retry} = Error.reason_category(reason)
+    [{"category", category}, {"retry", retry}]
+  end
+
+  defp harness_error(_result), do: []
 
   defp test_files(run) do
     run.results

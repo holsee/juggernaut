@@ -243,5 +243,11 @@
     "dirty": true,
     "seed": 1234,
     "config_fingerprint": "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd"
+  },
+  "juggernaut": {
+    "run_id": "20261123T150102Z-7f3a",
+    "verdict": "incomplete",
+    "exit_code": 1,
+    "error": null
   }
 }

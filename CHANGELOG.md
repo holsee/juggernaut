@@ -107,6 +107,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   difference; that wider form is still named, as the one that also catches a weakened
   test (it takes the changed files whole and the code changed tests cover). Run
   `mix juggernaut.install --agents` again to refresh the section and the skill.
+- A run that finishes with harness errors (exit 3) now says what kind they were in its
+  document, in every format, not only on stderr and in the agent document. Before, a
+  `--format json` report kept with `--output` had no verdict, exit code or category, so a
+  wrapper could not tell a cause to fix (`control`) from one a retry can clear (`pool`,
+  `database`). The mutation-testing-elements report has a top-level `juggernaut` object
+  (`run_id`, `verdict`, `exit_code`, `error`) and each `RuntimeError` mutant's
+  `juggernaut` object a `category` and `retry`; the human summary and the GitHub summary
+  annotation have an `Error` row, the markdown document an `**Error:**` line, and the
+  stream's `run_finished` event an `error` field.
 
 ## [0.5.1] - 2026-12-02
 
