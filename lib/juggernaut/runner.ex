@@ -529,6 +529,7 @@ defmodule Juggernaut.Runner do
   @spec execute(map(), worker(), keyword()) :: {Result.t(), boolean(), list() | nil}
   def execute(%{boot: boot_opts} = job, {_index, slot} = worker, opts) do
     started = opts[:clock].()
+    # juggernaut:ignore[map_keyword] a job's boot options never hold :slot; the runner sets it
     boot_opts = Keyword.put(boot_opts, :slot, slot)
     {outcomes, verdict} = boot_attempts(job.mutant.switch, boot_opts, opts)
     outcome = List.last(outcomes)
@@ -576,14 +577,11 @@ defmodule Juggernaut.Runner do
         again = opts[:boot_run].(switch, boot_opts)
 
         case boot_signal(again) do
-          nil -> {[first, again], Map.put(Classify.boot(again), :signals, [died])}
-          second -> {[first, again], twice(died, second)}
+          nil -> {[first, again], %{Classify.boot(again) | signals: [died]}}
+          second -> {[first, again], Classify.died_twice(died, second)}
         end
     end
   end
-
-  defp twice(first, second),
-    do: Map.put(Classify.died_twice(first, second), :signals, [first, second])
 
   defp boot_signal({:died, signal, _message}), do: signal
   defp boot_signal({:ran, result}), do: signal(result)
@@ -641,7 +639,7 @@ defmodule Juggernaut.Runner do
   defp attempt(job, pid, opts, strike, retries, signals \\ []) do
     runs = mutant_runs(job, pid, opts, strike)
     last = runs |> List.last() |> elem(1)
-    verdict = Map.put(Classify.job(last), :signals, signals)
+    verdict = %{Classify.job(last) | signals: signals}
 
     case {signal(last), signals} do
       {nil, _signals} ->
@@ -651,7 +649,7 @@ defmodule Juggernaut.Runner do
         attempt(job, pid, opts, strike, retries, [first])
 
       {second, [first]} ->
-        {:ok, twice(first, second), runs}
+        {:ok, Classify.died_twice(first, second), runs}
     end
   end
 
@@ -665,7 +663,7 @@ defmodule Juggernaut.Runner do
     do: {:ok, verdict, runs}
 
   # The signal a run's worker died by (`Juggernaut.Pool.Signal`), or nil.
-  defp signal(%{status: :down, signal: signal}) when is_binary(signal), do: signal
+  defp signal(%{status: :down, signal: signal}), do: signal
   defp signal(_result), do: nil
 
   # The job's runs (`Schedule.stages/3`): the unit lane's (its strike, then the rest), then
@@ -912,7 +910,7 @@ defmodule Juggernaut.Runner do
       control: control,
       reason: reason(verdict, job),
       control_failure: Map.get(verdict, :control_failure),
-      signals: Map.get(verdict, :signals, [])
+      signals: verdict.signals
     }
   end
 

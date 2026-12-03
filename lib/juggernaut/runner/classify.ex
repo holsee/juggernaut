@@ -49,7 +49,8 @@ defmodule Juggernaut.Runner.Classify do
           status: Result.status(),
           kill_kind: Result.kill_kind() | nil,
           killed_by: test_id() | nil,
-          reason: String.t() | nil
+          reason: String.t() | nil,
+          signals: [String.t()]
         }
 
   @doc "The status of a mutant from its job's result (see the module doc)."
@@ -86,7 +87,7 @@ defmodule Juggernaut.Runner.Classify do
   @doc """
   The status of a mutant whose worker died by a signal twice, `first` then `second` (the
   second time on a fresh worker): a crash kill when `second` is a fault, else `unproven`
-  (see the module doc).
+  (see the module doc), with both in `signals`.
   """
   @spec died_twice(String.t(), String.t()) :: t()
   def died_twice(first, second) do
@@ -95,17 +96,20 @@ defmodule Juggernaut.Runner.Classify do
         do: "the worker died by #{second} twice, the second time on a fresh worker",
         else: "the worker died by #{first}, then by #{second} on a fresh worker"
 
-    if Signal.fault?(second),
-      do: verdict(:killed, :crash, nil, died),
-      else:
-        verdict(
-          :unproven,
-          nil,
-          nil,
-          died <>
-            ": a signal from outside the tests (the OOM killer, a CI timeout, pkill), so " <>
-            "the mutant was never decided"
-        )
+    verdict =
+      if Signal.fault?(second),
+        do: verdict(:killed, :crash, nil, died),
+        else:
+          verdict(
+            :unproven,
+            nil,
+            nil,
+            died <>
+              ": a signal from outside the tests (the OOM killer, a CI timeout, pkill), so " <>
+              "the mutant was never decided"
+          )
+
+    %{verdict | signals: [first, second]}
   end
 
   @doc "The kill kind of a failed test's outcome (`Juggernaut.Peer.Formatter.outcome/1`)."
@@ -120,6 +124,8 @@ defmodule Juggernaut.Runner.Classify do
   # A failed outcome always carries its failure (`Juggernaut.Peer.Formatter`).
   defp failure_reason(%{state: :invalid}), do: "the module's setup_all failed"
 
+  # `signals`: the deaths by signal the verdict rests on; only `died_twice/2` has any, and
+  # the runner sets those of a retry that settled.
   defp verdict(status, kind, killed_by, reason),
-    do: %{status: status, kill_kind: kind, killed_by: killed_by, reason: reason}
+    do: %{status: status, kill_kind: kind, killed_by: killed_by, reason: reason, signals: []}
 end

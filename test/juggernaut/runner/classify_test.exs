@@ -127,7 +127,8 @@ defmodule Juggernaut.Runner.ClassifyTest do
              status: :killed,
              kill_kind: :assertion,
              killed_by: @test,
-             reason: "Assertion with == failed"
+             reason: "Assertion with == failed",
+             signals: []
            }
   end
 
@@ -141,7 +142,8 @@ defmodule Juggernaut.Runner.ClassifyTest do
              status: :survived,
              kill_kind: nil,
              killed_by: nil,
-             reason: nil
+             reason: nil,
+             signals: []
            }
 
     assert %{reason: "the job passed its deadline; the worker was recycled"} =
@@ -160,6 +162,10 @@ defmodule Juggernaut.Runner.ClassifyTest do
     assert %{reason: "the worker died by SIGKILL: {:exit_status, 137}"} =
              Classify.job(%{status: :down, reason: "{:exit_status, 137}", signal: "SIGKILL"})
 
+    # A death that names no signal (the VM halted itself) reads as before.
+    assert %{reason: "the worker died: {:exit_status, 1}"} =
+             Classify.job(%{status: :down, reason: "{:exit_status, 1}", signal: nil})
+
     assert %{reason: "the worker died by SIGKILL while starting: boot"} =
              Classify.boot({:died, "SIGKILL", "boot"})
 
@@ -167,7 +173,8 @@ defmodule Juggernaut.Runner.ClassifyTest do
              status: :killed,
              kill_kind: :crash,
              killed_by: nil,
-             reason: "the worker died by SIGSEGV twice, the second time on a fresh worker"
+             reason: "the worker died by SIGSEGV twice, the second time on a fresh worker",
+             signals: ["SIGSEGV", "SIGSEGV"]
            }
 
     assert Classify.died_twice("SIGKILL", "SIGABRT").reason ==
@@ -180,7 +187,8 @@ defmodule Juggernaut.Runner.ClassifyTest do
              reason:
                "the worker died by SIGKILL twice, the second time on a fresh worker: a " <>
                  "signal from outside the tests (the OOM killer, a CI timeout, pkill), so the " <>
-                 "mutant was never decided"
+                 "mutant was never decided",
+             signals: ["SIGKILL", "SIGKILL"]
            }
 
     assert Classify.died_twice("SIGSEGV", "SIGTERM").reason =~
