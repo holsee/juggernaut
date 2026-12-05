@@ -148,6 +148,7 @@ defmodule Juggernaut.View.Human do
         row("Mutants", counts(summary.counts)),
         row("Unproven", unproven(View.unproven(run))),
         row("Kills", kills(summary.kill_kinds)),
+        row("Deaths", deaths(summary.signal_deaths)),
         row("Lanes", integration_only(View.integration_only(run, opts))),
         row("Score", score(summary.score, opts.thresholds)),
         files(run, summary.score),
@@ -315,6 +316,19 @@ defmodule Juggernaut.View.Human do
   defp written(%{written: true, entries: n}), do: "wrote #{View.count(n, "result", "results")}"
   defp written(%{reason: reason}), do: "wrote nothing: " <> reason
 
+  # The worker deaths by a signal while a mutant was on, by signal, most first.
+  defp deaths(deaths) when map_size(deaths) == 0, do: nil
+
+  defp deaths(deaths) do
+    by_signal =
+      deaths
+      |> Enum.sort_by(fn {signal, n} -> {-n, signal} end)
+      |> Enum.map_join(", ", fn {signal, n} -> "#{n} #{signal}" end)
+
+    "#{deaths |> Map.values() |> Enum.sum()} by signal with a mutant on (#{by_signal}); " <>
+      "each mutant was tried once more on a fresh worker"
+  end
+
   defp ignores([]), do: nil
 
   defp ignores(ignores) do
@@ -375,6 +389,12 @@ defmodule Juggernaut.View.Human do
   defp verdict_colour(:pass), do: :green
   defp verdict_colour(:incomplete), do: :yellow
   defp verdict_colour(_verdict), do: :red
+
+  defp failure(%{rule: :incomplete, threshold: threshold} = failure, _counts)
+       when is_number(threshold) do
+    "incomplete: #{failure[:file] || "the run"} would score #{View.percent(failure[:score])} " <>
+      "if its mutants left unproven by deaths by signal had survived, threshold #{threshold}"
+  end
 
   defp failure(%{rule: :incomplete}, counts),
     do: "incomplete: #{View.count(Map.get(counts, :pending, 0), "mutant", "mutants")} not run"

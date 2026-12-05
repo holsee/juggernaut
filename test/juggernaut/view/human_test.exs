@@ -78,6 +78,35 @@ defmodule Juggernaut.View.HumanTest do
     refute text(Human.summary(run(), @opts)) =~ "Unproven"
   end
 
+  test "an incomplete run says which rules its unproven mutants could fail" do
+    run = run()
+
+    undecided = %{
+      rule: :incomplete,
+      file: "lib/a.ex",
+      mutant_id: nil,
+      score: 50.0,
+      threshold: 100
+    }
+
+    whole = %{undecided | file: nil, score: 75.0, threshold: 80}
+
+    summary = %{
+      run.summary
+      | failures: [undecided, whole],
+        counts: %{run.summary.counts | pending: 0}
+    }
+
+    output = text(Human.summary(%{run | summary: summary}, @opts))
+
+    assert output =~
+             "  - incomplete: lib/a.ex would score 50.0% if its mutants left unproven by " <>
+               "deaths by signal had survived, threshold 100
+"
+
+    assert output =~ "  - incomplete: the run would score 75.0% if its mutants left unproven"
+  end
+
   test "pages survivors and says how many more there are" do
     output = text(Human.render(run(), Keyword.put(@opts, :per_page, 1)))
     assert output =~ "Survivors (2)"
@@ -157,6 +186,26 @@ defmodule Juggernaut.View.HumanTest do
              "Triage    A.f/1:integer:abc1234 claimed equivalent, not applied: core, needs a " <>
                "human's --ack; A.g/1:atom:def5678 equivalent (same), acknowledged; " <>
                "A.h/1:atom:aaa1111 claim lapsed (its function changed); the mutant ran"
+  end
+
+  test "deaths by signal with a mutant on are counted by signal, and absent when none" do
+    summary = %Summary{
+      verdict: :pass,
+      exit_code: 0,
+      counts: %{mutants: 2, killed: 1, unproven: 1},
+      signal_deaths: %{"SIGABRT" => 1, "SIGKILL" => 2, "SIGTERM" => 2}
+    }
+
+    output = text(Human.summary(run(summary: summary), @opts))
+    assert output =~ "Mutants   2: 1 killed, 0 survived, 1 unproven
+"
+
+    assert output =~
+             "Deaths    5 by signal with a mutant on (2 SIGKILL, 2 SIGTERM, 1 SIGABRT); each " <>
+               "mutant was tried once more on a fresh worker
+"
+
+    refute text(Human.summary(run(), @opts)) =~ "Deaths"
   end
 
   test "a clean commit, no actor, a pass and a run without a summary" do

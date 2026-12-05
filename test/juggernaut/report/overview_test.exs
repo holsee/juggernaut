@@ -60,6 +60,43 @@ defmodule Juggernaut.Report.OverviewTest do
              ] = rules
     end
 
+    test "an incomplete failure from unproven mutants keeps the score it would have" do
+      run = Fixtures.run()
+
+      undecided = %{
+        rule: :incomplete,
+        file: "lib/a.ex",
+        mutant_id: nil,
+        score: 50.0,
+        threshold: 100
+      }
+
+      rules =
+        Overview.rules(
+          %{run | summary: %{run.summary | failures: [undecided]}},
+          options().thresholds
+        )
+
+      assert %{
+               rule: :incomplete,
+               subject:
+                 "lib/a.ex with its mutants left unproven by deaths by signal as survivors",
+               score: 50.0,
+               threshold: 100,
+               threshold_basis: :recorded,
+               passed: false
+             } = List.last(rules)
+
+      # Under per: :run the failure names no file.
+      whole = %{undecided | file: nil}
+
+      rules =
+        Overview.rules(%{run | summary: %{run.summary | failures: [whole]}}, options().thresholds)
+
+      assert List.last(rules).subject ==
+               "the run with its mutants left unproven by deaths by signal as survivors"
+    end
+
     test "a core failure fails the core rule; per run judges the run" do
       run = Fixtures.run()
 

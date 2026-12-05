@@ -73,6 +73,7 @@ defmodule Juggernaut.Pool.Worker do
   alias Juggernaut.Pool.Env
   alias Juggernaut.Pool.Output
   alias Juggernaut.Pool.PeerReports
+  alias Juggernaut.Pool.Signal
   alias Juggernaut.Sandbox
   alias Juggernaut.Sandbox.Watch
 
@@ -170,8 +171,9 @@ defmodule Juggernaut.Pool.Worker do
   Runs `job` (`Juggernaut.Peer.Runner`) with a deadline of `deadline_ms` plus the slack.
   `{:ok, result}` carries the runner's result, or `%{status: :timeout}` past the deadline
   (with `running` and `running_modules`, what the peer was still running, when it said:
-  `Juggernaut.Peer.Runner.running/1`), or `%{status: :down, reason: reason}` when the
-  peer died during the job.
+  `Juggernaut.Peer.Runner.running/1`), or `%{status: :down, reason: reason, signal:
+  signal}` when the peer died during the job: `signal` names the signal it died by
+  (`Juggernaut.Pool.Signal`), `nil` when it was none.
   """
   @spec run(GenServer.server(), map(), pos_integer()) :: {:ok, map()} | {:error, Error.t()}
   def run(worker, job, deadline_ms),
@@ -513,15 +515,19 @@ defmodule Juggernaut.Pool.Worker do
       output: tail
     }
 
-    # A boot call lost to a deadline or a dead peer says which (`lost/1`).
+    # A boot call lost to a deadline or a dead peer says which (`lost/1`), and the signal
+    # a dead peer died by, if any.
     details =
       case reason do
-        {:call, lost} -> Map.put(details, :lost, lost(lost).status)
+        {:call, lost} -> Map.merge(details, lost_details(lost(lost)))
         _other -> details
       end
 
     Error.infrastructure("worker #{index} failed to boot (#{stage}): #{message}", details)
   end
+
+  defp lost_details(%{status: :down, signal: signal}), do: %{lost: :down, signal: signal}
+  defp lost_details(%{status: status}), do: %{lost: status}
 
   defp boot_reason(%{stage: stage, message: message}), do: {stage, message}
   defp boot_reason({:start, reason}), do: {:peer, "the peer did not start: #{inspect(reason)}"}
@@ -570,7 +576,9 @@ defmodule Juggernaut.Pool.Worker do
   @doc false
   @spec lost(term()) :: map()
   def lost({:exit, {:timeout, _call}}), do: %{status: :timeout}
-  def lost({_kind, reason}), do: %{status: :down, reason: inspect(reason, limit: 20)}
+
+  def lost({_kind, reason}),
+    do: %{status: :down, reason: inspect(reason, limit: 20), signal: Signal.of(reason)}
 
   defp after_job(state, result) do
     state = %{state | jobs: state.jobs + 1}

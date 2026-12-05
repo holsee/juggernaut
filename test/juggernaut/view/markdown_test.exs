@@ -45,6 +45,25 @@ defmodule Juggernaut.View.MarkdownTest do
     refute text(run()) =~ "Unproven"
   end
 
+  test "an incomplete run says which rules its unproven mutants could fail" do
+    run = run()
+
+    undecided = %{
+      rule: :incomplete,
+      file: "lib/a.ex",
+      mutant_id: nil,
+      score: 50.0,
+      threshold: 100
+    }
+
+    summary = %{run.summary | failures: [undecided]}
+
+    assert text(%{run | summary: summary}) =~
+             "- incomplete: `lib/a.ex` would score 50.0% if its mutants left unproven by " <>
+               "deaths by signal had survived, threshold 100
+"
+  end
+
   test "has the summary table, failed rules, files, survivors by file and timings" do
     output = text(run())
 

@@ -12,7 +12,11 @@ defmodule Juggernaut.Runner do
        strike killed, the rest of its tests, with the mutant on and `max_failures: 1`;
        the result is classified by `Juggernaut.Runner.Classify`;
     2. a harness error recycles the worker and runs the job again, at most twice more;
-       still failing, the mutant is a `harness_error` (exit 3);
+       still failing, the mutant is a `harness_error` (exit 3). A worker that dies by a
+       signal with the mutant on (F6: the OOM killer, CI, `pkill`) runs the job once
+       more on its fresh worker (a boot-lane job boots again); dying by a signal again,
+       `Juggernaut.Runner.Classify.died_twice/2` decides (a crash kill or `unproven`).
+       The result's `signals` lists those deaths;
     3. a survivor whose runs found state that earlier jobs left on the worker and the
        snapshot could not put back (the peer's `residue`: a protected ETS table's
        contents, a project server's state) recycles the worker and runs again; the fresh
@@ -525,8 +529,10 @@ defmodule Juggernaut.Runner do
   @spec execute(map(), worker(), keyword()) :: {Result.t(), boolean(), list() | nil}
   def execute(%{boot: boot_opts} = job, {_index, slot} = worker, opts) do
     started = opts[:clock].()
+    # juggernaut:ignore[map_keyword] a job's boot options never hold :slot; the runner sets it
     boot_opts = Keyword.put(boot_opts, :slot, slot)
-    outcome = opts[:boot_run].(job.mutant.switch, boot_opts)
+    {outcomes, verdict} = boot_attempts(job.mutant.switch, boot_opts, opts)
+    outcome = List.last(outcomes)
 
     # The boot lane merges its runs' outcomes into one result, which lists the tests of
     # each run it made (`:runs`): the last is the one that settled it.
@@ -536,11 +542,10 @@ defmodule Juggernaut.Runner do
         _not_run -> []
       end
 
-    verdict = Classify.boot(outcome)
     control_outcome = struck_control(verdict, outcome, boot_opts, opts)
     control = control_outcome && baseline(control_outcome, opts)
     result = build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts)
-    boots = Enum.flat_map([outcome, control_outcome], &boot_ms/1)
+    boots = Enum.flat_map(outcomes ++ [control_outcome], &boot_ms/1)
     {own_control(%{result | boots: boots}, control), true, nil}
   end
 
@@ -556,6 +561,31 @@ defmodule Juggernaut.Runner do
   catch
     {:worker, message} -> {harness(job, worker, message), false, nil}
   end
+
+  # A boot-lane job's outcomes and verdict. A boot whose worker died by a signal with the
+  # mutant on (while it started, or ran the suite) boots the mutant once more, on a fresh
+  # worker as every boot-lane job's is (F6); dying by a signal again,
+  # `Classify.died_twice/2` decides.
+  defp boot_attempts(switch, boot_opts, opts) do
+    first = opts[:boot_run].(switch, boot_opts)
+
+    case boot_signal(first) do
+      nil ->
+        {[first], Classify.boot(first)}
+
+      died ->
+        again = opts[:boot_run].(switch, boot_opts)
+
+        case boot_signal(again) do
+          nil -> {[first, again], %{Classify.boot(again) | signals: [died]}}
+          second -> {[first, again], Classify.died_twice(died, second)}
+        end
+    end
+  end
+
+  defp boot_signal({:died, signal, _message}), do: signal
+  defp boot_signal({:ran, result}), do: signal(result)
+  defp boot_signal(_outcome), do: nil
 
   defp last_boot_run(%{runs: [_ | _] = runs}, _boot_opts), do: List.last(runs)
   defp last_boot_run(_result, boot_opts), do: Keyword.fetch!(boot_opts, :tests)
@@ -583,11 +613,15 @@ defmodule Juggernaut.Runner do
       reasons ->
         recycle!(pid, "a survivor on a worker holding earlier jobs' state: " <> hd(reasons), opts)
         {:ok, again, again_runs} = attempt(job, pid, opts, job.strike, @retries)
-        {again, again_runs}
+        {died_before(again, verdict), again_runs}
     end
   end
 
   defp cold_survivor(verdict, runs, _job, _pid, _fresh?, _opts), do: {verdict, runs}
+
+  # A verdict from running the mutant again keeps the deaths by signal of the runs it
+  # replaces: they happened in this job.
+  defp died_before(again, earlier), do: %{again | signals: earlier.signals ++ again.signals}
 
   # State under a lasting supervisor (`lasting`) may spare a mutant as a memo can; the
   # probe ignores it, a survivor does not.
@@ -597,23 +631,40 @@ defmodule Juggernaut.Runner do
     end)
   end
 
-  # The mutant's run: the strike first, then the rest; retried on a harness error.
-  defp attempt(job, pid, opts, strike, retries) do
+  # The mutant's run: the strike first, then the rest; retried on a harness error. A run
+  # whose worker died by a signal (F6) is made once more: the worker recycled itself
+  # after the death (`Juggernaut.Pool.Worker.recycle_reason/1`), so it is a fresh one.
+  # Dying by a signal again, `Classify.died_twice/2` decides; else that run's verdict
+  # stands. The verdict carries the signals (`:signals`).
+  defp attempt(job, pid, opts, strike, retries, signals \\ []) do
     runs = mutant_runs(job, pid, opts, strike)
-    verdict = runs |> List.last() |> elem(1) |> Classify.job()
+    last = runs |> List.last() |> elem(1)
+    verdict = %{Classify.job(last) | signals: signals}
 
-    cond do
-      verdict.status != :harness_error ->
-        {:ok, verdict, runs}
+    case {signal(last), signals} do
+      {nil, _signals} ->
+        retry_harness(verdict, runs, job, pid, opts, strike, retries)
 
-      retries > 0 ->
-        recycle!(pid, "harness error: #{verdict.reason}", opts)
-        attempt(job, pid, opts, strike, retries - 1)
+      {first, []} ->
+        attempt(job, pid, opts, strike, retries, [first])
 
-      true ->
-        {:ok, verdict, runs}
+      {second, [first]} ->
+        {:ok, Classify.died_twice(first, second), runs}
     end
   end
+
+  defp retry_harness(%{status: :harness_error} = verdict, _runs, job, pid, opts, strike, n)
+       when n > 0 do
+    recycle!(pid, "harness error: #{verdict.reason}", opts)
+    attempt(job, pid, opts, strike, n - 1, verdict.signals)
+  end
+
+  defp retry_harness(verdict, runs, _job, _pid, _opts, _strike, _retries),
+    do: {:ok, verdict, runs}
+
+  # The signal a run's worker died by (`Juggernaut.Pool.Signal`), or nil.
+  defp signal(%{status: :down, signal: signal}), do: signal
+  defp signal(_result), do: nil
 
   # The job's runs (`Schedule.stages/3`): the unit lane's (its strike, then the rest), then
   # the integration lane's, each made only when the one before passed.
@@ -719,7 +770,7 @@ defmodule Juggernaut.Runner do
             )
 
             {:ok, again, again_runs} = attempt(job, pid, opts, nil, @retries)
-            {again, again_runs, :recovered}
+            {died_before(again, verdict), again_runs, :recovered}
 
           {:failed, test, result} ->
             {control_failed(verdict, test, result, opts[:inventory]), runs, :failed}
@@ -766,11 +817,27 @@ defmodule Juggernaut.Runner do
     why("timeout", message, [], [], running)
   end
 
+  # A worker killed by a signal (the OOM killer, CI, pkill) is named, so its category
+  # says a retry can help (`Juggernaut.Error.reason_category/1`).
   defp control_failure(%{status: :down} = result, _inventory),
-    do: why("down", "the control's worker died: #{result.reason}", [], [], [])
+    do:
+      why(
+        "down",
+        "the control's worker died" <> by_signal(result) <> ": #{result.reason}",
+        [],
+        [],
+        []
+      )
 
   defp control_failure(result, _inventory),
     do: why(to_string(result.status), Map.get(result, :message) || "", [], [], [])
+
+  defp by_signal(result) do
+    case signal(result) do
+      nil -> ""
+      signal -> " by " <> signal
+    end
+  end
 
   defp why(status, message, tests, failures, running) do
     %{
@@ -858,7 +925,8 @@ defmodule Juggernaut.Runner do
       worker: index,
       control: control,
       reason: reason(verdict, job),
-      control_failure: Map.get(verdict, :control_failure)
+      control_failure: Map.get(verdict, :control_failure),
+      signals: verdict.signals
     }
   end
 

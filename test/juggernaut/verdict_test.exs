@@ -173,16 +173,126 @@ defmodule Juggernaut.VerdictTest do
            ]
   end
 
-  test "an unproven mutant is counted, not scored, and fails no rule yet", %{tmp_dir: dir} do
+  test "one pending mutant makes a failing run incomplete", %{tmp_dir: dir} do
     mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
-    results = [result("a", :killed, kill_kind: :assertion), result("b", :unproven)]
+    summary = summarize(mutants, [result("a", :survived), result("b", :pending)], config(dir))
+
+    assert summary.verdict == :incomplete and summary.exit_code == 1
+    assert Enum.map(summary.failures, & &1.rule) == [:core, :incomplete]
+  end
+
+  test "an unproven mutant is counted, not scored, and fails no rule", %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+
+    results = [
+      result("a", :killed, kill_kind: :assertion),
+      result("b", :unproven, reason: "the worker died by SIGKILL twice")
+    ]
 
     summary = summarize(mutants, results, config(dir))
 
     assert summary.verdict == :pass and summary.exit_code == 0 and summary.failures == []
-    assert summary.counts.unproven == 1 and summary.counts.compile_error == 0
-    assert summary.score.core == 100.0
+    assert summary.counts.unproven == 1 and summary.counts.mutants == 2
+    assert summary.counts.compile_error == 0
+    assert summary.score.core == 100.0 and summary.score.files == %{"lib/a.ex" => 100.0}
     assert :unproven in Summary.count_keys() and not Result.scored?(:unproven)
+  end
+
+  describe "mutants left unproven by deaths by signal (F6, HOL-175)" do
+    # Two deaths by a signal from outside leave a mutant unproven: unscored, as a mutant
+    # cut by the compile budget is, but the run is incomplete when it would fail with them
+    # counted as survived (the mirror of failed_already?/3).
+    test "make the run incomplete when they would fail it as survivors", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+
+      results = [
+        result("a", :killed, kill_kind: :assertion),
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])
+      ]
+
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :incomplete and summary.exit_code == 1
+      assert summary.score.core == 100.0 and summary.counts.unproven == 1
+
+      assert summary.failures == [
+               %{rule: :incomplete, file: "lib/a.ex", mutant_id: nil, score: 50.0, threshold: 100}
+             ]
+    end
+
+    test "leave the verdict alone when the run passes with them as survivors",
+         %{tmp_dir: dir} do
+      mutants = for i <- 1..10, do: mutant("m#{i}", "lib/a.ex")
+
+      results =
+        [result("m1", :unproven, signals: ["SIGTERM", "SIGKILL"])] ++
+          for(i <- 2..10, do: result("m#{i}", :killed, kill_kind: :assertion))
+
+      summary = summarize(mutants, results, config(dir))
+      assert summary.verdict == :pass and summary.exit_code == 0 and summary.failures == []
+    end
+
+    test "leave a run that fails anyway failed, with only its own failures",
+         %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/b.ex", true)]
+      results = [result("a", :survived), result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])]
+
+      summary = summarize(mutants, results, config(dir))
+      assert summary.verdict == :fail and summary.exit_code == 1
+      assert [%{rule: :core, file: "lib/a.ex", score: +0.0}] = summary.failures
+    end
+
+    test "under per: :run name the run, not a file", %{tmp_dir: dir} do
+      config = config(dir, thresholds: [changed: 80, per: :run])
+      mutants = [mutant("a", "lib/a.ex"), mutant("b", "lib/b.ex")]
+
+      results = [
+        result("a", :killed, kill_kind: :assertion),
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])
+      ]
+
+      summary = summarize(mutants, results, config)
+      assert summary.verdict == :incomplete
+
+      assert summary.failures == [
+               %{rule: :incomplete, file: nil, mutant_id: nil, score: 50.0, threshold: 80}
+             ]
+    end
+
+    test "come after the pending mutants' incomplete failure", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+      results = [result("a", :pending), result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])]
+
+      summary = summarize(mutants, results, config(dir))
+      assert summary.verdict == :incomplete
+
+      assert [%{rule: :incomplete, file: nil}, %{rule: :incomplete, file: "lib/a.ex"}] =
+               summary.failures
+    end
+
+    test "do not fail the gate already, so --fail-fast runs on", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+      results = %{"b" => result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])}
+
+      refute Verdict.failed_already?(mutants, results, config(dir))
+    end
+  end
+
+  test "deaths by signal are summed by signal over the results", %{tmp_dir: dir} do
+    mutants = [mutant("a", "lib/a.ex"), mutant("b", "lib/a.ex"), mutant("c", "lib/a.ex")]
+
+    results = [
+      result("a", :survived, signals: ["SIGKILL"]),
+      result("b", :unproven, signals: ["SIGKILL", "SIGTERM"]),
+      result("c", :killed, kill_kind: :assertion),
+      # Reused: its death was an earlier run's.
+      result("d", :survived, signals: ["SIGKILL"], reused_from: "run-1")
+    ]
+
+    mutants = mutants ++ [mutant("d", "lib/a.ex")]
+
+    assert summarize(mutants, results, config(dir)).signal_deaths ==
+             %{"SIGKILL" => 2, "SIGTERM" => 1}
   end
 
   test "a harness error is exit 3 whatever else failed", %{tmp_dir: dir} do

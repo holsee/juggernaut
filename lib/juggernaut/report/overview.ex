@@ -198,9 +198,15 @@ defmodule Juggernaut.Report.Overview do
 
   defp other_failures(failures, counts) do
     for %{rule: rule} = failure <- failures, rule in [:no_coverage, :incomplete] do
-      rule(rule, other_subject(failure, counts), nil, {nil, :recorded}, false)
+      rule(rule, other_subject(failure, counts), failure.score, recorded(failure), false)
     end
   end
+
+  defp other_subject(%{rule: :incomplete, threshold: threshold} = failure, _counts)
+       when is_number(threshold),
+       do:
+         (failure.file || "the run") <>
+           " with its mutants left unproven by deaths by signal as survivors"
 
   defp other_subject(%{rule: :incomplete}, counts),
     do: View.count(Map.get(counts, :pending, 0), "mutant", "mutants") <> " not run"

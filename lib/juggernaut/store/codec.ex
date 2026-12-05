@@ -94,7 +94,8 @@ defmodule Juggernaut.Store.Codec do
       "control" => str(r.control),
       "reason" => r.reason,
       "control_failure" => r.control_failure,
-      "boots" => Enum.map(r.boots, &boot_clocks/1)
+      "boots" => Enum.map(r.boots, &boot_clocks/1),
+      "signals" => r.signals
     }
   end
 
@@ -134,7 +135,8 @@ defmodule Juggernaut.Store.Codec do
       "cache_written" => written(s.cache_written),
       "wall_ms" => s.wall_ms,
       "timeouts" => str(s.timeouts),
-      "error" => s.error
+      "error" => s.error,
+      "signal_deaths" => s.signal_deaths
     }
   end
 
@@ -217,7 +219,8 @@ defmodule Juggernaut.Store.Codec do
       control: atom!(m["control"], Result.controls()),
       reason: opt(m, "reason", :string),
       control_failure: opt(m, "control_failure", :map),
-      boots: Enum.map(list(m, "boots"), &boot_clocks!/1)
+      boots: Enum.map(list(m, "boots"), &boot_clocks!/1),
+      signals: get(m, "signals", [], :strings)
     }
   end
 
@@ -268,7 +271,8 @@ defmodule Juggernaut.Store.Codec do
       cache_written: maybe(opt(m, "cache_written", :map), &written!/1),
       wall_ms: get(m, "wall_ms", 0, :count),
       timeouts: atom!(m["timeouts"], [:killed, :survived]),
-      error: opt(m, "error", :string)
+      error: opt(m, "error", :string),
+      signal_deaths: get(m, "signal_deaths", %{}, :count_map)
     }
   end
 

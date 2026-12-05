@@ -3,6 +3,7 @@ defmodule Juggernaut.RunnerFootprintTest do
   use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Mutant
+  alias Juggernaut.Pool.Worker
   alias Juggernaut.Runner
 
   @a {T, :"test a"}
@@ -58,7 +59,8 @@ defmodule Juggernaut.RunnerFootprintTest do
       end,
       recycle: fn _pid, _reason -> :ok end,
       inventory: @inventory
-    ] ++ extra
+    ]
+    |> Keyword.merge(extra)
   end
 
   defp measured do
@@ -98,6 +100,57 @@ defmodule Juggernaut.RunnerFootprintTest do
     outcome = Runner.run([job("m", strike: [@a])], [{1, :w}], opts(fun, footprint?: true))
 
     assert outcome.footprints == %{}
+  end
+
+  # F6 (HOL-175): a result whose worker died by a signal (the OOM killer, CI, `pkill -9`)
+  # is never cached. Its run has no footprint, and `Juggernaut.Cache` records nothing
+  # without one, so a false verdict from a dead worker is not reused by a later run.
+  test "a worker that dies by a signal with the mutant on gives no footprint" do
+    test = self()
+
+    dead = fn _pid, request, _deadline ->
+      send(test, {:measured, request.switch, request.footprint})
+      {:ok, Worker.lost({:exit, {{:exit_status, 137}, {:gen_server, :call}}})}
+    end
+
+    outcome =
+      Runner.run(
+        [job("m")],
+        [{1, :w}],
+        opts(fn _ids -> [{"lib/x.ex", X, :f, 1}] end, footprint?: true, run_job: dead)
+      )
+
+    assert outcome.footprints == %{}
+    assert [{1, true} | _] = measured()
+  end
+
+  # Only the dead run goes uncached: the retry on a fresh worker is a whole run, with its
+  # own footprint, so a result it settles is cached as any (design notes §10.7).
+  test "a retry that settles after one death by a signal is measured and cached" do
+    test = self()
+    deaths = :counters.new(1, [])
+    alive = Keyword.fetch!(opts(fn _ids -> [{"lib/x.ex", X, :f, 1}] end), :run_job)
+
+    once = fn pid, request, deadline ->
+      if :counters.get(deaths, 1) == 0 do
+        :counters.add(deaths, 1, 1)
+        send(test, {:measured, request.switch, request.footprint})
+        {:ok, Worker.lost({:exit, {{:exit_status, 137}, {:gen_server, :call}}})}
+      else
+        alive.(pid, request, deadline)
+      end
+    end
+
+    outcome =
+      Runner.run(
+        [job("m")],
+        [{1, :w}],
+        opts(fn _ids -> [{"lib/x.ex", X, :f, 1}] end, footprint?: true, run_job: once)
+      )
+
+    assert %{status: :killed, signals: ["SIGKILL"]} = outcome.results["m"]
+    assert outcome.footprints == %{"m" => [{"lib/x.ex", X, :f, 1}]}
+    assert [{1, true}, {1, true}] = measured()
   end
 
   test "nothing is measured unless asked" do

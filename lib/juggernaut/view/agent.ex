@@ -73,6 +73,7 @@ defmodule Juggernaut.View.Agent do
       {"seed", run.seed},
       {"counts", ordered(summary.counts, Summary.count_keys())},
       {"kill_kinds", ordered(summary.kill_kinds, Result.kill_kinds())},
+      {"signal_deaths", signal_deaths(summary.signal_deaths)},
       {"score", score(summary.score)},
       {"thresholds", thresholds(opts.thresholds)},
       {"failures", Enum.map(summary.failures, &failure/1)},
@@ -84,6 +85,13 @@ defmodule Juggernaut.View.Agent do
       {"cache_written", cache_written(summary.cache_written)},
       {"recycles", length(run.recycles)}
     ])
+  end
+
+  # Most deaths first, then by name, so the object reads in a stable order.
+  defp signal_deaths(deaths) do
+    deaths
+    |> Enum.sort_by(fn {signal, n} -> {-n, signal} end)
+    |> JSON.object()
   end
 
   @doc """

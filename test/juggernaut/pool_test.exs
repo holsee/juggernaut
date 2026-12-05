@@ -180,8 +180,47 @@ defmodule Juggernaut.PoolTest do
 
       assert Worker.lost({:exit, {:exit_status, 3}}) == %{
                status: :down,
-               reason: "{:exit_status, 3}"
+               reason: "{:exit_status, 3}",
+               signal: nil
              }
+    end
+
+    test "lost/1 names the signal a peer died by (exit status 128 + N), as the port reports it" do
+      # Measured in the dev image: kill -KILL, -SEGV, erlang:halt(abort), and kill -TERM
+      # once the peer's SIGTERM is left to the OS (`:os.set_signal(:sigterm, :default)`).
+      for {status, signal} <- [
+            {137, "SIGKILL"},
+            {143, "SIGTERM"},
+            {139, "SIGSEGV"},
+            {134, "SIGABRT"},
+            {130, "SIGINT"},
+            {129, "SIGHUP"},
+            {136, "SIGFPE"},
+            {135, "signal 7"},
+            {159, "signal 31"},
+            {191, "signal 63"}
+          ] do
+        assert %{status: :down, signal: ^signal} =
+                 Worker.lost({:exit, {{:exit_status, status}, {:gen_server, :call, []}}})
+
+        assert Worker.lost({:exit, {:exit_status, status}}).signal == signal
+      end
+
+      # An exit status of the VM's own (System.halt/1, an atom table abort), or none.
+      for reason <- [
+            {:exit_status, 1},
+            {:exit_status, 0},
+            {:exit_status, 128},
+            {:exit_status, 192},
+            :noconnection
+          ],
+          do: assert(Worker.lost({:exit, reason}).signal == nil)
+    end
+
+    test "lost/1 cuts a long reason at 20 items" do
+      long = Enum.to_list(1..30)
+      assert Worker.lost({:exit, long}).reason == inspect(long, limit: 20)
+      assert Worker.lost({:exit, long}).reason =~ "20, ...]"
     end
 
     test "boot_error/3 is an infrastructure error with the stage and the output's end" do

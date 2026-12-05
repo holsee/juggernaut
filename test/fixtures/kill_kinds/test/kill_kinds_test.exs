@@ -33,4 +33,22 @@ defmodule KillKindsTest do
     if KillKinds.value() != 1, do: System.halt(1)
     assert KillKinds.value() == 1
   end
+
+  # The VM killed by a signal, as the OOM killer, CI or pkill would (F6): every time, so
+  # the retry on a fresh worker dies too.
+  test "sigkill" do
+    if KillKinds.value() != 1, do: :os.cmd(~c"kill -KILL #{System.pid()}; sleep 30")
+    assert KillKinds.value() == 1
+  end
+
+  test "sigterm" do
+    if KillKinds.value() != 1, do: :os.cmd(~c"kill -TERM #{System.pid()}; sleep 30")
+    assert KillKinds.value() == 1
+  end
+
+  # A VM that aborts itself (SIGABRT): the mutant's own doing.
+  test "abort" do
+    if KillKinds.value() != 1, do: :erlang.halt(:abort)
+    assert KillKinds.value() == 1
+  end
 end

@@ -11,9 +11,15 @@ A patch release despite its Added entries: each addition fixes a wrong verdict (
 
 ### Added
 
-- An `unproven` mutant status: a mutant that was not decided, with the reason why. It is
-  counted (`counts.unproven` in the agent document), not scored, and fails no rule
-  yet.
+- An `unproven` mutant status: a mutant that was not decided, with the reason why: poison
+  isolation's compile budget ran out before it was proven to compile or not, or its
+  worker died by a signal twice (see Fixed). It is counted (`Mutants ... N unproven` in
+  the run summary, `counts.unproven` in the agent and JSON summary), not scored, and fails
+  no rule yet.
+- A `Deaths` line in the run summary, and `signal_deaths` in the agent and JSON summary,
+  count the worker deaths by a signal while a mutant was on, by signal (`3 by signal with
+  a mutant on (2 SIGKILL, 1 SIGSEGV)`). Many of them mean the workers ran short of memory
+  or were stopped from outside.
 - The `bisect` key sets poison isolation's compile budget per file (default 32, as
   before): the compiles spent finding the mutants of a file that do not compile, after which
   those not proven either way are `unproven`. The README and the configuration guide
@@ -73,6 +79,32 @@ A patch release despite its Added entries: each addition fixes a wrong verdict (
   compiles) are `unproven`, not `compile_error`. They were never shown not to compile, so
   untested code (an Ecto query's neighbours, say) no longer hides among real compile
   errors. They are still not scored.
+- A worker killed by a signal while a mutant was on (the OOM killer, a CI timeout,
+  `pkill`) no longer counts as a crash kill: the mutant runs once more on a fresh worker,
+  and that verdict stands. If the worker dies by a signal again, a fault the VM raised on
+  itself (`SIGSEGV`, `SIGABRT`, ...) is a crash kill whose reason names the signal, and a
+  signal from outside (`SIGKILL`, `SIGTERM`, ...) leaves the mutant `unproven`. Before,
+  killing every worker once turned a 57.1% FAIL into a 100.0% PASS. The run that died was
+  already never cached, and a test now keeps it so; a retry that settles is a whole run on
+  a fresh worker, so its result is cached as any. A worker now dies by `SIGTERM` instead of
+  stopping cleanly, so a terminated worker is no longer mistaken for a mutant that halts.
+  This changes one verdict: a mutant whose own memory use brings in the OOM killer was a
+  crash kill and is now `unproven`, so its file's score can fall. To keep such a mutant
+  killed, cap each test process's heap so the test fails before the VM is killed, with
+  `env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}, {"ERL_FLAGS",
+  "+hmax N +hmaxk true"}]` in `.juggernaut.exs` (`env` replaces its default, so keep the
+  partition entry). Memory that runs out inside the VM (exit status 1, no signal) is
+  still a crash kill.
+- A control whose worker dies by a signal names the signal in its reason, and its error
+  category is `control` with a retry that can help, instead of a flaky test that a retry
+  will not fix.
+- A run that passes only because mutants were left `unproven` by deaths by signal is now
+  `incomplete` (exit 1) instead of passing: when a core or changed rule would fail with
+  those mutants counted as survived, the summary lists that rule as an `incomplete`
+  failure with the file and the score it would have (`incomplete: lib/a.ex would score
+  50.0% if its mutants left unproven by deaths by signal had survived, threshold 100`).
+  Before, killing every worker twice turned a 57.1% FAIL into a 100.0% PASS. A run that
+  fails anyway still fails, and `--fail-fast` does not stop on these mutants.
 - A `raw_calls` entry without positions, such as `{Ecto.Query, :limit}`, no longer hides
   the value piped into the call. Before, it kept every stage of the pipe before the call
   as written, so `xs |> Enum.map(...) |> limit(10)` offered no mutant for the `Enum.map`

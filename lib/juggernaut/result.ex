@@ -5,9 +5,9 @@ defmodule Juggernaut.Result do
   Statuses: `:killed`, `:survived` and `:no_coverage` are scored; `:ignored` and
   `:equivalent` are not; `:compile_error` mutants never ran; `:unproven` mutants were not
   decided, and the reason says why (poison isolation's compile budget ran out before they
-  were proven to compile or not); they are counted, not scored, and fail no rule yet;
-  `:harness_error` makes the run exit 3; `:pending` mutants were not run (budget,
-  `--max-mutants`, `--fail-fast`).
+  were proven to compile or not, or their worker died by a signal twice); they are
+  counted, not scored, and fail no rule yet; `:harness_error` makes the run exit 3;
+  `:pending` mutants were not run (budget, `--max-mutants`, `--fail-fast`).
   `kill_kind` is set only for `:killed`, and so is `test_lane`: the test lane
   (`Juggernaut.TestLanes`) of the run that killed it, `:integration` when only an
   integration test did (`integration_only?/1`), `nil` when no test did (a `:boot` kill)
@@ -15,6 +15,10 @@ defmodule Juggernaut.Result do
   from; `duration_ms` is then the recorded duration of that run's job. `boots` holds the
   stage clocks (ms by stage, `Juggernaut.Peer.Boot`) of each fresh boot a boot-lane job
   made: the mutant's, then its own control's when it had one.
+  `signals` names the signals the mutant's worker died by while it ran with the mutant on
+  (`Juggernaut.Pool.Signal`), in order (design notes §10.7): each death was followed by a
+  try on a fresh worker, and two in a row decided the mutant. A job that runs the mutant
+  again (a survivor's recheck, a control that recovered) adds that run's deaths too.
   """
 
   alias Juggernaut.TestRef
@@ -35,7 +39,8 @@ defmodule Juggernaut.Result do
     selection: :none,
     tests: [],
     duration_ms: 0,
-    boots: []
+    boots: [],
+    signals: []
   ]
 
   @statuses [
@@ -84,7 +89,8 @@ defmodule Juggernaut.Result do
           control: control() | nil,
           control_failure: map() | nil,
           reason: String.t() | nil,
-          boots: [%{atom() => non_neg_integer()}]
+          boots: [%{atom() => non_neg_integer()}],
+          signals: [String.t()]
         }
 
   @doc "Every status, in documentation order."

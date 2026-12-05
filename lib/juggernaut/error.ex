@@ -66,17 +66,21 @@ defmodule Juggernaut.Error do
   `{"database", true}` when the database ran out of connections, `{"sandbox", false}` when
   a job removed files the workers boot from, `{"pool", true}` when no worker was left or
   one failed to boot during the run, `{"control", false}` when a test fails with every
-  mutant off (flaky, or it depends on the order the tests run in), else
+  mutant off (flaky, or it depends on the order the tests run in), but `{"control", true}`
+  when the control's worker was killed by a signal (the OOM killer, CI, `pkill`), else
   `{"harness_error", false}`.
   """
   @spec reason_category(String.t() | nil) :: {String.t(), boolean()}
   def reason_category(nil), do: {"harness_error", false}
 
-  def reason_category(reason) when is_binary(reason) do
+  def reason_category(reason) do
     cond do
       database_exhausted?(reason) -> {"database", true}
       reason =~ ~r/\Athe sandbox lost / -> {"sandbox", false}
       reason =~ ~r/\Ano worker left|failed to boot/ -> {"pool", true}
+      reason =~ ~r/worker died by (SIG|signal \d)/ -> {"control", true}
+      # A match is true or false, so a lazy `s??` finds the same; `s*` differs only on "failss".
+      # juggernaut:ignore[regex:laziness, regex:quantifier] equivalent here: no reason holds "failss"
       reason =~ ~r/fails? without the mutant|control failed/ -> {"control", false}
       true -> {"harness_error", false}
     end
