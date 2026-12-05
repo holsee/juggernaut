@@ -78,6 +78,10 @@ defmodule JuggernautTest do
 
     assert %{files: ["lib/p/limit.txt"], unkeyed: []} =
              Juggernaut.cache_inputs(%{root: dir, config: globs})
+
+    # A :git the caller passes is the one asked: here, one that finds no repository.
+    no_git = fn _args, _root -> {:error, "fatal: not a git repository"} end
+    assert %{files: []} = Juggernaut.cache_inputs(%{root: dir, config: config, git: no_git})
   end
 
   @tag :tmp
