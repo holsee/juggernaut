@@ -14,6 +14,7 @@ defmodule Juggernaut.Example do
   """
 
   alias Juggernaut.Acceptance
+  alias Juggernaut.Contract
   alias Juggernaut.FixtureProject
   alias Juggernaut.Store
   alias Juggernaut.Store.Runs
@@ -135,25 +136,67 @@ defmodule Juggernaut.Example do
   end
 
   @doc """
-  Runs `mix juggernaut` with `argv` on the project of `ctx` in this VM; returns its exit
-  `code`, the agent `document` (decoded, `nil` when it printed none), and the `stdout` and
-  `stderr` lines.
+  Runs `mix juggernaut` with `argv` on the project of `ctx` in this VM, in the agent
+  format and with `--stream` (but for a `--dry-run`); returns its exit `code`, the agent
+  `document` (the stream's `report`, or the one document printed: a plan or an error), the
+  stream's `events`, and the `stdout` and `stderr` lines. Every document and every event
+  line is checked against the schema of the agent output guide (`Juggernaut.Contract`), so
+  each example run is a contract test too (HOL-205).
   """
   @spec run(map(), [String.t()]) :: %{
           code: 0..3,
           document: map() | nil,
+          events: [map()],
           stdout: [String.t()],
           stderr: [String.t()]
         }
   def run(ctx, argv) do
     Mix.shell(Mix.Shell.Process)
+    stream = if "--dry-run" in argv, do: [], else: ["--stream"]
 
     {code, out, err} =
-      Acceptance.run(Mix.Tasks.Juggernaut, argv ++ ~w(--format agent --no-server), ctx)
+      Acceptance.run(Mix.Tasks.Juggernaut, argv ++ stream ++ ~w(--format agent --no-server), ctx)
 
-    document = with [text] <- out, {:ok, doc} <- Jason.decode(text), do: doc, else: (_ -> nil)
-    %{code: code, document: document, stdout: out, stderr: err}
+    lines =
+      out |> Enum.flat_map(&String.split(&1, "\n", trim: true)) |> Enum.map(&Jason.decode!/1)
+
+    {events, documents} = Enum.split_with(lines, &Map.has_key?(&1, "event"))
+    document = document(events, documents)
+    check!(code, document, events)
+    %{code: code, document: document, events: events, stdout: out, stderr: err}
   after
     Mix.shell(Mix.Shell.IO)
+  end
+
+  defp document(events, []) do
+    case Enum.filter(events, &(&1["event"] == "report")) do
+      [%{"document" => document}] -> document
+      _none -> nil
+    end
+  end
+
+  # An error after the stream started (a `--core` pattern naming no file) is a document of
+  # its own beside the events so far.
+  defp document(_events, [document]), do: document
+
+  defp document(events, documents),
+    do: raise("expected one document, got #{length(documents)} beside #{length(events)} events")
+
+  # The document and each event line against the guide's schema; the document's exit code
+  # is the task's.
+  defp check!(code, document, events) do
+    schema = Contract.schema()
+    if document, do: Contract.assert_valid(schema, document["kind"], document)
+
+    for event <- events do
+      Contract.assert_valid(schema, "event", event)
+      Contract.assert_valid(schema, "event." <> event["event"], event)
+    end
+
+    case document do
+      %{"kind" => "run", "summary" => %{"exit_code" => exit_code}} -> ^code = exit_code
+      %{"kind" => "error", "exit_code" => exit_code} -> ^code = exit_code
+      _other -> :ok
+    end
   end
 end

@@ -23,3 +23,10 @@ Each `mix.exs` depends on Juggernaut by a relative path to this checkout, which
 without a `mix.lock` gets this checkout's. `shop` has its own (Ecto), fetched into a
 directory of its own: from the Hex cache in the dev image, which has no network, else
 from Hex.
+
+`Juggernaut.Example.run/2` runs the task in the test VM, with `--stream --format agent`,
+and checks the document and every event line it writes against the schema in
+`guides/agent-output.md` (HOL-205), so each example run is a contract test too. Running
+in the test VM, the task cannot read an example's own `mix.exs` for its path
+dependencies, so an example that has one names it in `Juggernaut.Example.ctx/2`
+(`path_deps:`), as `monorepo` does.
