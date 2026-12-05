@@ -7,8 +7,9 @@ defmodule Juggernaut.Cache.Inputs do
   The globals (`Juggernaut.Cache.globals_of/4`) are one digest: a change anywhere in
   them drops every cached result. This file keeps their parts: the config fingerprint,
   the coverage index's globals (`mix.lock`, `config/` and the test support files, one
-  digest), and the files under `priv/` and the data files of `cache_inputs`, each with a
-  short hash, so `changed/3` can name the files whose change dropped the cache.
+  digest), the files under `priv/` and the data files of `cache_inputs`, each with a
+  short hash, and the `cache_env` variables, each with a short hash of its value (never
+  the value), so `changed/3` can name what dropped the cache.
   """
 
   alias Juggernaut.Store
@@ -22,15 +23,31 @@ defmodule Juggernaut.Cache.Inputs do
           config: String.t() | nil,
           index: String.t(),
           priv: %{String.t() => String.t()},
-          data: %{String.t() => String.t()}
+          data: %{String.t() => String.t()},
+          env: %{String.t() => String.t()}
         }
 
-  @doc "The inputs of `globals`: its parts, with files as `{path, sha}` pairs."
-  @spec new(String.t(), String.t() | nil, String.t(), [{String.t(), String.t()}], [
-          {String.t(), String.t()}
-        ]) :: t()
-  def new(globals, config, index, priv, data) do
-    %{globals: globals, config: config, index: index, priv: short(priv), data: short(data)}
+  @doc """
+  The inputs of `globals`: its parts, with files (and the `cache_env` variables) as
+  `{name, sha}` pairs.
+  """
+  @spec new(
+          String.t(),
+          String.t() | nil,
+          String.t(),
+          [{String.t(), String.t()}],
+          [{String.t(), String.t()}],
+          [{String.t(), String.t()}]
+        ) :: t()
+  def new(globals, config, index, priv, data, env \\ []) do
+    %{
+      globals: globals,
+      config: config,
+      index: index,
+      priv: short(priv),
+      data: short(data),
+      env: short(env)
+    }
   end
 
   # 16 hex digits are enough to tell a changed file apart, and keep the file small.
@@ -50,7 +67,8 @@ defmodule Juggernaut.Cache.Inputs do
         "config" => inputs.config,
         "index" => inputs.index,
         "priv" => inputs.priv,
-        "data" => inputs.data
+        "data" => inputs.data,
+        "env" => inputs.env
       })
 
     Store.write_atomic(file(path), json, root: path, caller: "the cache inputs")
@@ -66,7 +84,8 @@ defmodule Juggernaut.Cache.Inputs do
           config: map["config"],
           index: map["index"],
           priv: files(map["priv"]),
-          data: files(map["data"])
+          data: files(map["data"]),
+          env: files(map["env"])
         }
 
       _missing_or_other ->
@@ -102,7 +121,8 @@ defmodule Juggernaut.Cache.Inputs do
           "the configuration changed (.juggernaut.exs, Juggernaut, Elixir, OTP or mix.lock)",
         previous.index != current.index && "mix.lock, config/ or the test support changed",
         files_changed("priv/ changed", previous.priv, current.priv),
-        files_changed("data files changed", previous.data, current.data)
+        files_changed("data files changed", previous.data, current.data),
+        files_changed("environment variables changed", previous.env, current.env)
       ]
       |> Enum.filter(&is_binary/1)
 

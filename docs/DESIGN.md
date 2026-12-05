@@ -450,6 +450,8 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   lasting_servers: [],
   connections: [budget: :none, per_worker: :auto],
   cache: true,
+  cache_inputs: :tracked,
+  cache_env: [],
   refuse_env: :secrets
 ]
 ```
@@ -484,6 +486,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
 | `cache` | boolean | Per-mutant result cache (§7.3). |
 | `cache_inputs` | `:tracked`, `:all_tracked` or list of globs | Files besides the code and the tests that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but the compiled Elixir sources under `paths` (`.ex`), the files under the test paths, the triage file and the documentation (root `*.md`, `docs/**`, `.github/**`); `:all_tracked` = the same with the documentation (the 0.4 default); a list of globs narrows it, for a project whose tests read only known data files. |
+| `cache_env` | list of variable names | Environment variables whose values join the cache's globals (§7.3); a hash of each value is kept, never the value. |
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
 
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
@@ -885,7 +888,8 @@ Keyed by canonical mutant key. Entry:
 - Whole file is invalid (rebuilt empty) when its `globals` differ: config fingerprint,
   SHA-256 of `mix.lock`, of every file under `priv/`, of `test_helper.exs` and test support
   (`elixirc_paths(:test)` outside `lib`), of `config/`, and of the data files
-  (`cache_inputs`).
+  (`cache_inputs`), and
+  (0.6.0, HOL-189) of the value of each variable named in `cache_env`.
 - `footprint`: the `{module, fun/arity}` set executed by the killing (or, for a survivor,
   every covering) run with the mutant active, each with its function AST hash (SHA-256 of
   the Sourceror AST of all clauses, metadata stripped). Recorded in the peer by the probe
@@ -936,6 +940,14 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   under the test paths: helper and support), every file under `priv/` and the digest of
   the data files (`Juggernaut.Engine.Reuse.data_files/2`: each file with its content SHA,
   `"missing"` when unreadable).
+- `cache_env` (0.6.0, HOL-189): the same commit run under another value of a variable
+  its tests read reused 100% where the truth was 83.3%. Each variable named in
+  `cache_env` joins the data digest with the SHA-256 of its value in the run's
+  environment, or `"unset"` (`Juggernaut.Cache.env_hashes/2`), and `inputs.json` keeps
+  16 hex of each, so a cold run names the variable (`environment variables changed:
+  NAME`), never its value. The environment is the request's, which for a run attached to
+  the server is the server's, the one its workers have. With no variable named, the digest
+  is the data files' alone, as before.
 - Data files (R1 final review): a test can read a file at run time that is neither code
   nor a test, such as notbot's `personas/*.md`. The sandbox mirrors it, so a change
   reaches the tests, but no footprint hashes it; a cached verdict stood while the honest

@@ -518,6 +518,46 @@ more"}))) ==
                  "data files changed: data/limit.txt"
     end
 
+    # HOL-189: the same commit under another value of a variable the tests read reused
+    # 100% where the truth was 83.3%. A variable named in `cache_env` joins the globals.
+    test "a changed cache_env variable brings down every recorded result, named without its value",
+         ctx do
+      git = tracked_git("")
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+      ctx = %{ctx | config: %{ctx.config | cache_env: ["FEATURE_LIMIT", "UNSET_ONE"]}}
+      env = fn value -> [env: %{"FEATURE_LIMIT" => value, "OTHER" => "x"}] end
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git, env.("secret-5")), ["test"])
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+      ran = run(%{results.killed.mutant_id => results.killed})
+      footprints = %{results.killed.mutant_id => killed_footprint()}
+      record_ctx = Map.merge(lookup, %{config: ctx.config, footprints: footprints})
+      assert {:ok, %{written: true}} = Reuse.record(reuse, ran, jobs, record_ctx)
+
+      # Another variable, not named, changes nothing.
+      other = [env: %{"FEATURE_LIMIT" => "secret-5", "OTHER" => "y"}]
+      {:ok, same} = Reuse.start(request(ctx, :gate, git, other), ["test"])
+      assert {[_], [_], same} = Reuse.lookup(same, jobs(), lookup)
+      assert same.miss.globals == nil
+
+      {:ok, changed} = Reuse.start(request(ctx, :gate, git, env.("secret-10")), ["test"])
+      assert {[], [_, _], changed} = Reuse.lookup(changed, jobs(), lookup)
+      assert changed.miss.globals == "environment variables changed: FEATURE_LIMIT"
+
+      # A variable that goes from set to unset is a change too.
+      {:ok, unset} = Reuse.start(request(ctx, :gate, git, env: %{}), ["test"])
+      assert {[], [_, _], unset} = Reuse.lookup(unset, jobs(), lookup)
+      assert unset.miss.globals == "environment variables changed: FEATURE_LIMIT"
+
+      # The values are never written down, only a hash of each.
+      inputs = File.read!(Inputs.file(Layout.cache_file(store)))
+      refute inputs =~ "secret"
+      assert inputs =~ "FEATURE_LIMIT"
+    end
+
     test "a cache written before 0.5.0 says so, not that nothing was cached (HOL-161)", ctx do
       git = tracked_git("")
       store = Store.root(ctx.root)

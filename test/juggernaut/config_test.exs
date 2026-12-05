@@ -54,6 +54,7 @@ defmodule Juggernaut.ConfigTest do
       assert config.connections == [budget: :none, per_worker: :auto]
       assert config.cache == true
       assert config.refuse_env == :secrets
+      assert config.cache_env == []
       assert config.fingerprint =~ ~r/\A[0-9a-f]{64}\z/
     end
 
@@ -250,6 +251,13 @@ defmodule Juggernaut.ConfigTest do
     test "env entries are {name, template} strings", %{tmp_dir: dir} do
       assert error_message(dir, ~s([env: [{:PARTITION, "x"}]])) =~
                "expected {name, template} strings"
+    end
+
+    test "cache_env names environment variables", %{tmp_dir: dir} do
+      assert {:ok, %{cache_env: ["FLAG"]}} = load(project(dir, ~s([cache_env: ["FLAG"]])))
+      assert error_message(dir, ~s([cache_env: [:FLAG]])) =~ "cache_env"
+      assert error_message(dir, ~s([cache_env: [""]])) =~ "cache_env"
+      assert error_message(dir, ~s([cache_env: ["A=B"]])) =~ "cache_env"
     end
 
     test "refuse_env regexes must compile", %{tmp_dir: dir} do

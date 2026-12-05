@@ -19,7 +19,8 @@ defmodule Juggernaut.Cache do
 
   The whole cache is dropped when its `globals` differ (`globals/2`: the config
   fingerprint, `mix.lock`, `config/`, test support and the helper, every file under
-  `priv/`), and every entry of a commit is dropped when the tests were weakened since it
+  `priv/`, the data files and the values of the `cache_env` variables), and every
+  entry of a commit is dropped when the tests were weakened since it
   (`Juggernaut.Cache.Weakening`) or git cannot diff against it.
 
   Only `killed` (controlled, or the lane does not control) and `survived` results of
@@ -85,7 +86,8 @@ defmodule Juggernaut.Cache do
   The cache's `globals`: SHA-256 over the config fingerprint, the coverage index's
   globals (`mix.lock`, `config/`, every non-test file under the test paths;
   `Juggernaut.Coverage.Index.current/4`), every file under `root`'s `priv/` and the
-  digest of the data files (`data_digest/2` of `cache_inputs`).
+  digest of the data files and the `cache_env` values (`digest/2` of `data_hashes/2` and
+  `env_hashes/2`).
   """
   @spec globals(Path.t(), String.t() | nil, String.t(), String.t()) :: String.t()
   def globals(root, fingerprint, index_globals, data),
@@ -135,6 +137,29 @@ defmodule Juggernaut.Cache do
   @doc "The digest of `data_hashes/2`."
   @spec digest([{String.t(), String.t()}]) :: String.t()
   def digest(hashes), do: Footprint.sha(:erlang.term_to_binary(hashes))
+
+  @doc """
+  Each of `names` (`cache_env`) with the SHA-256 of its value in `env`, or `"unset"`: what
+  joins the data digest (`digest/2`), so a change to one drops every cached result. The
+  value itself is never kept.
+  """
+  @spec env_hashes(%{String.t() => String.t()}, [String.t()]) :: [{String.t(), String.t()}]
+  def env_hashes(env, names) do
+    for name <- names |> Enum.uniq() |> Enum.sort() do
+      case Map.fetch(env, name) do
+        {:ok, value} -> {name, Footprint.sha(value)}
+        :error -> {name, "unset"}
+      end
+    end
+  end
+
+  @doc """
+  The digest of the data files' hashes and the `cache_env` hashes (`env_hashes/2`): with
+  no variable named, `digest/1` of the data files alone.
+  """
+  @spec digest([{String.t(), String.t()}], [{String.t(), String.t()}]) :: String.t()
+  def digest(hashes, []), do: digest(hashes)
+  def digest(hashes, env), do: Footprint.sha(:erlang.term_to_binary({hashes, env}))
 
   @doc """
   The cache in the directory `path` for `globals`: the shards of `files` (the source

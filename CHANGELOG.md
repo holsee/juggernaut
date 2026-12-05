@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A `cache_env` key names the environment variables cached results rest on
+  (`cache_env: ["FEATURE_LIMIT"]`). A change to one's value, or setting or unsetting it,
+  drops every cached result, and the run says so in `summary.reused.miss.globals`
+  (`environment variables changed: FEATURE_LIMIT`). Before, the same commit run under
+  another value reused the old results: 100% where a fresh run gave 83.3%. Values are
+  never printed or stored; the cache keeps a short hash of each, so leave secrets out.
+  The default, `[]`, keeps the cache as before.
+
 ### Fixed
 
 - A kill by ExUnit's per-test timeout is cached only once it is confirmed. A stall the

@@ -46,6 +46,7 @@ defmodule Juggernaut.Engine.Reuse do
           tests: %{String.t() => String.t()},
           data: String.t() | nil,
           data_hashes: [{String.t(), String.t()}],
+          env_hashes: [{String.t(), String.t()}],
           unwritable: String.t() | nil,
           inputs: Inputs.t() | nil,
           miss: miss() | nil,
@@ -85,6 +86,8 @@ defmodule Juggernaut.Engine.Reuse do
       hashes =
         if mode != :off, do: Cache.data_hashes(request.root, data_files(request, test_paths))
 
+      env = if mode != :off, do: env_hashes(request), else: []
+
       unkeyed = if mode != :off, do: elem(path_deps(request), 1), else: []
 
       {:ok,
@@ -98,8 +101,9 @@ defmodule Juggernaut.Engine.Reuse do
          weakening: [],
          cache: nil,
          tests: %{},
-         data: hashes && Cache.digest(hashes),
+         data: hashes && Cache.digest(hashes, env),
          data_hashes: hashes || [],
+         env_hashes: env,
          inputs: nil,
          miss: nil,
          unkeyed: unkeyed,
@@ -107,6 +111,10 @@ defmodule Juggernaut.Engine.Reuse do
        }}
     end
   end
+
+  # The `cache_env` variables with a hash of each value in the request's environment.
+  defp env_hashes(request),
+    do: Cache.env_hashes(Map.get_lazy(request, :env, &System.get_env/0), request.config.cache_env)
 
   # The commit a run may write the cache at, or nil with the reason it may not.
   defp writable(:read_write, request, test_paths) do
@@ -469,7 +477,17 @@ defmodule Juggernaut.Engine.Reuse do
   def lookup(reuse, jobs, ctx) do
     priv = Cache.priv(ctx.root)
     globals = Cache.globals_of(ctx.fingerprint, ctx.current.globals, priv, reuse.data)
-    inputs = Inputs.new(globals, ctx.fingerprint, ctx.current.globals, priv, reuse.data_hashes)
+
+    inputs =
+      Inputs.new(
+        globals,
+        ctx.fingerprint,
+        ctx.current.globals,
+        priv,
+        reuse.data_hashes,
+        reuse.env_hashes
+      )
+
     path = Layout.cache_file(ctx.store)
     files = Enum.map(jobs, & &1.mutant.file)
     cache = Cache.load(path, globals, files)

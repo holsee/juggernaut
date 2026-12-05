@@ -11,7 +11,8 @@ defmodule Juggernaut.Cache.InputsTest do
       Keyword.get(opts, :config, "fp"),
       Keyword.get(opts, :index, "ig"),
       Keyword.get(opts, :priv, [{"priv/repo/seeds.exs", String.duplicate("a", 64)}]),
-      Keyword.get(opts, :data, [{"data/a.txt", String.duplicate("b", 64)}])
+      Keyword.get(opts, :data, [{"data/a.txt", String.duplicate("b", 64)}]),
+      Keyword.get(opts, :env, [{"FLAG", String.duplicate("d", 64)}])
     )
   end
 
@@ -47,6 +48,11 @@ defmodule Juggernaut.Cache.InputsTest do
 
     test "names each part that changed, and the files" do
       previous = inputs()
+
+      assert Inputs.changed(previous, inputs(globals: "g2", env: [{"FLAG", "unset"}])) ==
+               "environment variables changed: FLAG"
+
+      assert %{env: %{"FLAG" => "dddddddddddddddd"}} = previous
 
       assert Inputs.changed(previous, inputs(globals: "g2", config: "fp2")) ==
                "the configuration changed (.juggernaut.exs, Juggernaut, Elixir, OTP or mix.lock)"
