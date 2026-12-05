@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A kill by ExUnit's per-test timeout is cached only once it is confirmed. A stall the
+  mutant did not cause (a loaded host, a long GC pause) could pass the limit once, and
+  the kill was cached, so every later run reused it. A run that writes the cache now runs
+  the killing tests once more, mutant on, with twice the per-test timeout and deadline: a
+  kill that times out again is cached, and one that does not is left out of the cache, so
+  the next run decides it afresh. The verdict of the run itself is unchanged. The extra
+  run costs one test run per timeout kill, only in runs that write the cache.
+
 ## [0.5.2] - 2026-12-05
 
 A patch release despite its Added entries: each addition fixes a wrong verdict (a wrong

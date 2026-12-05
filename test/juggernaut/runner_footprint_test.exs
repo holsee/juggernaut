@@ -153,6 +153,120 @@ defmodule Juggernaut.RunnerFootprintTest do
     assert [{1, true}, {1, true}] = measured()
   end
 
+  # HOL-188: a kill by ExUnit's per-test timeout can come from a stall the mutant did not
+  # cause (a loaded host, a GC pause). Before it is cached, its killing run is made once
+  # more with twice the limits: only a kill that times out again keeps its footprint.
+  describe "a kill by ExUnit's per-test timeout" do
+    defp timeout_outcome(id, true),
+      do: %{
+        id: id,
+        state: :failed,
+        time_us: 1_000,
+        failure: %{kind: :error, exception: ExUnit.TimeoutError, message: "timed out"}
+      }
+
+    defp timeout_outcome(id, false), do: outcome(id, :passed)
+
+    defp timing_out(times_out?) do
+      test = self()
+
+      fn _pid, request, deadline ->
+        send(test, {:limits, request.switch, request.timeout_ms, deadline, request.footprint})
+        ids = Enum.sort(request.only_test_ids)
+
+        timed_out? = request.switch != 0 and @b in ids and times_out?.(request.timeout_ms)
+
+        outcomes = Enum.map(ids, &timeout_outcome(&1, timed_out? and &1 == @b))
+
+        {:ok,
+         %{
+           status: :ok,
+           outcomes: outcomes,
+           counts: %{failed: if(timed_out?, do: 1, else: 0)},
+           drift: [],
+           footprint: if(request.footprint, do: [{"lib/x.ex", X, :f, 1}], else: nil)
+         }}
+      end
+    end
+
+    defp limits do
+      receive do
+        {:limits, switch, timeout_ms, deadline, footprint?} ->
+          [{switch, timeout_ms, deadline, footprint?} | limits()]
+      after
+        0 -> []
+      end
+    end
+
+    test "is not cached when it does not time out again with twice the limits" do
+      run_job = timing_out(&(&1 < 2_000))
+
+      outcome =
+        Runner.run([job("m")], [{1, :w}], opts(nil, footprint?: true, run_job: run_job))
+
+      # The verdict of the run stands; only the cache does not take it.
+      assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
+      assert outcome.footprints == %{}
+      assert limits() == [{1, 1_000, 2_000, true}, {1, 2_000, 4_000, false}]
+    end
+
+    test "is cached when it times out again" do
+      outcome =
+        Runner.run(
+          [job("m")],
+          [{1, :w}],
+          opts(nil, footprint?: true, run_job: timing_out(fn _limit -> true end))
+        )
+
+      assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
+      assert outcome.footprints == %{"m" => [{"lib/x.ex", X, :f, 1}]}
+      assert limits() == [{1, 1_000, 2_000, true}, {1, 2_000, 4_000, false}]
+    end
+
+    test "is confirmed after its control, with the mutant on" do
+      outcome =
+        Runner.run(
+          [job("m")],
+          [{1, :w}],
+          opts(nil,
+            footprint?: true,
+            control?: true,
+            run_job: timing_out(fn _limit -> true end)
+          )
+        )
+
+      assert outcome.results["m"].control == :passed
+      assert outcome.footprints == %{"m" => [{"lib/x.ex", X, :f, 1}]}
+      assert [{1, 1_000, 2_000, true}, {0, _, _, false}, {1, 2_000, 4_000, false}] = limits()
+    end
+
+    test "runs no confirmation when the run caches nothing" do
+      outcome = Runner.run([job("m")], [{1, :w}], opts(nil, run_job: timing_out(&(&1 < 2_000))))
+
+      assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
+      assert limits() == [{1, 1_000, 2_000, false}]
+    end
+
+    test "is not cached when the confirmation's worker fails" do
+      calls = :counters.new(1, [])
+      timeout = timing_out(fn _limit -> true end)
+
+      run_job = fn pid, request, deadline ->
+        :counters.add(calls, 1, 1)
+
+        if :counters.get(calls, 1) == 1,
+          do: timeout.(pid, request, deadline),
+          else: {:error, Juggernaut.Error.infrastructure("gone", %{})}
+      end
+
+      outcome =
+        Runner.run([job("m")], [{1, :w}], opts(nil, footprint?: true, run_job: run_job))
+
+      assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
+      assert outcome.footprints == %{}
+    end
+  end
+
   test "nothing is measured unless asked" do
     outcome = Runner.run([job("m")], [{1, :w}], opts(fn _ids -> [] end))
 

@@ -993,6 +993,15 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   it incomplete and no entry is written. Footprints do not cover macros expanded at
   compile time (a changed macro does not change its callers' hashes) nor code outside
   `paths`.
+- Timeout kills (0.6.0, HOL-188): a kill past the job deadline was never cached (its
+  footprint is incomplete), but a kill by ExUnit's per-test timeout was, so a stall the
+  mutant did not cause (a 1.5 s pause on a loaded host, in the report) became a cached
+  kill that every later run reused. In a run that writes the cache, such a kill's killing
+  run is made once more after its control, mutant on, with twice the per-test timeout and
+  deadline. Timing out again, the kill is recorded; otherwise it has no footprint, so it
+  is not cached and the next run decides it afresh. The verdict of the run is not changed:
+  taking the confirmation's verdict instead would turn kills into survivors, a change of
+  scoring left to a later release.
 - Lookup happens after the probe (in `:probe`), not at mutate: "no new covering test" needs
   this run's coverage. So a run whose results are all reused still compiles, boots the
   pool and probes (incrementally); only jobs, controls and reconfirmations are saved.
