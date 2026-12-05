@@ -38,6 +38,27 @@ defmodule Juggernaut.SchemaCheckTest do
     end
   end
 
+  describe "enum" do
+    test "takes a listed value of the same type only" do
+      assert SchemaCheck.errors(%{"enum" => [0, 3]}, 3) == []
+      assert SchemaCheck.errors(%{"enum" => [0, 3]}, 3.0) == ["$: 3.0 not in [0, 3]"]
+    end
+  end
+
+  describe "anyOf" do
+    test "takes a value that matches any of its schemas" do
+      schema = %{
+        "definitions" => %{"color" => %{"enum" => ["red"]}},
+        "anyOf" => [%{"$ref" => "#/definitions/color"}, %{"type" => "null"}]
+      }
+
+      assert SchemaCheck.errors(schema, "red") == []
+      assert SchemaCheck.errors(schema, nil) == []
+      assert [error] = SchemaCheck.errors(schema, "blue")
+      assert error =~ ~s($: "blue" matches none of)
+    end
+  end
+
   test "errors/3 checks a value against one definition" do
     schema = %{"definitions" => %{"n" => %{"type" => "integer"}}}
     assert SchemaCheck.errors(schema, "n", 1) == []

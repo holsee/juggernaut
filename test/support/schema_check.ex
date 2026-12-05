@@ -4,14 +4,19 @@ defmodule Juggernaut.SchemaCheck do
   mutation-testing-elements schema (`test/fixtures/mte/schema.json`) and the schema of the
   agent output guide (`guides/agent-output.md`) use: local `$ref`, `type` (one, or a list
   of them), `required`, `properties`, `additionalProperties` (a schema, or `false`),
-  `items`, `enum`, `const`, `pattern`, `minimum`, `maximum` and `uniqueItems`. A keyword it
+  `items`, `enum` and `const` (which match exactly, so `3.0` is not `3`), `anyOf`,
+  `pattern`, `minimum`, `maximum` and `uniqueItems`. A keyword it
   does not know fails the check, so a schema update that needs more is noticed rather than
   silently passed (DESIGN.md §16; a validator dependency is a non-goal).
   """
 
   @known ~w($schema $id $ref title description examples type required properties
-            additionalProperties items enum const pattern minimum maximum uniqueItems
+            additionalProperties items enum const anyOf pattern minimum maximum uniqueItems
             definitions)
+
+  @doc "The keywords the check knows."
+  @spec keywords() :: [String.t()]
+  def keywords, do: @known
 
   @doc "The errors of `document` against `schema` (both decoded, string keys); `[]` if valid."
   @spec errors(map(), term()) :: [String.t()]
@@ -73,6 +78,12 @@ defmodule Juggernaut.SchemaCheck do
     value
     |> Enum.with_index()
     |> Enum.flat_map(fn {item, index} -> check(schema, item, "#{path}[#{index}]", root) end)
+  end
+
+  defp keyword({"anyOf", schemas}, value, path, root) do
+    if Enum.any?(schemas, &(check(&1, value, path, root) == [])),
+      do: [],
+      else: ["#{path}: #{inspect(value)} matches none of #{inspect(schemas)}"]
   end
 
   defp keyword({"enum", allowed}, value, path, _root),
