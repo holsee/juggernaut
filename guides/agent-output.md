@@ -325,7 +325,8 @@ skill.
 ## Schema
 
 The schema below ([JSON Schema](https://json-schema.org/) draft-07) is the contract of
-format 1: Juggernaut's own tests check every document it writes against it, and the
+format 1 of the documents in the table below: Juggernaut's own tests check each of them
+against it, from fixture runs and from real runs of small example projects, and the
 examples in this guide too, so a field cannot change by accident. Each definition names
 one document or a part of one:
 
@@ -333,27 +334,52 @@ one document or a part of one:
 | --- | --- |
 | `run` | the agent document of a run (`--format agent`, and the stream's `report` event) |
 | `error` | the error document (`--format agent` or `json`, and `--output`) |
+| `plan` | the agent document of `mix juggernaut --dry-run` |
 | `check` | the agent document of `mix juggernaut.check` |
+| `explain` | the agent document of `mix juggernaut.explain` |
 | `event` | any line of the event stream; `event.<name>` the line of one event |
 | `mutants_line` | a line of a recorded run's `_build/juggernaut/runs/<run_id>/mutants.ndjson` |
 | `mte_run`, `mte_mutant` | the top-level and per-mutant `juggernaut` objects of `--format json`, whose other fields follow the mutation-testing-elements schema |
 
+The `survivors`, `history`, `profile`, `compare` and `advise` documents have no definition
+yet: their fields may still change within format 1.
+
 The objects are closed: a key that is not listed is a change to the format, made on
 purpose with this guide. Within format 1 keys are only ever added, so a reader should
-still ignore the keys it does not know.
+still ignore the keys it does not know. A few objects are open on purpose:
+
+- `error.error` of the error document: past `type`, `message`, `category` and `retry`, its
+  keys are the error's details (`file`, `flag`, `pattern`, ...), which differ by error.
+- Maps keyed by data: `signal_deaths` (by signal name), `score.files` (by file), the
+  `by_operator` counts of a plan (by operator), and the `by_file` counts of the stream's
+  `plan` event (by file). Their values are typed.
+
+The status values have one meaning each, the same in every document:
+
+| `status` | `--format json` (mutation-testing-elements) | Scored |
+| --- | --- | --- |
+| `killed` | `Killed`, or `Timeout` when `kill_kind` is `timeout` | yes |
+| `survived` | `Survived` | yes |
+| `no_coverage` | `NoCoverage` | yes |
+| `ignored` | `Ignored` | no |
+| `equivalent` | `Ignored` | no |
+| `compile_error` | `CompileError` | no |
+| `unproven` | `Pending` | no |
+| `harness_error` | `RuntimeError` | no |
+| `pending` | `Pending` | no |
 
 <!-- contract: schema -->
 ```json
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "juggernaut-agent-output-1",
-  "description": "Format 1 of the documents agents read. Each definition below is closed: Juggernaut's own tests fail when a document has a key the definition does not list, so a new key is added here on purpose. Readers should still ignore keys they do not know.",
+  "description": "Format 1 of the documents agents read. Each definition below is closed but for error.error and the maps keyed by data (signal_deaths, score.files, by_operator, the plan event's by_file): Juggernaut's own tests fail when a document has a key the definition does not list, so a new key is added here on purpose. Readers should still ignore keys they do not know.",
   "definitions": {
     "count": {"type": "integer", "minimum": 0},
     "line": {"type": "integer", "minimum": 1},
     "run_id": {"type": "string", "pattern": "^\\d{8}T\\d{6}Z-[0-9a-f]{4,}$"},
     "verdict": {"enum": ["pass", "fail", "incomplete", "error"]},
-    "exit_code": {"enum": [0, 1, 2, 3]},
+    "exit_code": {"enum": [0, 1, 3]},
     "lane": {"enum": ["inner", "gate", "release"]},
     "scope_kind": {"enum": ["changed", "since", "files", "full"]},
     "phase": {"enum": ["prepare", "config", "plan", "mutate", "sync", "compile", "pool_boot", "probe", "mutants", "boot_lane", "cache", "report"]},
@@ -421,26 +447,7 @@ still ignore the keys it does not know.
         "commit": {"type": ["string", "null"]},
         "dirty": {"type": "boolean"},
         "seed": {"type": ["integer", "null"]},
-        "counts": {
-          "type": "object",
-          "required": ["mutants", "killed", "survived", "no_coverage", "timeout", "ignored", "equivalent", "compile_error", "unproven", "harness_error", "pending", "reused", "integration_only"],
-          "additionalProperties": false,
-          "properties": {
-            "mutants": {"$ref": "#/definitions/count"},
-            "killed": {"$ref": "#/definitions/count"},
-            "survived": {"$ref": "#/definitions/count"},
-            "no_coverage": {"$ref": "#/definitions/count"},
-            "timeout": {"$ref": "#/definitions/count"},
-            "ignored": {"$ref": "#/definitions/count"},
-            "equivalent": {"$ref": "#/definitions/count"},
-            "compile_error": {"$ref": "#/definitions/count"},
-            "unproven": {"$ref": "#/definitions/count"},
-            "harness_error": {"$ref": "#/definitions/count"},
-            "pending": {"$ref": "#/definitions/count"},
-            "reused": {"$ref": "#/definitions/count"},
-            "integration_only": {"$ref": "#/definitions/count"}
-          }
-        },
+        "counts": {"$ref": "#/definitions/run_counts"},
         "kill_kinds": {
           "type": "object",
           "required": ["assertion", "exception", "timeout", "crash", "boot"],
@@ -504,22 +511,7 @@ still ignore the keys it does not know.
             }
           }
         },
-        "triage_claims": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["id", "core", "acked", "state", "reason", "by"],
-            "additionalProperties": false,
-            "properties": {
-              "id": {"type": "string"},
-              "core": {"type": "boolean"},
-              "acked": {"type": "boolean"},
-              "state": {"enum": ["applies", "unacked", "lapsed"]},
-              "reason": {"type": ["string", "null"]},
-              "by": {"type": ["string", "null"]}
-            }
-          }
-        },
+        "triage_claims": {"type": "array", "items": {"$ref": "#/definitions/triage_claim"}},
         "weakening": {
           "type": "array",
           "items": {
@@ -534,15 +526,7 @@ still ignore the keys it does not know.
             }
           }
         },
-        "durations_ms": {
-          "type": "object",
-          "required": ["wall", "phases"],
-          "additionalProperties": false,
-          "properties": {
-            "wall": {"$ref": "#/definitions/count"},
-            "phases": {"$ref": "#/definitions/phase_clocks"}
-          }
-        },
+        "durations_ms": {"$ref": "#/definitions/durations"},
         "reused": {
           "type": "object",
           "required": ["results", "recorded_ms", "basis", "miss"],
@@ -587,6 +571,84 @@ still ignore the keys it does not know.
         "recycles": {"$ref": "#/definitions/count"}
       }
     },
+    "run_counts": {
+      "type": "object",
+      "required": ["mutants", "killed", "survived", "no_coverage", "timeout", "ignored", "equivalent", "compile_error", "unproven", "harness_error", "pending", "reused", "integration_only"],
+      "additionalProperties": false,
+      "properties": {
+        "mutants": {"$ref": "#/definitions/count"},
+        "killed": {"$ref": "#/definitions/count"},
+        "survived": {"$ref": "#/definitions/count"},
+        "no_coverage": {"$ref": "#/definitions/count"},
+        "timeout": {"$ref": "#/definitions/count"},
+        "ignored": {"$ref": "#/definitions/count"},
+        "equivalent": {"$ref": "#/definitions/count"},
+        "compile_error": {"$ref": "#/definitions/count"},
+        "unproven": {"$ref": "#/definitions/count"},
+        "harness_error": {"$ref": "#/definitions/count"},
+        "pending": {"$ref": "#/definitions/count"},
+        "reused": {"$ref": "#/definitions/count"},
+        "integration_only": {"$ref": "#/definitions/count"}
+      }
+    },
+    "durations": {
+      "type": "object",
+      "required": ["wall", "phases"],
+      "additionalProperties": false,
+      "properties": {
+        "wall": {"$ref": "#/definitions/count"},
+        "phases": {"$ref": "#/definitions/phase_clocks"}
+      }
+    },
+    "triage_claim": {
+      "type": "object",
+      "required": ["id", "core", "acked", "state", "reason", "by"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "core": {"type": "boolean"},
+        "acked": {"type": "boolean"},
+        "state": {"enum": ["applies", "unacked", "lapsed"]},
+        "reason": {"type": ["string", "null"]},
+        "by": {"type": ["string", "null"]}
+      }
+    },
+    "control_failure": {
+      "type": ["object", "null"],
+      "required": ["status", "message", "tests", "failures", "running"],
+      "additionalProperties": false,
+      "properties": {
+        "status": {"type": "string"},
+        "message": {"type": "string"},
+        "tests": {"type": "array", "items": {"type": "string"}},
+        "failures": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["test", "message"],
+            "additionalProperties": false,
+            "properties": {
+              "test": {"type": "string"},
+              "message": {"type": "string"},
+              "output": {"type": "string"}
+            }
+          }
+        },
+        "running": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "ignore": {
+      "type": ["object", "null"],
+      "required": ["prefix", "scope", "filter", "reason", "line"],
+      "additionalProperties": false,
+      "properties": {
+        "prefix": {"type": "string"},
+        "scope": {"enum": ["line", "region", "file"]},
+        "filter": {"type": ["array", "null"], "items": {"type": "string"}},
+        "reason": {"type": ["string", "null"]},
+        "line": {"type": ["integer", "null"]}
+      }
+    },
     "phase_clocks": {
       "type": "object",
       "additionalProperties": false,
@@ -620,42 +682,45 @@ still ignore the keys it does not know.
         "operator": {"type": "string"},
         "variant": {"type": ["string", "null"]},
         "diff": {"type": "string"},
-        "excerpt": {
-          "type": ["object", "null"],
-          "required": ["start_line", "lines"],
-          "additionalProperties": false,
-          "properties": {
-            "start_line": {"$ref": "#/definitions/line"},
-            "lines": {"type": "array", "items": {"type": "string"}}
-          }
-        },
+        "excerpt": {"$ref": "#/definitions/excerpt"},
         "selection": {"$ref": "#/definitions/selection"},
         "selection_reason": {"type": ["string", "null"]},
-        "tests_ran": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["id", "name", "ms", "passed"],
-            "additionalProperties": false,
-            "properties": {
-              "id": {"type": "string"},
-              "name": {"type": "string"},
-              "ms": {"type": ["integer", "null"]},
-              "passed": {"type": "boolean"}
-            }
-          }
-        },
-        "nearest_miss": {
-          "type": ["object", "null"],
-          "required": ["test", "site_hits"],
-          "additionalProperties": false,
-          "properties": {
-            "test": {"type": "string"},
-            "site_hits": {"$ref": "#/definitions/count"}
-          }
-        },
+        "tests_ran": {"$ref": "#/definitions/tests_ran"},
+        "nearest_miss": {"$ref": "#/definitions/nearest_miss"},
         "suggested_test_file": {"type": ["string", "null"]},
         "verify": {"type": "string", "pattern": "^mix juggernaut\\.check "}
+      }
+    },
+    "excerpt": {
+      "type": ["object", "null"],
+      "required": ["start_line", "lines"],
+      "additionalProperties": false,
+      "properties": {
+        "start_line": {"$ref": "#/definitions/line"},
+        "lines": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "tests_ran": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "name", "ms", "passed"],
+        "additionalProperties": false,
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string"},
+          "ms": {"type": ["integer", "null"]},
+          "passed": {"type": "boolean"}
+        }
+      }
+    },
+    "nearest_miss": {
+      "type": ["object", "null"],
+      "required": ["test", "site_hits"],
+      "additionalProperties": false,
+      "properties": {
+        "test": {"type": "string"},
+        "site_hits": {"$ref": "#/definitions/count"}
       }
     },
     "not_scored": {
@@ -670,9 +735,9 @@ still ignore the keys it does not know.
         "function": {"type": ["string", "null"]},
         "operator": {"type": "string"},
         "reason": {"type": ["string", "null"]},
-        "category": {"enum": ["database", "pool", "control", "sandbox", "harness_error", null]},
+        "category": {"anyOf": [{"$ref": "#/definitions/harness_category"}, {"type": "null"}]},
         "retry": {"type": ["boolean", "null"]},
-        "control_failure": {"type": ["object", "null"]}
+        "control_failure": {"$ref": "#/definitions/control_failure"}
       }
     },
     "integration_only": {
@@ -757,7 +822,7 @@ still ignore the keys it does not know.
         "reason": {"type": ["string", "null"]},
         "killed_by": {"type": ["string", "null"]},
         "control": {"$ref": "#/definitions/control"},
-        "control_failure": {"type": ["object", "null"]},
+        "control_failure": {"$ref": "#/definitions/control_failure"},
         "tests_ran": {
           "type": "array",
           "items": {
@@ -773,8 +838,159 @@ still ignore the keys it does not know.
           }
         },
         "duration_ms": {"$ref": "#/definitions/count"},
-        "verify": {"type": "string"},
+        "verify": {"type": "string", "pattern": "^mix juggernaut\\.check "},
         "survivor": {"type": "boolean"}
+      }
+    },
+
+    "plan": {
+      "type": "object",
+      "required": ["format", "kind", "lane", "scope", "counts", "by_file", "by_operator", "warnings", "size"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"const": 1},
+        "kind": {"const": "plan"},
+        "lane": {"$ref": "#/definitions/lane"},
+        "scope": {
+          "type": "object",
+          "required": ["kind", "ref", "core"],
+          "additionalProperties": false,
+          "properties": {
+            "kind": {"$ref": "#/definitions/scope_kind"},
+            "ref": {"type": ["string", "null"]},
+            "core": {"type": "boolean"}
+          }
+        },
+        "counts": {"$ref": "#/definitions/plan_counts"},
+        "by_file": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["file", "mutants", "ignored", "compile_time", "by_operator"],
+            "additionalProperties": false,
+            "properties": {
+              "file": {"type": "string"},
+              "mutants": {"$ref": "#/definitions/count"},
+              "ignored": {"$ref": "#/definitions/count"},
+              "compile_time": {"$ref": "#/definitions/count"},
+              "by_operator": {"$ref": "#/definitions/by_operator"}
+            }
+          }
+        },
+        "by_operator": {"$ref": "#/definitions/by_operator"},
+        "warnings": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["code", "message", "file", "line"],
+            "additionalProperties": false,
+            "properties": {
+              "code": {"type": "string"},
+              "message": {"type": "string"},
+              "file": {"type": ["string", "null"]},
+              "line": {"type": ["integer", "null"]}
+            }
+          }
+        },
+        "size": {
+          "type": "object",
+          "required": ["mutants", "plan_limit", "over", "estimate"],
+          "additionalProperties": false,
+          "properties": {
+            "mutants": {"$ref": "#/definitions/count"},
+            "plan_limit": {"type": ["integer", "string"], "minimum": 0, "pattern": "^none$"},
+            "over": {"type": "boolean"},
+            "estimate": {
+              "type": ["object", "null"],
+              "required": ["runs", "per_mutant_ms", "fixed_ms", "wall_ms"],
+              "additionalProperties": false,
+              "properties": {
+                "runs": {"$ref": "#/definitions/count"},
+                "per_mutant_ms": {"$ref": "#/definitions/range_ms"},
+                "fixed_ms": {"$ref": "#/definitions/count"},
+                "wall_ms": {"$ref": "#/definitions/range_ms"}
+              }
+            }
+          }
+        }
+      }
+    },
+    "plan_counts": {
+      "type": "object",
+      "required": ["files", "mutants", "ignored", "compile_time"],
+      "additionalProperties": false,
+      "properties": {
+        "files": {"$ref": "#/definitions/count"},
+        "mutants": {"$ref": "#/definitions/count"},
+        "ignored": {"$ref": "#/definitions/count"},
+        "compile_time": {"$ref": "#/definitions/count"}
+      }
+    },
+    "by_operator": {"type": "object", "additionalProperties": {"$ref": "#/definitions/count"}},
+    "range_ms": {
+      "type": "object",
+      "required": ["p50", "min", "max"],
+      "additionalProperties": false,
+      "properties": {
+        "p50": {"$ref": "#/definitions/count"},
+        "min": {"$ref": "#/definitions/count"},
+        "max": {"$ref": "#/definitions/count"}
+      }
+    },
+
+    "explain": {
+      "type": "object",
+      "required": ["format", "kind", "run_id", "mutant"],
+      "additionalProperties": false,
+      "properties": {
+        "format": {"const": 1},
+        "kind": {"const": "explain"},
+        "run_id": {"$ref": "#/definitions/run_id"},
+        "mutant": {"$ref": "#/definitions/explain_mutant"}
+      }
+    },
+    "explain_mutant": {
+      "type": "object",
+      "required": ["id", "status", "core", "file", "line", "column", "function", "operator", "variant", "diff", "excerpt", "selection", "selection_reason", "tests_ran", "nearest_miss", "suggested_test_file", "verify", "key", "kill_kind", "test_lane", "killed_by", "duration_ms", "reused_from", "control", "reason", "control_failure", "ignore", "triage"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "status": {"$ref": "#/definitions/status"},
+        "core": {"type": "boolean"},
+        "file": {"type": "string"},
+        "line": {"$ref": "#/definitions/line"},
+        "column": {"$ref": "#/definitions/line"},
+        "function": {"type": ["string", "null"]},
+        "operator": {"type": "string"},
+        "variant": {"type": ["string", "null"]},
+        "diff": {"type": "string"},
+        "excerpt": {"$ref": "#/definitions/excerpt"},
+        "selection": {"$ref": "#/definitions/selection"},
+        "selection_reason": {"type": ["string", "null"]},
+        "tests_ran": {"$ref": "#/definitions/tests_ran"},
+        "nearest_miss": {"$ref": "#/definitions/nearest_miss"},
+        "suggested_test_file": {"type": ["string", "null"]},
+        "verify": {"type": "string", "pattern": "^mix juggernaut\\.check "},
+        "key": {"type": "string"},
+        "kill_kind": {"$ref": "#/definitions/kill_kind"},
+        "test_lane": {"$ref": "#/definitions/test_lane"},
+        "killed_by": {
+          "type": ["object", "null"],
+          "required": ["id", "name", "ms"],
+          "additionalProperties": false,
+          "properties": {
+            "id": {"type": "string"},
+            "name": {"type": "string"},
+            "ms": {"type": ["integer", "null"]}
+          }
+        },
+        "duration_ms": {"type": ["integer", "null"], "minimum": 0},
+        "reused_from": {"type": ["string", "null"]},
+        "control": {"$ref": "#/definitions/control"},
+        "reason": {"type": ["string", "null"]},
+        "control_failure": {"$ref": "#/definitions/control_failure"},
+        "ignore": {"$ref": "#/definitions/ignore"},
+        "triage": {"type": "array", "items": {"$ref": "#/definitions/triage_claim"}}
       }
     },
 
@@ -926,8 +1142,8 @@ still ignore the keys it does not know.
         "verdict": {"$ref": "#/definitions/verdict"},
         "exit_code": {"$ref": "#/definitions/exit_code"},
         "error": {"$ref": "#/definitions/run_error"},
-        "counts": {"type": "object", "additionalProperties": {"$ref": "#/definitions/count"}},
-        "durations_ms": {"type": "object", "required": ["wall", "phases"]}
+        "counts": {"$ref": "#/definitions/run_counts"},
+        "durations_ms": {"$ref": "#/definitions/durations"}
       }
     },
     "event.report": {
@@ -980,18 +1196,7 @@ still ignore the keys it does not know.
         "replacement": {"type": ["string", "null"]},
         "diff": {"type": ["string", "null"]},
         "core": {"type": "boolean"},
-        "ignore": {
-          "type": ["object", "null"],
-          "required": ["prefix", "scope", "filter", "reason", "line"],
-          "additionalProperties": false,
-          "properties": {
-            "prefix": {"type": "string"},
-            "scope": {"enum": ["line", "region", "file"]},
-            "filter": {"type": ["array", "null"], "items": {"type": "string"}},
-            "reason": {"type": ["string", "null"]},
-            "line": {"type": ["integer", "null"]}
-          }
-        }
+        "ignore": {"$ref": "#/definitions/ignore"}
       }
     },
     "stored_result": {
@@ -1020,7 +1225,7 @@ still ignore the keys it does not know.
         "reused_from": {"type": ["string", "null"]},
         "control": {"$ref": "#/definitions/control"},
         "reason": {"type": ["string", "null"]},
-        "control_failure": {"type": ["object", "null"]},
+        "control_failure": {"$ref": "#/definitions/control_failure"},
         "boots": {
           "type": "array",
           "items": {
@@ -1060,7 +1265,7 @@ still ignore the keys it does not know.
       "properties": {
         "run_id": {"type": ["string", "null"]},
         "verdict": {"enum": ["pass", "fail", "incomplete", "error", null]},
-        "exit_code": {"enum": [0, 1, 2, 3, null]},
+        "exit_code": {"enum": [0, 1, 3, null]},
         "error": {"$ref": "#/definitions/run_error"},
         "unmatched_core": {"type": "array", "items": {"type": "string"}}
       }

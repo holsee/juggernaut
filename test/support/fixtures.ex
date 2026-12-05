@@ -233,6 +233,287 @@ defmodule Juggernaut.Fixtures do
     %{a | results: Map.put(a.results, relational.id, result)}
   end
 
+  @doc """
+  A passing run (exit 0): `run/1`'s two core mutants of `lib/demo/grant.ex`, both killed,
+  in an inner-lane `--files` run over that file alone, which wrote the cache.
+  """
+  @spec pass_run(keyword()) :: Run.t()
+  def pass_run(opts \\ []) do
+    a = run()
+    [relational, boolean | _] = a.mutants
+
+    counts = %{
+      a.summary.counts
+      | mutants: 2,
+        survived: 0,
+        no_coverage: 0,
+        ignored: 0,
+        pending: 0
+    }
+
+    summary = %{
+      a.summary
+      | verdict: :pass,
+        exit_code: 0,
+        counts: counts,
+        score: %{run: 100.0, core: 100.0, files: %{"lib/demo/grant.ex" => 100.0}},
+        failures: [],
+        new_ignores: [],
+        cache_written: %{written: true, entries: 2, reason: nil}
+    }
+
+    run(
+      Keyword.merge(
+        [
+          id: "20261123T160000Z-0c0c",
+          lane: :inner,
+          scope: %{kind: :files, ref: nil, files: ["lib/demo/grant.ex"], core: true},
+          dirty?: false,
+          mutants: [relational, boolean],
+          results: Map.take(a.results, [relational.id, boolean.id]),
+          summary: summary
+        ],
+        opts
+      )
+    )
+  end
+
+  @doc """
+  A release run whose documents carry every value the agent output schema lists
+  (`guides/agent-output.md`, HOL-205): each status, kill kind, selection, control and test
+  lane; a harness error of each category, the control's with a failure (failing tests,
+  their output, the tests running at its deadline); ignores of each scope; each operator
+  category and position; tests of each outcome; every phase; boot clocks and signals;
+  triage claims in each state; a weakening; a cache miss of each kind; and every rule
+  failed. Exit 3. Render it with `rich_options/0`.
+  """
+  @spec rich_run(keyword()) :: Run.t()
+  def rich_run(opts \\ []) do
+    a = run()
+    [_relational, _boolean, backoff | _] = a.mutants
+    client = test_ref("client", 88)
+
+    extra =
+      for {n, line, fields, result} <- rich_mutants(client) do
+        mutant =
+          struct!(
+            backoff,
+            [
+              id: "Client.backoff/1:#{fields[:operator] || :integer}:aa000#{n}#{n}",
+              key: "rich-#{n}",
+              location: %{start: {line, 5}, end: {line, 7}}
+            ] ++ fields
+          )
+
+        {mutant, struct!(Result, [mutant_id: mutant.id] ++ result)}
+      end
+
+    {mutants, results} = Enum.unzip(extra)
+
+    run(
+      Keyword.merge(
+        [
+          id: "20261125T120000Z-0d0d",
+          lane: :release,
+          scope: %{
+            kind: :since,
+            ref: "v0.5.2",
+            files: ["lib/demo/grant.ex", "lib/demo/client.ex"],
+            core: true
+          },
+          phases:
+            Phase.names()
+            |> Enum.with_index()
+            |> Enum.map(fn {name, i} ->
+              %Phase{name: name, started_ms: i * 100, duration_ms: 90}
+            end),
+          mutants: a.mutants ++ mutants,
+          results: Map.merge(a.results, Map.new(results, &{&1.mutant_id, &1})),
+          summary: rich_summary(a.summary)
+        ],
+        opts
+      )
+    )
+  end
+
+  @doc "The view options `rich_run/1` is rendered with: timeouts survive, `per: :run`."
+  @spec rich_options() :: keyword()
+  def rich_options do
+    [
+      sources: sources(),
+      test_files: test_files(),
+      timeouts: :survived,
+      thresholds: [core: 100, changed: 80, per: :run]
+    ]
+  end
+
+  # {n, line, mutant fields, result fields} of each mutant `rich_run/1` adds.
+  defp rich_mutants(client) do
+    killer = %{client | outcome: :failed}
+    excluded = test_ref("client", 90, outcome: :excluded, duration_ms: nil)
+    skipped = test_ref("client", 92, outcome: :skipped)
+    boots = [%{project: 10, setup: 20, start: 30, tests: 40, ready: 50}]
+    control = "test fails without the mutant: test/demo/client_test.exs:88"
+
+    failure = %{
+      "status" => "timeout",
+      "message" => "the control passed its deadline while running test/demo/client_test.exs:90",
+      "tests" => ["test/demo/client_test.exs:88"],
+      "failures" => [
+        %{
+          "test" => "test/demo/client_test.exs:88",
+          "message" => "Assertion with == failed",
+          "output" => "retrying\n"
+        }
+      ],
+      "running" => ["test/demo/client_test.exs:90"]
+    }
+
+    harness = fn reason -> [status: :harness_error, reason: reason, selection: :tests] end
+
+    [
+      {1, 104, [operator: :call, category: :call, position: :pattern],
+       [
+         status: :killed,
+         kill_kind: :exception,
+         test_lane: :unit,
+         selection: :suite,
+         tests: [killer, excluded, skipped],
+         killed_by: killer,
+         control: :recovered,
+         worker: :boot,
+         boots: boots,
+         signals: ["SIGKILL"],
+         duration_ms: 40
+       ]},
+      {2, 105, [operator: :condition, category: :condition, position: :guard],
+       [
+         status: :killed,
+         kill_kind: :crash,
+         selection: :warm_first,
+         control: :skipped,
+         worker: 1
+       ]},
+      {3, 107, [operator: :pattern, category: :pattern],
+       [status: :killed, kill_kind: :boot, selection: :boot, worker: :boot]},
+      {4, 108, [operator: :clause, category: :clause],
+       [
+         status: :killed,
+         kill_kind: :assertion,
+         selection: :reconfirm,
+         tests: [killer],
+         killed_by: killer
+       ]},
+      {5, 118, [operator: :otp, category: :otp],
+       [status: :equivalent, reason: "triage: the delay is never read"]},
+      {6, 119, [],
+       [status: :compile_error, reason: "compile error: lib/demo/client.ex:119: undefined"]},
+      {7, 121, [], [status: :unproven, reason: "poison isolation stopped after 32 compiles"]},
+      {8, 123, [], harness.("FATAL 53300 (too_many_connections)")},
+      {9, 124, [],
+       harness.("the sandbox lost 1 files the workers boot from by the end of x's job")},
+      {10, 128, [], harness.("no worker left to run the job")},
+      {11, 129, [],
+       harness.(control <> "; " <> failure["message"]) ++
+         [control: :failed, control_failure: failure, tests: [killer]]},
+      {12, 130, [], harness.("something else")},
+      {13, 105,
+       [
+         ignore: %{
+           prefix: "juggernaut:ignore",
+           scope: :region,
+           filter: nil,
+           reason: nil,
+           line: 103
+         }
+       ], [status: :ignored, reason: "in an ignored region"]},
+      {14, 106,
+       [
+         ignore: %{
+           prefix: "juggernaut:ignore",
+           scope: :file,
+           filter: ["integer"],
+           reason: "generated",
+           line: 1
+         }
+       ], [status: :ignored, reason: "generated"]}
+    ]
+  end
+
+  defp rich_summary(summary) do
+    %{
+      summary
+      | verdict: :error,
+        exit_code: 3,
+        advisory?: true,
+        timeouts: :survived,
+        counts:
+          %{
+            summary.counts
+            | mutants: 20,
+              killed: 6,
+              ignored: 3,
+              equivalent: 1,
+              compile_error: 1,
+              harness_error: 5
+          }
+          |> Map.put(:unproven, 1),
+        kill_kinds: %{assertion: 2, exception: 1, timeout: 1, crash: 1, boot: 1},
+        failures: [
+          %{
+            rule: :core,
+            file: nil,
+            mutant_id: "Grant.check/2:boolean:91aa0e2",
+            score: 50.0,
+            threshold: 100
+          },
+          %{rule: :changed, file: nil, mutant_id: nil, score: 60.0, threshold: 80},
+          %{
+            rule: :no_coverage,
+            file: "lib/demo/client.ex",
+            mutant_id: "Client.retry/2:return_value:5c2d7e1",
+            score: nil,
+            threshold: nil
+          },
+          %{rule: :incomplete, file: nil, mutant_id: nil, score: nil, threshold: nil}
+        ],
+        triage_claims:
+          for {id, state, acked} <- [
+                {"Client.backoff/1:otp:aa00055", "applies", true},
+                {"Client.backoff/1:condition:aa00022", "unacked", false},
+                {"Client.backoff/1:pattern:aa00033", "lapsed", true}
+              ] do
+            %{
+              "id" => id,
+              "core" => state == "unacked",
+              "acked" => acked,
+              "state" => state,
+              "reason" => "the delay is never read",
+              "by" => if(acked, do: "person:sam")
+            }
+          end,
+        weakening: [
+          %{
+            "kind" => "assertion_removed",
+            "file" => "test/demo/client_test.exs",
+            "detail" => "line 88",
+            "commit" => "84d4297"
+          }
+        ],
+        reused: %{
+          results: 1,
+          recorded_ms: 3020,
+          miss: %{
+            globals: "the lock file changed: mix.lock",
+            mutants: %{new: 1, code: 1, tests: 1, coverage: 1, weakened: 1, boot: 1},
+            unkeyed: ["../shared"]
+          }
+        },
+        cache_written: %{written: true, entries: 14, reason: nil},
+        signal_deaths: %{"SIGKILL" => 2}
+    }
+  end
+
   @doc "A test reference in `test/demo/<name>_test.exs`."
   @spec test_ref(String.t(), pos_integer(), keyword()) :: TestRef.t()
   def test_ref(file_stem, line, opts \\ []) do

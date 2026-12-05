@@ -9,11 +9,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- The agent output guide ends with a JSON Schema of every document agents read: the run,
-  error and check documents, each event of the stream, a line of a recorded run's
-  `mutants.ndjson` and Juggernaut's objects in the `--format json` report. Juggernaut's
-  tests check each document it writes, and the guide's own examples, against it, so a
-  field changes only on purpose.
+- The agent output guide ends with a JSON Schema of the documents agents read: the run,
+  error, plan (`--dry-run`), check and explain documents, each event of the stream, a
+  line of a recorded run's `mutants.ndjson` and Juggernaut's objects in the
+  `--format json` report. Juggernaut's tests check each of them, from fixture runs and
+  from real runs of example projects, and the guide's own examples, against it, so a
+  field changes only on purpose. The guide names the few objects that take any key, and
+  the documents with no schema yet (`survivors`, `history`, `profile`, `compare`,
+  `advise`).
+- The agent output guide has a table of what each status means in every document: its
+  mutation-testing-elements status in `--format json`, and whether it is scored.
 
 ### Fixed
 
