@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The agent output guide's example run document lacked `scope.unmatched_core`, which
+  every run document has.
+
 ## [0.5.2] - 2026-12-05
 
 A patch release despite its Added entries: each addition fixes a wrong verdict (a wrong
