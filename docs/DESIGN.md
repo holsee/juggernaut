@@ -940,7 +940,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   versions), the coverage index's globals (`mix.lock`, `config/`, every non-test file
   under the test paths: helper and support), every file under `priv/` and the digest of
   the data files (`Juggernaut.Engine.Reuse.data_files/2`: each file with its content SHA,
-  `"missing"` when unreadable).
+  `"missing"` when unreadable). `Juggernaut.cache_inputs/1` (0.6.0, HOL-201) lists them
+  for a project's own test, with the `cache_env` names and the path dependencies no key
+  covers; before, projects called the internal `data_files/2` to prove a file counted.
 - `cache_env` (0.6.0, HOL-189): the same commit run under another value of a variable
   its tests read reused 100% where the truth was 83.3%. Each variable named in
   `cache_env` joins the data digest with the SHA-256 of its value in the run's

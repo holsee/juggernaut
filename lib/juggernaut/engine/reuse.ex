@@ -257,6 +257,24 @@ defmodule Juggernaut.Engine.Reuse do
     |> Enum.sort()
   end
 
+  @doc """
+  What cached results rest on besides the code, the tests and the globals every entry
+  shares (`Juggernaut.cache_inputs/1`): `files`, the data files (`data_files/2`); `env`,
+  the `cache_env` names, sorted; and `unkeyed`, the path dependencies outside the
+  repository, which no key covers.
+  """
+  @spec cache_inputs(map(), [String.t()]) :: %{
+          files: [String.t()],
+          env: [String.t()],
+          unkeyed: [String.t()]
+        }
+  def cache_inputs(request, test_paths),
+    do: %{
+      files: data_files(request, test_paths),
+      env: request.config.cache_env |> Enum.uniq() |> Enum.sort(),
+      unkeyed: request |> path_deps() |> elem(1)
+    }
+
   defp inputs_files(tracked, request, test_paths) when tracked in [:tracked, :all_tracked] do
     case request.git.(["ls-files", "-z"], request.root) do
       {:ok, out} ->

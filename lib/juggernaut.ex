@@ -7,14 +7,18 @@ defmodule Juggernaut do
   `Juggernaut.Run`; `check/2` runs named mutants of the latest scored run again. Both
   take the request `Juggernaut.Engine.run/1` documents (the project `:root`, its loaded
   `:config`, and so on) and return `{:error, Juggernaut.Error.t()}` instead of a verdict
-  when the run cannot happen.
+  when the run cannot happen. `cache_inputs/1` lists what the project's cached results
+  rest on, for a test that checks a file it reads is among them.
 
   Module docs cite sections of the design notes as "design notes §N": they are
   [docs/DESIGN.md](https://github.com/holsee/juggernaut/blob/main/docs/DESIGN.md) in the
   repository.
   """
 
+  alias Juggernaut.Config
   alias Juggernaut.Engine
+  alias Juggernaut.Engine.Checkout
+  alias Juggernaut.Engine.Reuse
 
   @version Mix.Project.config()[:version]
 
@@ -40,6 +44,38 @@ defmodule Juggernaut do
   def code_id(modules) do
     md5s = for module <- Enum.sort(modules), do: {module, module.module_info(:md5)}
     :crypto.hash(:sha256, :erlang.term_to_binary(md5s)) |> Base.encode16(case: :lower)
+  end
+
+  @doc """
+  What the project's cached results rest on besides its code and its tests, as a run
+  of `request` would key them (design notes §7.3):
+
+    * `files`: the data files of `cache_inputs`, relative to the root (`../` for one
+      outside it) and sorted. With `:tracked`, the documentation is left out but for a
+      document a file under `paths` or the test paths names as a string. Every file git
+      tracks in a path dependency inside the repository counts too, but its
+      documentation and its tests. A change to any of them drops every cached result;
+    * `env`: the `cache_env` names, sorted. A change to one's value drops every cached
+      result. The values are not read;
+    * `unkeyed`: the path dependencies outside the git repository, which no key covers.
+
+  Not listed, since every cache rests on them whatever the config says: the config
+  fingerprint, `mix.lock`, `config/`, `priv/`, the test support and the helper. Nor the
+  files compiled into the code and the tests, which each result rests on by itself.
+
+  `request` takes `:root` and `:config` (`Juggernaut.Config.load/2`), and optionally
+  `:path_deps`, the directories of the path dependencies: `mix juggernaut` passes
+  `Mix.Tasks.Juggernaut.path_deps/0`, and without it none is listed. A test asserts on
+  it, as in `assert "STANDARDS.md" in Juggernaut.cache_inputs(request).files`.
+  """
+  @spec cache_inputs(%{required(:root) => Path.t(), required(:config) => Config.t()}) :: %{
+          files: [String.t()],
+          env: [String.t()],
+          unkeyed: [String.t()]
+        }
+  def cache_inputs(%{root: _root, config: %Config{} = config} = request) do
+    request = Map.merge(%{path_deps: [], git: &Checkout.quiet/2}, request)
+    Reuse.cache_inputs(request, Engine.test_paths(config))
   end
 
   @doc "Runs mutation testing (`Juggernaut.Engine.run/1`)."

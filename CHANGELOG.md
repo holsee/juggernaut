@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   another value reused the old results: 100% where a fresh run gave 83.3%. Values are
   never printed or stored; the cache keeps a short hash of each, so leave secrets out.
   The default, `[]`, keeps the cache as before.
+- `Juggernaut.cache_inputs/1` lists what the project's cached results rest on besides
+  its code and its tests: the data files, the `cache_env` names and the path
+  dependencies no key covers. A project's test can assert that a file its tests read
+  is among them (`assert "STANDARDS.md" in Juggernaut.cache_inputs(request).files`)
+  instead of calling the internal `Juggernaut.Engine.Reuse.data_files/2`.
 
 ### Fixed
 

@@ -2,6 +2,7 @@ defmodule JuggernautTest do
   use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Config
+  alias Juggernaut.FixtureProject
 
   test "reports the version declared in mix.exs" do
     assert Juggernaut.version() == Mix.Project.config()[:version]
@@ -28,6 +29,55 @@ defmodule JuggernautTest do
     assert Juggernaut.code_id(Enum.reverse(modules)) == Juggernaut.code_id()
     refute Juggernaut.code_id(tl(Enum.sort(modules))) == Juggernaut.code_id()
     refute Juggernaut.code_id([Juggernaut.Config]) == Juggernaut.code_id([Juggernaut.Cache])
+  end
+
+  # HOL-201: projects checked their cache inputs through the internal
+  # Engine.Reuse.data_files/2 (notcomputer's proof that STANDARDS.md counts).
+  @tag :tmp
+  test "cache_inputs/1 lists what cached results rest on besides the code and the tests",
+       %{tmp_dir: dir} do
+    for {file, text} <- [
+          {"mix.exs", "defmodule P.MixProject do\nend\n"},
+          {"lib/p.ex", "defmodule P do\nend\n"},
+          {"lib/p/limit.txt", "5\n"},
+          {"test/p_test.exs", ~s|File.read!("STANDARDS.md")\n|},
+          {"STANDARDS.md", "rules\n"},
+          {"README.md", "readme\n"},
+          {"docs/guide.md", "guide\n"},
+          {"shared/lib/s.ex", "defmodule S do\nend\n"}
+        ] do
+      path = Path.join(dir, file)
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, text)
+    end
+
+    FixtureProject.commit!(dir)
+    {:ok, config} = Config.load(dir, %{})
+    config = %{config | cache_env: ["FEATURE_LIMIT", "API_MODE"]}
+    deps = [Path.join(dir, "shared"), Path.join(dir, "../elsewhere")]
+
+    assert Juggernaut.cache_inputs(%{root: dir, config: config, path_deps: deps}) == %{
+             files: [
+               ".gitignore",
+               "STANDARDS.md",
+               "lib/p/limit.txt",
+               "mix.exs",
+               "shared/lib/s.ex"
+             ],
+             env: ["API_MODE", "FEATURE_LIMIT"],
+             unkeyed: ["../elsewhere"]
+           }
+
+    # :all_tracked keeps the documentation; a glob list takes only its files.
+    all = %{config | cache_inputs: :all_tracked, cache_env: []}
+
+    assert %{files: [".gitignore", "README.md", "STANDARDS.md", "docs/guide.md" | _], env: []} =
+             Juggernaut.cache_inputs(%{root: dir, config: all})
+
+    globs = %{config | cache_inputs: ["lib/**/*.txt"]}
+
+    assert %{files: ["lib/p/limit.txt"], unkeyed: []} =
+             Juggernaut.cache_inputs(%{root: dir, config: globs})
   end
 
   @tag :tmp
