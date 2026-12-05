@@ -2,10 +2,14 @@
 # tests and the check that the package works without its optional Igniter dependency, in the
 # same dev image bin/dev uses, so a failure here reproduces with bin/dev.
 #
-# To review and improve later: this is not yet `mix gates`. The integration lane (the :fixture
-# tests, which build and run fixture projects), coverage, the CRAP gate and Juggernaut's
-# mutation run on its own decision core are not run here, and the tests tagged :db are left
-# out, as no database is started. The actions are pinned to major versions, not commits.
+# The example projects (test/fixtures/examples, `mix test.examples`) run end to end as
+# regression tests: each pins the verdict and counts of a project shaped as users' are.
+#
+# To review and improve later: this is not yet `mix gates`. The rest of the integration
+# lane (the :fixture tests, which build and run fixture projects), coverage, the CRAP gate
+# and Juggernaut's mutation run on its own decision core are not run here, and the tests
+# tagged :db are left out, as no database is started. The actions are pinned to major
+# versions, not commits.
 name: CI
 
 on:
@@ -71,6 +75,9 @@ jobs:
 
       - name: Unit tests
         run: $DEV mix test.unit
+
+      - name: Example projects
+        run: $DEV mix test.examples
 
       - name: Works without Igniter
         run: $DEV bin/check-without-igniter
