@@ -905,7 +905,8 @@ Keyed by canonical mutant key. Entry:
   configures ExUnit inside a test module invalidates every entry.
 - Written only when the working tree is clean under `paths`, `test_paths`, `config/`,
   `priv/`, `mix.lock` and the data files (clean-HEAD rule; with `cache_inputs: :tracked`,
-  no tracked file of the project outside its documentation may be modified). The inner lane only reads. `--no-cache` and the
+  no tracked file of the project outside its documentation, nor a document the code or
+  the tests name, may be modified). The inner lane only reads. `--no-cache` and the
   release lane neither read nor write.
 - Why a run was cold (0.5.0, HOL-130). Each write also writes `cache/results/inputs.json`
   (`Juggernaut.Cache.Inputs`): the parts of the globals it was written under (the
@@ -960,9 +961,18 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   root (`*.md`, git's glob, which does not cross `/`), `docs/**` and `.github/**`. Every
   user-facing commit adds a CHANGELOG line, so under the 0.4 default reuse never carried
   across commits in the three projects. Markdown below the root stays in, so notbot's
-  `personas/*.md` still count. `:all_tracked` is the 0.4 default, for a project whose
-  tests read a root Markdown file or `docs/` (notcomputer's standards canary reads a copy
-  of `STANDARDS.md`); a list of globs narrows further.
+  `personas/*.md` still count. `:all_tracked` is the 0.4 default; a list of globs
+  narrows further. 0.6.0 (HOL-140): a document that a file under `paths` or the test
+  paths names as a string (`"STANDARDS.md"`, or a path ending in it, `".../docs/a.md"`)
+  counts under `:tracked` too, and an uncommitted change to one keeps a gate run from
+  writing. notcomputer's standards canary reads the root `STANDARDS.md` at run time, so
+  under 0.5.x a commit that changed only it reused the results that test decides; it
+  needed `:all_tracked`, and no longer does. Neither 0.5.2 nor HOL-183 covered it: the
+  compile-time inputs see a file read while compiling, not one a test opens as it runs.
+  Only a string literal counts: a mention in a comment or a doc (`see README.md`) keeps
+  docs-only commits reusing, and a path built from parts (`Path.join("docs", "a.md")`)
+  is not found. Tracing file opens in the workers (the issue's follow-up) would find
+  those too, at the cost of a trace on every file call of every test.
 - Path dependencies (0.5.2, HOL-174): a path dependency is not in `mix.lock` and its
   sources are outside `paths`, so no footprint hashes them; a change to `Shared.limit/0`
   in a sibling app reused 4 results (PASS) where a fresh run failed (75.0). The mix task

@@ -495,6 +495,68 @@ more"}))) ==
       assert_received {:git, ["status", "--porcelain", "--untracked-files=no", "--", "."]}
     end
 
+    # HOL-140: notcomputer's canary test reads the root STANDARDS.md at run time, and
+    # :tracked left it out, so a commit that changed only it reused every result.
+    test "a doc a test or the code names as a string is a data file under :tracked (HOL-140)",
+         ctx do
+      write!(ctx.root, "test/gates/canary_test.exs", ~s|File.read!("STANDARDS.md")\n|)
+
+      write!(
+        ctx.root,
+        "lib/guide.ex",
+        ~s|def text, do: File.read!(Path.join(@root, "docs/guide.md"))\n|
+      )
+
+      write!(ctx.root, "lib/notes.ex", ~s|# See README.md and "docs/other" for more.\n|)
+      write!(ctx.root, "data/seed.json", ~s|{"doc": "CHANGELOG.md"}\n|)
+
+      tracked =
+        "STANDARDS.md\0README.md\0CHANGELOG.md\0docs/guide.md\0docs/other.md\0" <>
+          ".github/ci.yml\0lib/guide.ex\0lib/notes.ex\0test/gates/canary_test.exs\0" <>
+          "data/seed.json\0"
+
+      assert Reuse.data_files(request(ctx, :gate, tracked_git(tracked)), ["test"]) ==
+               ["STANDARDS.md", "data/seed.json", "docs/guide.md"]
+
+      # A change to it brings every recorded result down.
+      write!(ctx.root, "STANDARDS.md", "one\n")
+      {:ok, before} = Reuse.start(request(ctx, :gate, tracked_git(tracked)), ["test"])
+      write!(ctx.root, "STANDARDS.md", "two\n")
+      {:ok, changed} = Reuse.start(request(ctx, :gate, tracked_git(tracked)), ["test"])
+      assert changed.data != before.data
+    end
+
+    test "an uncommitted change to a doc the tests name keeps a gate run from writing (HOL-140)",
+         ctx do
+      write!(ctx.root, "test/gates/canary_test.exs", ~s|File.read!("STANDARDS.md")\n|)
+      tracked = "STANDARDS.md\0README.md\0test/gates/canary_test.exs\0"
+
+      git = fn status ->
+        fn
+          ["status", "--porcelain", "--untracked-files=no", "--", ":(glob)*.md" | _], _root ->
+            {:ok, status}
+
+          ["ls-files", "-z", "--" | _], _root ->
+            {:ok, "test/gates/canary_test.exs\0"}
+
+          args, root ->
+            tracked_git(tracked).(args, root)
+        end
+      end
+
+      assert {:ok, %{writable?: true}} =
+               Reuse.start(request(ctx, :gate, git.(" M README.md\n")), ["test"])
+
+      assert {:ok, %{writable?: false, unwritable: reason}} =
+               Reuse.start(request(ctx, :gate, git.(" M STANDARDS.md\n")), ["test"])
+
+      assert reason =~ "uncommitted changes in STANDARDS.md"
+
+      config = %{ctx.config | cache_inputs: ["data/*"]}
+      request = request(ctx, :gate, git.(" M STANDARDS.md\n"), config: config)
+      assert {:ok, %{writable?: true}} = Reuse.start(request, ["test"])
+    end
+
     test "a list of globs takes the files matching them, tracked or not", ctx do
       write!(ctx.root, "data/limit.txt", "5\n")
       write!(ctx.root, "data/.seed.txt", "1\n")

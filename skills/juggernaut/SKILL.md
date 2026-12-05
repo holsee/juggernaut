@@ -75,7 +75,8 @@ every selected test.
   lane and a gate run on a dirty tree read it but never write it; the release lane and
   `--no-cache` neither read nor write it; a fresh clone has none. With the default
   `cache_inputs: :tracked`, a change to a tracked file outside the Elixir sources, the
-  tests and the documentation (the Markdown files at the root, `docs/`, `.github/`) drops
+  tests and the documentation (the Markdown files at the root, `docs/`, `.github/`, but
+  those a test or the code names as a string, such as `"STANDARDS.md"`) drops
   all of it, a template or data file under `lib/` included; a commit that only touches
   the documentation keeps it. Commit, then run the gate. A change to compile-time code (a
   struct default, a macro, `@attr B.f()`, a `use`, an `@external_resource` file) drops

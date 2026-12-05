@@ -149,7 +149,8 @@ defmodule Juggernaut.Engine.Reuse do
   results rest on, else `{:dirty, reason}`. Clean means `git status` lists nothing there,
   in the path dependencies inside the repository (`request.path_deps`) nor among the
   data files of `cache_inputs` (with `:tracked`, no tracked file outside the
-  documentation is modified; with `:all_tracked`, none at all) and the project's `mix.exs`
+  documentation is modified, nor a document `data_files/2` takes; with `:all_tracked`,
+  none at all) and the project's `mix.exs`
   is tracked: a project inside a directory its repository ignores (whose files git status
   never lists) is never clean. Without git, or before the first commit, it is not clean.
   """
@@ -163,6 +164,7 @@ defmodule Juggernaut.Engine.Reuse do
 
     with :ok <- unchanged(git.(["status", "--porcelain", "--" | specs])),
          :ok <- unchanged(git.(data_status(request.config.cache_inputs))),
+         :ok <- named_docs_unchanged(request, test_paths, git),
          :ok <- tracked(git.(["ls-files", "--", "mix.exs"])) do
       head(git.(["rev-parse", "HEAD"]))
     end
@@ -205,6 +207,32 @@ defmodule Juggernaut.Engine.Reuse do
   defp data_status(globs),
     do: ["status", "--porcelain", "--" | Enum.map(globs, &(":(glob)" <> &1))]
 
+  # Under `:tracked`, a changed doc that a file under `paths` or the test paths names
+  # (`named/3`) is a changed data file. The sources are listed only when a doc changed.
+  defp named_docs_unchanged(%{config: %{cache_inputs: :tracked}} = request, test_paths, git) do
+    with {:ok, out} when out != "" <-
+           git.([
+             "status",
+             "--porcelain",
+             "--untracked-files=no",
+             "--",
+             ":(glob)*.md",
+             "docs",
+             ".github"
+           ]),
+         {:ok, sources} <-
+           git.(["ls-files", "-z", "--" | trimmed(request.config.paths ++ test_paths)]) do
+      changed = out |> status_paths() |> Enum.filter(&doc?/1)
+      named = named(request.root, changed, String.split(sources, <<0>>, trim: true))
+      if named == [], do: :ok, else: {:dirty, "uncommitted changes in " <> listed(named)}
+    else
+      {:ok, ""} -> :ok
+      {:error, reason} -> {:dirty, "git status failed: " <> first_line(reason)}
+    end
+  end
+
+  defp named_docs_unchanged(_request, _test_paths, _git), do: :ok
+
   @doc """
   The files outside the code and the tests that cached results rest on, relative to
   `request.root` (a file outside it starts with `../`) and sorted: those of
@@ -216,7 +244,9 @@ defmodule Juggernaut.Engine.Reuse do
   under `paths` (their functions are hashed one by one), the files under `test_paths`
   (test files are hashed one by one, the rest is in the coverage index's globals) and the
   triage file (claims apply on their own); with `:tracked` (the default), the same less
-  the documentation (the Markdown files at the root, `docs/**`, `.github/**`); none
+  the documentation (the Markdown files at the root, `docs/**`, `.github/**`) but the
+  documents a file under `paths` or the test paths names as a string (`"STANDARDS.md"`,
+  `".../docs/guide.md"`), which a test or the code reads at run time (HOL-140); none
   without git. With a list of globs, every regular file matching one.
   """
   @spec data_files(map(), [String.t()]) :: [String.t()]
@@ -233,12 +263,16 @@ defmodule Juggernaut.Engine.Reuse do
         paths = trimmed(request.config.paths)
         tests = trimmed(test_paths)
 
-        out
-        |> String.split(<<0>>, trim: true)
+        files = String.split(out, <<0>>, trim: true)
+        {docs, files} = Enum.split_with(files, &(tracked == :tracked and doc?(&1)))
+        sources = Enum.filter(files, &under?(&1, paths ++ tests))
+
+        files
         |> Enum.reject(
           &(&1 == Triage.file_name() or (under?(&1, paths) and source?(&1)) or
-              under?(&1, tests) or (tracked == :tracked and doc?(&1)))
+              under?(&1, tests))
         )
+        |> Enum.concat(named(request.root, docs, sources))
 
       {:error, _reason} ->
         []
@@ -429,6 +463,32 @@ defmodule Juggernaut.Engine.Reuse do
     do:
       (Path.extname(file) == ".md" and not String.contains?(file, "/")) or
         under?(file, ["docs", ".github"])
+
+  # The documents of `docs` that a file of `sources` (both relative to `root`) names as a
+  # string: `"STANDARDS.md"`, or a path ending in it (`"/STANDARDS.md"`). A test or the
+  # code that reads one at run time names it so; a mention in a comment or a doc
+  # (`see README.md`) does not count. A path built from parts (`Path.join("docs", "a.md")`)
+  # is not found.
+  defp named(_root, [], _sources), do: []
+
+  defp named(root, docs, sources) do
+    pattern = :binary.compile_pattern(Enum.flat_map(docs, &[~s("#{&1}"), ~s(/#{&1}")]))
+
+    sources
+    |> Enum.flat_map(&names(File.read(Path.join(root, &1)), pattern))
+    |> Enum.uniq()
+  end
+
+  # The documents a source's text names: each match less the quote or slash before the
+  # path and the quote after it.
+  defp names({:ok, text}, pattern),
+    do:
+      for(
+        {at, length} <- :binary.matches(text, pattern),
+        do: binary_part(text, at + 1, length - 2)
+      )
+
+  defp names({:error, _reason}, _pattern), do: []
 
   @doc "The pathspecs a run's results rest on: `paths`, the test paths, `config`, `priv`, `mix.lock`."
   @spec inputs([String.t()], [String.t()]) :: [String.t()]
