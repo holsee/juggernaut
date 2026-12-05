@@ -15,7 +15,7 @@ A patch release despite its Added entries: each addition fixes a wrong verdict (
   isolation's compile budget ran out before it was proven to compile or not, or its
   worker died by a signal twice (see Fixed). It is counted (`Mutants ... N unproven` in
   the run summary, `counts.unproven` in the agent and JSON summary), not scored, and fails
-  no rule yet.
+  no rule, though one left by deaths by signal can make the run incomplete (see Fixed).
 - A `Deaths` line in the run summary, and `signal_deaths` in the agent and JSON summary,
   count the worker deaths by a signal while a mutant was on, by signal (`3 by signal with
   a mutant on (2 SIGKILL, 1 SIGSEGV)`). Many of them mean the workers ran short of memory

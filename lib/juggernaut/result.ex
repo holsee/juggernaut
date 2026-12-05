@@ -6,8 +6,9 @@ defmodule Juggernaut.Result do
   `:equivalent` are not; `:compile_error` mutants never ran; `:unproven` mutants were not
   decided, and the reason says why (poison isolation's compile budget ran out before they
   were proven to compile or not, or their worker died by a signal twice); they are
-  counted, not scored, and fail no rule yet; `:harness_error` makes the run exit 3;
-  `:pending` mutants were not run (budget, `--max-mutants`, `--fail-fast`).
+  counted, not scored, and fail no rule, but those left by deaths by signal can make
+  the run incomplete; `:harness_error` makes the run exit 3; `:pending` mutants were not
+  run (budget, `--max-mutants`, `--fail-fast`).
   `kill_kind` is set only for `:killed`, and so is `test_lane`: the test lane
   (`Juggernaut.TestLanes`) of the run that killed it, `:integration` when only an
   integration test did (`integration_only?/1`), `nil` when no test did (a `:boot` kill)

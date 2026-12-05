@@ -149,7 +149,7 @@ defmodule Juggernaut.View.LiveTest do
           "compile error:"
 
       assert to([{:run_finished, writes}], :stderr) == """
-             warning: 3 mutants are unproven: they were not decided, so they are not scored and no rule fails on them yet, and the code they change was not tested:
+             warning: 3 mutants are unproven: they were not decided, so they are not scored and fail no rule (those left by deaths by signal can make the run incomplete), and no test was shown to catch the code they change:
                lib/demo/grant.ex (core): 2, such as: #{budget} lib/demo/grant.ex:7: undefined variable "o"
                lib/demo/client.ex: 1, such as: #{budget} lib/demo/client.ex:7: undefined variable "o"
              not_scored in the agent document lists each one with its reason

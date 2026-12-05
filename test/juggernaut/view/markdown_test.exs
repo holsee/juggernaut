@@ -39,7 +39,8 @@ defmodule Juggernaut.View.MarkdownTest do
     output = text(Fixtures.unproven_run(version: "0.0.0-test"))
 
     assert output =~
-             "**Unproven: 3**, not scored (no rule fails on them yet): " <>
+             "**Unproven: 3**, not scored (they fail no rule; those left by deaths by signal can " <>
+               "make the run incomplete): " <>
                "`lib/demo/grant.ex` 2 (core), `lib/demo/client.ex` 1\n"
 
     refute text(run()) =~ "Unproven"

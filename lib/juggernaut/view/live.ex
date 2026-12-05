@@ -138,7 +138,8 @@ defmodule Juggernaut.View.Live do
   The stderr lines that end a run with unproven mutants (not decided, whatever the
   reason), in every format: how many, then each file with its count, core files first and
   named so, and the first line of one of its reasons (`View.unproven/1`). They fail no rule
-  yet, so this is how a run says that code was never tested. Nothing for any other run,
+  (those left by deaths by signal can make the run incomplete), so this is how a run says
+  that no test was shown to catch that code. Nothing for any other run,
   nor for one recorded before the status.
   """
   @spec unproven(Run.t()) :: output()
@@ -146,8 +147,8 @@ defmodule Juggernaut.View.Live do
     lines =
       [
         "warning: #{View.count(n, "mutant is", "mutants are")} unproven: they were not decided, " <>
-          "so they are not scored and no rule fails on them yet, and the code they change " <>
-          "was not tested:"
+          "so they are not scored and fail no rule (those left by deaths by signal can make " <>
+          "the run incomplete), and no test was shown to catch the code they change:"
         | Enum.map(View.unproven(run), &unproven_file/1)
       ] ++ ["not_scored in the agent document lists each one with its reason"]
 

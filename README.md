@@ -277,9 +277,11 @@ within a budget of `bisect` compiles per file (default 32). A mutant proven not 
 is a compile error; those not proven either way when the budget runs out are *unproven*.
 Neither is scored, but the code behind an unproven mutant was never tested, so the summary
 counts unproven mutants per file (an `Unproven` row) and the run lists them on stderr,
-core files first, in every format. No rule fails on them yet. The usual cause is a macro's
+core files first, in every format. No rule fails on them. The usual cause is a macro's
 own language being mutated, such as an Ecto query: list the macro in `raw_calls` (see the
-[configuration guide](guides/configuration.md#what-to-mutate)).
+[configuration guide](guides/configuration.md#what-to-mutate)). A mutant is also unproven
+when its worker died by a signal twice (the OOM killer, a CI timeout, `pkill`); those can
+make the run incomplete (exit 1) when the run would fail with them counted as survived.
 
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache` (neither reads nor writes

@@ -641,11 +641,12 @@ removed within format 1; new keys may be added.
   `kill_kind`. The human summary has a `Lanes` row naming them, when there are any, and
   `explain` a `lane` row under the killing test.
 - Unproven (0.5.2, HOL-171): a mutant not decided (status `unproven`, with its reason;
-  poison isolation's compile budget ran out) is counted in `counts.unproven`, listed in
-  `not_scored`, and fails no rule yet. The human summary has an `Unproven` row counting them
-  per file, core files first (`View.unproven/1`), and every format ends a run that has any
-  with a stderr warning: the count, each file with its count and one reason, core files
-  first and named so (`View.Live.unproven/1`).
+  poison isolation's compile budget ran out, or the worker died by a signal twice (HOL-175,
+  §10.7)) is counted in `counts.unproven`, listed in `not_scored`, and fails no rule, though
+  one left by deaths by signal can make the run `incomplete`. The human summary has an
+  `Unproven` row counting them per file, core files first (`View.unproven/1`), and every
+  format ends a run that has any with a stderr warning: the count, each file with its count
+  and one reason, core files first and named so (`View.Live.unproven/1`).
 
 ### 5.3 NDJSON stream (`--stream`), format 1
 
@@ -1935,7 +1936,7 @@ Baseline and probe:
   mutant is off (a control) is a failed control (§10.8).
 - Statuses: `killed`, `survived`, `no_coverage`, `ignored`, `equivalent`,
   `compile_error`, `unproven` (not decided, with the reason why: the compile budget ran out,
-  or the worker died by a signal twice; counted, not scored, and no rule fails on it yet,
+  or the worker died by a signal twice; counted, not scored, and no rule fails on it,
   though one left by deaths by signal can make the run `incomplete`), `harness_error`,
   `pending`. Score = killed / (killed + survived +
   no_coverage) × 100, where `timeouts: :survived` moves timeout kills to survived and

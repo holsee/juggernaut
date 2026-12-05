@@ -90,9 +90,14 @@ defmodule Juggernaut.View.Markdown do
         "`#{file.file}` #{file.count}" <> if(file.core?, do: " (core)", else: "")
       end)
 
-    ["**Unproven: #{total}**, not scored (no rule fails on them yet): ", listed, "
+    [
+      "**Unproven: #{total}**, not scored (they fail no rule; those left by deaths by " <>
+        "signal can make the run incomplete): ",
+      listed,
+      "
 
-"]
+"
+    ]
   end
 
   defp failures(%Summary{failures: []}), do: []
