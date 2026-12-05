@@ -4,6 +4,7 @@ defmodule Juggernaut.Engine.ReuseTest do
   import Juggernaut.CacheHelpers
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Config
   alias Juggernaut.Engine.Checkout
@@ -161,7 +162,8 @@ more"}))) ==
         test_paths: ["test"],
         git: fn _args, _root -> {:ok, ""} end,
         current: %{globals: "index-globals", tests: test_hashes(ctx.root)},
-        inventory: inventory()
+        inventory: inventory(),
+        compile_inputs: fn -> {:ok, CompileInputs.new(%{}, %{})} end
       }
     end
 
@@ -217,6 +219,68 @@ more"}))) ==
       {reused, [], _reuse} = Reuse.lookup(again, jobs(), lookup)
       assert reused |> Enum.map(& &1.status) |> Enum.sort() == [:killed, :survived]
       assert Enum.all?(reused, &(&1.reused_from == ran.id))
+    end
+
+    # HOL-183: the compile-time inputs come from a subprocess in the sandbox, so they are
+    # read only when there is a result to record, and a run that cannot read them writes
+    # nothing rather than entries that would miss a change to them.
+    test "the compile-time inputs are read only to record, and without them nothing is written",
+         ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      test = self()
+
+      read = fn answer ->
+        fn ->
+          send(test, :read)
+          answer
+        end
+      end
+
+      lookup = reuse_ctx(ctx, store)
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+      ran = run(%{results.killed.mutant_id => results.killed})
+      footprints = %{results.killed.mutant_id => killed_footprint()}
+
+      record_ctx = fn answer ->
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: footprints,
+          compile_inputs: read.(answer)
+        })
+      end
+
+      failed = record_ctx.({:error, "xref raised"})
+
+      assert Reuse.record(reuse, run(%{}), [], failed) ==
+               {:ok, %{written: false, entries: 0, reason: "no new result to record"}}
+
+      refute_received :read
+
+      assert Reuse.record(reuse, ran, jobs, failed) ==
+               {:ok,
+                %{
+                  written: false,
+                  entries: 0,
+                  reason: "the compile-time inputs could not be read: xref raised"
+                }}
+
+      assert_received :read
+      refute File.exists?(Layout.cache_file(store))
+
+      graph = CompileInputs.new(%{"lib/shop.ex" => %{"lib/limit.ex" => "compile"}}, %{})
+      write!(ctx.root, "lib/limit.ex", "defmodule Limit do\nend\n")
+
+      assert {:ok, %{written: true, entries: 1}} =
+               Reuse.record(reuse, ran, jobs, record_ctx.({:ok, graph}))
+
+      write!(ctx.root, "lib/limit.ex", "defmodule Limit do\n  def max, do: 5\nend\n")
+      {:ok, again} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      assert {[], [_, _], again} = Reuse.lookup(again, jobs(), lookup)
+      assert again.miss.mutants == %{code: 1, new: 1}
     end
 
     test "nothing is written when the tree changed during the run, or when read only", ctx do

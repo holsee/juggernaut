@@ -1002,9 +1002,38 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   It is every function of the project's own modules (sources under the sandbox, kept
   only under `paths`) that ran in any run of the job with the mutant on, strike and rest,
   plus the mutated function. Controls are not measured. A module reloaded mid-job makes
-  it incomplete and no entry is written. Footprints do not cover macros expanded at
-  compile time (a changed macro does not change its callers' hashes) nor code outside
-  `paths`.
+  it incomplete and no entry is written. The functions' hashes do not cover code
+  expanded at compile time (a changed macro does not change its callers' hashes) nor
+  code outside `paths`: 0.6.0 adds the compile-time inputs (next).
+- Compile-time inputs (0.6.0, HOL-183): code another file compiles in is in no function
+  hash. A struct's defaults (`%B{}` expands to B's defaults where it is written), a
+  macro's body, an attribute computed by a call to another module (`@limit B.limit()`)
+  and a `use` all kept every cached result when they changed: F3 measured 100.0% PASS
+  cached where a fresh run gave 71.4% FAIL, and 4 variants alike. Each entry now also
+  rests, whole (the footprint key `*`, which resolves to the file's content hash), on
+  the compile-time inputs of its footprint's files and its test files
+  (`Juggernaut.Cache.CompileInputs`): through a `compile` dependency, every file the
+  target reaches (what Mix calls compile-connected); through an `export` dependency (a
+  struct, an import), the target and its own compile-time inputs; and the external
+  resources of all of them. The graph of the project's files is Mix's own, `mix xref
+  graph --format json` (documented since Elixir 1.19), read in a subprocess in the
+  sandbox at record time with the external resources of each beam (`@external_resource`
+  is a persisted attribute), so only a run that records pays it (about 1.2 s on a small
+  project). Test files are not compiled by Mix, and the reporter's struct case is in a
+  test (`refute A.big?(%B{})`), so each worker traces its test files as it loads them
+  (`Juggernaut.Peer.CompileTrace`, a compiler tracer): a macro, a function called in
+  the module body, and a module named in the body (`doctest Mod`) count as
+  `compile`/`export`, a struct expansion anywhere as `export`, a call inside a test as
+  nothing (the footprint has it). Not traced: a module alias kept in a test's module
+  attribute (`@subject Mod`), which the compiler reports inside `__info__/1`.
+  Considered and rejected: the md5 of each footprint module's beam (the spike the issue
+  proposed) changes with any edit to the module, line numbers included, so it would
+  drop function-level reuse; reading Mix's manifest directly is private API whose
+  record layout changes between versions. A run that cannot read the graph writes
+  nothing (`cache_written.reason`: `the compile-time inputs could not be read: ...`),
+  never entries that would miss a change. An unchanged or docs-only commit still reuses
+  every result, and an edit to one function still reuses the results of the others (the
+  F3 repro and a follow-up, run on the branch).
 - Timeout kills (0.6.0, HOL-188): a kill past the job deadline was never cached (its
   footprint is incomplete), but a kill by ExUnit's per-test timeout was, so a stall the
   mutant did not cause (a 1.5 s pause on a loaded host, in the report) became a cached
@@ -2996,8 +3025,8 @@ host, one run each; capture in `docs/captures/e7-cache-plain_lib.txt`):
   boots the pool (pool_boot ~1.5 s here) and compiles; skipping the pool when every
   result is reusable needs the coverage index to decide survivors before boot (a later
   optimisation); entries of mutants that no longer exist are never pruned; boot-lane
-  results are not cached; footprints miss macros expanded at compile time and code
-  outside `paths`; `juggernaut.triage` does not check that the named mutant's key still
+  results are not cached; footprints miss code outside `paths` (compile-time inputs
+  are keyed since 0.6.0, HOL-183); `juggernaut.triage` does not check that the named mutant's key still
   exists in the source (a claim on a mutant whose code moved lapses at the next run);
   `new_ignores` stays empty (not this slice); no run on notbot (N1).
 

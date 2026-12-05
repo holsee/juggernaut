@@ -1,6 +1,10 @@
 defmodule PlainLib.PoolModeTest do
   use ExUnit.Case
 
+  # Names a project module while it compiles, without running it, as `doctest Mod` does:
+  # the worker traces it as a compile-time input of this file (HOL-183).
+  {:module, PlainLib.Core} = Code.ensure_loaded(PlainLib.Core)
+
   # No per-test timeout, so a hang runs into the job's deadline, which names the test.
   @tag timeout: :infinity
   test "follows the pool mode" do

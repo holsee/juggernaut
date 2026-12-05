@@ -1,0 +1,117 @@
+defmodule Juggernaut.Cache.CompileInputsTest do
+  @moduledoc """
+  The compile-time inputs of the files a cached result rests on (HOL-183): what Mix
+  would recompile a file for, and the external resources of those files.
+  """
+  use Juggernaut.UnitCase, async: true
+
+  alias Juggernaut.Cache.CompileInputs
+
+  defp inputs(graph, externals \\ %{}), do: CompileInputs.new(graph, externals)
+
+  test "a file with no compile-time dependency has no input" do
+    t = inputs(%{"lib/a.ex" => %{"lib/b.ex" => "runtime"}, "lib/b.ex" => %{}})
+    assert CompileInputs.of(t, ["lib/a.ex"]) == []
+  end
+
+  test "a compile-time dependency counts with everything it reaches, at any label" do
+    # A uses a macro of B; B calls C at run time, so C runs while A compiles; C's struct
+    # comes from D.
+    t =
+      inputs(%{
+        "lib/a.ex" => %{"lib/b.ex" => "compile"},
+        "lib/b.ex" => %{"lib/c.ex" => "runtime"},
+        "lib/c.ex" => %{"lib/d.ex" => "export"},
+        "lib/d.ex" => %{},
+        "lib/e.ex" => %{"lib/a.ex" => "runtime"}
+      })
+
+    assert CompileInputs.of(t, ["lib/a.ex"]) == ["lib/b.ex", "lib/c.ex", "lib/d.ex"]
+  end
+
+  test "an export dependency counts with its own compile-time inputs, not its run-time calls" do
+    # A builds %B{}; B's struct default comes from C at compile time; B calls E at run time.
+    t =
+      inputs(%{
+        "lib/a.ex" => %{"lib/b.ex" => "export"},
+        "lib/b.ex" => %{"lib/c.ex" => "compile", "lib/e.ex" => "runtime"},
+        "lib/c.ex" => %{},
+        "lib/e.ex" => %{}
+      })
+
+    assert CompileInputs.of(t, ["lib/a.ex"]) == ["lib/b.ex", "lib/c.ex"]
+  end
+
+  test "cycles end, and a file in its own cycle is its own input" do
+    t =
+      inputs(%{
+        "lib/a.ex" => %{"lib/b.ex" => "compile"},
+        "lib/b.ex" => %{"lib/a.ex" => "runtime"},
+        "lib/c.ex" => %{"lib/c.ex" => "export"}
+      })
+
+    assert CompileInputs.of(t, ["lib/a.ex"]) == ["lib/a.ex", "lib/b.ex"]
+    assert CompileInputs.of(t, ["lib/c.ex"]) == ["lib/c.ex"]
+  end
+
+  test "the external resources of the file and of its compile-time inputs count" do
+    t =
+      inputs(
+        %{"lib/a.ex" => %{"lib/b.ex" => "compile"}, "lib/b.ex" => %{}, "lib/x.ex" => %{}},
+        %{
+          "lib/a.ex" => ["priv/a.json"],
+          "lib/b.ex" => ["README.md"],
+          "lib/x.ex" => ["x.txt"]
+        }
+      )
+
+    assert CompileInputs.of(t, ["lib/a.ex"]) == ["README.md", "lib/b.ex", "priv/a.json"]
+  end
+
+  test "several files give the union, and a file the graph does not know gives its resources" do
+    t =
+      inputs(
+        %{
+          "lib/a.ex" => %{"lib/b.ex" => "compile"},
+          "lib/b.ex" => %{},
+          "test/a_test.exs" => %{"lib/c.ex" => "export"},
+          "lib/c.ex" => %{}
+        },
+        %{"test/a_test.exs" => ["STANDARDS.md"], "lib/z.ex" => ["z.txt"]}
+      )
+
+    assert CompileInputs.of(t, ["lib/a.ex", "test/a_test.exs", "lib/z.ex", "lib/q.ex"]) ==
+             ["STANDARDS.md", "lib/b.ex", "lib/c.ex", "z.txt"]
+  end
+
+  test "merge/2 joins the project's graph and the test files'" do
+    lib = inputs(%{"lib/a.ex" => %{"lib/b.ex" => "compile"}}, %{"lib/a.ex" => ["a.txt"]})
+
+    tests =
+      inputs(%{"test/a_test.exs" => %{"lib/a.ex" => "export"}}, %{"test/a_test.exs" => ["t"]})
+
+    assert CompileInputs.of(CompileInputs.merge(lib, tests), ["test/a_test.exs"]) ==
+             ["a.txt", "lib/a.ex", "lib/b.ex", "t"]
+  end
+
+  test "from_xref/2 reads mix xref graph --format json" do
+    json = ~s({"lib/a.ex": {"lib/b.ex": "compile"}, "lib/b.ex": {}})
+    assert {:ok, t} = CompileInputs.from_xref(json, %{"lib/b.ex" => ["b.txt"]})
+    assert CompileInputs.of(t, ["lib/a.ex"]) == ["b.txt", "lib/b.ex"]
+
+    assert {:error, _reason} = CompileInputs.from_xref("not json", %{})
+    assert {:error, _reason} = CompileInputs.from_xref(~s({"lib/a.ex": 1}), %{})
+    assert {:error, _reason} = CompileInputs.from_xref(~s([]), %{})
+  end
+
+  describe "relative/3" do
+    test "a path in the sandbox is named from it, as the project names it" do
+      assert CompileInputs.relative("/s/box/README.md", "/s/box", "/p") == "README.md"
+      assert CompileInputs.relative("lib/a.ex", "/s/box", "/p") == "lib/a.ex"
+    end
+
+    test "a path outside the sandbox is named from the project root" do
+      assert CompileInputs.relative("/p/../shared/x.json", "/s/box", "/p") == "../shared/x.json"
+    end
+  end
+end

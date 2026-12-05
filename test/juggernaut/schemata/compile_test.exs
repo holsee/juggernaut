@@ -408,3 +408,95 @@ defmodule Juggernaut.Schemata.CompileTest do
     refute_received {^port, _message}
   end
 end
+
+# HOL-183: the compile-time inputs of the sandbox's files, for the result cache.
+defmodule Juggernaut.Schemata.CompileInputsTest do
+  use Juggernaut.UnitCase, async: true
+
+  alias Juggernaut.Cache.CompileInputs
+  alias Juggernaut.Schemata.Compile
+
+  @moduletag :tmp
+
+  defp write!(project, file, content) do
+    path = Path.join(project, file)
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(path, content)
+  end
+
+  @tag timeout: 120_000
+  test "a compiled sandbox gives Mix's graph of its files and their external resources",
+       %{tmp_dir: project} do
+    write!(project, "mix.exs", """
+    defmodule Graphed.MixProject do
+      use Mix.Project
+      def project, do: [app: :graphed, version: "0.1.0"]
+    end
+    """)
+
+    write!(project, "data/limit.txt", "10\n")
+    write!(project, "lib/a.ex", "defmodule Graphed.A do\n  use Graphed.B\nend\n")
+    write!(project, "lib/c.ex", "defmodule Graphed.C do\n  def f, do: %Graphed.D{}\nend\n")
+    write!(project, "lib/d.ex", "defmodule Graphed.D do\n  defstruct x: 1\nend\n")
+
+    write!(project, "lib/b.ex", """
+    defmodule Graphed.B do
+      @external_resource "data/limit.txt"
+      @limit "data/limit.txt" |> File.read!() |> String.trim()
+      defmacro __using__(_opts), do: quote(do: def(limit, do: unquote(@limit)))
+    end
+    """)
+
+    assert {:ok, %{status: :ok}} = Compile.run(project)
+    root = Path.join(project, "elsewhere")
+    assert {:ok, %CompileInputs{} = inputs} = Compile.inputs(project, root)
+
+    assert inputs.graph["lib/a.ex"] == %{"lib/b.ex" => "compile"}
+    assert inputs.graph["lib/c.ex"] == %{"lib/d.ex" => "export"}
+    assert inputs.externals == %{"lib/b.ex" => ["data/limit.txt"]}
+    assert CompileInputs.of(inputs, ["lib/a.ex"]) == ["data/limit.txt", "lib/b.ex"]
+  end
+
+  # A System.cmd/3 stand-in writing `result` as the subprocess would.
+  defp fake(result) do
+    parent = self()
+
+    fn exe, args, opts ->
+      send(parent, {:cmd, exe, args, opts})
+      out = Map.new(opts[:env])["JUGGERNAUT_COMPILE_OUT"]
+      if result != :none, do: File.write!(out, :erlang.term_to_binary(result))
+      {"inputs output\n", 0}
+    end
+  end
+
+  test "the subprocess runs in the sandbox, as the compile does", %{tmp_dir: sandbox} do
+    json = ~s({"lib/a.ex": {}})
+    externals = [{"lib/a.ex", [Path.join(sandbox, "x.txt"), "/elsewhere/y.txt"]}]
+
+    assert {:ok, inputs} =
+             Compile.inputs(sandbox, "/root/project",
+               cmd: fake({:ok, json, externals}),
+               deps_path: "/deps"
+             )
+
+    assert inputs.externals == %{"lib/a.ex" => ["x.txt", "../../elsewhere/y.txt"]}
+    assert_received {:cmd, _elixir, ["-e", script], opts}
+    assert script =~ ~s|["graph", "--format", "json", "--output", json, "--no-compile"]|
+    assert opts[:cd] == sandbox
+    env = Map.new(opts[:env])
+    assert env["MIX_ENV"] == "test"
+    assert env["MIX_DEPS_PATH"] == "/deps"
+  end
+
+  test "a subprocess that raises, leaves no result or no graph is an error naming why",
+       %{tmp_dir: sandbox} do
+    assert {:error, raised} = Compile.inputs(sandbox, "/p", cmd: fake({:raised, "boom"}))
+    assert raised =~ "boom"
+
+    assert {:error, none} = Compile.inputs(sandbox, "/p", cmd: fake(:none))
+    assert none =~ "inputs output"
+
+    assert {:error, bad} = Compile.inputs(sandbox, "/p", cmd: fake({:ok, "[]", []}))
+    assert bad =~ "graph"
+  end
+end

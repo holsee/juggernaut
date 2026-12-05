@@ -20,7 +20,9 @@ defmodule Juggernaut.Peer.Boot do
        the boot set (`Juggernaut.Peer.Recorder.arm_boot/0`, the switch in probe mode);
        then `app.start`;
     4. `:tests` - `ExUnit.start(autorun: false)`, each test path's `test_helper.exs`, and
-       the test files (Mix's `test_load_filters`, default `*_test.exs`) required once, and the
+       the test files (Mix's `test_load_filters`, default `*_test.exs`) required once, with
+       the compile tracer on (`Juggernaut.Peer.CompileTrace`: what they compile in from the
+       project, for the result cache), and the
        `ExUnit.after_suite/1` callbacks they registered dropped (`drop_after_suite/0`).
        With `test_files`, only those are required, and the others wait for a job that
        asks for them (`load_pending/0`);
@@ -48,11 +50,13 @@ defmodule Juggernaut.Peer.Boot do
   `{:error, %{stage: stage, message: message}}`; nothing it does raises past it. The info carries the inventory (each test's file, line and
   whether the project's tag filters exclude it), the databases of the project's Ecto
   repos (the partition check), the boot set (`boot_sites`: the sites hit from app start to
-  the test files loaded), the stage clocks in milliseconds, and memory.
+  the test files loaded), what the test files compile in from the project (`compile`,
+  `Juggernaut.Peer.CompileTrace.collected/2`), the stage clocks in milliseconds, and memory.
 
   This module runs inside workers and is never mutated.
   """
 
+  alias Juggernaut.Peer.CompileTrace
   alias Juggernaut.Peer.Footprint
   alias Juggernaut.Peer.Formatter
   alias Juggernaut.Peer.Health
@@ -67,6 +71,7 @@ defmodule Juggernaut.Peer.Boot do
   @parked_key {__MODULE__, :parked}
   @keeper :juggernaut_boot_keeper
   @peer_modules [
+    CompileTrace,
     Footprint,
     Formatter,
     Health,
@@ -106,6 +111,7 @@ defmodule Juggernaut.Peer.Boot do
           tests: %{{module(), atom()} => test_info()},
           databases: [String.t()],
           boot_sites: [pos_integer()],
+          compile: %{graph: map(), externals: map()},
           env: %{String.t() => String.t() | nil},
           clocks: %{atom() => non_neg_integer()},
           memory: non_neg_integer(),
@@ -396,19 +402,32 @@ defmodule Juggernaut.Peer.Boot do
   defp tests(acc) do
     ExUnit.start(autorun: false)
     paths = Keyword.get(acc.project, :test_paths, ["test"])
+    # What the test files compile in from the project (HOL-183), traced while they load.
+    tracers = CompileTrace.start()
 
-    for path <- paths,
-        helper = Path.join(path, "test_helper.exs"),
-        File.regular?(helper),
-        do: Code.require_file(helper)
+    loaded =
+      try do
+        for path <- paths,
+            helper = Path.join(path, "test_helper.exs"),
+            File.regular?(helper),
+            do: Code.require_file(helper)
 
-    all = test_files(paths, Keyword.get(acc.project, :test_load_filters))
-    {files, pending} = split_files(all, Map.get(acc.opts, :test_files))
+        all = test_files(paths, Keyword.get(acc.project, :test_load_filters))
+        {files, pending} = split_files(all, Map.get(acc.opts, :test_files))
+        with {:ok, modules} <- require_files(files), do: {:ok, modules, pending}
+      after
+        CompileTrace.stop(tracers)
+      end
 
-    with {:ok, modules} <- require_files(files) do
+    with {:ok, modules, pending} <- loaded do
+      root = File.cwd!()
+      app = Keyword.fetch!(acc.project, :app)
+      sources = CompileTrace.sources(List.wrap(Application.spec(app, :modules)), root)
+
       {:ok,
        acc
        |> Map.put(:modules, modules)
+       |> Map.put(:compile, CompileTrace.collected(root, sources))
        |> Map.put(:pending_files, pending)
        |> Map.put(:boot_sites, boot_sites(acc.opts.switch))}
     end
@@ -556,6 +575,7 @@ defmodule Juggernaut.Peer.Boot do
        tests: tests,
        databases: databases(app),
        boot_sites: acc.boot_sites,
+       compile: acc.compile,
        env: Map.new(Map.get(acc.opts, :env_names, []), &{&1, System.get_env(&1)}),
        memory: :erlang.memory(:total),
        schedulers: System.schedulers_online()

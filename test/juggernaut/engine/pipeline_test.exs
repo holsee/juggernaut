@@ -180,7 +180,7 @@ defmodule Juggernaut.Engine.PipelineTest do
     } do
       assert FakeHarness.call_names() ==
                [:build, :start_pool, :await, :workers, :stats, :coverage, :baseline, :run_jobs] ++
-                 [:reconfirm, :stats, :stop_pool]
+                 [:reconfirm, :stats, :stop_pool, :compile_inputs]
 
       [root, inputs, opts] = one_call(:build)
       assert root == dir
@@ -248,6 +248,15 @@ defmodule Juggernaut.Engine.PipelineTest do
       refute File.exists?(Layout.lock_file(store))
     end
 
+    test "reads the compile-time inputs of the sandbox to write the cache (HOL-183)", %{
+      tmp_dir: dir
+    } do
+      assert [sandbox, root, opts] = one_call(:compile_inputs)
+      assert sandbox == Path.join(dir, "_build/juggernaut/sandbox")
+      assert root == dir
+      assert opts == [deps_path: Path.join(dir, "deps")]
+    end
+
     test "tells each event as it happens", %{run: run, events: events} do
       names = event_names(events)
       assert hd(names) == :run_started
@@ -310,6 +319,57 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert meta.counts == run.summary.counts
     assert meta.lane == :gate
     assert meta.scope == :files
+  end
+
+  # HOL-183: the test file builds %Limit{}, so the struct's defaults are compiled into the
+  # test; the workers trace that, and a change to lib/limit.ex brings the results down.
+  describe "compile-time inputs (HOL-183)" do
+    setup %{tmp_dir: dir} do
+      config = project(dir)
+
+      File.write!(
+        Path.join(dir, "lib/limit.ex"),
+        "defmodule Limit do\n  defstruct max: 10\nend\n"
+      )
+
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-q", "-m", "limit"])
+      %{config: config}
+    end
+
+    test "a change to what a test file compiles in brings its results down", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      FakeHarness.script(test_graph: %{"test/demo_test.exs" => %{"lib/limit.ex" => "export"}})
+      {:ok, first} = Engine.run(request(dir, config))
+      assert first.summary.cache_written.written
+
+      FakeHarness.script()
+      {:ok, same} = Engine.run(request(dir, config))
+      assert same.summary.counts.reused == length(first.mutants)
+
+      File.write!(Path.join(dir, "lib/limit.ex"), "defmodule Limit do\n  defstruct max: 5\nend\n")
+      git!(dir, ["commit", "-q", "-am", "limit 5"])
+      FakeHarness.script()
+      {:ok, changed} = Engine.run(request(dir, config))
+      assert changed.summary.counts.reused == 0
+      assert changed.summary.reused.miss.mutants == %{code: length(first.mutants)}
+    end
+
+    test "a run that cannot read them writes nothing, and says why", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      FakeHarness.script(compile_inputs: fn _sandbox, _root, _opts -> {:error, "xref raised"} end)
+      {:ok, run} = Engine.run(request(dir, config))
+
+      assert run.summary.cache_written == %{
+               written: false,
+               entries: 0,
+               reason: "the compile-time inputs could not be read: xref raised"
+             }
+    end
   end
 
   describe "a run the cache answers whole" do

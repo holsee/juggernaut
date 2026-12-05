@@ -4,6 +4,7 @@ defmodule Juggernaut.CacheTest do
   import Juggernaut.CacheHelpers
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Result
@@ -314,6 +315,85 @@ defmodule Juggernaut.CacheTest do
       survived = %{survived | tests: survived.tests ++ [{GoneTest, :"test gone"}]}
       outcome = Cache.lookup(recorded(root), [killed, survived], lookup_ctx(root))
       assert outcome.stats.reasons == %{coverage: 1}
+    end
+  end
+
+  # HOL-183: code another file compiles in (a struct's defaults, a macro, `@attr B.f()`,
+  # a `use`, an `@external_resource`) is in no function hash. A change to it kept every
+  # cached result: 100.0% PASS where a fresh run gave 71.4% FAIL (F3).
+  describe "compile-time inputs (HOL-183)" do
+    @limit "defmodule Limit do\n  defstruct max: 10\nend\n"
+
+    defp compile(graph, externals \\ %{}), do: CompileInputs.new(graph, externals)
+
+    test "a change to a file the footprint's code depends on at compile time brings it down",
+         %{root: root} do
+      write!(root, "lib/limit.ex", @limit)
+
+      cache =
+        recorded(root, "g", "c0ffee", compile(%{"lib/shop.ex" => %{"lib/limit.ex" => "compile"}}))
+
+      assert length(reused_keys(cache, root)) == 2
+
+      write!(root, "lib/limit.ex", String.replace(@limit, "10", "5"))
+      outcome = Cache.lookup(cache, jobs(), lookup_ctx(root))
+      assert outcome.stats.reasons == %{code: 2}
+    end
+
+    test "so does a change to what a test file compiles in, for the entries resting on it",
+         %{root: root} do
+      write!(root, "lib/limit.ex", @limit)
+      graph = %{"test/shop_test.exs" => %{"lib/limit.ex" => "export"}}
+      cache = recorded(root, "g", "c0ffee", compile(graph))
+
+      # The test builds %Limit{}: its defaults are compiled into the test, not run.
+      write!(root, "lib/limit.ex", String.replace(@limit, "10", "5"))
+      outcome = Cache.lookup(cache, jobs(), lookup_ctx(root))
+      assert outcome.stats.reasons == %{code: 1}
+      assert [{%{mutant: %{function: {:unused, 1}}}, _survivor}] = outcome.reused
+    end
+
+    test "and a change to a file read while compiling (@external_resource)", %{root: root} do
+      write!(root, "README.md", "# Shop\n")
+      cache = recorded(root, "g", "c0ffee", compile(%{}, %{"lib/shop.ex" => ["README.md"]}))
+      assert length(reused_keys(cache, root)) == 2
+
+      write!(root, "README.md", "# Shop, renamed\n")
+      assert Cache.lookup(cache, jobs(), lookup_ctx(root)).stats.reasons == %{code: 2}
+    end
+
+    test "a run-time dependency and a file no input names change nothing", %{root: root} do
+      write!(root, "lib/limit.ex", @limit)
+      write!(root, "lib/other.ex", "defmodule Other do\nend\n")
+
+      cache =
+        recorded(root, "g", "c0ffee", compile(%{"lib/shop.ex" => %{"lib/limit.ex" => "runtime"}}))
+
+      write!(root, "lib/limit.ex", String.replace(@limit, "10", "5"))
+      write!(root, "lib/other.ex", "defmodule Other do\n  def x, do: 1\nend\n")
+      assert length(reused_keys(cache, root)) == 2
+    end
+
+    test "an input that cannot be read when recording is left out, not the entry", %{root: root} do
+      cache =
+        recorded(root, "g", "c0ffee", compile(%{"lib/shop.ex" => %{"lib/gone.ex" => "compile"}}))
+
+      assert length(reused_keys(cache, root)) == 2
+    end
+
+    test "a whole-file input survives the shard format", %{root: root} do
+      write!(root, "lib/limit.ex", @limit)
+
+      cache =
+        recorded(root, "g", "c0ffee", compile(%{"lib/shop.ex" => %{"lib/limit.ex" => "compile"}}))
+
+      path = Path.join(root, "cache")
+      assert Cache.write(path, cache) == :ok
+      loaded = Cache.load(path, "g")
+      assert loaded.entries == cache.entries
+
+      write!(root, "lib/limit.ex", String.replace(@limit, "10", "5"))
+      assert Cache.lookup(loaded, jobs(), lookup_ctx(root)).stats.reasons == %{code: 2}
     end
   end
 

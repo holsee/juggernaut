@@ -26,6 +26,7 @@ defmodule Juggernaut.Engine.Reuse do
   """
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Cache.Weakening
@@ -583,7 +584,9 @@ defmodule Juggernaut.Engine.Reuse do
   @doc """
   Writes the cache entries of the `jobs` that ran in `run` (their results, with the
   footprints by mutant id), when `recordable?/2` holds, and says what it wrote. `ctx`
-  is as for `lookup/3` plus `:config`.
+  is as for `lookup/3` plus `:config`, `:footprints` and `:compile_inputs` (a function
+  giving the compile-time inputs, `Juggernaut.Cache.CompileInputs`, called only when there
+  is a result to record).
   """
   @spec record(t(), Juggernaut.Run.t(), [map()], map()) :: {:ok, written()} | {:error, Error.t()}
   def record(reuse, run, jobs, ctx) do
@@ -599,30 +602,44 @@ defmodule Juggernaut.Engine.Reuse do
   """
   @spec write(t(), Juggernaut.Run.t(), [map()], map()) :: {:ok, written()} | {:error, Error.t()}
   def write(%{cache: %Cache{} = cache} = reuse, run, jobs, ctx) do
-    record_ctx = %{
-      root: ctx.root,
-      tests: reuse.tests,
-      run_id: run.id,
-      commit: reuse.commit,
-      paths: ctx.config.paths,
-      controlled?: run.lane != :inner
-    }
-
     items =
       for %{mutant: mutant} <- jobs,
           result = run.results[mutant.id],
           result != nil,
           do: {mutant, result, Map.get(ctx.footprints, mutant.id)}
 
-    entries = Cache.entries(items, record_ctx)
-    # Only the shards of the files that gained an entry are written again.
-    files = entries |> Map.values() |> Enum.map(& &1["file"]) |> Enum.uniq()
     path = Layout.cache_file(ctx.store)
 
-    with true <- entries != %{} || {:ok, not_written("no new result to record")},
+    with true <- items != [] || {:ok, not_written("no new result to record")},
+         {:ok, %CompileInputs{} = compile} <- compile_inputs(ctx),
+         record_ctx = %{
+           root: ctx.root,
+           tests: reuse.tests,
+           run_id: run.id,
+           commit: reuse.commit,
+           paths: ctx.config.paths,
+           controlled?: run.lane != :inner,
+           compile: compile
+         },
+         entries = Cache.entries(items, record_ctx),
+         true <- entries != %{} || {:ok, not_written("no new result to record")},
+         # Only the shards of the files that gained an entry are written again.
+         files = entries |> Map.values() |> Enum.map(& &1["file"]) |> Enum.uniq(),
          :ok <- Cache.write(path, Cache.put(cache, entries), files),
          :ok <- write_inputs(path, reuse.inputs) do
       {:ok, %{written: true, entries: map_size(entries), reason: nil}}
+    end
+  end
+
+  # The compile-time inputs entries rest on (HOL-183), read once there is a result to
+  # record. Without them an entry would miss a change to one, so nothing is written.
+  defp compile_inputs(ctx) do
+    case ctx.compile_inputs.() do
+      {:ok, %CompileInputs{} = compile} ->
+        {:ok, compile}
+
+      {:error, reason} ->
+        {:ok, not_written("the compile-time inputs could not be read: " <> reason)}
     end
   end
 

@@ -34,6 +34,7 @@ defmodule Juggernaut.Schemata.Compile do
   `{line, column}`, a line, or `nil` (no position).
   """
 
+  alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Error
   alias Juggernaut.FileGuard
   alias Juggernaut.Sandbox
@@ -91,6 +92,47 @@ defmodule Juggernaut.Schemata.Compile do
             File.write!(out, :erlang.term_to_binary(compile.(args)))
             """
 
+  # The compile-time inputs (`inputs/3`): Mix's graph of the files, as JSON, and each
+  # compiled module's source with its external resources, read from the beams. Paths are
+  # from the sandbox where they are inside it.
+  @inputs @prelude <>
+            """
+            out = System.fetch_env!("JUGGERNAUT_COMPILE_OUT")
+
+            local = fn path ->
+              path = Path.expand(path)
+              cwd = File.cwd!()
+              if String.starts_with?(path, cwd <> "/"), do: Path.relative_to(path, cwd), else: path
+            end
+
+            result =
+              try do
+                setup.()
+                Mix.Task.run("loadpaths", [])
+                json = out <> ".json"
+                File.rm(json)
+                args = ["graph", "--format", "json", "--output", json, "--no-compile"]
+                Mix.Task.run("xref", args ++ ["--no-deps-check"])
+
+                externals =
+                  for beam <- Path.wildcard(Path.join(Mix.Project.compile_path(), "*.beam")),
+                      {:ok, {_module, chunks}} <-
+                        [:beam_lib.chunks(String.to_charlist(beam), [:attributes, :compile_info])],
+                      source = Keyword.get(chunks[:compile_info], :source),
+                      resources = List.flatten(Keyword.get_values(chunks[:attributes], :external_resource)),
+                      source != nil and resources != [],
+                      do: {local.(List.to_string(source)), Enum.map(resources, &local.(to_string(&1)))}
+
+                {:ok, File.read!(json), externals}
+              rescue
+                error -> {:raised, Exception.format(:error, error, __STACKTRACE__)}
+              catch
+                kind, reason -> {:raised, Exception.format(kind, reason, __STACKTRACE__)}
+              end
+
+            File.write!(out, :erlang.term_to_binary(result))
+            """
+
   # One request per line on stdin, `out<TAB>args`; each answered by writing the result to
   # `out` and printing the marker on a line of its own. The project is set up on the
   # first request (the sandbox may be empty when the server starts); later requests
@@ -146,6 +188,10 @@ defmodule Juggernaut.Schemata.Compile do
               server: [type: :map],
               cmd: [type: {:fun, 3}]
             )
+  @inputs_opts NimbleOptions.new!(
+                 deps_path: [type: :string],
+                 cmd: [type: {:fun, 3}]
+               )
   @open_opts NimbleOptions.new!(
                deps_path: [type: :string],
                preload: [type: {:list, :string}]
@@ -169,6 +215,43 @@ defmodule Juggernaut.Schemata.Compile do
     with {:ok, result} <- attempt(sandbox, true, opts) do
       # juggernaut:ignore[map_keyword] attempt/3 gives no ms, so put and put_new are one
       {:ok, Map.put(result, :ms, System.monotonic_time(:millisecond) - started)}
+    end
+  end
+
+  @doc """
+  The compile-time inputs of the files of the compiled `sandbox`, as the project at
+  `root` names them (`Juggernaut.Cache.CompileInputs`, HOL-183): Mix's graph of the
+  files (`mix xref graph --format json`, with no compile) and the external resources of
+  each compiled module, from its beam. Run in a subprocess, as `run/2` without a server
+  is, with the same `:deps_path` and `:cmd` options. `{:error, reason}` when it raises,
+  leaves no result or gives no graph.
+  """
+  @spec inputs(Path.t(), Path.t(), keyword()) :: {:ok, CompileInputs.t()} | {:error, String.t()}
+  def inputs(sandbox, root, opts \\ []) do
+    opts = NimbleOptions.validate!(opts, @inputs_opts)
+    out = Path.join([sandbox, "_build", "juggernaut_inputs.etf"])
+    guard = [root: sandbox, caller: "the sandbox compile"]
+    :ok = FileGuard.mkdir_p(Path.dirname(out), guard)
+    _ = FileGuard.rm(out, guard)
+    output = one_shot(sandbox, out, "", opts, @inputs)
+
+    case read(out) do
+      {:ok, {:ok, json, externals}} ->
+        externals =
+          externals
+          |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+          |> Map.new(fn {source, lists} ->
+            {source,
+             lists |> Enum.concat() |> Enum.map(&CompileInputs.relative(&1, sandbox, root))}
+          end)
+
+        CompileInputs.from_xref(json, externals)
+
+      {:ok, {:raised, message}} ->
+        {:error, "reading the compile-time inputs raised: " <> message}
+
+      _missing ->
+        {:error, "reading the compile-time inputs left no result: " <> last_lines(output)}
     end
   end
 
@@ -296,11 +379,11 @@ defmodule Juggernaut.Schemata.Compile do
     end
   end
 
-  defp one_shot(sandbox, out, args, opts) do
+  defp one_shot(sandbox, out, args, opts, script \\ @script) do
     cmd = Keyword.get(opts, :cmd, &System.cmd/3)
 
     {output, _status} =
-      cmd.(elixir(), ["-e", @script],
+      cmd.(elixir(), ["-e", script],
         cd: sandbox,
         stderr_to_stdout: true,
         env: env(sandbox, out, args, opts)
@@ -347,15 +430,15 @@ defmodule Juggernaut.Schemata.Compile do
   end
 
   defp harness(message, output) do
-    tail = output |> String.split("\n") |> Enum.take(-40) |> Enum.join("\n")
-
     {:error,
-     Error.infrastructure("#{message}:\n#{tail}", %{
+     Error.infrastructure("#{message}:\n#{last_lines(output)}", %{
        category: "compile",
        retry: false,
        phase: "compile"
      })}
   end
+
+  defp last_lines(output), do: output |> String.split("\n") |> Enum.take(-40) |> Enum.join("\n")
 
   defp normalise(diagnostic, sandbox) do
     %{

@@ -56,6 +56,7 @@ defmodule Juggernaut.Engine do
   (control on, no reconfirmation, no cache), without recording a run.
   """
 
+  alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.CLI.ExitCode
   alias Juggernaut.Config
@@ -694,7 +695,16 @@ defmodule Juggernaut.Engine do
       recycles = new_recycles(harness, workers, seen)
       Enum.each(recycles, &notify_recycle(state, &1))
       live = if temperature == :warm, do: length(workers), else: 0
-      {:ok, %{plan: plan, main: main, recycles: recycles, live: live}, state}
+
+      outcome = %{
+        plan: plan,
+        main: main,
+        recycles: recycles,
+        live: live,
+        tests: test_inputs(infos)
+      }
+
+      {:ok, outcome, state}
     end
   end
 
@@ -1044,7 +1054,7 @@ defmodule Juggernaut.Engine do
   defp cache_ctx(%{request: %{record?: false}}, _outcome), do: nil
   defp cache_ctx(_state, %{plan: nil}), do: nil
 
-  defp cache_ctx(state, %{main: main}) do
+  defp cache_ctx(state, %{main: main} = outcome) do
     request = state.request
 
     ctx = %{
@@ -1054,10 +1064,38 @@ defmodule Juggernaut.Engine do
       path_deps: request.path_deps,
       store: state.store,
       test_paths: test_paths(request.config),
-      footprints: main.footprints
+      footprints: main.footprints,
+      compile_inputs: fn -> compile_inputs(request, outcome.tests) end
     }
 
     if Reuse.writable?(state.reuse), do: ctx
+  end
+
+  # The compile-time inputs of the sandbox's files (Mix's graph, read in the sandbox) and
+  # of the test files (traced by the workers as they loaded them), named from the root
+  # (HOL-183). A pool whose workers traced nothing gives none.
+  defp compile_inputs(_request, nil),
+    do: {:error, "the workers did not trace their test files' compile-time dependencies"}
+
+  defp compile_inputs(request, tests) do
+    sandbox = Sandbox.dir(request.root)
+
+    with {:ok, project} <-
+           request.harness.compile_inputs(sandbox, request.root, deps_path: request.deps_path) do
+      externals =
+        Map.new(tests.externals, fn {file, paths} ->
+          {file, Enum.map(paths, &CompileInputs.relative(&1, sandbox, request.root))}
+        end)
+
+      {:ok, CompileInputs.merge(project, CompileInputs.new(tests.graph, externals))}
+    end
+  end
+
+  # What the first worker traced while its test files loaded (`Juggernaut.Peer.Boot`):
+  # every worker loads the same files.
+  defp test_inputs(infos) do
+    {_index, info} = Enum.min_by(infos, &elem(&1, 0))
+    Map.get(info, :compile)
   end
 
   # Every boot-set mutant is decided in the boot lane, run on as many fresh workers at once

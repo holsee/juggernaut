@@ -26,6 +26,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   kill that times out again is cached, and one that does not is left out of the cache, so
   the next run decides it afresh. The verdict of the run itself is unchanged. The extra
   run costs one test run per timeout kill, only in runs that write the cache.
+- A cached result no longer outlives a change to code compiled into the code it rests
+  on: a struct's defaults, a macro's body, a module attribute computed by a call to
+  another module, what a `use` injects, or a file declared with `@external_resource`.
+  Before, changing `defstruct limit: 10` to `limit: 5` kept every result of the code
+  and tests that build the struct, and a cached run passed at 100% where a fresh run
+  failed at 71.4%. Juggernaut now reads Mix's own graph of the project's files (`mix
+  xref graph`) and traces what the test files compile in as they load. An unchanged or
+  docs-only commit still reuses every result, and an edit to one function still reuses
+  the results of the others. Reading the graph costs about a second, only in runs that
+  write the cache; a run that cannot read it writes nothing and says why in
+  `summary.cache_written`.
 
 ## [0.5.2] - 2026-12-05
 

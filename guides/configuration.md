@@ -193,15 +193,21 @@ integration test kills is reported apart (it still counts as killed). `tags: [],
 ### What the cache does not see
 
 A cached result is keyed by the hash of the mutated function and of each function its
-tests ran, with the config fingerprint and the `cache_inputs`. Two kinds of change are in
-no key, so after one a cached run can reuse results the new code would not give, and pass
-where a run without the cache fails:
+tests ran, with the config fingerprint and the `cache_inputs`. Since 0.6.0 it also rests
+on the files compiled into that code and into its tests: a struct's defaults (`defstruct
+limit: 10`), a macro's body, a module attribute computed by a call to another module
+(`@limit B.limit()`), what a `use` injects, and a file read while compiling and declared
+with `@external_resource`. Juggernaut reads these from Mix (`mix xref graph`) and from the
+test files as they load, so a change to any of them drops the results that rest on it.
+Some changes are still in no key, so after one a cached run can reuse results the new
+code would not give, and pass where a run without the cache fails:
 
-- **Compile-time dependencies.** Code another module compiles into the mutated one is not
-  run from its own file, so its hash is in no key: a struct's defaults (`defstruct
-  limit: 10`), a macro's body, a module attribute computed by a call to another module
-  (`@limit B.limit()`), and what a `use` injects (`__using__`). Changing `limit: 10` to
-  `limit: 5` in the struct keeps every result of the code that builds it.
+- **A file read while compiling without `@external_resource`.** Mix does not know of it
+  either (it does not recompile when the file changes): declare it with
+  `@external_resource`.
+- **A module a test keeps in a module attribute** (`@subject Limit`, then
+  `%@subject{}`): the compiler does not report it to the tracer as a module the test
+  uses. Name the module where it is used instead.
 - **Environment variables not named in `cache_env`.** The fingerprint holds the `env`
   templates (`${NAME}` as written), but not the values they take from the shell, and no
   other variable. A test or config file that reads `System.get_env/1` gives the same key
