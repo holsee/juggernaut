@@ -75,47 +75,51 @@ defmodule Juggernaut.Cache.CompileInputs do
   """
   @spec of(t(), [file()]) :: [file()]
   def of(%__MODULE__{} = t, files) do
-    connected = Enum.reduce(files, MapSet.new(), &MapSet.union(compile_time(t.graph, &1), &2))
+    connected =
+      files |> Enum.reduce(%{}, &Map.merge(compile_time(t.graph, &1, %{}), &2)) |> Map.keys()
 
     resources =
       for file <- Enum.concat(files, connected),
           resource <- Map.get(t.externals, file, []),
           do: resource
 
-    connected |> MapSet.union(MapSet.new(resources)) |> Enum.sort()
+    connected |> Enum.concat(resources) |> Enum.uniq() |> Enum.sort()
   end
 
-  # The files `file`'s compiled code depends on: through each `compile` edge, everything
-  # the target reaches; through each `export` edge, the target and its own compile-time
-  # inputs. `seen` ends export cycles.
-  defp compile_time(graph, file, seen \\ MapSet.new()) do
-    seen = MapSet.put(seen, file)
+  # The files `file`'s compiled code depends on, as the keys of a map: through each
+  # `compile` edge, everything the target reaches; through each `export` edge, the target
+  # and its own compile-time inputs. `seen` ends export cycles. Plain maps, not
+  # `MapSet`s: Dialyzer reads a `MapSet` carried through the recursion as an opaque
+  # mismatch.
+  defp compile_time(graph, file, seen) do
+    seen = Map.put(seen, file, true)
 
     graph
     |> Map.get(file, %{})
-    |> Enum.reduce(MapSet.new(), fn
+    |> Enum.reduce(%{}, fn
       {to, "compile"}, acc ->
-        MapSet.union(acc, reach(graph, [to], MapSet.new()))
+        Map.merge(acc, reach(graph, [to], %{}))
 
       {to, "export"}, acc ->
-        acc = MapSet.put(acc, to)
+        acc = Map.put(acc, to, true)
 
-        if MapSet.member?(seen, to),
+        if Map.has_key?(seen, to),
           do: acc,
-          else: MapSet.union(acc, compile_time(graph, to, seen))
+          else: Map.merge(acc, compile_time(graph, to, seen))
 
       {_to, "runtime"}, acc ->
         acc
     end)
   end
 
-  # Every file reachable from `stack` by any edge, the files of `stack` included.
+  # Every file reachable from `stack` by any edge, the files of `stack` included, as the
+  # keys of a map.
   defp reach(_graph, [], seen), do: seen
 
   defp reach(graph, [file | rest], seen) do
-    if MapSet.member?(seen, file),
+    if Map.has_key?(seen, file),
       do: reach(graph, rest, seen),
-      else: reach(graph, Map.keys(Map.get(graph, file, %{})) ++ rest, MapSet.put(seen, file))
+      else: reach(graph, Map.keys(Map.get(graph, file, %{})) ++ rest, Map.put(seen, file, true))
   end
 
   @doc """
