@@ -124,6 +124,10 @@ mutates only the clauses changed since the base (narrower than 0.4, which took c
 files whole) and nothing a changed test covers. Say so where the gate is defined: such a
 gate misses a weakened test, which is what 0.5 catches.
 
+Known limit: a commit that changes only `test/support`, `config/`, `.juggernaut.exs`,
+`.gates.exs` or `mix.exs` plans no mutants under `--changed`; run `--core` on such
+commits. The fix is planned for 0.6.0.
+
 ## A path dependency on a read-only checkout
 
 With a path dependency on a checkout mounted read-only (for example `path: "../juggernaut"`
