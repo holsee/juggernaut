@@ -5,7 +5,10 @@ defmodule Mix.Tasks.Juggernaut.InstallRunTest do
   alias Juggernaut.Install
   alias Mix.Tasks.Juggernaut.Install, as: Task
 
+  # Igniter.Mix.Task.run/1 compiles the current project: inside a mutation worker that is
+  # the sandbox the worker runs on, so these tests stay out of self-run workers.
   @moduletag :tmp
+  @moduletag :harness
 
   @mix_exs """
   defmodule Test.MixProject do
