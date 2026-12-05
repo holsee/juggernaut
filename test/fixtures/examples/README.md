@@ -15,7 +15,7 @@ its fix.
 | `monorepo` | the project in `app/`, a subdirectory of its repository, with a path dependency `shared/` beside it, its code in `src/` | `--since` plans only the changed file; every file of the in-repository path dependency is keyed, so a commit changing only `shared/src/` reuses no result (F5) |
 | `roots` | source under `lib/` and `gates/`, tests mirroring each | a test-only commit plans the source it tests, outside `lib/` (HOL-193) |
 | `signal` | a mutant whose test kills its VM with SIGKILL | `unproven`, never a kill; the run is incomplete (F6) |
-| `files` | async tests writing files, each in its worker's own directory, on three workers | no false kill (F7) |
+| `files` | async tests writing files, each in its worker's own directory, and one `@tag :tmp_dir` test, on one worker and on three | three workers decide every mutant as one does, with the per-partition directories the configuration guide shows (F7); the run on three warns of the `:tmp_dir` test (HOL-177) |
 | `data` | code reading a data file under `lib/` at run time | a commit changing only the data file reuses no cached result (F4) |
 
 Each `mix.exs` depends on Juggernaut by a relative path to this checkout, which
