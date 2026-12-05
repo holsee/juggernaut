@@ -606,7 +606,7 @@ more"}))) ==
 
     # The project one level below the top of its repository, `/r/<name>`, with `shared`
     # beside it.
-    defp sibling_git(ctx, shared, opts \\ []) do
+    defp sibling_git(ctx, shared, opts) do
       where = %{ctx.root => at("/r", "app/"), shared => at("/r", "shared/")}
       repo_git([where: where] ++ opts)
     end
