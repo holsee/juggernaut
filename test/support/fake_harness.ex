@@ -55,6 +55,7 @@ defmodule Juggernaut.FakeHarness do
       tests: %{@test => %{file: "test/demo_test.exs", excluded?: false, tags: []}},
       boot_sites: [],
       test_graph: %{},
+      test_externals: %{},
       hits: fn _mutant -> [{:test, @test}] end,
       verdict: fn _job -> :killed end,
       build: &default_build/3,
@@ -86,8 +87,12 @@ defmodule Juggernaut.FakeHarness do
     do: %{
       tests: setting(:tests),
       boot_sites: setting(:boot_sites),
-      compile: %{graph: setting(:test_graph), externals: %{}}
+      compile: test_compile(setting(:test_graph))
     }
+
+  # A `test_graph: nil` script stands for workers that traced nothing.
+  defp test_compile(nil), do: nil
+  defp test_compile(graph), do: %{graph: graph, externals: setting(:test_externals)}
 
   @impl true
   def build(root, inputs, opts), do: call(:build, [root, inputs, opts])

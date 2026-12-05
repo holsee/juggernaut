@@ -486,15 +486,20 @@ defmodule Juggernaut.Schemata.CompileInputsTest do
     env = Map.new(opts[:env])
     assert env["MIX_ENV"] == "test"
     assert env["MIX_DEPS_PATH"] == "/deps"
+    # Its result is left in the sandbox's build directory, with no compile arguments.
+    assert env["JUGGERNAUT_COMPILE_OUT"] ==
+             Path.join([sandbox, "_build", "juggernaut_inputs.etf"])
+
+    assert env["JUGGERNAUT_COMPILE_ARGS"] == ""
   end
 
   test "a subprocess that raises, leaves no result or no graph is an error naming why",
        %{tmp_dir: sandbox} do
     assert {:error, raised} = Compile.inputs(sandbox, "/p", cmd: fake({:raised, "boom"}))
-    assert raised =~ "boom"
+    assert raised == "reading the compile-time inputs raised: boom"
 
     assert {:error, none} = Compile.inputs(sandbox, "/p", cmd: fake(:none))
-    assert none =~ "inputs output"
+    assert none =~ ~r/\Areading the compile-time inputs left no result: .*inputs output/s
 
     assert {:error, bad} = Compile.inputs(sandbox, "/p", cmd: fake({:ok, "[]", []}))
     assert bad =~ "graph"

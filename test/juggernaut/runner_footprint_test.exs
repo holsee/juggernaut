@@ -223,6 +223,18 @@ defmodule Juggernaut.RunnerFootprintTest do
       assert limits() == [{1, 1_000, 2_000, true}, {1, 2_000, 4_000, false}]
     end
 
+    test "confirms the run that timed out, not the strike before it" do
+      outcome =
+        Runner.run(
+          [job("m", strike: [@a])],
+          [{1, :w}],
+          opts(nil, footprint?: true, run_job: timing_out(fn _limit -> true end))
+        )
+
+      assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
+      assert outcome.footprints == %{"m" => [{"lib/x.ex", X, :f, 1}]}
+    end
+
     test "is confirmed after its control, with the mutant on" do
       outcome =
         Runner.run(
@@ -265,6 +277,33 @@ defmodule Juggernaut.RunnerFootprintTest do
       assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
       assert outcome.footprints == %{}
     end
+  end
+
+  test "every run asks for the run's seed and stops at its first failure" do
+    test = self()
+    base = opts(fn _ids -> [] end)[:run_job]
+
+    run_job = fn pid, request, deadline ->
+      send(test, {:request, request.switch, request.seed, request.max_failures})
+      base.(pid, request, deadline)
+    end
+
+    Runner.run([job("m")], [{1, :w}], opts(nil, seed: 42, control?: true, run_job: run_job))
+    assert_received {:request, 1, 42, 1}
+    assert_received {:request, 0, 42, 1}
+  end
+
+  test "a result's duration is the time its job took" do
+    ticks = :counters.new(1, [])
+
+    clock = fn ->
+      :counters.add(ticks, 1, 10)
+      1_000 + :counters.get(ticks, 1)
+    end
+
+    outcome = Runner.run([job("m")], [{1, :w}], opts(nil, clock: clock))
+    duration = outcome.results["m"].duration_ms
+    assert duration > 0 and duration < 1_000
   end
 
   test "nothing is measured unless asked" do

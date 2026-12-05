@@ -361,11 +361,13 @@ defmodule Juggernaut.Cache do
   @spec entries([{Mutant.t(), Result.t(), [Footprint.function_ref()] | nil}], record_ctx()) ::
           %{String.t() => entry()}
   def entries(items, ctx) do
-    planned = for item <- items, plan = plan(item, ctx), plan != nil, do: plan
+    # A binding in `for` filters too: an item `plan/2` gives nil for is left out.
+    planned = for item <- items, plan = plan(item, ctx), do: plan
 
     # Entries over the same files have the same inputs: each set is worked out once.
     {planned, _seen} =
       Enum.map_reduce(planned, %{}, fn {mutant, result, refs, files}, seen ->
+        # juggernaut:ignore[call_removal, collection_arity] the memo's key only: CompileInputs.of/2 sorts and dedupes, so another key gives the same inputs
         sources =
           refs |> Enum.map(&elem(&1, 0)) |> Enum.concat(files) |> Enum.uniq() |> Enum.sort()
 
@@ -375,6 +377,7 @@ defmodule Juggernaut.Cache do
               {inputs, seen}
 
             _new ->
+              # juggernaut:ignore[map_keyword] the memo only: a miss works out the same inputs again
               CompileInputs.of(ctx.compile, sources) |> then(&{&1, Map.put(seen, sources, &1)})
           end
 
@@ -386,13 +389,14 @@ defmodule Juggernaut.Cache do
         ctx.root,
         for(
           {_m, _r, refs, _f, inputs} <- planned,
+          # juggernaut:ignore[operand_swap] order only: Footprint.scan/2 keys its scans by file
           file <- Enum.map(refs, &elem(&1, 0)) ++ inputs,
           do: file
         )
       )
 
     for {mutant, result, refs, files, inputs} <- planned,
-        {:ok, entry} <- [finish(mutant, result, refs, files, inputs, scans, ctx)],
+        entry <- finish(mutant, result, refs, files, inputs, scans, ctx),
         into: %{},
         do: {mutant.key, entry}
   end
@@ -423,24 +427,27 @@ defmodule Juggernaut.Cache do
   defp refs(mutant, functions, ctx),
     do: [own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))]
 
-  defp finish(_mutant, _result, _refs, [], _inputs, _scans, _ctx), do: :skip
+  # The entry of a planned item, in a list, or none: a result without test files rests on
+  # nothing that could bring it down, and an incomplete footprint is not recorded.
+  defp finish(_mutant, _result, _refs, [], _inputs, _scans, _ctx), do: []
 
   defp finish(mutant, result, refs, files, inputs, scans, ctx) do
     footprint = Footprint.recorded(scans, refs, inputs)
 
     if Footprint.complete?(footprint, refs) and Enum.all?(files, &Map.has_key?(ctx.tests, &1)) do
-      {:ok,
-       %{
-         "file" => mutant.file,
-         "status" => Atom.to_string(result.status),
-         "result" => Codec.encode(result),
-         "footprint" => footprint,
-         "tests" => Map.new(files, &{&1, Map.fetch!(ctx.tests, &1)}),
-         "run_id" => ctx.run_id,
-         "commit" => ctx.commit
-       }}
+      [
+        %{
+          "file" => mutant.file,
+          "status" => Atom.to_string(result.status),
+          "result" => Codec.encode(result),
+          "footprint" => footprint,
+          "tests" => Map.new(files, &{&1, Map.fetch!(ctx.tests, &1)}),
+          "run_id" => ctx.run_id,
+          "commit" => ctx.commit
+        }
+      ]
     else
-      :skip
+      []
     end
   end
 

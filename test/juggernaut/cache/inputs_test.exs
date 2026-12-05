@@ -30,6 +30,8 @@ defmodule Juggernaut.Cache.InputsTest do
     assert Inputs.read(dir) == nil
     File.write!(Inputs.file(dir), ~s({"format": 1, "globals": "g", "priv": 3}))
     assert %{globals: "g", priv: %{}, data: %{}, config: nil} = Inputs.read(dir)
+    File.write!(Inputs.file(dir), ~s({"format": 1, "globals": 5}))
+    assert Inputs.read(dir) == nil
   end
 
   describe "changed/2" do

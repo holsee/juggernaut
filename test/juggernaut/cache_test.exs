@@ -619,6 +619,16 @@ defmodule Juggernaut.CacheTest do
     assert Cache.misses() == [:new, :boot, :weakened, :code, :tests, :coverage]
   end
 
+  test "env_hashes/2 hashes each named variable once, sorted by name, an unset one as unset" do
+    env = %{"B" => "1", "A" => "2"}
+
+    assert Cache.env_hashes(env, ["B", "C", "A", "B"]) == [
+             {"A", Footprint.sha("2")},
+             {"B", Footprint.sha("1")},
+             {"C", "unset"}
+           ]
+  end
+
   describe "data_digest/2" do
     test "changes with a data file's content, and tells a missing file apart", %{root: root} do
       write!(root, "data/limit.txt", "5\n")

@@ -220,9 +220,12 @@ defmodule Juggernaut.Engine.Reuse do
              "docs",
              ".github"
            ]),
+         # juggernaut:ignore[operand_swap] pathspec order changes neither what git lists nor its order
          {:ok, sources} <-
            git.(["ls-files", "-z", "--" | trimmed(request.config.paths ++ test_paths)]) do
       changed = out |> status_paths() |> Enum.filter(&doc?/1)
+
+      # juggernaut:ignore[atom, boolean] an empty name reads as the root, a directory, which names nothing
       named = named(request.root, changed, String.split(sources, <<0>>, trim: true))
       if named == [], do: :ok, else: {:dirty, "uncommitted changes in " <> listed(named)}
     else
@@ -283,6 +286,8 @@ defmodule Juggernaut.Engine.Reuse do
 
         files = String.split(out, <<0>>, trim: true)
         {docs, files} = Enum.split_with(files, &(tracked == :tracked and doc?(&1)))
+
+        # juggernaut:ignore[operand_swap] order only: under?/2 asks whether any directory holds the file
         sources = Enum.filter(files, &under?(&1, paths ++ tests))
 
         files
@@ -680,10 +685,10 @@ defmodule Juggernaut.Engine.Reuse do
   """
   @spec write(t(), Juggernaut.Run.t(), [map()], map()) :: {:ok, written()} | {:error, Error.t()}
   def write(%{cache: %Cache{} = cache} = reuse, run, jobs, ctx) do
+    # A binding in `for` filters too: a job the run has no result for is left out.
     items =
       for %{mutant: mutant} <- jobs,
           result = run.results[mutant.id],
-          result != nil,
           do: {mutant, result, Map.get(ctx.footprints, mutant.id)}
 
     path = Layout.cache_file(ctx.store)
@@ -702,6 +707,7 @@ defmodule Juggernaut.Engine.Reuse do
          entries = Cache.entries(items, record_ctx),
          true <- entries != %{} || {:ok, not_written("no new result to record")},
          # Only the shards of the files that gained an entry are written again.
+         # juggernaut:ignore[call_removal] a shard named twice is written twice, the same
          files = entries |> Map.values() |> Enum.map(& &1["file"]) |> Enum.uniq(),
          :ok <- Cache.write(path, Cache.put(cache, entries), files),
          :ok <- write_inputs(path, reuse.inputs) do

@@ -71,6 +71,7 @@ defmodule Juggernaut.Cache.Inputs do
         "env" => inputs.env
       })
 
+    # juggernaut:ignore[string] the guard's label, named only for a write that leaves its root, which file/1 never does
     Store.write_atomic(file(path), json, root: path, caller: "the cache inputs")
   end
 

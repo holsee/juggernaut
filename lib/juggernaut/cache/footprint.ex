@@ -129,6 +129,7 @@ defmodule Juggernaut.Cache.Footprint do
     keys =
       Enum.map(functions, fn {file, module, fun, arity} -> {file, key(module, fun, arity)} end)
 
+    # juggernaut:ignore[operand_swap] order only: each file's keys become a map
     (keys ++ Enum.map(whole, &{&1, @whole}))
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Enum.flat_map(fn {file, keys} ->

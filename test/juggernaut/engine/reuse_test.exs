@@ -5,6 +5,7 @@ defmodule Juggernaut.Engine.ReuseTest do
 
   alias Juggernaut.Cache
   alias Juggernaut.Cache.CompileInputs
+  alias Juggernaut.Cache.Footprint
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Config
   alias Juggernaut.Engine.Checkout
@@ -260,6 +261,12 @@ more"}))) ==
 
       refute_received :read
 
+      # Jobs the run has no result for are no items either.
+      assert Reuse.record(reuse, run(%{}), jobs, failed) ==
+               {:ok, %{written: false, entries: 0, reason: "no new result to record"}}
+
+      refute_received :read
+
       assert Reuse.record(reuse, ran, jobs, failed) ==
                {:ok,
                 %{
@@ -281,6 +288,42 @@ more"}))) ==
       {:ok, again} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
       assert {[], [_, _], again} = Reuse.lookup(again, jobs(), lookup)
       assert again.miss.mutants == %{code: 1, new: 1}
+    end
+
+    test "results that give no entry write nothing; a lane that controls records only controlled kills",
+         ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      lookup = reuse_ctx(ctx, store)
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+      id = results.killed.mutant_id
+
+      record_ctx =
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: %{id => killed_footprint()}
+        })
+
+      none = {:ok, %{written: false, entries: 0, reason: "no new result to record"}}
+
+      # A job that was not traced has no footprint, so no entry.
+      untraced = %{record_ctx | footprints: %{}}
+      assert Reuse.record(reuse, run(%{id => results.killed}), jobs, untraced) == none
+
+      # The gate lane controls its kills: one without a control is not recorded ...
+      uncontrolled = %{results.killed | control: nil}
+      assert Reuse.record(reuse, run(%{id => uncontrolled}), jobs, record_ctx) == none
+
+      # ... where in a lane that does not control, it is.
+      inner = %{
+        Run.new(lane: :inner, scope: %{kind: :full, ref: nil, files: []})
+        | results: %{id => uncontrolled}
+      }
+
+      assert {:ok, %{written: true, entries: 1}} = Reuse.record(reuse, inner, jobs, record_ctx)
     end
 
     test "nothing is written when the tree changed during the run, or when read only", ctx do
@@ -509,14 +552,16 @@ more"}))) ==
 
       write!(ctx.root, "lib/notes.ex", ~s|# See README.md and "docs/other" for more.\n|)
       write!(ctx.root, "data/seed.json", ~s|{"doc": "CHANGELOG.md"}\n|)
+      write!(ctx.root, "test/gates/root_test.exs", ~s|File.read!(@root <> "/CONTRIBUTING.md")\n|)
 
       tracked =
         "STANDARDS.md\0README.md\0CHANGELOG.md\0docs/guide.md\0docs/other.md\0" <>
           ".github/ci.yml\0lib/guide.ex\0lib/notes.ex\0test/gates/canary_test.exs\0" <>
-          "data/seed.json\0"
+          "data/seed.json\0CONTRIBUTING.md\0test/gates/root_test.exs\0" <>
+          "test/gates/missing_test.exs\0"
 
       assert Reuse.data_files(request(ctx, :gate, tracked_git(tracked)), ["test"]) ==
-               ["STANDARDS.md", "data/seed.json", "docs/guide.md"]
+               ["CONTRIBUTING.md", "STANDARDS.md", "data/seed.json", "docs/guide.md"]
 
       # A change to it brings every recorded result down.
       write!(ctx.root, "STANDARDS.md", "one\n")
@@ -528,15 +573,32 @@ more"}))) ==
 
     test "an uncommitted change to a doc the tests name keeps a gate run from writing (HOL-140)",
          ctx do
-      write!(ctx.root, "test/gates/canary_test.exs", ~s|File.read!("STANDARDS.md")\n|)
+      # Named twice, it is listed once.
+      write!(
+        ctx.root,
+        "test/gates/canary_test.exs",
+        ~s|File.read!("STANDARDS.md") <> File.read!("STANDARDS.md")\n|
+      )
+
       tracked = "STANDARDS.md\0README.md\0test/gates/canary_test.exs\0"
+      parent = self()
 
       git = fn status ->
         fn
-          ["status", "--porcelain", "--untracked-files=no", "--", ":(glob)*.md" | _], _root ->
-            {:ok, status}
+          [
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--",
+            ":(glob)*.md",
+            "docs",
+            ".github"
+          ],
+          _root ->
+            status
 
-          ["ls-files", "-z", "--" | _], _root ->
+          ["ls-files", "-z", "--", "lib", "test"], _root ->
+            send(parent, :listed)
             {:ok, "test/gates/canary_test.exs\0"}
 
           args, root ->
@@ -544,17 +606,49 @@ more"}))) ==
         end
       end
 
+      # The sources are listed only when a doc changed.
       assert {:ok, %{writable?: true}} =
-               Reuse.start(request(ctx, :gate, git.(" M README.md\n")), ["test"])
+               Reuse.start(request(ctx, :gate, git.({:ok, ""})), ["test"])
+
+      refute_received :listed
+
+      assert {:ok, %{writable?: true}} =
+               Reuse.start(request(ctx, :gate, git.({:ok, " M README.md\n"})), ["test"])
+
+      assert_received :listed
 
       assert {:ok, %{writable?: false, unwritable: reason}} =
-               Reuse.start(request(ctx, :gate, git.(" M STANDARDS.md\n")), ["test"])
+               Reuse.start(request(ctx, :gate, git.({:ok, " M STANDARDS.md\n"})), ["test"])
 
-      assert reason =~ "uncommitted changes in STANDARDS.md"
+      assert reason ==
+               "the tree was not clean when the run started: uncommitted changes in STANDARDS.md"
+
+      assert {:ok, %{writable?: false, unwritable: failed}} =
+               Reuse.start(request(ctx, :gate, git.({:error, "fatal: boom\nmore"})), ["test"])
+
+      assert failed ==
+               "the tree was not clean when the run started: git status failed: fatal: boom"
 
       config = %{ctx.config | cache_inputs: ["data/*"]}
-      request = request(ctx, :gate, git.(" M STANDARDS.md\n"), config: config)
+      request = request(ctx, :gate, git.({:ok, " M STANDARDS.md\n"}), config: config)
       assert {:ok, %{writable?: true}} = Reuse.start(request, ["test"])
+    end
+
+    test "the cache_env values are read only when the run uses the cache, from the system by default",
+         ctx do
+      config = %{ctx.config | cache_env: ["PATH"]}
+      git = tracked_git("")
+
+      assert {:ok, %{env_hashes: [{"PATH", sha}]}} =
+               Reuse.start(request(ctx, :gate, git, config: config), ["test"])
+
+      assert sha == Footprint.sha(System.get_env("PATH"))
+
+      assert {:ok, %{env_hashes: [{"PATH", "unset"}]}} =
+               Reuse.start(request(ctx, :gate, git, config: config, env: %{}), ["test"])
+
+      release = request(ctx, :release, git, config: config, env: %{"PATH" => "x"})
+      assert {:ok, %{env_hashes: []}} = Reuse.start(release, ["test"])
     end
 
     test "a list of globs takes the files matching them, tracked or not", ctx do

@@ -74,7 +74,7 @@ defmodule Juggernaut do
           unkeyed: [String.t()]
         }
   def cache_inputs(%{root: _root, config: %Config{} = config} = request) do
-    request = Map.merge(%{path_deps: [], git: &Checkout.quiet/2}, request)
+    request = Map.put_new(request, :git, &Checkout.quiet/2)
     Reuse.cache_inputs(request, Engine.test_paths(config))
   end
 

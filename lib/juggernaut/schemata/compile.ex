@@ -230,6 +230,8 @@ defmodule Juggernaut.Schemata.Compile do
   def inputs(sandbox, root, opts \\ []) do
     opts = NimbleOptions.validate!(opts, @inputs_opts)
     out = Path.join([sandbox, "_build", "juggernaut_inputs.etf"])
+
+    # juggernaut:ignore[string] the guard's label, named only for a path that leaves the sandbox, which out never does
     guard = [root: sandbox, caller: "the sandbox compile"]
     :ok = FileGuard.mkdir_p(Path.dirname(out), guard)
     _ = FileGuard.rm(out, guard)

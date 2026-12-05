@@ -53,7 +53,7 @@ defmodule JuggernautTest do
 
     FixtureProject.commit!(dir)
     {:ok, config} = Config.load(dir, %{})
-    config = %{config | cache_env: ["FEATURE_LIMIT", "API_MODE"]}
+    config = %{config | cache_env: ["FEATURE_LIMIT", "API_MODE", "FEATURE_LIMIT", "B_FLAG"]}
     deps = [Path.join(dir, "shared"), Path.join(dir, "../elsewhere")]
 
     assert Juggernaut.cache_inputs(%{root: dir, config: config, path_deps: deps}) == %{
@@ -64,7 +64,7 @@ defmodule JuggernautTest do
                "mix.exs",
                "shared/lib/s.ex"
              ],
-             env: ["API_MODE", "FEATURE_LIMIT"],
+             env: ["API_MODE", "B_FLAG", "FEATURE_LIMIT"],
              unkeyed: ["../elsewhere"]
            }
 

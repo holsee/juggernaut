@@ -84,6 +84,30 @@ defmodule Juggernaut.Cache.CompileInputsTest do
              ["STANDARDS.md", "lib/b.ex", "lib/c.ex", "z.txt"]
   end
 
+  test "a resource two files name, or that is itself an input, counts once" do
+    t =
+      inputs(
+        %{"lib/a.ex" => %{"lib/b.ex" => "compile"}, "lib/b.ex" => %{}},
+        %{"lib/a.ex" => ["x.txt", "lib/b.ex"], "lib/b.ex" => ["x.txt"]}
+      )
+
+    assert CompileInputs.of(t, ["lib/a.ex"]) == ["lib/b.ex", "x.txt"]
+  end
+
+  test "a compile-time dependency reaches every branch of what it calls" do
+    # B calls C and D; C calls E: the walk must keep D while it follows C.
+    t =
+      inputs(%{
+        "lib/a.ex" => %{"lib/b.ex" => "compile"},
+        "lib/b.ex" => %{"lib/c.ex" => "runtime", "lib/d.ex" => "runtime"},
+        "lib/c.ex" => %{"lib/e.ex" => "runtime"},
+        "lib/d.ex" => %{"lib/f.ex" => "runtime"}
+      })
+
+    assert CompileInputs.of(t, ["lib/a.ex"]) ==
+             ["lib/b.ex", "lib/c.ex", "lib/d.ex", "lib/e.ex", "lib/f.ex"]
+  end
+
   test "merge/2 joins the project's graph and the test files'" do
     lib = inputs(%{"lib/a.ex" => %{"lib/b.ex" => "compile"}}, %{"lib/a.ex" => ["a.txt"]})
 
@@ -102,6 +126,10 @@ defmodule Juggernaut.Cache.CompileInputsTest do
     assert {:error, _reason} = CompileInputs.from_xref("not json", %{})
     assert {:error, _reason} = CompileInputs.from_xref(~s({"lib/a.ex": 1}), %{})
     assert {:error, _reason} = CompileInputs.from_xref(~s([]), %{})
+    assert {:error, _reason} = CompileInputs.from_xref(~s({"lib/a.ex": {}, "lib/b.ex": 1}), %{})
+
+    assert {:error, _reason} =
+             CompileInputs.from_xref(~s({"lib/a.ex": {"lib/b.ex": "sometimes"}}), %{})
   end
 
   describe "relative/3" do
@@ -112,6 +140,8 @@ defmodule Juggernaut.Cache.CompileInputsTest do
 
     test "a path outside the sandbox is named from the project root" do
       assert CompileInputs.relative("/p/../shared/x.json", "/s/box", "/p") == "../shared/x.json"
+      # A sibling whose name starts with the sandbox's is not in it.
+      assert CompileInputs.relative("/s/boxer/x.json", "/s/box", "/s/p") == "../boxer/x.json"
     end
   end
 end

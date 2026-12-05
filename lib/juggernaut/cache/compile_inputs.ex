@@ -64,8 +64,8 @@ defmodule Juggernaut.Cache.CompileInputs do
     end
   end
 
-  defp edges?({file, %{} = edges}) when is_binary(file),
-    do: Enum.all?(edges, fn {to, kind} -> is_binary(to) and kind in @kinds end)
+  # A JSON object's keys are strings, so only the kinds need checking.
+  defp edges?({_file, %{} = edges}), do: Enum.all?(edges, fn {_to, kind} -> kind in @kinds end)
 
   defp edges?(_other), do: false
 
@@ -92,6 +92,7 @@ defmodule Juggernaut.Cache.CompileInputs do
   # `MapSet`s: Dialyzer reads a `MapSet` carried through the recursion as an opaque
   # mismatch.
   defp compile_time(graph, file, seen) do
+    # juggernaut:ignore[boolean, map_keyword] a set: only its keys are read, and file is not in it yet
     seen = Map.put(seen, file, true)
 
     graph
@@ -101,6 +102,7 @@ defmodule Juggernaut.Cache.CompileInputs do
         Map.merge(acc, reach(graph, [to], %{}))
 
       {to, "export"}, acc ->
+        # juggernaut:ignore[boolean, map_keyword] a set: only its keys are read
         acc = Map.put(acc, to, true)
 
         if Map.has_key?(seen, to),
@@ -119,6 +121,8 @@ defmodule Juggernaut.Cache.CompileInputs do
   defp reach(graph, [file | rest], seen) do
     if Map.has_key?(seen, file),
       do: reach(graph, rest, seen),
+      # juggernaut:ignore[boolean, map_keyword, operand_swap] a set, walked in any order
+      # only which files are reached counts
       else: reach(graph, Map.keys(Map.get(graph, file, %{})) ++ rest, Map.put(seen, file, true))
   end
 

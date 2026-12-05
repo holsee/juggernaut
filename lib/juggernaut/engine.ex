@@ -1094,6 +1094,7 @@ defmodule Juggernaut.Engine do
   # What the first worker traced while its test files loaded (`Juggernaut.Peer.Boot`):
   # every worker loads the same files.
   defp test_inputs(infos) do
+    # juggernaut:ignore[collection, integer] any worker's will do: each loads the same test files
     {_index, info} = Enum.min_by(infos, &elem(&1, 0))
     Map.get(info, :compile)
   end

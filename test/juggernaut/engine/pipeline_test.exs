@@ -357,6 +357,47 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert changed.summary.reused.miss.mutants == %{code: length(first.mutants)}
     end
 
+    test "a file a test file reads while it compiles is an input, named from the root", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      # The worker names it in the sandbox, where it loaded the test file; untracked, so
+      # only the entries rest on it.
+      File.mkdir_p!(Path.join(dir, "data"))
+      File.write!(Path.join(dir, "data/cases.txt"), "1\n")
+      resource = Path.join([Juggernaut.Sandbox.dir(dir), "data", "cases.txt"])
+      externals = %{"test/demo_test.exs" => [resource]}
+      FakeHarness.script(test_externals: externals)
+      {:ok, first} = Engine.run(request(dir, config))
+      assert first.summary.cache_written.written
+
+      FakeHarness.script()
+      {:ok, same} = Engine.run(request(dir, config))
+      assert same.summary.counts.reused == length(first.mutants)
+
+      File.write!(Path.join(dir, "data/cases.txt"), "2\n")
+      FakeHarness.script()
+      {:ok, changed} = Engine.run(request(dir, config))
+      assert changed.summary.counts.reused == 0
+      assert changed.summary.reused.miss.mutants == %{code: length(first.mutants)}
+    end
+
+    test "workers that traced nothing leave nothing written, and say why", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      FakeHarness.script(test_graph: nil)
+      {:ok, run} = Engine.run(request(dir, config))
+
+      assert run.summary.cache_written == %{
+               written: false,
+               entries: 0,
+               reason:
+                 "the compile-time inputs could not be read: the workers did not trace " <>
+                   "their test files' compile-time dependencies"
+             }
+    end
+
     test "a run that cannot read them writes nothing, and says why", %{
       tmp_dir: dir,
       config: config

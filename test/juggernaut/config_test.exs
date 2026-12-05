@@ -258,6 +258,12 @@ defmodule Juggernaut.ConfigTest do
       assert error_message(dir, ~s([cache_env: [:FLAG]])) =~ "cache_env"
       assert error_message(dir, ~s([cache_env: [""]])) =~ "cache_env"
       assert error_message(dir, ~s([cache_env: ["A=B"]])) =~ "cache_env"
+
+      assert error_message(dir, ~s([cache_env: [:FLAG]])) =~
+               "expected a list of environment variable names, got: [:FLAG]"
+
+      assert error_message(dir, ~s([cache_env: "FLAG"])) =~
+               "expected a list of environment variable names, got: \"FLAG\""
     end
 
     test "refuse_env regexes must compile", %{tmp_dir: dir} do
