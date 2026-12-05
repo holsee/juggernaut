@@ -58,9 +58,17 @@ if Code.ensure_loaded?(Igniter) do
     @impl Mix.Task
     def run(argv) do
       super(argv)
-      # The refusal of AGENTS.md was a warning, which Igniter exits 0 on: exit 2 (HOL-194).
-      if "--agents" in argv, do: Install.halt_if_refused(File.cwd!(), Mix.shell()), else: :ok
+      halt_if_refused(argv, File.cwd!(), Mix.shell())
     end
+
+    @doc """
+    What `run/1` does once Igniter has written: with `--agents`, exits 2 when the project
+    at `root` keeps an `AGENTS.md` the install refused, telling `shell` why. The refusal
+    was a warning, which Igniter exits 0 on (HOL-194). `:ok` otherwise.
+    """
+    @spec halt_if_refused([String.t()], Path.t(), module()) :: :ok | no_return()
+    def halt_if_refused(argv, root, shell),
+      do: if("--agents" in argv, do: Install.halt_if_refused(root, shell), else: :ok)
 
     @impl Igniter.Mix.Task
     def info(_argv, _composing_task) do

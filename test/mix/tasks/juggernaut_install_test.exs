@@ -5,6 +5,7 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
 
   alias Igniter.Project.Deps
   alias Juggernaut.Install
+  alias Mix.Tasks.Juggernaut.Install, as: Task
 
   defp install(igniter, argv \\ []), do: Igniter.compose_task(igniter, "juggernaut.install", argv)
 
@@ -225,6 +226,38 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
     test "without --agents no skill is written" do
       igniter = test_project() |> install() |> apply_igniter!()
       refute Map.has_key?(igniter.assigns.test_files, Install.skill_path())
+    end
+  end
+
+  # What run/1 does once Igniter has written: exits 2 when --agents left AGENTS.md
+  # refused. run/1 itself is tested in juggernaut_install_run_test.exs (:harness).
+  describe "halt_if_refused/3" do
+    @describetag :tmp
+
+    @edited "# Rules\n\n<!-- juggernaut:start -->\nmine\n<!-- juggernaut:end -->\n"
+
+    test "with --agents, exits 2 over a refused AGENTS.md and says why", %{tmp_dir: root} do
+      File.write!(Path.join(root, "AGENTS.md"), @edited)
+
+      assert catch_exit(Task.halt_if_refused(["--yes", "--agents"], root, Mix.Shell.Process)) ==
+               {:shutdown, 2}
+
+      assert_received {:mix_shell, :error, ["AGENTS.md: not changed" <> _]}
+    end
+
+    test "with --agents, returns :ok when AGENTS.md was written", %{tmp_dir: root} do
+      File.write!(Path.join(root, "AGENTS.md"), "# Rules\n\n" <> Install.agents_section() <> "\n")
+      assert Task.halt_if_refused(["--agents"], root, Mix.Shell.Process) == :ok
+      refute_received {:mix_shell, :error, _}
+    end
+
+    test "without --agents, AGENTS.md is not looked at", %{tmp_dir: root} do
+      File.write!(Path.join(root, "AGENTS.md"), @edited)
+
+      for argv <- [[], ["--yes"], ["--agent"], ["agents"]],
+          do: assert(Task.halt_if_refused(argv, root, Mix.Shell.Process) == :ok)
+
+      refute_received {:mix_shell, :error, _}
     end
   end
 
