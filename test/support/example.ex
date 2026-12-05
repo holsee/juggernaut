@@ -83,10 +83,15 @@ defmodule Juggernaut.Example do
 
   @doc """
   The task context for the project at `root` (`Juggernaut.Acceptance.ctx/2`), with the
-  dependencies in `deps` (this project's by default).
+  dependencies in `:deps_path` (this project's by default) and the project's own path
+  dependencies in `:path_deps`. The task runs in this VM, so without `:path_deps` it would
+  read the path dependencies of the current Mix project, Juggernaut's, not the example's.
   """
   @spec ctx(Path.t(), keyword()) :: map()
-  def ctx(root, opts \\ []), do: Acceptance.ctx(root, opts)
+  def ctx(root, opts \\ []) do
+    ctx = Acceptance.ctx(root, opts)
+    Map.put(ctx, :path_deps, Keyword.get(opts, :path_deps, []))
+  end
 
   @doc """
   Fetches the Hex dependencies of the project at `root` into a directory of their own under

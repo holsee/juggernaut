@@ -2,8 +2,10 @@ defmodule Juggernaut.Examples.MonorepoTest do
   @moduledoc """
   The example `monorepo` (`test/fixtures/examples/monorepo`): the project in `app/`, a
   subdirectory of its repository, with a path dependency `shared/` beside it (F5). A run
-  of the commit that changed `app/lib/app/price.ex` plans that file alone, and the path
-  dependency, inside the repository, is keyed by the cache.
+  of the commit that changed `app/lib/app/price.ex` plans that file alone. The path
+  dependency, inside the repository, is keyed by the cache, every file of it (its code is
+  in `src/`, not `lib/`): a commit that changes only `shared/` reuses no result. The task
+  runs in this VM, so the context names the path dependency (`Example.ctx/2`).
   """
   use Juggernaut.IntegrationCase, async: false
 
@@ -13,6 +15,8 @@ defmodule Juggernaut.Examples.MonorepoTest do
   @moduletag :example
   @moduletag timeout: 600_000
   @moduletag capture_log: true
+
+  @price ~w(--files lib/app/price.ex --workers 2 --seed 7)
 
   setup_all do
     repo = Example.copy!("monorepo")
@@ -26,11 +30,25 @@ defmodule Juggernaut.Examples.MonorepoTest do
     """)
 
     Example.commit!(repo, "round the VAT up")
-    ctx = Example.ctx(Path.join(repo, "app"))
-    %{run: Example.run(ctx, ~w(--since HEAD~1 --workers 2 --seed 7))}
+
+    # The app's path dependency, as `mix juggernaut` run in app/ finds it in its mix.exs.
+    ctx = Example.ctx(Path.join(repo, "app"), path_deps: [Path.join(repo, "shared")])
+    run = Example.run(ctx, ~w(--since HEAD~1 --workers 2 --seed 7))
+    again = Example.run(ctx, @price)
+
+    Example.write!(repo, "shared/src/shared.ex", """
+    defmodule Shared do
+      @moduledoc "Code the app shares with others in the repository."
+
+      def vat_rate, do: div(40, 2)
+    end
+    """)
+
+    Example.commit!(repo, "write the rate as a sum")
+    %{run: run, again: again, shared: Example.run(ctx, @price)}
   end
 
-  test "the changed file alone is planned, with the path dependency keyed", %{run: run} do
+  test "the changed file alone is planned, the path dependency keyed", %{run: run} do
     summary = run.document["summary"]
     assert summary["scope"]["kind"] == "since" and summary["scope"]["files"] == 1
     assert Map.keys(summary["score"]["files"]) == ["lib/app/price.ex"]
@@ -53,5 +71,18 @@ defmodule Juggernaut.Examples.MonorepoTest do
              "Price.gross/1:integer:c83ce8c",
              "Price.gross/1:integer:e57f8c0"
            ]
+  end
+
+  test "the next run reuses every result", %{again: run} do
+    assert run.document["summary"]["counts"]["reused"] == 13
+    assert run.document["summary"]["reused"]["miss"]["unkeyed"] == []
+  end
+
+  test "after a commit changing only the path dependency, nothing is reused (F5)", %{shared: run} do
+    summary = run.document["summary"]
+    assert summary["counts"]["reused"] == 0
+    assert summary["reused"]["miss"]["unkeyed"] == []
+    assert summary["reused"]["miss"]["globals"] =~ "shared/src/shared.ex"
+    assert run.code == 1 and summary["counts"]["survived"] == 3
   end
 end
