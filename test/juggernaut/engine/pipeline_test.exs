@@ -1136,6 +1136,40 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert %{^id => %{status: :survived}} = run.boot_lane.warm
     end
 
+    test "a gate run settles a warm-safe function's boot-set mutant on a warm worker", %{
+      tmp_dir: dir
+    } do
+      config = project(dir)
+      boot_script()
+      {:ok, first} = Engine.run(request(dir, config, %{cache: false}))
+      mutant = boot_mutant(first)
+      function = WarmSafe.function_key(mutant)
+
+      declaration = %{
+        "format" => 1,
+        "entries" => [
+          %{
+            "function" => function,
+            "file" => mutant.file,
+            "function_hash" => Footprint.resolve(Footprint.file(@demo), function),
+            "reason" => "reads its config at boot only",
+            "ack" => %{"by" => "owner", "at" => "2026-12-05"}
+          }
+        ]
+      }
+
+      File.write!(Path.join(dir, WarmSafe.file_name()), Jason.encode!(declaration))
+      _ = FakeHarness.calls()
+      boot_script()
+      {:ok, run} = Engine.run(request(dir, config, %{cache: false}))
+
+      assert [[jobs, _slots, _opts]] = calls(:run_jobs)
+      assert [job] = Enum.filter(jobs, &(&1.mutant.id == mutant.id))
+      assert job.selection == :warm_first and job.reason =~ "declared warm-safe"
+      refute Map.get(job, :warm_first, false)
+      refute :boot_lane in phase_names(run)
+    end
+
     test "a boot kill by a test outside the strike is not the strike's", %{tmp_dir: dir} do
       config = project(dir)
 
