@@ -73,7 +73,7 @@ Write the test that tells the mutant from your code, then `mix juggernaut.check 
 it killed. For a faster loop, `mix juggernaut --since HEAD~1` mutates only the clauses you
 changed, and `mix juggernaut --watch` runs the inner lane on every save.
 
-Status: `0.5.1`, pre-1.0. Elixir 1.20, OTP 29.
+Status: `0.5.2`, pre-1.0. Elixir 1.20, OTP 29.
 
 ## Install
 
@@ -377,7 +377,7 @@ gh skill install holsee/juggernaut juggernaut --agent claude-code
 
 `mix juggernaut.install --agents` writes the skill of the Juggernaut version you depend
 on, and writes it again after an upgrade. `gh skill install` takes the skill of the latest
-tagged release (pin one with `juggernaut@v0.5.1`), adds its own tracking metadata to the
+tagged release (pin one with `juggernaut@v0.5.2`), adds its own tracking metadata to the
 frontmatter, and `gh skill update juggernaut` refreshes it.
 
 ## For coding agents
