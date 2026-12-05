@@ -1,0 +1,34 @@
+error: no such flag --nope
+
+error: core must be a list
+
+error: the lock failed
+category: lock; a retry can help
+
+error: the probe failed
+category: probe; a retry can help
+
+error: the baseline failed
+category: baseline; a retry can help
+
+error: the pool failed
+category: pool; a retry can help
+
+error: the database failed
+category: database; a retry can help
+
+error: the compile failed
+category: compile; a retry will not help until the cause is fixed
+
+error: the sandbox failed
+category: sandbox; a retry will not help until the cause is fixed
+
+error: the filesystem failed
+category: filesystem; a retry will not help until the cause is fixed
+
+error: the server failed
+category: server; a retry can help
+
+error: the internal failed
+category: internal; a retry will not help until the cause is fixed
+

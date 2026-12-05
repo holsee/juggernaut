@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The agent output guide ends with a JSON Schema of every document agents read: the run,
+  error and check documents, each event of the stream, a line of a recorded run's
+  `mutants.ndjson` and Juggernaut's objects in the `--format json` report. Juggernaut's
+  tests check each document it writes, and the guide's own examples, against it, so a
+  field changes only on purpose.
+
 ### Fixed
 
 - The agent output guide's example run document lacked `scope.unmatched_core`, which

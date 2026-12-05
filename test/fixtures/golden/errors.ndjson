@@ -1,0 +1,12 @@
+{"format":1,"kind":"error","exit_code":2,"error":{"type":"usage","message":"no such flag --nope","category":"usage","retry":false,"flag":"--nope"}}
+{"format":1,"kind":"error","exit_code":2,"error":{"type":"config","message":"core must be a list","category":"config","retry":false,"file":".juggernaut.exs"}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the lock failed","category":"lock","retry":true}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the probe failed","category":"probe","retry":true}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the baseline failed","category":"baseline","retry":true}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the pool failed","category":"pool","retry":true}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the database failed","category":"database","retry":true}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the compile failed","category":"compile","retry":false}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the sandbox failed","category":"sandbox","retry":false}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the filesystem failed","category":"filesystem","retry":false}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the server failed","category":"server","retry":true}}
+{"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the internal failed","category":"internal","retry":false}}
