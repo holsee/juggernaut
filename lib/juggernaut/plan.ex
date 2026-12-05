@@ -11,7 +11,10 @@ defmodule Juggernaut.Plan do
     * `:changed` - every `.ex` file under `paths` changed since the merge base of `base`
       (or the given ref) and `HEAD`, committed or not, plus untracked files, whole; and
       the functions that the test files changed since then covered when last probed
-      (`Juggernaut.Plan.Tested`), so a weakened test is caught;
+      (`Juggernaut.Plan.Tested`), so a weakened test is caught; and the core's files
+      (`core_files/1`, less any pattern that names nothing) when a file that can weaken
+      every test changed (`widens?/3`: test support, the config, `mix.exs`,
+      `mix.lock`, `.juggernaut.exs` or `.gates.exs`), with a warning naming it (HOL-212);
     * `:since` - only the function clauses whose lines changed since the merge base of
       the ref and `HEAD` (`git diff -U0`, `Juggernaut.Plan.Hunks`), plus untracked files
       whole; with `files` named too, only those files (`--since REF --files PATH`:
@@ -39,7 +42,11 @@ defmodule Juggernaut.Plan do
   alias Juggernaut.Store.Layout
 
   @type file_plan :: %{path: String.t(), lines: :all | MapSet.t(pos_integer())}
-  @type t :: %{scope: Juggernaut.Run.scope(), files: [file_plan()]}
+  @type t :: %{
+          required(:scope) => Juggernaut.Run.scope(),
+          required(:files) => [file_plan()],
+          required(:warnings) => [map()]
+        }
 
   @type inventory :: %{
           mutants: [Juggernaut.Mutant.t()],
@@ -57,10 +64,18 @@ defmodule Juggernaut.Plan do
   def resolve(%Config{} = config, scope, opts \\ []) do
     git = Keyword.get(opts, :git, &Git.run/2)
 
-    with {:ok, files, scope} <- files(scope, config, git, opts),
+    with {:ok, files, scope, warnings} <- planned(scope, config, git, opts),
          {:ok, files} <- with_core(files, scope, config) do
-      {:ok, %{scope: scope, files: Enum.sort_by(files, & &1.path)}}
+      {:ok, %{scope: scope, files: Enum.sort_by(files, & &1.path), warnings: warnings}}
     end
+  end
+
+  # The scope's files, and its warnings: only `--changed` has any (`widen/3`).
+  defp planned(%{kind: :changed} = scope, config, git, opts),
+    do: changed(scope, config, git, opts)
+
+  defp planned(scope, config, git, opts) do
+    with {:ok, files, scope} <- files(scope, config, git, opts), do: {:ok, files, scope, []}
   end
 
   # `--core` adds the core's files to whatever the scope chose; a file both name keeps
@@ -99,6 +114,14 @@ defmodule Juggernaut.Plan do
   end
 
   def core_files(%Config{} = config) do
+    case core_selection(config) do
+      {files, []} -> {:ok, files}
+      {_files, unmatched} -> {:error, unmatched_error(unmatched)}
+    end
+  end
+
+  # The files the `core` patterns name, and the patterns that name none.
+  defp core_selection(config) do
     {globs, modules} = Enum.split_with(config.core, &file_pattern?/1)
     sources = sources(config)
     # Parsing every source is the slow part, and with no module pattern nothing reads it:
@@ -114,12 +137,8 @@ defmodule Juggernaut.Plan do
           lines = core_lines(found, modules),
           do: %{path: path, lines: lines}
 
-    unmatched = unmatched(globs, modules, sources, scanned)
-
-    if unmatched == [],
-      # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
-      do: {:ok, whole(by_glob) ++ by_module},
-      else: {:error, unmatched_error(unmatched)}
+    # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
+    {whole(by_glob) ++ by_module, unmatched(globs, modules, sources, scanned)}
   end
 
   # The `core` patterns that name nothing among the `.ex` files under `paths` (less
@@ -210,7 +229,6 @@ defmodule Juggernaut.Plan do
     do: {:ok, whole(sources(config)), scope}
 
   defp files(%{kind: :files} = scope, config, _git, _opts), do: named(scope, config)
-  defp files(%{kind: :changed} = scope, config, git, opts), do: changed(scope, config, git, opts)
   defp files(%{kind: :since} = scope, config, git, _opts), do: since(scope, config, git)
 
   defp whole(paths), do: Enum.map(paths, &%{path: &1, lines: :all})
@@ -236,14 +254,125 @@ defmodule Juggernaut.Plan do
       # `union/2` groups by path, so a file both changed and untracked is planned once.
       # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       paths = Enum.filter(changed ++ untracked, &in_scope?(&1, config))
-      {:ok, union(whole(paths), tested(changed, config, opts)), %{scope | ref: ref}}
+      files = union(whole(paths), tested(changed, config, opts))
+
+      configs = config_files(config)
+      # juggernaut:ignore[operand_swap] order only: widen/3 sorts the names
+      widening = Enum.filter(changed ++ untracked, &widens?(&1, config, configs))
+      {files, warnings} = widen(files, widening, config)
+
+      {:ok, files, %{scope | ref: ref}, warnings}
+    end
+  end
+
+  # HOL-212: a change to a file every test can depend on, outside the source and test
+  # files, can weaken any test (a fake many tests rely on, a configured value, a test
+  # library bumped in mix.lock), yet no changed source or test file shows it. Such a change
+  # adds the core, whole: the code a weakened test must not let through. A core pattern
+  # that names nothing is left out (every run warns of it), and with no core file there is
+  # nothing to add, so the warning says to run `--full` instead. The warning keeps the
+  # files (`by`) for the run's scope.
+  defp widen(files, [], _config), do: {files, []}
+
+  defp widen(files, widening, config) do
+    # Sorted, so the warning names committed and untracked files in one order.
+    by = Enum.sort(widening)
+
+    {files, core?} =
+      case core_selection(config) do
+        {[], _unmatched} -> {files, false}
+        {core, _unmatched} -> {union(files, core), true}
+      end
+
+    code = if core?, do: :widened_to_core, else: :not_widened
+    message = widening_message(Enum.join(by, ", "), core?)
+    {files, [%{code: code, message: message, file: nil, line: nil, by: by}]}
+  end
+
+  @doc """
+  What a widening of the `--changed` scope says (HOL-212): `names` changed, and the core
+  was added (`core?`), or there was no core file to add.
+  """
+  @spec widening_message(String.t(), boolean()) :: String.t()
+  def widening_message(names, true),
+    do:
+      "#{names} changed, so the changed scope adds the core: a change to test support, " <>
+        "config, mix.exs, mix.lock, .juggernaut.exs or .gates.exs can weaken any test " <>
+        "without changing a source or test file"
+
+  def widening_message(names, false),
+    do:
+      "#{names} changed, which can weaken any test, but `core` names no source file to add " <>
+        "to the changed scope, so it tests nothing more: run --full to test such a change"
+
+  @widening ["mix.exs", "mix.lock", ".juggernaut.exs", ".gates.exs"]
+
+  # Whether a change to `path` (relative to the project root) can weaken every test, and
+  # so widens the `--changed` scope to the core: `mix.exs`, `mix.lock`, `.juggernaut.exs`,
+  # `.gates.exs`, the config Mix loads (`config_files/1`), or a file under the test paths
+  # that is not a test file (`*_test.exs`), such as test support and `test_helper.exs`.
+  defp widens?(path, config, configs) do
+    path in @widening or config?(path, configs) or
+      (not String.ends_with?(path, "_test.exs") and
+         Enum.any?(Config.test_paths(config), &String.starts_with?(path, &1 <> "/")))
+  end
+
+  defp config?(path, {dir, files}), do: path in files or String.starts_with?(path, dir <> "/")
+
+  # The config Mix loads: every file in the directory of the project's `config_path`
+  # (`config/` by default, as `runtime.exs` and the per-environment files sit beside it),
+  # or that file alone when it sits at the root; and the files it imports with
+  # `import_config`, followed through imported files, wherever they are (a root `config_path`
+  # adds no directory: no path git names starts with `./`). Only an import of
+  # a literal path can be followed; one built at run time (`"#{config_env()}.exs"`) names
+  # a file beside its importer, which the directory already holds. A file that is missing
+  # or does not parse imports nothing. A `config_path` outside the root adds no directory
+  # either, only the files under the root that it imports.
+  defp config_files(config) do
+    root = Path.expand(config.root)
+    path = from_root(config.project.config_path, root, root)
+    {Path.dirname(path), imports(root, [path], [])}
+  end
+
+  defp imports(_root, [], seen), do: seen
+
+  defp imports(root, [path | rest], seen) do
+    if path in seen do
+      imports(root, rest, seen)
+    else
+      dir = Path.dirname(Path.expand(path, root))
+      imported = for import <- imported(root, path), do: from_root(import, dir, root)
+      # juggernaut:ignore[operand_swap] order only: every queued path is followed, and the
+      # result is only asked what it holds
+      imports(root, imported ++ rest, [path | seen])
+    end
+  end
+
+  # `path` resolved against `dir` as Mix resolves a config path (`./config/config.exs`, an
+  # absolute path, `../etc/shared.exs`), and named as git names it, relative to the root.
+  # A path outside the root stays absolute, and no path git names matches it.
+  defp from_root(path, dir, root), do: path |> Path.expand(dir) |> Path.relative_to(root)
+
+  # The literal paths `path` imports with `import_config`.
+  defp imported(root, path) do
+    with {:ok, text} <- File.read(Path.expand(path, root)),
+         {:ok, ast} <- Code.string_to_quoted(text) do
+      {_ast, found} =
+        Macro.prewalk(ast, [], fn
+          {:import_config, _meta, [file]} = node, acc when is_binary(file) -> {node, [file | acc]}
+          node, acc -> {node, acc}
+        end)
+
+      found
+    else
+      _unreadable -> []
     end
   end
 
   # The code the changed (edited or deleted) test files cover (`Juggernaut.Plan.Tested`).
   # The coverage index is read only when a test file changed.
   defp tested(changed, config, opts) do
-    test_paths = test_paths(config)
+    test_paths = Config.test_paths(config)
 
     case Tested.test_files(changed, test_paths) do
       [] ->
@@ -256,9 +385,6 @@ defmodule Juggernaut.Plan do
   end
 
   defp read_index(root), do: root |> Store.root() |> Layout.coverage_index_file() |> Index.read()
-
-  defp test_paths(%Config{test_paths: :project}), do: ["test"]
-  defp test_paths(%Config{test_paths: paths}), do: paths
 
   # With files named too (`--since REF --files PATH`), only those files, as `--files`
   # names them (`exclude` does not apply), and only their changed clauses.
@@ -445,7 +571,9 @@ defmodule Juggernaut.Plan do
       mutants: results |> Enum.flat_map(& &1.mutants) |> Mutator.assign_ids(),
       files: Enum.map(results, &%{path: &1.file, compile_time: &1.compile_time}),
       errors: Enum.flat_map(results, & &1.errors),
-      warnings: Enum.flat_map(results, & &1.warnings) ++ unused ++ unmatched_core_warning(config)
+      warnings:
+        plan.warnings ++
+          Enum.flat_map(results, & &1.warnings) ++ unused ++ unmatched_core_warning(config)
     }
   end
 

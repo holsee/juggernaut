@@ -188,6 +188,25 @@ defmodule Juggernaut.Plan.SizeTest do
                )
     end
 
+    test "a widened plan names what widened it, and its remedy is --size-ok or plan_limit" do
+      inventory = inventory([{"lib/a.ex", 4}, {"lib/b.ex", 3}])
+
+      assert {:error, %Error{message: message}} =
+               Size.check(inventory, 6, widened: ["mix.exs", "mix.lock"])
+
+      assert message ==
+               Enum.join(
+                 [
+                   "the plan has 7 mutants, more than plan_limit (6)",
+                   "  largest files: lib/a.ex (4), lib/b.ex (3)",
+                   "  estimate [E]: no recorded run to estimate from",
+                   "mix.exs, mix.lock changed, so the changed scope adds the core: pass " <>
+                     "--size-ok to run it, or raise plan_limit in .juggernaut.exs."
+                 ],
+                 "\n"
+               )
+    end
+
     test "an estimate from several runs names them in the plural" do
       text =
         [record(100, 1_000), record(100, 2_000)] |> Size.estimate(1_000) |> Size.estimate_text()

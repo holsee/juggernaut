@@ -25,7 +25,10 @@ defmodule Mix.Tasks.Juggernaut do
         type: :boolean,
         doc:
           "Every function in files changed vs the merge base of `base` and HEAD, and the " <>
-            "functions the test files changed since then covered (the default)."
+            "functions the test files changed since then covered; the core too when test " <>
+            "support, the config, `mix.exs`, `mix.lock`, `.juggernaut.exs` or `.gates.exs` " <>
+            "changed " <>
+            "(the default)."
       ],
       since: [
         type: :string,
@@ -121,9 +124,11 @@ defmodule Mix.Tasks.Juggernaut do
       mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [options]
 
   With no scope flag, mutates every function in the files changed against `base`
-  (`.juggernaut.exs`, default `main`; `JUGGERNAUT_BASE` overrides). Files may also be
-  given as positional arguments. `--since REF` with files mutates only the clauses of
-  those files changed since REF. `--core` adds the decision core to any scope.
+  (`.juggernaut.exs`, default `main`; `JUGGERNAUT_BASE` overrides), the functions the
+  changed test files covered, and the core when a file that can weaken every test changed
+  (test support, the config, `mix.exs`, `mix.lock`, `.juggernaut.exs`, `.gates.exs`). Files
+  may also be given as positional arguments. `--since REF` with files mutates only the
+  clauses of those files changed since REF. `--core` adds the decision core to any scope.
 
   ## Examples
 
@@ -300,12 +305,24 @@ defmodule Mix.Tasks.Juggernaut do
     strict? = opts[:strict_ignores] || config.strict_ignores
 
     with {:ok, plan} <- Plan.resolve(config, scope, Map.get(ctx, :plan_opts, [])),
-         {:ok, inventory} <- Plan.inventory(plan, config, lane),
-         :ok <- Engine.check_ignores(inventory, strict?) do
+         {:ok, inventory} <- checked_inventory(plan, config, lane, strict?) do
       history = History.read(Store.root(ctx.root)).records
       size = DryRun.size(inventory, config.plan_limit, history)
       input = %{lane: lane, scope: plan.scope, inventory: inventory, size: size}
       DryRun.print(input, opts[:format])
+    end
+  end
+
+  # A plan the ignore check refuses prints no document, so what widened it goes to stderr
+  # first: the error alone would not say why core files are in a changed scope (HOL-212).
+  defp checked_inventory(plan, config, lane, strict?) do
+    with {:ok, inventory} <- Plan.inventory(plan, config, lane),
+         :ok <- Engine.check_ignores(inventory, strict?) do
+      {:ok, inventory}
+    else
+      error ->
+        Enum.each(plan.warnings, &Mix.shell().error("warning: " <> &1.message))
+        error
     end
   end
 

@@ -253,7 +253,11 @@ The default scope also takes the functions that each test file changed since the
 covered when it was last probed (from the coverage index), so a commit that weakens a
 test without touching the code still runs the code it guarded. A test file the index does
 not know, as in a fresh clone, gives its conventional source file (`test/a/b_test.exs`
-gives `lib/a/b.ex`).
+gives `lib/a/b.ex`). A change that can weaken every test without touching a source or
+test file (test support or another non-test file under the test paths, the config,
+`mix.exs`, `mix.lock`, `.juggernaut.exs` or `.gates.exs`) adds the core, as `--core`
+would, with a warning naming the file. The [upgrading guide](guides/upgrading.md) lists
+the changes that still do not, such as fakes in a path dependency.
 
 `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
 core glob names, whole, and the core modules' functions (the whole file when every module

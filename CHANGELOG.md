@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A commit that changes only test support, config, `mix.exs`, `mix.lock`,
+  `.juggernaut.exs` or `.gates.exs` no longer passes the default `--changed` gate on zero
+  mutants. Such a change can weaken any test without changing a source or test file, so
+  the scope now adds the core, as `--core` would. A warning on stderr names the files that
+  widened it, before any check can stop the run, and the agent and JSON documents carry
+  them in `scope.widened`. Test support here is every file under the test paths that is
+  not a `*_test.exs` file, `test_helper.exs` and fixtures included; config is the
+  directory of the project's `config_path` and the files it imports with `import_config`.
+  A core pattern that names nothing is left out rather than an error. With no core file
+  to add, the run passes as before, but the warning, `widened` and a `Warning` row in the
+  human summary say to run `--full` instead. A gate can newly fail on such a commit, on
+  core survivors it never ran, or stop with exit 2 where it passed on zero mutants
+  before: when the core has more mutants than `plan_limit` (pass `--size-ok` or raise
+  `plan_limit`), or when a core file has an ignore comment that is an error, or under
+  `strict_ignores` a warning (fix it; `mix juggernaut --dry-run --core` finds them all).
+  Support outside the test paths, path-dependency fakes and `priv/` data still do not
+  widen the plan (see the upgrading guide). This removes the known limit of 0.5.2, so its
+  `--core` workaround is no longer needed.
+- `test_paths: :project` (the default) now means the test paths the project's `mix.exs`
+  sets, as documented, not always `test`. A project whose tests live elsewhere (`spec/`)
+  got no coverage of its changed tests under `--changed` (they were not seen as tests),
+  and a change to its test support did not widen the plan. A test path written `./test`
+  is now the same as `test`.
+
 ## [0.5.2] - 2026-12-05
 
 A patch release despite its Added entries: each addition fixes a wrong verdict (a wrong

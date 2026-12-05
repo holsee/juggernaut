@@ -512,17 +512,31 @@ defmodule Juggernaut.Store.Codec do
       core: get(m, "core", false, :boolean)
     }
 
+    scope =
+      case m do
+        %{"unmatched_core" => _patterns} ->
+          # juggernaut:ignore[map_keyword] the decoded scope has no unmatched_core key yet
+          Map.put(scope, :unmatched_core, get(m, "unmatched_core", [], :strings))
+
+        _none ->
+          scope
+      end
+
     case m do
-      %{"unmatched_core" => _patterns} ->
-        # juggernaut:ignore[map_keyword] the decoded scope has no unmatched_core key yet
-        Map.put(scope, :unmatched_core, get(m, "unmatched_core", [], :strings))
+      %{"widened" => widened} ->
+        # juggernaut:ignore[map_keyword] the decoded scope has no widened key yet
+        Map.put(scope, :widened, %{
+          by: req(widened, "by", :strings),
+          core: req(widened, "core", :boolean)
+        })
 
       _none ->
         scope
     end
   end
 
-  # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176).
+  # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176), and
+  # `widened` only when something widened its `--changed` scope (HOL-212).
   defp scope(scope) do
     encoded = %{
       "kind" => str(scope.kind),
@@ -531,10 +545,20 @@ defmodule Juggernaut.Store.Codec do
       "core" => Map.get(scope, :core, false)
     }
 
+    encoded =
+      case scope do
+        # juggernaut:ignore[map_keyword] the encoded map has no unmatched_core key yet
+        %{unmatched_core: patterns} -> Map.put(encoded, "unmatched_core", patterns)
+        _none -> encoded
+      end
+
     case scope do
-      # juggernaut:ignore[map_keyword] the encoded map has no unmatched_core key yet
-      %{unmatched_core: patterns} -> Map.put(encoded, "unmatched_core", patterns)
-      _none -> encoded
+      %{widened: %{by: by, core: core}} ->
+        # juggernaut:ignore[map_keyword] the encoded map has no widened key yet
+        Map.put(encoded, "widened", %{"by" => by, "core" => core})
+
+      _none ->
+        encoded
     end
   end
 

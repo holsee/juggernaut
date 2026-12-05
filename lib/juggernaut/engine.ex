@@ -96,9 +96,10 @@ defmodule Juggernaut.Engine do
   @progress {__MODULE__, :progress}
   @boot_reason "it runs while the app starts or the tests load"
   # The inventory's warnings a run tells (HOL-176): a route that matched no call in a full
-  # scan, and core patterns that name nothing. Its ignore warnings stop it only under
-  # strict_ignores (`check_ignores/2`).
-  @plan_warnings [:unused_route, :unmatched_core]
+  # scan, core patterns that name nothing, and the files that widened a `--changed` scope to
+  # the core (HOL-212). Its ignore warnings stop it only under strict_ignores
+  # (`check_ignores/2`).
+  @plan_warnings [:unused_route, :unmatched_core, :widened_to_core, :not_widened]
 
   @typedoc """
   What to run. Required: `:root`, `:config`, `:lane`, `:scope`. Optional: `:env`
@@ -320,13 +321,16 @@ defmodule Juggernaut.Engine do
   defp plan(state) do
     %{config: config, scope: scope, lane: lane} = request = state.request
 
+    # What widened the plan is told before the inventory's checks, so a widened plan they
+    # refuse (plan_limit, an ignore comment in a core file) says why it grew (HOL-212).
     with {{:ok, plan}, state} <-
            phase(state, :plan, fn -> Plan.resolve(config, scope, request.plan_opts) end),
+         :ok <- Enum.each(plan.warnings, &request.on_event.({:warning, &1})),
          {{:ok, inventory}, state} <-
            phase(state, :mutate, fn -> inventory(plan, config, lane, request) end) do
-      warnings = Enum.filter(inventory.warnings, &(&1.code in @plan_warnings))
+      warnings = Enum.filter(inventory.warnings -- plan.warnings, &(&1.code in @plan_warnings))
       Enum.each(warnings, &request.on_event.({:warning, &1}))
-      scope = unmatched_core(plan.scope, warnings)
+      scope = plan.scope |> unmatched_core(warnings) |> widened(plan.warnings)
       {:ok, %{state | run: %{state.run | scope: scope}, mutants: inventory.mutants}}
     else
       {{:error, error}, _state} -> {:error, error}
@@ -342,28 +346,42 @@ defmodule Juggernaut.Engine do
     end
   end
 
+  # What widened a `--changed` scope goes in the run's scope, so its documents say why
+  # core files are in it, or that it could not be widened (HOL-212).
+  defp widened(scope, warnings) do
+    case for(%{code: code, by: by} <- warnings, do: %{by: by, core: code == :widened_to_core}) do
+      [] -> scope
+      # juggernaut:ignore[map_keyword] a resolved scope has no widened key yet
+      [widened] -> Map.put(scope, :widened, widened)
+    end
+  end
+
   defp inventory(plan, config, lane, request) do
     with {:ok, inventory} <- Plan.inventory(plan, config, lane),
          :ok <- check_ignores(inventory, request.strict_ignores || config.strict_ignores),
          {:ok, inventory} <- request.inventory_filter.(inventory),
-         :ok <- check_size(inventory, request) do
+         :ok <- check_size(inventory, request, plan) do
       {:ok, inventory}
     end
   end
 
   # The size guard (`plan_limit`): a plan larger than it is refused unless `--size-ok`.
-  defp check_size(inventory, request) do
+  defp check_size(inventory, request, plan) do
+    widened = for %{code: :widened_to_core, by: by} <- plan.warnings, do: by
+
     Size.check(inventory, request.config.plan_limit,
       size_ok: request.size_ok,
       max_mutants: request.max_mutants,
+      # juggernaut:ignore[collection] a plan has one widened_to_core warning at most
+      widened: List.first(widened),
       history: fn -> History.read(Store.root(request.root)).records end
     )
   end
 
   @doc """
   `:ok`, or the usage error listing ignore-comment errors and, when `strict?`, the
-  ignore warnings (a route that matched no call and a core pattern that names nothing stay
-  warnings).
+  ignore warnings (a route that matched no call, a core pattern that names nothing and what
+  widened a `--changed` scope stay warnings).
   """
   @spec check_ignores(Plan.inventory(), boolean()) :: :ok | {:error, Error.t()}
   def check_ignores(%{errors: errors, warnings: warnings}, strict?) do
@@ -923,10 +941,12 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  @doc "The test paths of a config: `:project` is `test`, as in a Mix project."
+  @doc """
+  The test paths of a config: `:project` is the Mix project's, as `Juggernaut.Config.test_paths/1`
+  gives them.
+  """
   @spec test_paths(Config.t()) :: [String.t()]
-  def test_paths(%Config{test_paths: :project}), do: ["test"]
-  def test_paths(%Config{test_paths: paths}), do: paths
+  defdelegate test_paths(config), to: Config
 
   # The main jobs, then the reconfirmation of core survivors (gate and release lanes). A
   # core survivor is notified once, with its final result, after the reconfirmation.

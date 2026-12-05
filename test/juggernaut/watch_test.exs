@@ -28,7 +28,7 @@ defmodule Juggernaut.WatchTest do
   end
 
   test "the watched directories are the paths, the test paths and config" do
-    config = %{paths: ["lib"], test_paths: :project}
+    config = struct(Juggernaut.Config, paths: ["lib"], test_paths: :project)
     assert Watch.dirs(config) == ["lib", "test", "config"]
     assert Watch.dirs(%{config | test_paths: ["spec", "lib"]}) == ["lib", "spec", "config"]
   end

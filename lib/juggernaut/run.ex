@@ -59,7 +59,8 @@ defmodule Juggernaut.Run do
           required(:ref) => String.t() | nil,
           required(:files) => [String.t()],
           optional(:core) => boolean(),
-          optional(:unmatched_core) => [String.t()]
+          optional(:unmatched_core) => [String.t()],
+          optional(:widened) => %{by: [String.t()], core: boolean()}
         }
 
   @type t :: %__MODULE__{

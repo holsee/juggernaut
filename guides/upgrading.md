@@ -1,5 +1,9 @@
 # Upgrading
 
+- **0.5 to 0.6:** a commit that changes only test support, config, `mix.exs`, `mix.lock`,
+  `.juggernaut.exs` or `.gates.exs` now adds the core to the default `--changed` scope, so
+  a gate can newly fail on such a commit, or stop with exit 2; no configuration changes
+  (see the section below).
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:
@@ -124,9 +128,62 @@ mutates only the clauses changed since the base (narrower than 0.4, which took c
 files whole) and nothing a changed test covers. Say so where the gate is defined: such a
 gate misses a weakened test, which is what 0.5 catches.
 
-Known limit: a commit that changes only `test/support`, `config/`, `.juggernaut.exs`,
-`.gates.exs` or `mix.exs` plans no mutants under `--changed`; run `--core` on such
-commits. The fix is planned for 0.6.0.
+In 0.5, a commit that changed only test support, `config/`, `.juggernaut.exs`,
+`.gates.exs` or `mix.exs` still planned no mutants under `--changed`. Since 0.6 it adds
+the core: see below.
+
+## 0.5 to 0.6: a change to test support, config or mix.exs widens `--changed`
+
+A change to a fake many tests rely on, to the config, `mix.exs`, `mix.lock` (a test
+library bumped), `.juggernaut.exs` or `.gates.exs` can weaken any test, yet changes no
+source or test file, so in 0.5 the default `--changed` scope planned no mutants for such
+a commit and the gate passed on nothing. Since 0.6, when one of these files changed since
+the base (committed or not), `--changed` also mutates the core (`core` in
+`.juggernaut.exs`, as `--core` adds it). A warning on stderr names the files that widened
+it, before anything else can stop the run, and the agent and JSON documents carry them in
+`widened` (`{"by": [files], "core": true}`). The files are:
+
+- `mix.exs`, `mix.lock`, `.juggernaut.exs` and `.gates.exs`;
+- the config Mix loads: every file in the directory of the project's `config_path`
+  (`config/` by default), and every file it imports with `import_config` a literal path,
+  wherever it is;
+- every file under the test paths that is not a `*_test.exs` file: test support,
+  `test_helper.exs`, fixtures. With `test_paths: :project` (the default) these are the
+  test paths `mix.exs` sets, `test` when it sets none.
+
+No configuration changes. So a 0.5 gate can newly fail on such a commit, on core
+survivors it never ran; that failure is real, as for a weakened test. It also takes
+longer, by the core's mutants. A core pattern that names nothing is left out here, not an
+error as with `--core`. With an empty `core` (or one that names no file) nothing is
+added: the run passes as before, but the warning (`not_widened`, and `"core": false` in
+`widened`, a `Warning` row in the human summary) says to run `--full` to test such a
+change. `--since` is never widened. The `--core` workaround documented with 0.5.2 is no
+longer needed.
+
+The widened plan meets the checks a `--core` run always met, so such a commit can now
+stop with exit 2 where 0.5 passed on zero mutants:
+
+- **`plan_limit`.** When the core has more mutants than `plan_limit`, the size guard
+  refuses the plan. Pass `--size-ok` on such commits, or raise `plan_limit` in
+  `.juggernaut.exs`.
+- **Ignore comments in core files.** An ignore comment in a core file that is an error
+  (an unclosed `# juggernaut:ignore-start[...]`, say), or under `strict_ignores` a
+  warning (an unknown directive such as `# juggernaut:skip`), stops the run with
+  `invalid ignore comments`. Such a comment already failed every `--core` run; fix it. To
+  find them all at once, run `mix juggernaut --dry-run --core`.
+
+Both errors come after the warning that names the files that widened the plan.
+
+Some changes that can weaken every test still do not widen the plan; run `--core` on such
+commits:
+
+- test support outside the test paths, such as a `support/` directory that
+  `elixirc_paths(:test)` compiles;
+- config files read from outside the config directory other than through
+  `import_config` of a literal path;
+- fakes in a path dependency inside the repository (`{:fakes, path: "fakes", only:
+  :test}`);
+- data under `priv/` that tests read.
 
 ## A path dependency on a read-only checkout
 
