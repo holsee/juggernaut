@@ -1,0 +1,136 @@
+defmodule Juggernaut.Examples.LibraryTest do
+  @moduledoc """
+  The example `library` (`test/fixtures/examples/library`): a plain library with a fully
+  tested decision core and a weakly tested file. Its runs end with each exit code a gate
+  run gives: 0 on the core, 1 on the whole project, 2 on a bad flag and on a `--core` run
+  whose core pattern names no file (F8), and 3 when a test fails with no mutant on. A
+  `--files` run with that pattern passes, but names it in `unmatched_core` (F8).
+  """
+  use Juggernaut.IntegrationCase, async: false
+
+  alias Juggernaut.Example
+
+  @moduletag :e2e
+  @moduletag :example
+  @moduletag timeout: 600_000
+  @moduletag capture_log: true
+
+  @flags ~w(--workers 2 --seed 7 --no-cache)
+  @core ~w(--files lib/library/calc.ex)
+
+  setup_all do
+    ctx = Example.ctx(Example.copy!("library"))
+
+    typo =
+      Example.ctx(
+        Example.copy!("library",
+          as: "library_typo",
+          files: [{".juggernaut.exs", ~s([core: ["lib/libary/calc.ex"]]\n)}]
+        )
+      )
+
+    broken =
+      Example.ctx(
+        Example.copy!("library",
+          as: "library_broken",
+          files: [
+            {"test/library/broken_test.exs",
+             """
+             defmodule Library.BrokenTest do
+               use ExUnit.Case, async: true
+               test "fails whatever the code", do: assert(Library.Calc.sign(1) == :zero)
+             end
+             """}
+          ]
+        )
+      )
+
+    %{
+      core: Example.run(ctx, @core ++ @flags),
+      full: Example.run(ctx, ~w(--full) ++ @flags),
+      usage: Example.run(ctx, ~w(--nope)),
+      typo_files: Example.run(typo, @core ++ @flags),
+      typo_core: Example.run(typo, ~w(--core) ++ @flags),
+      broken: Example.run(broken, @core ++ @flags)
+    }
+  end
+
+  defp counts(
+         run,
+         keys \\ ~w(mutants killed survived no_coverage compile_error unproven harness_error)
+       ),
+       do: Map.take(run.document["summary"]["counts"], keys)
+
+  test "the core passes with every mutant killed (exit 0)", %{core: run} do
+    assert run.code == 0
+    assert run.document["summary"]["verdict"] == "pass"
+
+    assert counts(run) == %{
+             "mutants" => 29,
+             "killed" => 29,
+             "survived" => 0,
+             "no_coverage" => 0,
+             "compile_error" => 0,
+             "unproven" => 0,
+             "harness_error" => 0
+           }
+
+    assert run.document["summary"]["score"]["core"] == 100.0
+  end
+
+  test "the whole project fails on the weak file alone (exit 1)", %{full: run} do
+    summary = run.document["summary"]
+    assert run.code == 1 and summary["verdict"] == "fail"
+
+    assert counts(run, ~w(mutants killed survived)) == %{
+             "mutants" => 36,
+             "killed" => 29,
+             "survived" => 7
+           }
+
+    assert Enum.map(summary["failures"], &{&1["rule"], &1["file"], &1["score"]}) == [
+             {"changed", "lib/library/text.ex", 0.0}
+           ]
+
+    assert run.document["survivors"] |> Enum.map(& &1["file"]) |> Enum.uniq() == [
+             "lib/library/text.ex"
+           ]
+  end
+
+  test "a bad flag is a usage error (exit 2)", %{usage: run} do
+    assert run.code == 2
+
+    assert %{
+             "kind" => "error",
+             "exit_code" => 2,
+             "error" => %{"category" => "usage", "retry" => false}
+           } = run.document
+  end
+
+  test "a core pattern naming no file is named, and --core refuses it (exit 2)", c do
+    assert c.typo_files.code == 0
+    scope = c.typo_files.document["summary"]["scope"]
+    assert scope["unmatched_core"] == ["lib/libary/calc.ex"]
+    assert c.typo_files.document["summary"]["score"]["core"] == nil
+
+    assert c.typo_core.code == 2
+    assert c.typo_core.document["error"]["category"] == "usage"
+    assert c.typo_core.document["error"]["message"] =~ ~s(core pattern "lib/libary/calc.ex")
+  end
+
+  test "a test failing with no mutant on is exit 3, never a verdict", %{broken: run} do
+    assert run.code == 3
+
+    assert %{
+             "kind" => "error",
+             "exit_code" => 3,
+             "error" => %{"category" => "probe", "retry" => false}
+           } =
+             run.document
+
+    assert run.document["error"]["file"] == "test/library/broken_test.exs"
+
+    assert List.last(run.stderr) ==
+             "category: probe; a retry will not help until the cause is fixed"
+  end
+end

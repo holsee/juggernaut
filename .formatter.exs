@@ -5,6 +5,6 @@
     "{mix,.formatter,.credo}.exs",
     "{config,lib,gates}/**/*.{ex,exs}",
     "test/*.{ex,exs}",
-    "test/{gates,juggernaut,mix,support}/**/*.{ex,exs}"
+    "test/{examples,gates,juggernaut,mix,support}/**/*.{ex,exs}"
   ]
 ]

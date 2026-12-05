@@ -17,6 +17,9 @@ defmodule Juggernaut.TestTags do
       "integration: builds or runs a fixture project, a pool of peers or a sandbox compile " <>
         "(Juggernaut.IntegrationCase sets it; `mix test.unit` leaves it out)",
     e2e: "integration, end to end: runs `mix juggernaut` or its server on a fixture project",
+    example:
+      "integration: an example project of test/fixtures/examples run end to end, its verdict " <>
+        "and counts pinned (`mix test.examples`, in CI)",
     db: "needs the dev Postgres, which bin/dev names in DB_HOST",
     harness: "sets the switch, recorder or environment a mutation worker runs on",
     chromium: "drives headless chromium (in the dev image)",
@@ -32,7 +35,7 @@ defmodule Juggernaut.TestTags do
   @exunit_keys [:file, :line, :test_type, :registered, :describe, :describe_line, :module] ++
                  [:test, :async, :doctest, :doctest_line, :doctest_data]
   @filter_keys [:test, :location, :line, :file, :describe, :module, :doctest, :test_type]
-  @integration [:fixture, :e2e, :db]
+  @integration [:fixture, :e2e, :db, :example]
 
   @doc "The registered tags and what each means."
   @spec registry() :: %{atom() => String.t()}

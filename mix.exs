@@ -46,6 +46,7 @@ defmodule Juggernaut.MixProject do
         credo: :test,
         "test.unit": :test,
         "test.integration": :test,
+        "test.examples": :test,
         "test.all": :test
       ]
     ]
@@ -84,6 +85,9 @@ defmodule Juggernaut.MixProject do
     [
       "test.unit": ["test --exclude fixture"],
       "test.integration": ["gates.test --only fixture"],
+      # The example projects (test/fixtures/examples), end to end: a lane of its own, which
+      # CI runs; the integration lane and the gates run them too.
+      "test.examples": ["test --only example"],
       "test.all": ["test"],
       precommit: [
         "format --check-formatted",

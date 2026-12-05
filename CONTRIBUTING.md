@@ -9,6 +9,7 @@ bin/dev mix deps.get
 bin/dev mix precommit                  # format, compile --warnings-as-errors, credo --strict, the unit test lane
 bin/dev mix gates                      # before a merge: the same with dialyzer, the docs with warnings as errors, the whole suite under coverage, then the CRAP gate
 bin/dev mix test test/acceptance       # end to end on the plain, GenServer and Ecto fixtures
+bin/dev mix test.examples              # the example projects end to end, as CI runs them (test/fixtures/examples)
 bin/dev sh docs/screenshots/capture.sh # record real fixture runs and regenerate the screenshots
 bin/dev bin/check-without-igniter      # release check: builds without igniter; the installer exits 2
 bin/dev mix docs                       # the HexDocs pages, under doc/
