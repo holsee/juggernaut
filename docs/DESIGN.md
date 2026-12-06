@@ -1969,7 +1969,9 @@ Baseline and probe:
   killed); each non-core file (`per: :file`) or all non-core mutants together (`per:
   :run`) at least `changed`; `no_coverage: :fail`: one failure per NoCoverage; `unproven: :fail` (the
   default from 0.6.0, HOL-182): one failure per core file with a mutant the build left
-  `unproven`, so a core score never rests on mutants that did not run; any
+  `unproven`, so a core score never rests on mutants that did not run; `failed_already?/3`
+  (`--fail-fast`, the inner lane) leaves this rule out, as it knows its mutants before any
+  runs, so those runs still run every mutant (review D-1); any
   `pending` → rule `incomplete`, as is each rule that only mutants left `unproven` by
   deaths by signal would fail (above). Verdict: any `harness_error` → `error` (exit 3;
   survivors still reported); else any `incomplete` failure → `incomplete` (1); else any

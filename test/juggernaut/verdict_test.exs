@@ -218,7 +218,8 @@ defmodule Juggernaut.VerdictTest do
       assert summary.counts.unproven == 2 and summary.counts.compile_error == 0
       assert summary.score.core == 100.0 and summary.score.files["lib/a.ex"] == 100.0
       assert :unproven in Summary.rules()
-      assert Verdict.failed_already?(mutants, Map.new(results, &{&1.mutant_id, &1}), config(dir))
+      # Fail-fast reacts only to mutants that ran: the unproven rule fails at the end (D-1).
+      refute Verdict.failed_already?(mutants, Map.new(results, &{&1.mutant_id, &1}), config(dir))
     end
 
     test "only count and warn under unproven: :warn, as before 0.6.0", %{tmp_dir: dir} do

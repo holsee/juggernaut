@@ -30,7 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warned of, so a core file could pass at 100% while code in it was never tested. To keep
   the 0.5.2 verdicts, add `unproven: :warn` to `.juggernaut.exs`; better, list the macro
   whose language is mutated in `raw_calls`. Mutants left unproven by a worker's deaths by
-  signal are judged as before, by the rule `incomplete`. Every summary (human, Markdown,
+  signal are judged as before, by the rule `incomplete`. The inner lane and `--fail-fast`
+  still run every mutant: they stop only on the results of mutants that ran, and the rule
+  `unproven` fails the run at the end. Every summary (human, Markdown,
   agent) now shows the unproven count, even when it is 0. See the upgrading guide.
 - A mutant whose function cannot be lifted, and the mutants of a file that does not
   compile with every mutant off ("compile error outside its mutants"), are `unproven`, no

@@ -12,7 +12,9 @@
     mutated: list it in `raw_calls` (see the
     [configuration guide](configuration.md#what-to-mutate)). To keep the 0.5.2 behaviour,
     add `unproven: :warn` to `.juggernaut.exs`. Mutants left `unproven` by a worker's
-    deaths by signal are judged as before (rule `incomplete`). A tool reading the agent
+    deaths by signal are judged as before (rule `incomplete`). The inner lane and `--fail-fast` still
+    run every mutant: they stop only on the results of mutants that ran, and the rule
+    `unproven` fails the run at the end. A tool reading the agent
     document sees the rule `unproven` in `summary.failures`, and the human and Markdown
     summaries always show the unproven count.
   - A mutant whose function cannot be lifted, or one left when the file does not compile

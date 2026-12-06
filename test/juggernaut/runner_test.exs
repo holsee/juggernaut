@@ -849,6 +849,32 @@ defmodule Juggernaut.RunnerTest do
     assert results["b"].status == :pending and results["c"].status == :pending
   end
 
+  @tag :tmp
+  test "--fail-fast runs on past a core mutant the build left unproven (D-1)", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "lib"))
+    {:ok, config} = Config.load(dir, %{})
+    jobs = [job("a", 1, core?: true), job("b", 2, core?: true)]
+    unproven = mutant("u", nil, true)
+
+    known = %{
+      "u" => %Result{mutant_id: "u", status: :unproven, reason: "its function cannot be lifted"}
+    }
+
+    %{results: results, stopped: stopped} =
+      Runner.run(
+        jobs,
+        [{1, :w1}],
+        [fail_fast: {[unproven | Enum.map(jobs, & &1.mutant)], known, config}] ++
+          scripted(&answer(&1, @b))
+      )
+
+    # The unproven mutant is known before any mutant runs: fail-fast reacts only to the
+    # results of mutants that ran, so every mutant runs and the unproven rule fails the
+    # run at the end.
+    assert stopped == nil
+    assert results["a"].status == :killed and results["b"].status == :killed
+  end
+
   test "a test missing from the inventory is still referenced" do
     ref = Runner.test_ref({X, :"test x"}, %{}, nil, nil)
     assert ref.id == "unknown:1" and ref.module == X

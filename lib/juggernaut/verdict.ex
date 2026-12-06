@@ -79,8 +79,10 @@ defmodule Juggernaut.Verdict do
   end
 
   @doc """
-  Whether the gate has already failed whatever the mutants still to run do: the rules
-  fail even if every mutant without a result were killed. `--fail-fast` stops there.
+  Whether the gate has already failed whatever the mutants still to run do: the score
+  rules fail even if every mutant without a result were killed. `--fail-fast` (on in the
+  inner lane) stops there. It reacts only to the results of mutants that ran: the
+  `:unproven` rule, whose mutants are known before any runs, fails the run at the end.
   """
   @spec failed_already?([Mutant.t()], %{String.t() => Result.t()}, Config.t()) :: boolean()
   def failed_already?(mutants, results, %Config{} = config) do
@@ -93,10 +95,11 @@ defmodule Juggernaut.Verdict do
         end
       end)
 
-    # Only the rules that fail for sure: a mutant left unproven may still be killed.
+    # Only the score rules, which fail for sure: a mutant left unproven by deaths by signal
+    # may still be killed, and one the build left unproven never ran.
     mutants
     |> rows(optimistic, config)
-    |> rule_failures(config)
+    |> score_failures(config)
     |> Enum.any?()
   end
 
@@ -159,10 +162,12 @@ defmodule Juggernaut.Verdict do
     failed ++ incomplete_failures(rows) ++ undecided_failures(rows, config, failed)
   end
 
-  defp rule_failures(rows, config) do
+  defp rule_failures(rows, config),
+    do: score_failures(rows, config) ++ unproven_failures(rows, config)
+
+  defp score_failures(rows, config) do
     core_failures(rows, config) ++
-      changed_failures(rows, config) ++
-      no_coverage_failures(rows, config) ++ unproven_failures(rows, config)
+      changed_failures(rows, config) ++ no_coverage_failures(rows, config)
   end
 
   # A mutant whose worker died by a signal from outside twice is unproven: the mirror of
