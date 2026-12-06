@@ -1453,11 +1453,12 @@ because a file is what is rendered and written).
   file:line: message`. The file is rendered again and the sandbox compiled again.
 - At most 5 rounds per file; after that, or when an error is traced to no mutant, the
   file's mutants are bisected (`Juggernaut.Schemata.Bisect`, `build/3` option `:bisect`,
-  default 32 compiles per file): the file is compiled with no mutant first (an error
+  default 32 compiles per function): the file is compiled with no mutant first (an error
   there is outside the mutants: the file is compiled as written and every mutant in it
   is `compile_error` with the diagnostic); then each group is compiled together with
-  the mutants already proven. A group that compiles is proven; a failing group with
-  inline mutants has them all lifted and is tried again; a failing group of lifted
+  the mutants already proven. A group that compiles is proven; a failing group of
+  several functions is split in two between functions; a failing group of one function
+  with inline mutants has them all lifted and is tried again; a failing group of lifted
   mutants is split in two; a failing single lifted mutant is `compile_error`. After the
   budget, the mutants not yet proven are `unproven` ("poison isolation stopped after N
   compiles"; they were proven neither to compile nor not to) and the proven stay switched. A group is proven only by a compile
@@ -1465,9 +1466,13 @@ because a file is what is rendered and written).
   module that failed), so a failed compile with no error in a bisected file proves
   nothing and its group waits for the next compile. The group fails when its file has
   an error, or when no other file's errors can be acted on (the first waiting file then
-  takes them). The budget is the file's: a file bisected again (its proven mutants
-  failed later) gets only the compiles it has left, and with none left it is compiled
-  as written. The build loops until no file is bisecting. The run continues.
+  takes them). The budget is each function's (0.6.0, HOL-180, as Stryker.NET's Safe Mode is
+  scoped to the method): a function takes part in at most `bisect` compiles, counted
+  across bisections of its file, and then its mutants not yet proven are `unproven`, so
+  a query whose grammar is mutated cannot take the other functions' mutants with it
+  (0.5.x spent one budget per file: the F1 repro lost all 22 mutants of `discount/2` to
+  three `from/2` queries). A file whose functions have no compiles left is compiled as
+  written. The build loops until no file is bisecting. The run continues.
   E3 review: the first bisection proved a group whenever its own file had no
   diagnostic. With two files poisoned at once and one failing file reported per compile
   (a stand-in compile, 2 files of 31 live mutants with 1 poisoned lifted mutant each), it

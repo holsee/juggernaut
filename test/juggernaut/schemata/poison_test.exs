@@ -50,6 +50,13 @@ defmodule Juggernaut.Schemata.PoisonTest do
     %{stepped | file: file}
   end
 
+  # The compiles a bisection counted, over the functions of the unit.
+  defp spent(unit), do: unit.bisected |> Map.values() |> Enum.sum()
+
+  # The functions of the group on trial: its compile counts once for each.
+  defp on_trial_functions(%{bisect: %{queue: [group | _rest]}}),
+    do: group |> Enum.map(&{&1.mutant.module, &1.mutant.function}) |> Enum.uniq() |> length()
+
   # The keys a round acted on: taken out, or moved from inline to lifted.
   defp isolated(before, after_round) do
     kinds = Map.new(after_round.live, &{&1.mutant.key, &1.kind})
@@ -117,7 +124,9 @@ defmodule Juggernaut.Schemata.PoisonTest do
 
       assert Bisect.active?(stepped)
       assert stepped.live != []
-      assert stepped.bisect.compiles == 1
+      # The file as written (no mutant) is proven and counts for no function.
+      assert length(stepped.bisect.queue) == length(started.bisect.queue) - 1
+      assert spent(stepped) == 0
     end
 
     test "a failed compile that reports only another file proves nothing: the unit waits" do
@@ -130,7 +139,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
       # Mix gives no diagnostic to a file it never compiled, so the group stays on trial.
       assert after_a == waiting
       assert after_b.live != failing.live
-      assert after_b.bisect.compiles == failing.bisect.compiles + 1
+      assert spent(after_b) == spent(failing) + on_trial_functions(failing)
     end
 
     test "errors no unit can act on fail the first waiting unit's group" do
@@ -141,7 +150,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
         Poison.isolate([first, second], [error_at({2, 1}, "lib/other.ex")], 5, 32)
 
       assert after_first.live != first.live
-      assert after_first.bisect.compiles == first.bisect.compiles + 1
+      assert spent(after_first) == spent(first) + on_trial_functions(first)
       assert after_second == second
     end
 
@@ -344,7 +353,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
       assert {:ok, [failed, ^idle]} =
                Poison.isolate([waiting, idle], [error_at({2, 1}, "lib/other.ex")], 5, 32)
 
-      assert failed.bisect.compiles == waiting.bisect.compiles + 1
+      assert spent(failed) == spent(waiting) + on_trial_functions(waiting)
     end
 
     test "the same error twice acts as once" do

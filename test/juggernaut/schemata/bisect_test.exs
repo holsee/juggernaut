@@ -91,9 +91,11 @@ defmodule Juggernaut.Schemata.BisectTest do
            )
   end
 
-  test "after its compiles, the mutants not proven are unproven and the proven stay" do
+  test "after its compiles, a function's mutants not proven are unproven and the proven stay" do
     unit = unit()
-    poisoned = List.last(for %{kind: {:lift, _}} = entry <- unit.live, do: entry.mutant.key)
+
+    [{function, poisoned} | _] =
+      Enum.reverse(for %{kind: {:lift, f}} = entry <- unit.live, do: {f, entry.mutant.key})
 
     {done, compiles} =
       drive(
@@ -101,7 +103,10 @@ defmodule Juggernaut.Schemata.BisectTest do
         &Enum.any?(&1, fn entry -> entry.mutant.key == poisoned end)
       )
 
-    assert compiles == 3
+    # The poisoned function spends its three compiles; no function spends more.
+    assert done.bisected[function] == 3
+    assert Enum.all?(Map.values(done.bisected), &(&1 <= 3))
+    assert compiles <= 3 * map_size(done.bisected) + 1
     refute Bisect.active?(done)
     assert Map.has_key?(done.excluded, poisoned)
     assert done.live != []
@@ -116,42 +121,163 @@ defmodule Juggernaut.Schemata.BisectTest do
              &(&1.status == if(&1.reason =~ "stopped", do: :unproven, else: :compile_error))
            )
 
-    assert Enum.all?(
-             stopped,
-             &(&1 =~ ~r/^poison isolation stopped after 3 compiles of the file's mutants/)
-           )
+    {module, name, arity} = function
+
+    budget =
+      "poison isolation stopped after 3 compiles of the function's mutants " <>
+        "(#{inspect(module)}.#{name}/#{arity}'s bisect budget)"
+
+    assert Enum.all?(stopped, &String.starts_with?(&1, budget))
   end
 
-  test "a file bisected again gets only the compiles it has left, then is compiled as written" do
-    unit = unit()
+  # A function whose every mutant is poisoned (a query's grammar, say) beside one whose
+  # mutants all compile.
+  @two_functions """
+  defmodule Q do
+    def query(x), do: [x + 1, x - 2, x * 3, x > 4, x == 5, x and true, x or false]
+    def discount(total, n) when n > 3, do: total - n * 2
+  end
+  """
 
-    [first_bad, second_bad | _] =
-      for %{kind: {:lift, _}} = entry <- unit.live, do: entry.mutant.key
+  defp function_keys(unit, name) do
+    for %{mutant: %{function: {^name, _arity}}} = entry <- unit.live, do: entry.mutant.key
+  end
+
+  test "the budget is the function's: a poisoned function cannot take another's mutants" do
+    [unit] =
+      Schemata.units([
+        %{file: "lib/q.ex", source: @two_functions, mutants: mutate(@two_functions).mutants}
+      ])
+
+    poisoned = function_keys(unit, :query)
+    clean = function_keys(unit, :discount)
+    assert length(poisoned) > 8 and clean != []
+    bad? = &Enum.any?(&1, fn entry -> entry.mutant.key in poisoned end)
+
+    {done, compiles} = drive(Bisect.start(unit, "lib/q.ex:2: boom", 6), bad?)
+
+    refute Bisect.active?(done)
+    refute done.verbatim?
+    # Every mutant of discount/2 stays switched; query/1 alone runs out of its budget.
+    assert Enum.sort(keys(done.live)) == Enum.sort(clean)
+    assert Enum.sort(Map.keys(done.excluded)) == Enum.sort(poisoned)
+    assert Enum.any?(Map.values(done.excluded), &(&1.status == :unproven))
+
+    for %{status: :unproven, reason: reason} <- Map.values(done.excluded) do
+      assert reason =~
+               ~r/^poison isolation stopped after 6 compiles of the function's mutants \(Q\.query\/1's bisect budget\): /
+    end
+
+    # Each function spends at most its own budget.
+    assert done.bisected[{Q, :query, 1}] <= 6
+    assert done.bisected[{Q, :discount, 2}] <= 6
+    assert compiles <= 2 * 6 + 1
+  end
+
+  test "a function bisected again gets only the compiles it has left" do
+    [unit] =
+      Schemata.units([
+        %{file: "lib/q.ex", source: @two_functions, mutants: mutate(@two_functions).mutants}
+      ])
+
+    clean = function_keys(unit, :discount)
+    spent = %{unit | bisected: %{{Q, :query, 1} => 6}}
+    out = Bisect.start(spent, "lib/q.ex:2: boom", 6)
+
+    # query/1 has no compiles left: its mutants are unproven at once; discount/2 is bisected.
+    assert Bisect.active?(out)
+
+    for key <- function_keys(unit, :query) do
+      assert out.excluded[key].status == :unproven
+    end
+
+    {done, _compiles} = drive(out, fn _live -> false end)
+    assert Enum.sort(keys(done.live)) == Enum.sort(clean)
+  end
+
+  test "the functions' groups are tried in the order of the file" do
+    [unit] =
+      Schemata.units([
+        %{file: "lib/q.ex", source: @two_functions, mutants: mutate(@two_functions).mutants}
+      ])
+
+    started = Bisect.start(unit, "lib/q.ex:2: boom", 32)
+    # The file as written first, then query/1's mutants alone, then discount/2's.
+    assert started.live == []
+    first = Bisect.step(started, nil)
+    assert Enum.sort(keys(first.live)) == Enum.sort(function_keys(unit, :query))
+    second = Bisect.step(first, nil)
+    assert Enum.sort(keys(second.live)) == Enum.sort(keys(unit.live))
+    refute Bisect.active?(Bisect.step(second, nil))
+  end
+
+  test "a function never bisected has its whole budget, even a budget of one" do
+    out = Bisect.start(unit(), "boom", 1)
+    assert Bisect.active?(out)
+    assert out.excluded == %{}
+  end
+
+  test "a single lifted mutant that fails at the start is a compile error with the error" do
+    unit = unit()
+    [lifted | _] = for %{kind: {:lift, _}} = entry <- unit.live, do: entry
+    out = Bisect.start(%{unit | live: [lifted]}, "lib/t.ex:3: boom", 32)
+
+    assert %{status: :compile_error, reason: "compile error: lib/t.ex:3: boom"} =
+             out.excluded[lifted.mutant.key]
+  end
+
+  test "a function that runs out on a compile that passed is stopped with no error" do
+    [unit] =
+      Schemata.units([
+        %{file: "lib/q.ex", source: @two_functions, mutants: mutate(@two_functions).mutants}
+      ])
+
+    poisoned = unit |> function_keys(:query) |> List.last()
+
+    {done, _compiles} =
+      drive(
+        Bisect.start(unit, "lib/q.ex:2: boom", 3),
+        &Enum.any?(&1, fn entry -> entry.mutant.key == poisoned end)
+      )
+
+    budget =
+      "poison isolation stopped after 3 compiles of the function's mutants " <>
+        "(Q.query/1's bisect budget)"
+
+    # The compile that spent query/1's last compile passed: its mutants still queued are
+    # unproven, and no error is named.
+    assert budget in Enum.map(Map.values(done.excluded), & &1.reason)
+  end
+
+  test "a file bisected again counts each function's compiles; with none left it is compiled as written" do
+    unit = unit()
+    [first_bad | _] = for %{kind: {:lift, _}} = entry <- unit.live, do: entry.mutant.key
 
     {done, first} =
       drive(Bisect.start(unit, "boom", 32), &Enum.any?(&1, fn e -> e.mutant.key == first_bad end))
 
-    assert done.bisected == first
-    # Its proven mutants fail again later: the second bisection has two compiles left.
-    {again, second} =
-      drive(
-        Bisect.start(done, "boom", first + 2),
-        &Enum.any?(&1, fn entry -> entry.mutant.key == second_bad end)
-      )
+    # Every compile but the first (the file as written) counts for each function in it.
+    assert Enum.sum(Map.values(done.bisected)) >= first - 1
+    assert Enum.all?(Map.values(done.bisected), &(&1 >= 1))
 
-    assert second == 2
-    assert again.bisected == first + 2
+    # Its proven mutants fail again later: the compiles add up across bisections.
+    {again, _second} = drive(Bisect.start(done, "boom", 32), fn _live -> false end)
+    assert keys(again.live) == keys(done.live)
+    assert Enum.all?(done.bisected, fn {f, n} -> again.bisected[f] > n end)
 
+    # Once every function has spent its budget, the file is compiled as written.
     [proven | _] = again.live
-    out = Bisect.start(again, "lib/t.ex:3: boom", first + 2)
+    budget = again.bisected |> Map.values() |> Enum.min()
+    out = Bisect.start(again, "lib/t.ex:3: boom", budget)
     refute Bisect.active?(out)
     assert out.verbatim?
     assert out.live == []
 
+    {name, arity} = proven.mutant.function
+
     assert out.excluded[proven.mutant.key].reason ==
-             "poison isolation stopped after #{first + 2} compiles of the file's mutants " <>
-               "(its bisect budget): " <>
-               "lib/t.ex:3: boom"
+             "poison isolation stopped after #{budget} compiles of the function's mutants " <>
+               "(#{inspect(proven.mutant.module)}.#{name}/#{arity}'s bisect budget): lib/t.ex:3: boom"
 
     assert out.excluded[proven.mutant.key].status == :unproven
   end

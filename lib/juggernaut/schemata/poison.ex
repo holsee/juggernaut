@@ -26,7 +26,8 @@ defmodule Juggernaut.Schemata.Poison do
   The units after one round of isolation for `errors` (`Compile` diagnostics of severity
   `:error`, none after a compile that passed), or an infrastructure error when no unit
   can change. A unit whose errors cannot be traced within `rounds` rounds is bisected
-  (`Juggernaut.Schemata.Bisect`), for at most `bisect` compiles of its file.
+  (`Juggernaut.Schemata.Bisect`), for at most `bisect` compiles of each
+  function in its file.
 
   A bisected unit's group is proven only by a compile that passed: Mix reports nothing
   for a file it never compiled (one that requires a module that failed), so a failed

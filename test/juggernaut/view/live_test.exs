@@ -145,13 +145,12 @@ defmodule Juggernaut.View.LiveTest do
       assert [{:stdout, _summary}, {:stderr, _lines}] = writes
 
       budget =
-        "poison isolation stopped after 32 compiles of the file's mutants (its bisect budget): " <>
-          "compile error:"
+        &"poison isolation stopped after 32 compiles of the function's mutants (#{&1}'s bisect budget): compile error:"
 
       assert to([{:run_finished, writes}], :stderr) == """
              warning: 3 mutants are unproven: they were not decided, so they are not scored and fail no rule (those left by deaths by signal can make the run incomplete), and no test was shown to catch the code they change:
-               lib/demo/grant.ex (core): 2, such as: #{budget} lib/demo/grant.ex:7: undefined variable "o"
-               lib/demo/client.ex: 1, such as: #{budget} lib/demo/client.ex:7: undefined variable "o"
+               lib/demo/grant.ex (core): 2, such as: #{budget.("Demo.Grant.check/2")} lib/demo/grant.ex:7: undefined variable "o"
+               lib/demo/client.ex: 1, such as: #{budget.("Demo.Client.retry/2")} lib/demo/client.ex:7: undefined variable "o"
              not_scored in the agent document lists each one with its reason
              """
     end

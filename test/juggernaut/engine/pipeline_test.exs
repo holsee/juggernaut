@@ -436,7 +436,7 @@ defmodule Juggernaut.Engine.PipelineTest do
   test "a mutant the compile budget gave up on is unproven, not a compile error",
        %{tmp_dir: dir} do
     config = project(dir)
-    reason = "poison isolation stopped after 32 compiles of the file's mutants"
+    reason = "poison isolation stopped after 32 compiles of the function's mutants"
 
     FakeHarness.script(
       build: fn root, inputs, opts ->

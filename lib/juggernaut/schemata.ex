@@ -73,8 +73,8 @@ defmodule Juggernaut.Schemata do
   `root`. Options: `:sandbox`, `:paths` (as `Juggernaut.Sandbox.sync/2`), `:deps_path`
   (the project's dependencies, default `<root>/deps`, mirrored once per build into
   `Juggernaut.Sandbox.deps_dir/1`, which the compile uses, so the project's own are only
-  read), `:rounds` (poison rounds per file, default 5), `:bisect` (compiles per file when
-  a file's poison is bisected, default 32) and `:compile` (a `Compile.run/2`-shaped
+  read), `:rounds` (poison rounds per file, default 5), `:bisect` (compiles per function
+  when a file's poison is bisected, default 32) and `:compile` (a `Compile.run/2`-shaped
   function, for tests; by default the build's compiles share one compile server,
   `Juggernaut.Schemata.Compile.open/2`). Unknown options raise.
   """

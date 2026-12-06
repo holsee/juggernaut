@@ -20,6 +20,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The agent output guide has a table of what each status means in every document: its
   mutation-testing-elements status in `--format json`, and whether it is scored.
 
+### Changed
+
+- The compile budget of poison isolation, `bisect`, is per function, not per file. A
+  function whose mutants do not compile (a mutated Ecto query, say) can no longer use up
+  the budget of the other functions in its file: their mutants are still compiled and
+  run, where 0.5.x left them `unproven`. In the reported case all 22 mutants of an
+  ordinary function were lost to three queries beside it. A mutant left unproven by the
+  budget names its function in the reason. A file with many such functions takes longer
+  to build; list the macro in `raw_calls` to avoid that.
+
 ### Fixed
 
 - The agent output guide's example run document lacked `scope.unmatched_core`, which

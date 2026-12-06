@@ -105,8 +105,9 @@ defmodule Juggernaut.Fixtures do
     results =
       Map.new([pending | extra], fn mutant ->
         reason =
-          "poison isolation stopped after 32 compiles of the file's mutants (its bisect " <>
-            "budget): compile error: #{mutant.file}:7: undefined variable \"o\"\nmore"
+          "poison isolation stopped after 32 compiles of the function's mutants " <>
+            "(#{Mutant.mfa(mutant)}'s bisect budget): compile error: " <>
+            "#{mutant.file}:7: undefined variable \"o\"\nmore"
 
         {mutant.id, %Result{mutant_id: mutant.id, status: :unproven, reason: reason}}
       end)

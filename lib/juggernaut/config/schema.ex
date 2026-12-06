@@ -110,7 +110,7 @@ defmodule Juggernaut.Config.Schema do
               type: :pos_integer,
               default: 32,
               doc:
-                "Compiles per file that poison isolation may spend finding the mutants that " <>
+                "Compiles per function that poison isolation may spend finding the mutants that " <>
                   "do not compile; those not proven either way when they run out are unproven."
             ],
             timeout: [
