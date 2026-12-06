@@ -431,6 +431,38 @@ def g(xs), do: where([1], &(&1 > 0))"
       assert {"true", "false"} in flags and {"n:", "juggernaut:"} in flags
     end
 
+    test "a fragment's SQL and an interval's unit are grammar inside a query (D-4)" do
+      clauses =
+        offered(
+          ~S|def a(x), do: from(o in "o", where: fragment("lower(?)", o.name) == ^x and | <>
+            ~S|o.at > ago(3, "day"), select: datetime_add(o.at, 2, "hour"))|
+        )
+
+      piped =
+        offered(
+          ~S{def b(q), do: q |> where([o], o.at < from_now(1, "week")) } <>
+            ~S{|> where([o], o.d > date_add(o.d, 1, "month")) |> select([o], fragment("?", o.n + 1))}
+        )
+
+      originals = for {original, _replacement} <- clauses ++ piped, do: original
+
+      for grammar <- [~S|"lower(?)"|, ~S|"day"|, ~S|"hour"|, ~S|"week"|, ~S|"month"|, ~S|"?"|] do
+        refute grammar in originals, "offered #{grammar}"
+      end
+
+      # The counts and the fragment's arguments are code.
+      assert "3" in originals and "2" in originals and "1" in originals
+      assert "o.n + 1" in originals
+
+      # Outside a query, a function named fragment or ago is ordinary code.
+      plain =
+        offered(~S|def fragment(s), do: s
+def ago(n, u), do: {n, u}
+def g, do: {fragment("x"), ago(3, "day")}|)
+
+      assert {~S|"x"|, ~S|""|} in plain and {~S|"day"|, ~S|""|} in plain
+    end
+
     test "each mutant's path leads from its clause to its original" do
       for code <- [
             ~S|def a(x), do: from(o in "orders", join: i in "items", on: i.order_id == o.id, | <>

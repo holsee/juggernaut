@@ -31,6 +31,8 @@ defmodule Juggernaut.Mutator.Context do
       `struct?` - the node is a field of a struct literal, whose keys are never sites.
     * `match_pattern?` - the node is inside the pattern of a `match?/2` (walked as a runtime
       site and lifted, `Juggernaut.Schemata.Site`), where a swapped `<>` would not compile.
+    * `ecto_query?` - the node is inside an argument of an `Ecto.Query` call, where
+      `Ecto.Query.API` functions are written as local calls (`Juggernaut.Mutator.EctoGrammar`).
   """
 
   defstruct [
@@ -58,7 +60,8 @@ defmodule Juggernaut.Mutator.Context do
     negated?: false,
     key?: false,
     struct?: false,
-    match_pattern?: false
+    match_pattern?: false,
+    ecto_query?: false
   ]
 
   @type t :: %__MODULE__{
@@ -86,7 +89,8 @@ defmodule Juggernaut.Mutator.Context do
           negated?: boolean(),
           key?: boolean(),
           struct?: boolean(),
-          match_pattern?: boolean()
+          match_pattern?: boolean(),
+          ecto_query?: boolean()
         }
 
   @doc """

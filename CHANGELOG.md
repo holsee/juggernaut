@@ -63,6 +63,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them used up the compile budget. The expressions inside a query are still mutated
   when its macro is not in `raw_calls`, so a project without Ecto `raw_calls` sees fewer
   mutants that never ran and a truer score.
+- Inside an Ecto query, a fragment's SQL (`fragment("lower(?)", o.name)`) and the unit of
+  `ago`, `from_now`, `datetime_add` and `date_add` (`"day"`) are no longer offered as
+  mutation sites: Ecto checks both when it compiles the query, so those mutants never
+  compiled. The fragment's values and the counts are still mutated.
 - `mix juggernaut.install` writes each Ecto query macro by position for an `ecto_sql`
   project, every position but 0, the query the macro is given, as the configuration
   guide's example now does. The code that builds a query is mutated whether it is piped

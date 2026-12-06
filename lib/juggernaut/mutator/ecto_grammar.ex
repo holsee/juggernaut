@@ -11,7 +11,10 @@ defmodule Juggernaut.Mutator.EctoGrammar do
   the clause keys of `from/2` (`join:`, `where:`, `select:`, ...), the keys of a join's
   options (`on:`, `as:`), of an ordering (`asc:`, `desc:`) and of an update or window
   (`set: [field: ...]`), and the binding list of `dynamic/2`. Values under those keys
-  are walked. A call matches as a `raw_calls` entry `{Ecto.Query, fun}` would
+  are walked. Inside a query, the literal grammar of `Ecto.Query.API` is left as
+  written too: a fragment's SQL (`fragment("lower(?)", o.name)`) and the interval unit of
+  `ago/2`, `from_now/2`, `datetime_add/3` and `date_add/3` (`"day"`), which Ecto checks
+  when it compiles the query (review D-4). Their other arguments are walked. A call matches as a `raw_calls` entry `{Ecto.Query, fun}` would
   (`Juggernaut.Routing.matches?/3`), so a module's own `where/3` is ordinary code.
   """
 
@@ -68,8 +71,28 @@ defmodule Juggernaut.Mutator.EctoGrammar do
                )
              )
 
+  # The `Ecto.Query.API` functions with a literal argument Ecto checks at compile time, by
+  # `{fun, arity, position}`; a fragment's SQL is its first argument at any arity.
+  @api [{:ago, 2, 1}, {:from_now, 2, 1}, {:datetime_add, 3, 2}, {:date_add, 3, 2}]
+
+  @doc """
+  Whether `call` is an `Ecto.Query` call: its arguments are a query's, where
+  `Ecto.Query.API` is written as local calls (`Context` `ecto_query?`).
+  """
+  @spec query?(Calls.call() | atom() | nil, Context.t()) :: boolean()
+  def query?(%{fun: fun} = call, %Context{} = ctx),
+    do: Routing.matches?({Ecto.Query, fun}, call, ctx)
+
+  def query?(_call, _ctx), do: false
+
   @doc "The shape of argument `position` (0-based, piped value included) of `call`."
   @spec shape(Calls.call() | atom() | nil, non_neg_integer(), Context.t()) :: shape()
+  def shape(%{form: :local, fun: :fragment}, 0, %Context{ecto_query?: true}), do: :skip
+
+  def shape(%{form: :local, fun: fun, arity: arity}, position, %Context{ecto_query?: true})
+      when {fun, arity, position} in @api,
+      do: :skip
+
   def shape(%{fun: fun, arity: arity} = call, position, %Context{} = ctx) do
     if Routing.matches?({Ecto.Query, fun}, call, ctx),
       do: @positions |> Map.get({fun, arity}, %{}) |> Map.get(position, :expr),

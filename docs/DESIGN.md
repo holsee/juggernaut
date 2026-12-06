@@ -1178,7 +1178,13 @@ qualifier, and the keys of `from/2`'s clauses, a join's options, an ordering (`a
 Those mutants never compiled: the F1 repro's three `from/2` queries offered 69 mutants,
 of which 24 were compile errors and 18 unproven even with the budget per function; they
 now offer 36, with no compile error and none unproven. The values under the keys are
-walked as any expression.
+walked as any expression. Inside an argument of an `Ecto.Query` call (`Context` `ecto_query?`,
+which the children keep), the literal grammar of `Ecto.Query.API`, written there as local
+calls, is skipped too (0.6.0, review D-4): a fragment's first argument, and the interval
+unit of `ago/2`, `from_now/2` (position 1) and `datetime_add/3`, `date_add/3` (position
+2). Ecto checks both when it compiles the query, so a mutant there never compiled. Their
+other arguments (a fragment's values, a count) are walked. A module's own `fragment/1`
+or `ago/2` outside a query is ordinary code. [M: `WalkTest`]
 
 ### 8.3 Ignore comments
 

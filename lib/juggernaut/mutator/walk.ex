@@ -421,6 +421,7 @@ defmodule Juggernaut.Mutator.Walk do
       else
         shape = EctoGrammar.shape(opts.call, position, ctx)
         actx = arg_ctx(ctx, opts.call, position, parent)
+        actx = %{actx | ecto_query?: actx.ecto_query? or EctoGrammar.query?(opts.call, ctx)}
         grammar(shape, arg, [i + opts.shift | rev], actx, env, acc)
       end
     end)
