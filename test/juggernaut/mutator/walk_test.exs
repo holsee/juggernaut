@@ -454,11 +454,14 @@ def g(xs), do: where([1], &(&1 > 0))"
       assert "3" in originals and "2" in originals and "1" in originals
       assert "o.n + 1" in originals
 
-      # Outside a query, a function named fragment or ago is ordinary code.
+      # Outside a query, a function named fragment or ago is ordinary code, also as the
+      # argument of a call, or of a function value.
       plain =
-        offered(~S|def fragment(s), do: s
-def ago(n, u), do: {n, u}
-def g, do: {fragment("x"), ago(3, "day")}|)
+        offered("""
+        def fragment(s), do: s
+        def ago(n, u), do: {n, u}
+        def g(f), do: {List.wrap(fragment("x")), f.(ago(3, "day"))}
+        """)
 
       assert {~S|"x"|, ~S|""|} in plain and {~S|"day"|, ~S|""|} in plain
     end
