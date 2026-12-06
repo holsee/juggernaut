@@ -102,6 +102,28 @@ defmodule Juggernaut.Schemata.NextTest do
     assert List.last(result.compiles).status == :ok
   end
 
+  test "after its rounds, a file whose errors are still blamed on mutants is bisected", %{
+    root: root,
+    inputs: inputs,
+    opts: opts
+  } do
+    # Fails at the first line with a switch while any is left: every round has a mutant to
+    # blame, so only the round limit sends the file to bisection.
+    compile = fn sandbox, _opts ->
+      lines = sandbox |> Path.join("lib/a.ex") |> File.read!() |> String.split("
+")
+
+      case Enum.find_index(lines, &(&1 =~ "Juggernaut.Peer.Switch")) do
+        nil -> compiled(:ok, [])
+        i -> compiled(:error, [error_at(i + 1)])
+      end
+    end
+
+    opts = [compile: compile, rounds: 1, bisect: 1, bisect_file: 1] ++ opts
+    assert {:ok, result} = Schemata.build(root, inputs, opts)
+    assert Enum.any?(result.excluded, &(&1.reason =~ "poison isolation stopped after 1 compiles"))
+  end
+
   test "the build syncs with its own options and compiles there; the result says what it did",
        %{root: root, inputs: inputs, opts: opts} do
     File.mkdir_p!(Path.join(root, "src"))
