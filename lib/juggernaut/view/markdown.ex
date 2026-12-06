@@ -92,7 +92,7 @@ defmodule Juggernaut.View.Markdown do
 
     [
       "**Unproven: #{total}**, not scored (they fail no rule; those left by deaths by " <>
-        "signal can make the run incomplete): ",
+        "signal or unrepeated timeout kills can make the run incomplete): ",
       listed,
       "
 
@@ -110,7 +110,7 @@ defmodule Juggernaut.View.Markdown do
   defp failure(%{rule: :incomplete, threshold: threshold} = failure, _counts)
        when is_number(threshold) do
     "incomplete: #{subject(failure)} would score #{View.percent(failure[:score])} " <>
-      "if its mutants left unproven by deaths by signal had survived, threshold #{threshold}"
+      "if its mutants left unproven by deaths by signal or unrepeated timeout kills had survived, threshold #{threshold}"
   end
 
   defp failure(%{rule: :incomplete}, counts),

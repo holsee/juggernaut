@@ -198,14 +198,22 @@ defmodule Juggernaut.RunnerFootprintTest do
       end
     end
 
-    test "is not cached when it does not time out again with twice the limits" do
+    # Review C-2: evidence that disagrees with itself is unproven, as two deaths by a
+    # signal from outside are (scored as not killed when that decides the gate).
+    test "is unproven, not cached, when it does not time out again with twice the limits" do
       run_job = timing_out(&(&1 < 2_000))
 
       outcome =
         Runner.run([job("m")], [{1, :w}], opts(nil, footprint?: true, run_job: run_job))
 
-      # The verdict of the run stands; only the cache does not take it.
-      assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
+      assert %{status: :unproven, kill_kind: :timeout, test_lane: nil, reason: reason} =
+               outcome.results["m"]
+
+      assert reason ==
+               "the timeout kill did not repeat: test/t_test.exs:7 timed out, then passed " <>
+                 "with twice the limits, so a stall the mutant did not cause may have killed it"
+
+      assert outcome.results["m"].killed_by.file == "test/t_test.exs"
       assert outcome.footprints == %{}
       assert limits() == [{1, 1_000, 2_000, true}, {1, 2_000, 4_000, false}]
     end
@@ -259,6 +267,47 @@ defmodule Juggernaut.RunnerFootprintTest do
       assert limits() == [{1, 1_000, 2_000, false}]
     end
 
+    test "stays killed, not cached, when the confirmation kills it another way" do
+      calls = :counters.new(1, [])
+      timeout = timing_out(fn _limit -> true end)
+      assertion = opts(fn _ids -> [] end)[:run_job]
+
+      run_job = fn pid, request, deadline ->
+        :counters.add(calls, 1, 1)
+
+        if :counters.get(calls, 1) == 1,
+          do: timeout.(pid, request, deadline),
+          else: assertion.(pid, request, deadline)
+      end
+
+      outcome =
+        Runner.run([job("m")], [{1, :w}], opts(nil, footprint?: true, run_job: run_job))
+
+      assert %{status: :killed, kill_kind: :timeout, reason: "timed out"} = outcome.results["m"]
+      assert outcome.footprints == %{}
+    end
+
+    test "is unproven when the confirmation gives no verdict, and says what it gave" do
+      calls = :counters.new(1, [])
+      timeout = timing_out(fn _limit -> true end)
+
+      run_job = fn pid, request, deadline ->
+        :counters.add(calls, 1, 1)
+
+        if :counters.get(calls, 1) == 1,
+          do: timeout.(pid, request, deadline),
+          else: {:ok, %{status: :harness_error, message: "the tests did not load"}}
+      end
+
+      outcome =
+        Runner.run([job("m")], [{1, :w}], opts(nil, footprint?: true, run_job: run_job))
+
+      assert %{status: :unproven, reason: "the timeout kill could not be confirmed: " <> rest} =
+               outcome.results["m"]
+
+      assert rest == "test/t_test.exs:7 timed out, then the tests did not load"
+    end
+
     test "is not cached when the confirmation's worker fails" do
       calls = :counters.new(1, [])
       timeout = timing_out(fn _limit -> true end)
@@ -274,7 +323,13 @@ defmodule Juggernaut.RunnerFootprintTest do
       outcome =
         Runner.run([job("m")], [{1, :w}], opts(nil, footprint?: true, run_job: run_job))
 
-      assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
+      # Review C-8: a confirmation that could not run is said, never silent.
+      assert %{status: :unproven, kill_kind: :timeout, reason: reason} = outcome.results["m"]
+
+      assert reason ==
+               "the timeout kill could not be confirmed: test/t_test.exs:7 timed out, " <>
+                 "then the confirmation's worker failed: gone"
+
       assert outcome.footprints == %{}
     end
   end

@@ -39,7 +39,7 @@ defmodule Juggernaut.View.MarkdownTest do
     output = text(Fixtures.unproven_run(version: "0.0.0-test"))
 
     assert output =~
-             "**Unproven: 3**, not scored (they fail no rule; those left by deaths by signal can " <>
+             "**Unproven: 3**, not scored (they fail no rule; those left by deaths by signal or unrepeated timeout kills can " <>
                "make the run incomplete): " <>
                "`lib/demo/grant.ex` 2 (core), `lib/demo/client.ex` 1\n"
 
@@ -61,7 +61,7 @@ defmodule Juggernaut.View.MarkdownTest do
 
     assert text(%{run | summary: summary}) =~
              "- incomplete: `lib/a.ex` would score 50.0% if its mutants left unproven by " <>
-               "deaths by signal had survived, threshold 100
+               "deaths by signal or unrepeated timeout kills had survived, threshold 100
 "
   end
 

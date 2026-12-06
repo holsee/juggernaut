@@ -32,8 +32,11 @@ defmodule Juggernaut.Runner do
        and that verdict stands (`:recovered`).
     5. with `footprint?` (a run that writes the cache), a kill by ExUnit's per-test
        timeout has its killing run made once more, mutant on, with twice the limits
-       (HOL-188). Timing out again, its footprint is kept; otherwise it has none, so the
-       cache does not take it, and the verdict of the first run stands.
+       (HOL-188). Timing out again, its footprint is kept. Passing, or failing to run,
+       the evidence disagrees with itself (a stall the mutant did not cause, or a
+       mutant that only slows its tests): the mutant is `unproven`, its reason says
+       why, and it is not cached. As with two deaths by a signal from outside, the run
+       is incomplete when it would fail with it counted as survived.
 
   Dispatch stops early on `--max-mutants` (only the first N jobs are taken), `--budget`
   (no job starts once the budget is spent) and `--fail-fast` (no job starts once
@@ -560,7 +563,10 @@ defmodule Juggernaut.Runner do
     {:ok, verdict, runs} = attempt(job, pid, opts, job.strike, @retries)
     {verdict, runs} = cold_survivor(verdict, runs, job, pid, fresh?, opts)
     {verdict, runs, control} = control(verdict, runs, job, pid, opts)
-    footprint = confirmed(footprint(runs, opts[:footprint?]), verdict, runs, job, pid, opts)
+
+    {verdict, footprint} =
+      confirmed(footprint(runs, opts[:footprint?]), verdict, runs, job, pid, opts)
+
     result = build(job, worker, verdict, runs, control, opts[:clock].() - started, opts)
     {result, true, footprint}
   catch
@@ -607,28 +613,59 @@ defmodule Juggernaut.Runner do
       else: nil
   end
 
-  # The footprint a kill by ExUnit's per-test timeout is cached with (HOL-188): a stall
-  # the mutant did not cause (a loaded host, a GC pause) can pass the limit once, so its
-  # killing run is made again, mutant on, with twice the limits. Only a kill that times
-  # out again keeps its footprint; else it is not cached, and the verdict of this run
-  # stands. A run past its deadline has no footprint, so it is never cached anyway.
-  defp confirmed(nil, _verdict, _runs, _job, _pid, _opts), do: nil
+  # `{verdict, footprint}` of a run that may be cached (HOL-188): a stall the mutant did
+  # not cause (a loaded host, a GC pause) can pass ExUnit's per-test timeout once, so a
+  # kill by it has its killing run made again, mutant on, with twice the limits. Timing
+  # out again, the kill stands with its footprint. Otherwise the evidence disagrees with
+  # itself, so the mutant is unproven (review C-2, as two deaths by a signal from outside
+  # are), its reason says why (C-8), and it is not cached. A run past its deadline has no
+  # footprint, so it is never cached anyway.
+  defp confirmed(nil, verdict, _runs, _job, _pid, _opts), do: {verdict, nil}
 
-  defp confirmed(footprint, %{status: :killed, kill_kind: :timeout}, runs, job, pid, opts) do
+  defp confirmed(
+         footprint,
+         %{status: :killed, kill_kind: :timeout} = verdict,
+         runs,
+         job,
+         pid,
+         opts
+       ) do
     {tests, _result} = List.last(runs)
     {timeout_ms, deadline_ms} = limits(job, tests)
     request = request(job, tests, job.mutant.switch, 2 * timeout_ms, opts)
+    test = test_ref(verdict.killed_by, opts[:inventory], nil, nil).id
 
-    case opts[:run_job].(pid, %{request | footprint: false}, 2 * deadline_ms) do
-      {:ok, result} -> if timed_out?(Classify.job(result)), do: footprint
-      {:error, _error} -> nil
+    again =
+      case opts[:run_job].(pid, %{request | footprint: false}, 2 * deadline_ms) do
+        {:ok, result} -> Classify.job(result)
+        {:error, error} -> %{reason: "the confirmation's worker failed: " <> error.message}
+      end
+
+    case again do
+      # Killed another way, the kill stands; only a timeout again is cached as one.
+      %{status: :killed, kill_kind: kind} ->
+        {verdict, if(kind == :timeout, do: footprint)}
+
+      %{status: :survived} ->
+        unproven(
+          verdict,
+          "the timeout kill did not repeat: #{test} timed out, then passed with twice " <>
+            "the limits, so a stall the mutant did not cause may have killed it"
+        )
+
+      %{reason: reason} ->
+        unproven(
+          verdict,
+          "the timeout kill could not be confirmed: #{test} timed out, then " <> reason
+        )
     end
   end
 
-  defp confirmed(footprint, _verdict, _runs, _job, _pid, _opts), do: footprint
+  defp confirmed(footprint, verdict, _runs, _job, _pid, _opts), do: {verdict, footprint}
 
-  defp timed_out?(%{status: :killed, kill_kind: :timeout}), do: true
-  defp timed_out?(_verdict), do: false
+  # An unconfirmed timeout kill: it keeps its kind and the test that timed out, so the
+  # gate can count it as a survivor (`Juggernaut.Verdict`) and the reader can find it.
+  defp unproven(verdict, reason), do: {%{verdict | status: :unproven, reason: reason}, nil}
 
   # A survivor on a worker that entered its runs holding state earlier jobs left (the
   # peer's `residue`: a memo, a server's state) may have been spared by that state: it

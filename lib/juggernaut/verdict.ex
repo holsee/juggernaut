@@ -21,7 +21,8 @@ defmodule Juggernaut.Verdict do
     * `:incomplete` - mutants left `pending` (`--fail-fast`, `--max-mutants`,
       `--budget`), with no file or score; or, when no other rule fails, each core or
       changed rule that would fail if every mutant left `unproven` by two deaths by a
-      signal (`Result` `signals`) had survived, with the file (`nil` for the run) and the
+      signal (`Result` `signals`), or by a timeout kill that did not repeat (`kill_kind`
+      `:timeout`), had survived, with the file (`nil` for the run) and the
       score it would have.
 
   Verdict and exit code: any `harness_error` → `:error`, 3 (survivors are still
@@ -160,7 +161,8 @@ defmodule Juggernaut.Verdict do
       changed_failures(rows, config) ++ no_coverage_failures(rows, config)
   end
 
-  # A mutant whose worker died by a signal from outside twice is unproven: the mirror of
+  # A mutant whose worker died by a signal from outside twice is unproven, and so is a
+  # timeout kill that did not repeat (`Juggernaut.Runner`, HOL-188): the mirror of
   # failed_already?/3. When the rules pass, but would fail with those mutants counted as
   # survived, the run is incomplete: each rule that would fail is named with the score it
   # would have. A mutant the compile budget left unproven has no signals and fails nothing.
@@ -168,6 +170,7 @@ defmodule Juggernaut.Verdict do
     rows
     |> Enum.map(fn
       %{status: :unproven, signals: [_ | _]} = row -> %{row | scored?: true, killed?: false}
+      %{status: :unproven, kill_kind: :timeout} = row -> %{row | scored?: true, killed?: false}
       row -> row
     end)
     |> rule_failures(config)

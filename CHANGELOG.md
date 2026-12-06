@@ -24,13 +24,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A kill by ExUnit's per-test timeout is cached only once it is confirmed. A stall the
-  mutant did not cause (a loaded host, a long GC pause) could pass the limit once, and
-  the kill was cached, so every later run reused it. A run that writes the cache now runs
-  the killing tests once more, mutant on, with twice the per-test timeout and deadline: a
-  kill that times out again is cached, and one that does not is left out of the cache, so
-  the next run decides it afresh. The verdict of the run itself is unchanged. The extra
-  run costs one test run per timeout kill, only in runs that write the cache.
+- A kill by ExUnit's per-test timeout is confirmed before it counts in a run that writes
+  the cache. A stall the mutant did not cause (a loaded host, a long GC pause) could pass
+  the limit once: the run passed at 100%, the kill was cached, and every later run reused
+  it. Such a run now makes the killing tests run once more, mutant on, with twice the
+  per-test timeout and deadline. A kill that times out again is cached. One that passes
+  is `unproven`, not killed: it is not cached, and, as a death by signal is since 0.5.2,
+  it makes the run `incomplete` (exit 1) when the gate would fail with it counted as
+  survived, with a reason naming the test ("the timeout kill did not repeat"). A
+  confirmation that cannot run (its worker fails, or its tests do not load) makes the kill
+  `unproven` the same way, with the cause, instead of passing silently. Before, the run
+  passed at 100% and the next run on the same commit failed. The extra run costs one test
+  run per timeout kill, only in runs that write the cache.
 - A cached result no longer outlives a change to code compiled into the code it rests
   on: a struct's defaults, a macro's body, a module attribute computed by a call to
   another module, what a `use` injects, or a file declared with `@external_resource`.

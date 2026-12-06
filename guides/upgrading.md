@@ -1,5 +1,15 @@
 # Upgrading
 
+- **0.5.2 to 0.6.0:** no configuration changes. In detail:
+  - A kill by ExUnit's per-test timeout that does not time out again when confirmed is
+    `unproven`, not killed (HOL-188). Only runs that write the cache confirm (the gate
+    lane on a clean commit): the killing tests run once more, mutant on, with twice the
+    per-test timeout and deadline. A stall the mutant did not cause passes there, so a gate
+    that passed at 100% on such a kill can now end `incomplete` (exit 1), with the
+    `unproven` warning naming the file and the test that timed out. Run again on a quieter
+    host to decide it, or raise `timeout` if the mutant only slows the test. A script that
+    reads the agent document finds the mutant in `counts.unproven` and in `not_scored`,
+    with a reason that starts "the timeout kill did not repeat".
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:

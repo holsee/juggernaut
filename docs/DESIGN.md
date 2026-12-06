@@ -1051,10 +1051,13 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   mutant did not cause (a 1.5 s pause on a loaded host, in the report) became a cached
   kill that every later run reused. In a run that writes the cache, such a kill's killing
   run is made once more after its control, mutant on, with twice the per-test timeout and
-  deadline. Timing out again, the kill is recorded; otherwise it has no footprint, so it
-  is not cached and the next run decides it afresh. The verdict of the run is not changed:
-  taking the confirmation's verdict instead would turn kills into survivors, a change of
-  scoring left to a later release.
+  deadline. Timing out again (or killed another way), the kill stands, and only a timeout
+  again is recorded. Passing, the evidence disagrees with itself: a host stall (truly a
+  survivor) or a mutant that slows its tests 1 to 2 times (truly a kill) cannot be told
+  apart, so the mutant is `unproven` with `kill_kind: :timeout` and a reason naming the
+  test, not cached, and counted as a survivor by the `incomplete` rule, as the 0.5.2
+  signal-death rule does (review C-2; C-8: a confirmation that cannot run says so the same
+  way). A run that writes no cache runs no confirmation, so its timeout kills stand.
 - Lookup happens after the probe (in `:probe`), not at mutate: "no new covering test" needs
   this run's coverage. So a run whose results are all reused still compiles, boots the
   pool and probes (incrementally); only jobs, controls and reconfirmations are saved.
@@ -1998,8 +2001,9 @@ Baseline and probe:
   mutant is off (a control) is a failed control (§10.8).
 - Statuses: `killed`, `survived`, `no_coverage`, `ignored`, `equivalent`,
   `compile_error`, `unproven` (not decided, with the reason why: the compile budget ran out,
-  or the worker died by a signal twice; counted, not scored, and no rule fails on it,
-  though one left by deaths by signal can make the run `incomplete`), `harness_error`,
+  the worker died by a signal twice, or a timeout kill did not repeat when confirmed
+  (0.6.0, HOL-188); counted, not scored, and no rule fails on it, though one left by
+  deaths by signal or by a timeout kill can make the run `incomplete`), `harness_error`,
   `pending`. Score = killed / (killed + survived +
   no_coverage) × 100, where `timeouts: :survived` moves timeout kills to survived and
   `no_coverage: :fail` additionally fails the gate on any NoCoverage. Scores are shown
@@ -2009,7 +2013,7 @@ Baseline and probe:
   killed); each non-core file (`per: :file`) or all non-core mutants together (`per:
   :run`) at least `changed`; `no_coverage: :fail`: one failure per NoCoverage; any
   `pending` → rule `incomplete`, as is each rule that only mutants left `unproven` by
-  deaths by signal would fail (above). Verdict: any `harness_error` → `error` (exit 3;
+  deaths by signal or by a timeout kill would fail (above). Verdict: any `harness_error` → `error` (exit 3;
   survivors still reported); else any `incomplete` failure → `incomplete` (1); else any
   failure → `fail` (1); else `pass` (0). The inner lane sets `advisory: true` with the same exit codes.
 

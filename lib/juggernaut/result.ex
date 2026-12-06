@@ -5,11 +5,14 @@ defmodule Juggernaut.Result do
   Statuses: `:killed`, `:survived` and `:no_coverage` are scored; `:ignored` and
   `:equivalent` are not; `:compile_error` mutants never ran; `:unproven` mutants were not
   decided, and the reason says why (poison isolation's compile budget ran out before they
-  were proven to compile or not, or their worker died by a signal twice); they are
-  counted, not scored, and fail no rule, but those left by deaths by signal can make
-  the run incomplete; `:harness_error` makes the run exit 3; `:pending` mutants were not
+  were proven to compile or not, their worker died by a signal twice, or a kill by
+  ExUnit's per-test timeout did not repeat when confirmed); they are counted, not
+  scored, and fail no rule, but those left by deaths by signal or by a timeout kill can
+  make the run incomplete; `:harness_error` makes the run exit 3; `:pending` mutants were not
   run (budget, `--max-mutants`, `--fail-fast`).
-  `kill_kind` is set only for `:killed`, and so is `test_lane`: the test lane
+  `kill_kind` is set only for `:killed`, and for an `:unproven` timeout kill that did not
+  repeat (`:timeout`, with the `killed_by` test that timed out); `test_lane` only for
+  `:killed`: the test lane
   (`Juggernaut.TestLanes`) of the run that killed it, `:integration` when only an
   integration test did (`integration_only?/1`), `nil` when no test did (a `:boot` kill)
   or the result was recorded before test lanes. `reused_from` is the run id a cached result came

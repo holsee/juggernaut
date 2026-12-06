@@ -220,6 +220,26 @@ defmodule Juggernaut.VerdictTest do
              ]
     end
 
+    # HOL-188 review C-2: a timeout kill whose confirmation passed is undecided the same way.
+    test "and a timeout kill that did not repeat make the run incomplete alike",
+         %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+
+      results = [
+        result("a", :killed, kill_kind: :assertion),
+        result("b", :unproven, kill_kind: :timeout, reason: "the timeout kill did not repeat")
+      ]
+
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :incomplete and summary.counts.unproven == 1
+      assert summary.counts.killed == 1 and summary.kill_kinds.timeout == 0
+
+      assert summary.failures == [
+               %{rule: :incomplete, file: "lib/a.ex", mutant_id: nil, score: 50.0, threshold: 100}
+             ]
+    end
+
     test "leave the verdict alone when the run passes with them as survivors",
          %{tmp_dir: dir} do
       mutants = for i <- 1..10, do: mutant("m#{i}", "lib/a.ex")
