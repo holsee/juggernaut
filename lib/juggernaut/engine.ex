@@ -158,6 +158,9 @@ defmodule Juggernaut.Engine do
         phases: [],
         mutants: [],
         planned: [],
+        # A plan error is a usage or config error, never recorded with a summary, so:
+        # juggernaut:ignore[boolean] a summary reads it only once the plan step has set it
+        base_is_head: false,
         reuse: reuse,
         t0: t0,
         warm_safe: warm_safe,
@@ -266,6 +269,7 @@ defmodule Juggernaut.Engine do
         lock?: true,
         force_unlock: false,
         size_ok: false,
+        fail_on_empty: false,
         warm_safe: true,
         harness: Harness
       },
@@ -338,7 +342,8 @@ defmodule Juggernaut.Engine do
          state
          | run: %{state.run | scope: scope},
            mutants: inventory.mutants,
-           planned: plan.files
+           planned: plan.files,
+           base_is_head: plan.base_is_head
        }}
     else
       {{:error, error}, _state} -> {:error, error}
@@ -1298,7 +1303,10 @@ defmodule Juggernaut.Engine do
     summary =
       Verdict.summarize(state.mutants, state.run.results, state.request.config,
         lane: state.run.lane,
-        wall_ms: now() - state.t0
+        wall_ms: now() - state.t0,
+        fail_on_empty: state.request.fail_on_empty,
+        unscored_core: unscored,
+        base_is_head: state.base_is_head
       )
 
     {%{

@@ -29,6 +29,7 @@ defmodule Mix.Tasks.JuggernautRequestTest do
         cache: false,
         force_unlock: true,
         size_ok: true,
+        fail_on_empty: true,
         format: :agent
       ]
 
@@ -61,7 +62,8 @@ defmodule Mix.Tasks.JuggernautRequestTest do
                path_deps: ["/shared"],
                worker_opts: [extra: 1],
                force_unlock: true,
-               size_ok: true
+               size_ok: true,
+               fail_on_empty: true
              }
     end
 
@@ -71,7 +73,7 @@ defmodule Mix.Tasks.JuggernautRequestTest do
 
       for key <-
             [:seed, :workers, :max_mutants, :budget_ms, :fail_fast, :strict_ignores] ++
-              [:plan_opts, :worker_opts, :force_unlock, :size_ok],
+              [:plan_opts, :worker_opts, :force_unlock, :size_ok, :fail_on_empty],
           do: assert(request[key] == nil, "#{key}")
 
       assert request.deps_path == Mix.Project.deps_path()

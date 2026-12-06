@@ -157,7 +157,10 @@ defmodule Juggernaut.View.HumanTest do
       failures: [
         %{rule: :core, file: nil, mutant_id: "A.f/1:integer:abc1234", score: 0.0, threshold: 100},
         %{rule: :no_coverage, file: "lib/a.ex", mutant_id: nil, score: nil, threshold: nil},
-        %{rule: :changed, file: nil, mutant_id: nil, score: 70.0, threshold: 80}
+        %{rule: :changed, file: nil, mutant_id: nil, score: 70.0, threshold: 80},
+        %{rule: :empty, file: nil, mutant_id: nil, score: nil, threshold: nil},
+        %{rule: :empty, file: "lib/s.ex", mutant_id: nil, score: nil, threshold: nil},
+        %{rule: :base, file: nil, mutant_id: nil, score: nil, threshold: nil}
       ],
       new_ignores: [%{"file" => "lib/a.ex", "line" => 3, "prefix" => "juggernaut:ignore"}],
       triage_claims: [
@@ -191,6 +194,12 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~ "  - core: A.f/1:integer:abc1234 scored 0.0%, threshold 100"
     assert output =~ "  - no_coverage: lib/a.ex has no covering test"
     assert output =~ "  - changed: the run scored 70.0%, threshold 80"
+    assert output =~ "  - empty: the run scored no mutant
+"
+    assert output =~ "  - empty: lib/s.ex is core and scored no mutant
+"
+    assert output =~ "  - base: the base is HEAD, so the changed scope compared HEAD with itself
+"
 
     assert output =~
              "Triage    A.f/1:integer:abc1234 claimed equivalent, not applied: core, needs a " <>

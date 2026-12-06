@@ -124,13 +124,18 @@ survivors' counts and whether the thresholds fail on them too.
   (`SIGKILL`, `SIGTERM`: the OOM killer, a CI timeout, `pkill`) leaves it `unproven`,
   not scored. Many of them mean the workers ran short of memory or were stopped.
 - `score.files` has the score of each file; `failures` lists every rule that failed.
-  Each entry always has the five keys `rule` (`core`, `changed`, `no_coverage` or
-  `incomplete`), `file`, `mutant_id`, `score` and `threshold`, with `null` where a key
+  Each entry always has the five keys `rule` (`core`, `changed`, `no_coverage`,
+  `incomplete`, `empty` or `base`), `file`, `mutant_id`, `score` and `threshold`, with `null` where a key
   does not apply. An `incomplete` entry with no `threshold` means mutants were left
   `pending`; one with a `threshold` means a core or changed rule would fail if the
   mutants left `unproven` by deaths by signal had survived: `file` names the file (`null`
   for the run) and `score` the score it would have. Run again, with more memory or
-  without what killed the workers, to decide them.
+  without what killed the workers, to decide them. `empty` and `base` come only with
+  `--fail-on-empty`: `empty` with `file` `null` means the run scored no mutant, and with a
+  `file` that this core file, planned whole, scored none (it holds no code Juggernaut
+  mutates, or every mutant in it was ignored, equivalent, not compiled or unproven);
+  `base` means a `changed` or `since` scope compared HEAD with itself: its base is HEAD
+  and the working tree held no change or untracked file it looked at.
 - `new_ignores` are ignore comments that are new in this run, and `triage_claims` the
   equivalence claims that apply (`state` is `applies`, `unacked` or `lapsed`). Both are
   shown to the people who review the run: say so when you add one.
@@ -400,7 +405,7 @@ The status values have one meaning each, the same in every document:
     "test_lane": {"enum": ["unit", "integration", null]},
     "selection": {"enum": ["tests", "file", "suite", "warm_first", "boot", "reconfirm", "none"]},
     "control": {"enum": ["passed", "recovered", "failed", "skipped", null]},
-    "rule": {"enum": ["core", "changed", "no_coverage", "incomplete"]},
+    "rule": {"enum": ["core", "changed", "no_coverage", "incomplete", "empty", "base"]},
     "error_type": {"enum": ["usage", "config", "infrastructure"]},
     "error_category": {"enum": ["usage", "config", "lock", "probe", "baseline", "pool", "database", "compile", "sandbox", "filesystem", "server", "internal"]},
     "harness_category": {"enum": ["database", "pool", "control", "sandbox", "harness_error"]},

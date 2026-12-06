@@ -259,6 +259,7 @@ defmodule Juggernaut.EngineTest do
                lock?: true,
                force_unlock: false,
                size_ok: false,
+               fail_on_empty: false,
                warm_safe: true,
                harness: Juggernaut.Engine.Harness
              }

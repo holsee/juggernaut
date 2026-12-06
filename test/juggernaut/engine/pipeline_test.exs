@@ -13,6 +13,7 @@ defmodule Juggernaut.Engine.PipelineTest do
   alias Juggernaut.Error
   alias Juggernaut.FakeHarness
   alias Juggernaut.Phase
+  alias Juggernaut.Plan.Git
   alias Juggernaut.Result
   alias Juggernaut.Run
   alias Juggernaut.Sandbox.Watch
@@ -596,6 +597,103 @@ end
 
     assert [%{code: :unscored_core, message: "the core file lib/demo.ex scored no mutant" <> _}] =
              for({:warning, w} <- events(), do: w)
+  end
+
+  # HOL-185: --fail-on-empty fails what measured nothing: an unscored core file, a run
+  # that scored no mutant, a changed scope whose base is HEAD.
+  describe "fail_on_empty" do
+    test "fails on a core file that scored no mutant, and names it", %{tmp_dir: dir} do
+      config = %{project(dir) | core: [Demo, "lib/shape.ex"]}
+      File.write!(Path.join(dir, "lib/shape.ex"), "defmodule Shape do\n  defstruct [:x]\nend\n")
+      FakeHarness.script()
+
+      scope = %{kind: :files, ref: nil, files: ["lib/demo.ex", "lib/shape.ex"]}
+      assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope, fail_on_empty: true}))
+
+      assert run.summary.verdict == :fail and run.summary.exit_code == 1
+
+      assert run.summary.failures == [
+               %{rule: :empty, file: "lib/shape.ex", mutant_id: nil, score: nil, threshold: nil}
+             ]
+    end
+
+    test "fails a changed scope whose base is HEAD, which scored nothing", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      scope = %{kind: :changed, ref: "main", files: []}
+
+      assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope}))
+      assert run.summary.verdict == :pass
+
+      assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope, fail_on_empty: true}))
+      assert run.summary.verdict == :fail
+      assert Enum.map(run.summary.failures, & &1.rule) == [:base, :empty]
+
+      # --since with no ref measures against `base`, main here.
+      since = %{kind: :since, ref: nil, files: []}
+      assert {:ok, run} = Engine.run(request(dir, config, %{scope: since, fail_on_empty: true}))
+      assert Enum.map(run.summary.failures, & &1.rule) == [:base, :empty]
+    end
+
+    # The base is HEAD, but the scope compared HEAD with the working tree and measured the
+    # uncommitted work: that is not `base`.
+    test "passes uncommitted work on the base branch, which scored", %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, "lib/demo.ex"), String.replace(@demo, ":other", ":negative"))
+      FakeHarness.script()
+
+      for scope <- [
+            %{kind: :changed, ref: "main", files: []},
+            %{kind: :since, ref: "HEAD", files: []}
+          ] do
+        assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope, fail_on_empty: true}))
+        assert run.summary.counts.killed > 0
+        assert run.summary.failures == [], inspect(scope)
+        assert run.summary.verdict == :pass and run.summary.exit_code == 0
+      end
+    end
+
+    test "an untracked file on the base branch is not a base at HEAD", %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, "lib/new.ex"), "defmodule New do\n  defstruct [:x]\nend\n")
+      FakeHarness.script()
+
+      for scope <- [
+            %{kind: :changed, ref: "main", files: []},
+            %{kind: :since, ref: "HEAD", files: []}
+          ] do
+        assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope, fail_on_empty: true}))
+        assert Enum.map(run.summary.failures, & &1.rule) == [:empty], inspect(scope)
+      end
+    end
+
+    test "does not take a git that cannot name HEAD for a base at HEAD", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+
+      git = fn
+        ["rev-parse", "HEAD"], _root -> {:error, "no HEAD"}
+        args, root -> Git.run(args, root)
+      end
+
+      scope = %{kind: :changed, ref: "main", files: []}
+      extra = %{scope: scope, fail_on_empty: true, plan_opts: [git: git]}
+      assert {:ok, run} = Engine.run(request(dir, config, extra))
+      assert Enum.map(run.summary.failures, & &1.rule) == [:empty]
+    end
+
+    test "passes a changed scope whose base is not HEAD and which scored", %{tmp_dir: dir} do
+      config = project(dir)
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "lib/demo.ex"), String.replace(@demo, ":other", ":negative"))
+      git!(dir, ["commit", "-qam", "change"])
+      FakeHarness.script()
+
+      scope = %{kind: :since, ref: "main", files: []}
+      assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope, fail_on_empty: true}))
+      refute Enum.any?(run.summary.failures, &(&1.rule in [:base, :empty]))
+      refute Map.has_key?(run.scope, :unscored_core)
+    end
   end
 
   # HOL-217: the deprecation of mutare:ignore is told, not an ignore warning.

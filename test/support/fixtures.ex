@@ -476,7 +476,9 @@ defmodule Juggernaut.Fixtures do
             score: nil,
             threshold: nil
           },
-          %{rule: :incomplete, file: nil, mutant_id: nil, score: nil, threshold: nil}
+          %{rule: :incomplete, file: nil, mutant_id: nil, score: nil, threshold: nil},
+          %{rule: :empty, file: "lib/demo/shape.ex", mutant_id: nil, score: nil, threshold: nil},
+          %{rule: :base, file: nil, mutant_id: nil, score: nil, threshold: nil}
         ],
         triage_claims:
           for {id, state, acked} <- [

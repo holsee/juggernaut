@@ -102,7 +102,7 @@ not start or stopped prints an error document (`kind: error`) with `exit_code`,
 | Exit | Means | Do |
 | --- | --- | --- |
 | 0 | passed (the inner lane: an advisory pass only) | still read `new_ignores`, `triage_claims`, `integration_only` and `not_scored`, and report them; an `unproven` entry in `not_scored` was never decided, so in a core file it means core code was never tested, even though the run passed; so does each file in `summary.scope.unscored_core`, a core file that scored no mutant |
-| 1 | `fail`: `summary.failures` (rule `core`, `changed` or `no_coverage`), or `incomplete` (rule `incomplete`): mutants left `pending` | kill the survivors; re-run an incomplete scope whole or narrower |
+| 1 | `fail`: `summary.failures` (rule `core`, `changed` or `no_coverage`; under `--fail-on-empty` also `empty`, nothing scored or a core file that scored no mutant, and `base`, a changed scope that compared HEAD with itself), or `incomplete` (rule `incomplete`): mutants left `pending` | kill the survivors; re-run an incomplete scope whole or narrower |
 | 2 | usage or configuration error: nothing was scored | fix the command or `.juggernaut.exs` (flags that cannot combine, a base ref that does not resolve, a `core` pattern that names no file, an ignore warning under `strict_ignores`) |
 | 3 | infrastructure or harness error | Exit 3 is never about the tests' strength: read `error.category`, `error.retry` and `error.message` (or `summary.error` and the `harness_error` entries in `not_scored`), act on them below, report it; never change tests or thresholds for it |
 

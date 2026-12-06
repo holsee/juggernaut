@@ -249,6 +249,40 @@ defmodule Juggernaut.PlanTest do
       assert paths(plan) == ["lib/a.ex", "lib/café.ex", "lib/new é.ex"]
     end
 
+    # HOL-185: only a diff that compared HEAD with itself is `base_is_head`.
+    test "base_is_head: a diff at HEAD that found nothing in the working tree",
+         %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}])
+      changed = %{kind: :changed, ref: "main", files: []}
+      since = %{kind: :since, ref: "HEAD", files: []}
+
+      for scope <- [changed, since],
+          do: assert({:ok, %{base_is_head: true}} = Plan.resolve(config, scope))
+
+      for scope <- [
+            %{kind: :full, ref: nil, files: []},
+            %{kind: :files, ref: nil, files: ["lib/a.ex"]}
+          ],
+          do: assert({:ok, %{base_is_head: false}} = Plan.resolve(config, scope))
+
+      File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x * 2", "x * 3"))
+
+      for scope <- [changed, since],
+          do: assert({:ok, %{base_is_head: false}} = Plan.resolve(config, scope))
+    end
+
+    test "base_is_head: not when the diff found nothing but its base is not HEAD",
+         %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}, {"notes.txt", "a"}])
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "notes.txt"), "b")
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "notes"])
+
+      # The since diff looks under paths only, so it finds nothing, against main, not HEAD.
+      assert {:ok, %{files: [], base_is_head: false}} =
+               Plan.resolve(config, %{kind: :since, ref: "main", files: []})
+    end
+
     test "an unresolvable base is a usage error", %{tmp_dir: dir} do
       config = repo(dir, [{"lib/a.ex", @a}])
 

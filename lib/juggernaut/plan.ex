@@ -42,7 +42,11 @@ defmodule Juggernaut.Plan do
   alias Juggernaut.Store.Layout
 
   @type file_plan :: %{path: String.t(), lines: :all | MapSet.t(pos_integer())}
-  @type t :: %{scope: Juggernaut.Run.scope(), files: [file_plan()]}
+  @typedoc """
+  `base_is_head`: a changed or since scope compared HEAD with itself, its merge base being
+  HEAD and the working tree holding no change or untracked file it looked at (HOL-185).
+  """
+  @type t :: %{scope: Juggernaut.Run.scope(), files: [file_plan()], base_is_head: boolean()}
 
   @type inventory :: %{
           mutants: [Juggernaut.Mutant.t()],
@@ -61,9 +65,9 @@ defmodule Juggernaut.Plan do
     git = Keyword.get(opts, :git, &Git.run/2)
 
     with :ok <- check_core(config, scope),
-         {:ok, files, scope} <- files(scope, config, git, opts),
+         {:ok, files, scope, base_is_head} <- files(scope, config, git, opts),
          {:ok, files} <- with_core(files, scope, config) do
-      {:ok, %{scope: scope, files: Enum.sort_by(files, & &1.path)}}
+      {:ok, %{scope: scope, files: Enum.sort_by(files, & &1.path), base_is_head: base_is_head}}
     end
   end
 
@@ -250,9 +254,12 @@ defmodule Juggernaut.Plan do
   end
 
   defp files(%{kind: :full} = scope, config, _git, _opts),
-    do: {:ok, whole(sources(config)), scope}
+    do: {:ok, whole(sources(config)), scope, false}
 
-  defp files(%{kind: :files} = scope, config, _git, _opts), do: named(scope, config)
+  defp files(%{kind: :files} = scope, config, _git, _opts) do
+    with {:ok, files, scope} <- named(scope, config), do: {:ok, files, scope, false}
+  end
+
   defp files(%{kind: :changed} = scope, config, git, opts), do: changed(scope, config, git, opts)
   defp files(%{kind: :since} = scope, config, git, _opts), do: since(scope, config, git)
 
@@ -279,7 +286,9 @@ defmodule Juggernaut.Plan do
       # `union/2` groups by path, so a file both changed and untracked is planned once.
       # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       paths = Enum.filter(changed ++ untracked, &in_scope?(&1, config))
-      {:ok, union(whole(paths), tested(changed, config, opts)), %{scope | ref: ref}}
+      files = union(whole(paths), tested(changed, config, opts))
+      # juggernaut:ignore[operand_swap] head_only?/4 asks only whether the two found anything
+      {:ok, files, %{scope | ref: ref}, head_only?(git, config.root, base, changed ++ untracked)}
     end
   end
 
@@ -320,9 +329,24 @@ defmodule Juggernaut.Plan do
             do: %{path: path, lines: lines}
 
       # juggernaut:ignore[operand_swap] order only: the two share no path, resolve/3 sorts
-      {:ok, new ++ changed, scope}
+      {:ok, new ++ changed, scope, head_only?(git, config.root, base, found(diff, untracked))}
     end
   end
+
+  # HOL-185: whether the diff compared HEAD with itself: it found nothing in the working
+  # tree and its merge base is HEAD. A git that cannot name HEAD is not taken for HEAD.
+  defp head_only?(git, root, base, []) do
+    case git.(["rev-parse", "HEAD"], root) do
+      {:ok, head} -> String.trim(head) == base
+      {:error, _reason} -> false
+    end
+  end
+
+  defp head_only?(_git, _root, _base, _found), do: false
+
+  # What a since diff found in the working tree: its hunks, if any, and the untracked files.
+  defp found("", untracked), do: untracked
+  defp found(diff, untracked), do: [diff | untracked]
 
   defp since_files(%{files: []}, _config), do: {:ok, :paths}
 

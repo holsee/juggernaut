@@ -57,6 +57,13 @@ defmodule Juggernaut.Engine.Request do
       type: :boolean,
       doc: "Run a plan larger than `plan_limit` (`--size-ok`; false)."
     ],
+    fail_on_empty: [
+      type: :boolean,
+      doc:
+        "Fail a run that measured nothing: no mutant scored, a core file planned whole " <>
+          "that scored none, or a changed or since scope that compared HEAD with itself (`--fail-on-empty`; " <>
+          "false)."
+    ],
     harness: [
       type: :atom,
       doc:

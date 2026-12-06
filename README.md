@@ -289,8 +289,9 @@ make the run incomplete (exit 1) when the run would fail with them counted as su
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache` (neither reads nor writes
 the cache; the release lane never does, so there it changes nothing), `--seed N`, `--page N`
-and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`. `mix help
-juggernaut` lists them all; every task takes `--help`.
+and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`, and `--fail-on-empty` (exit 1 for a run that
+scored no mutant, a core file that scored none, or a `--changed` or `--since` run whose base
+is HEAD; for a release run that must test something). `mix help juggernaut` lists them all; every task takes `--help`.
 
 Output formats (`--format`, or `JUGGERNAUT_FORMAT`):
 

@@ -81,6 +81,12 @@ defmodule Mix.Tasks.Juggernaut do
         type: :boolean,
         doc: "Run a plan of more mutants than `plan_limit` (`.juggernaut.exs`, default 5000)."
       ],
+      fail_on_empty: [
+        type: :boolean,
+        doc:
+          "Fail (exit 1) a run that measured nothing: no mutant scored, a core file planned " <>
+            "whole that scored none, or a changed or since scope whose base is HEAD."
+      ],
       seed: [
         type: :non_neg_integer,
         doc: "ExUnit seed for every job (random and recorded if absent)."
@@ -358,7 +364,8 @@ defmodule Mix.Tasks.Juggernaut do
         path_deps: Map.get_lazy(ctx, :path_deps, &path_deps/0),
         worker_opts: ctx[:worker_opts],
         force_unlock: opts[:force_unlock],
-        size_ok: opts[:size_ok]
+        size_ok: opts[:size_ok],
+        fail_on_empty: opts[:fail_on_empty]
       },
       ctx
     )
