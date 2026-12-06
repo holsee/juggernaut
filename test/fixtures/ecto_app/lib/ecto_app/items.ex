@@ -1,8 +1,8 @@
 defmodule EctoApp.Items do
   @moduledoc """
   Stock queries: `from` is a raw call, so its arguments are never mutated. The `where/3`
-  and `select/3` calls of `stocked/1` are mutated, as notbot's are: a binding list
-  (`[i]` to `[]`) drops the binding the query uses and never compiles, and the value
+  and `select/3` calls of `stocked/1` are mutated, as notbot's are: their binding lists
+  (`[i]`) are query grammar and offered no mutant, and the value
   pinned with `^(case ...)` holds mutants that switch inside an Ecto macro.
   """
   import Ecto.Query

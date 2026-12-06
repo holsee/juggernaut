@@ -29,6 +29,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   ordinary function were lost to three queries beside it. A mutant left unproven by the
   budget names its function in the reason. A file with many such functions takes longer
   to build; list the macro in `raw_calls` to avoid that.
+- The grammar of `Ecto.Query`'s macros is no longer offered as mutation sites: a
+  binding (`o in "orders"`), a binding list (`[o]`), a join's qualifier, and the keys of
+  `from/2`'s clauses, a join's options, an ordering (`asc:`, `desc:`) and an update.
+  None of those mutants compiled, so they were compile errors, or unproven when finding
+  them used up the compile budget. The expressions inside a query are still mutated
+  when its macro is not in `raw_calls`, so a project without Ecto `raw_calls` sees fewer
+  mutants that never ran and a truer score.
 
 ### Fixed
 

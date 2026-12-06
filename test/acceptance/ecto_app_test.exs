@@ -25,7 +25,6 @@ defmodule Juggernaut.Acceptance.EctoAppTest do
     "Items.stocked/1:arithmetic:8de8266" => {:killed, :assertion},
     "Items.stocked/1:atom:7afcd4d" => {:killed, :exception},
     "Items.stocked/1:integer:c20bb29" => {:survived, nil},
-    "Items.stocked/1:list:0e4e001" => {:compile_error, nil},
     "Items.low/1:return_value:3bcf1e3" => {:killed, :assertion},
     "Items.total/0:return_value:3706b69" => {:killed, :assertion}
   }
@@ -59,6 +58,17 @@ defmodule Juggernaut.Acceptance.EctoAppTest do
 
   test "known mutants keep their status", outcome do
     Acceptance.assert_known(outcome, @known)
+  end
+
+  test "the query grammar offers no mutant, so none is a compile error (HOL-181)", outcome do
+    # The binding list `[i]` of `where/3` was a list mutant (Items.stocked/1:list:0e4e001)
+    # that never compiled.
+    refute Map.has_key?(outcome.recorded, "Items.stocked/1:list:0e4e001")
+
+    refute Enum.any?(
+             Map.values(outcome.recorded),
+             &match?({status, _} when status in [:compile_error, :unproven], &1)
+           )
   end
 
   test "records, analysis tasks, the dashboard and the comparison", outcome do

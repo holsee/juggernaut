@@ -1155,6 +1155,16 @@ into a raw call is position 0, and is walked unless 0 is listed (0.5.2, HOL-172;
 entry without positions hid every stage piped into the call). A skipped call is not walked
 and offers no call-level mutants, and takes its piped upstream with it. A route that matches nothing in a `--full` scan is a warning.
 
+The grammar of `Ecto.Query`'s macros is never walked, raw or not (0.6.0, HOL-181,
+`Mutator.EctoGrammar`; Google's arid nodes and cargo-mutants' unmutated macro calls are
+the prior art): a binding (`o in src` walks only `src`), a binding list, a join's
+qualifier, and the keys of `from/2`'s clauses, a join's options, an ordering (`asc:`,
+`desc:`) and an update or window. A call matches as an `{Ecto.Query, fun}` route would.
+Those mutants never compiled: the F1 repro's three `from/2` queries offered 69 mutants,
+of which 24 were compile errors and 18 unproven even with the budget per function; they
+now offer 36, with no compile error and none unproven. The values under the keys are
+walked as any expression.
+
 ### 8.3 Ignore comments
 
 Mutare's grammar under each prefix in `ignore_prefixes`

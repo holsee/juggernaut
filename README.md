@@ -230,6 +230,12 @@ offers no mutant:
 - struct defaults (`defstruct`) and schema field defaults (Ecto's `field ..., default:`);
 - EEx templates and HEEx (`~H`).
 
+Nor is the grammar of `Ecto.Query`'s macros, whose mutants would not compile: a binding
+(`o in "orders"`, where only the source is mutated), a binding list (`[o]`), a join's
+qualifier (`:inner`), and the keys of `from/2`'s clauses, a join's options, an ordering
+(`asc:`, `desc:`) and an update (`set:`). The expressions under those keys are mutated
+unless the macro is in `raw_calls`.
+
 A test can stop checking such code and no run will notice. A file in scope with no
 scored mutant fails no rule, so a core file made only of such code passes with
 `Mutants 0`: check what a scope plans with `--dry-run`.
