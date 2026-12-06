@@ -1,6 +1,23 @@
 # Upgrading
 
-- **0.5.2 to 0.6.0:** no configuration changes. In detail:
+- **0.5.2 to 0.6.0:** a configuration that loads on 0.5.2 loads unchanged, but one
+  verdict is stricter: a core file with a mutant left `unproven` now fails the gate. To
+  keep 0.5.2's verdicts, set `unproven: :warn`. In detail:
+  - Breaking: a core file with a mutant the build left `unproven` fails the new rule
+    `unproven` (exit 1, verdict `fail`). In 0.5.2 such a mutant was only counted and warned
+    of, so a core file could pass at 100% with code no test was shown to catch. A mutant
+    is left `unproven` when poison isolation runs out of its compile budget, when its
+    function cannot be lifted, or when the file does not compile with every mutant off;
+    each says why in `not_scored`. The usual cause is a macro's own language being
+    mutated: list it in `raw_calls` (see the
+    [configuration guide](configuration.md#what-to-mutate)). To keep the 0.5.2 behaviour,
+    add `unproven: :warn` to `.juggernaut.exs`. Mutants left `unproven` by a worker's
+    deaths by signal are judged as before (rule `incomplete`). A tool reading the agent
+    document sees the rule `unproven` in `summary.failures`, and the human and Markdown
+    summaries always show the unproven count.
+  - A mutant whose function cannot be lifted, or one left when the file does not compile
+    with every mutant off ("compile error outside its mutants"), is `unproven`, not
+    `compile_error`: nothing showed that it does not compile.
   - `mix juggernaut.install` now writes the Ecto query macros by position (every
     position but 0), so the query passed to `where(base(shop), [o], ...)` is mutated as
     a piped one is. An existing `.juggernaut.exs` is kept; to take the new entries, copy

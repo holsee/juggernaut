@@ -112,7 +112,8 @@ defmodule Juggernaut.Schemata.PoisonTest do
 
       assert Enum.all?(
                Map.values(as_written.excluded),
-               &(&1.reason =~ "compile error outside its mutants: lib/t.ex:1:")
+               &(&1.reason =~ "compile error outside its mutants: lib/t.ex:1:" and
+                   &1.status == :unproven)
              )
 
       assert {:error, %Error{}} = Poison.isolate([as_written], [error_at({1, 1})], 5, 32)

@@ -106,7 +106,7 @@ defmodule Juggernaut.Report.Overview do
   @doc """
   The gate rules of `run`, in order: the core rule (when the run has core mutants or a
   core failure), the changed rule per non-core file or for the whole run, then every
-  `no_coverage` and `incomplete` failure. Each has the recorded score, a threshold, its
+  `no_coverage`, `unproven` and `incomplete` failure. Each has the recorded score, a threshold, its
   `threshold_basis` and `passed`.
 
   A rule is failed exactly when the run's summary lists a failure for it, and the page
@@ -197,7 +197,7 @@ defmodule Juggernaut.Report.Overview do
   end
 
   defp other_failures(failures, counts) do
-    for %{rule: rule} = failure <- failures, rule in [:no_coverage, :incomplete] do
+    for %{rule: rule} = failure <- failures, rule in [:no_coverage, :unproven, :incomplete] do
       rule(rule, other_subject(failure, counts), failure.score, recorded(failure), false)
     end
   end
@@ -210,6 +210,9 @@ defmodule Juggernaut.Report.Overview do
 
   defp other_subject(%{rule: :incomplete}, counts),
     do: View.count(Map.get(counts, :pending, 0), "mutant", "mutants") <> " not run"
+
+  defp other_subject(%{rule: :unproven} = failure, _counts),
+    do: failure.file <> " has core mutants left unproven"
 
   defp other_subject(failure, _counts),
     do: (failure.mutant_id || failure.file || "the run") <> " has no covering test"

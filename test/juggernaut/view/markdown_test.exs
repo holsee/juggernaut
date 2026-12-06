@@ -39,11 +39,17 @@ defmodule Juggernaut.View.MarkdownTest do
     output = text(Fixtures.unproven_run(version: "0.0.0-test"))
 
     assert output =~
-             "**Unproven: 3**, not scored (they fail no rule; those left by deaths by signal can " <>
-               "make the run incomplete): " <>
+             "**Unproven: 3**, not scored, not decided: " <>
                "`lib/demo/grant.ex` 2 (core), `lib/demo/client.ex` 1\n"
 
-    refute text(run()) =~ "Unproven"
+    assert output =~
+             "- unproven: `lib/demo/grant.ex` has core mutants left unproven, so no test was " <>
+               "shown to catch the code they change\n"
+
+    # A run with none still shows the count, in the table.
+    none = text(run())
+    assert none =~ "| No coverage | Unproven |"
+    refute none =~ "**Unproven"
   end
 
   test "an incomplete run says which rules its unproven mutants could fail" do
@@ -72,9 +78,9 @@ defmodule Juggernaut.View.MarkdownTest do
              "**Verdict: incomplete** (exit 1) · gate lane · changed vs main (2 files) · commit `84d4297` (dirty)"
 
     assert output =~
-             "| Mutants | Killed | Survived | No coverage | Timeouts | Ignored | Pending | Reused | Score | Core |"
+             "| Mutants | Killed | Survived | No coverage | Unproven | Timeouts | Ignored | Pending | Reused | Score | Core |"
 
-    assert output =~ "| 6 | 2 | 1 | 1 | 1 | 1 | 1 | 1 | 50.0% | 100.0% |"
+    assert output =~ "| 6 | 2 | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 50.0% | 100.0% |"
 
     assert output =~
              "- changed: `lib/demo/client.ex` scored 0.0%, threshold 80\n- incomplete: 1 mutant not run"

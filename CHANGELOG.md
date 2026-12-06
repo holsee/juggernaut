@@ -19,9 +19,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `advise`).
 - The agent output guide has a table of what each status means in every document: its
   mutation-testing-elements status in `--format json`, and whether it is scored.
+- An `unproven` configuration key (`:fail` by default, or `:warn`) decides what a mutant
+  left `unproven` by the build does to the gate; see Changed. `:warn` keeps the 0.5.2
+  verdicts.
 
 ### Changed
 
+- **Breaking:** a core file with a mutant the build left `unproven` now fails the gate,
+  under a new rule `unproven` (exit 1). In 0.5.2 such a mutant was only counted and
+  warned of, so a core file could pass at 100% while code in it was never tested. To keep
+  the 0.5.2 verdicts, add `unproven: :warn` to `.juggernaut.exs`; better, list the macro
+  whose language is mutated in `raw_calls`. Mutants left unproven by a worker's deaths by
+  signal are judged as before, by the rule `incomplete`. Every summary (human, Markdown,
+  agent) now shows the unproven count, even when it is 0. See the upgrading guide.
+- A mutant whose function cannot be lifted, and the mutants of a file that does not
+  compile with every mutant off ("compile error outside its mutants"), are `unproven`, no
+  longer `compile_error`: nothing showed that they do not compile.
 - The compile budget of poison isolation, `bisect`, is per function, not per file. A
   function whose mutants do not compile (a mutated Ecto query, say) can no longer use up
   the budget of the other functions in its file: their mutants are still compiled and

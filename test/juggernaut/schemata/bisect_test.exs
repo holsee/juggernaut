@@ -87,7 +87,7 @@ defmodule Juggernaut.Schemata.BisectTest do
     assert Enum.all?(
              Map.values(done.excluded),
              &(&1.reason == "compile error outside its mutants: lib/t.ex:3: boom" and
-                 &1.status == :compile_error)
+                 &1.status == :unproven)
            )
   end
 

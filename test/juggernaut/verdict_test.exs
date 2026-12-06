@@ -181,21 +181,84 @@ defmodule Juggernaut.VerdictTest do
     assert Enum.map(summary.failures, & &1.rule) == [:core, :incomplete]
   end
 
-  test "an unproven mutant is counted, not scored, and fails no rule", %{tmp_dir: dir} do
-    mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+  describe "mutants the build left unproven (HOL-182)" do
+    @budget "poison isolation stopped after 32 compiles of the function's mutants"
 
-    results = [
-      result("a", :killed, kill_kind: :assertion),
-      result("b", :unproven, reason: "the worker died by SIGKILL twice")
-    ]
+    defp core_and_other do
+      mutants = [
+        mutant("a", "lib/a.ex", true),
+        mutant("b", "lib/a.ex", true),
+        mutant("c", "lib/c.ex", true),
+        mutant("d", "lib/d.ex"),
+        mutant("e", "lib/d.ex")
+      ]
 
-    summary = summarize(mutants, results, config(dir))
+      results = [
+        result("a", :killed, kill_kind: :assertion),
+        result("b", :unproven, reason: @budget),
+        result("c", :killed, kill_kind: :assertion),
+        result("d", :killed, kill_kind: :assertion),
+        result("e", :unproven, reason: @budget)
+      ]
 
-    assert summary.verdict == :pass and summary.exit_code == 0 and summary.failures == []
-    assert summary.counts.unproven == 1 and summary.counts.mutants == 2
-    assert summary.counts.compile_error == 0
-    assert summary.score.core == 100.0 and summary.score.files == %{"lib/a.ex" => 100.0}
-    assert :unproven in Summary.count_keys() and not Result.scored?(:unproven)
+      {mutants, results}
+    end
+
+    test "fail the unproven rule for each core file with one, by default", %{tmp_dir: dir} do
+      {mutants, results} = core_and_other()
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :fail and summary.exit_code == 1
+      # Only the core file: lib/d.ex is held to the changed threshold, which it passes.
+      assert summary.failures == [
+               %{rule: :unproven, file: "lib/a.ex", mutant_id: nil, score: nil, threshold: nil}
+             ]
+
+      # Still counted, and not scored: unproven is not compile_error.
+      assert summary.counts.unproven == 2 and summary.counts.compile_error == 0
+      assert summary.score.core == 100.0 and summary.score.files["lib/a.ex"] == 100.0
+      assert :unproven in Summary.rules()
+      assert Verdict.failed_already?(mutants, Map.new(results, &{&1.mutant_id, &1}), config(dir))
+    end
+
+    test "only count and warn under unproven: :warn, as before 0.6.0", %{tmp_dir: dir} do
+      {mutants, results} = core_and_other()
+      config = config(dir, unproven: :warn)
+      summary = summarize(mutants, results, config)
+
+      assert summary.verdict == :pass and summary.exit_code == 0 and summary.failures == []
+      assert summary.counts.unproven == 2 and summary.counts.mutants == 5
+      assert summary.score.core == 100.0 and summary.score.files["lib/a.ex"] == 100.0
+      assert :unproven in Summary.count_keys() and not Result.scored?(:unproven)
+      refute Verdict.failed_already?(mutants, Map.new(results, &{&1.mutant_id, &1}), config)
+    end
+
+    test "come after the score rules, and a core file is named once", %{tmp_dir: dir} do
+      mutants = [
+        mutant("a", "lib/a.ex", true) | for(i <- 1..3, do: mutant("u#{i}", "lib/a.ex", true))
+      ]
+
+      results = [result("a", :survived) | for(i <- 1..3, do: result("u#{i}", :unproven))]
+
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :fail
+
+      assert Enum.map(summary.failures, &{&1.rule, &1.file}) == [
+               core: "lib/a.ex",
+               unproven: "lib/a.ex"
+             ]
+
+      # And after no_coverage: the order of Summary.rules/0.
+      mutants = [mutant("n", "lib/a.ex", true) | mutants]
+      results = [result("n", :no_coverage) | results]
+      summary = summarize(mutants, results, config(dir, no_coverage: :fail))
+
+      assert Enum.map(summary.failures, & &1.rule) == [:core, :no_coverage, :unproven]
+
+      assert Summary.rules() |> Enum.filter(&(&1 in [:core, :no_coverage, :unproven])) ==
+               [:core, :no_coverage, :unproven]
+    end
   end
 
   describe "mutants left unproven by deaths by signal (F6, HOL-175)" do

@@ -95,7 +95,7 @@ defmodule Juggernaut.Schemata.Bisect do
 
   def step(%Unit{bisect: %{queue: [[] | rest]} = state} = unit, error) do
     unit = %{unit | live: state.proven ++ List.flatten(rest), bisect: nil}
-    Unit.verbatim(unit, "compile error outside its mutants: " <> error)
+    Unit.verbatim(unit, "compile error outside its mutants: " <> error, :unproven)
   end
 
   def step(%Unit{bisect: %{queue: [group | rest]} = state} = unit, error) do

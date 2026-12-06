@@ -91,7 +91,8 @@ defmodule Juggernaut.Fixtures do
   @doc """
   `run/0` with three mutants left unproven instead of pending: the pending one in
   `lib/demo/client.ex` and two more in the core file `lib/demo/grant.ex` (copies of its
-  relational mutant), each with a compile-budget reason naming its file.
+  relational mutant), each with a compile-budget reason naming its function. The core
+  file fails the `unproven` rule, as it does by default.
   """
   @spec unproven_run(keyword()) :: Run.t()
   def unproven_run(opts \\ []) do
@@ -113,7 +114,16 @@ defmodule Juggernaut.Fixtures do
       end)
 
     counts = %{run.summary.counts | pending: 0, mutants: 8} |> Map.put(:unproven, 3)
-    failures = Enum.reject(run.summary.failures, &(&1.rule == :incomplete))
+    # The core file with unproven mutants fails the unproven rule (the default, HOL-182).
+    unproven = %{
+      rule: :unproven,
+      file: "lib/demo/grant.ex",
+      mutant_id: nil,
+      score: nil,
+      threshold: nil
+    }
+
+    failures = Enum.reject(run.summary.failures, &(&1.rule == :incomplete)) ++ [unproven]
     summary = %{run.summary | verdict: :fail, exit_code: 1, counts: counts, failures: failures}
 
     %{

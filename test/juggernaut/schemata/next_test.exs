@@ -197,13 +197,13 @@ defmodule Juggernaut.Schemata.NextTest do
            end)
   end
 
-  test "a mutant left out before any compile is a compile error, with its reason" do
+  test "a mutant whose function cannot be lifted is left out unproven, with its reason" do
     source = "defmodule T do\n  def a <~> b when a > 0, do: {a, b}\nend\n"
     mutants = Juggernaut.MutatorHelpers.mutate(source).mutants
     [unit] = Schemata.units([%{file: "lib/t.ex", source: source, mutants: mutants}])
 
     assert [_ | _] = excluded = Map.values(unit.excluded)
-    assert Enum.all?(excluded, &(&1.status == :compile_error))
-    assert Enum.all?(excluded, &(&1.reason =~ "its function cannot be lifted"))
+    assert Enum.all?(excluded, &(&1.status == :unproven))
+    assert Enum.all?(excluded, &String.starts_with?(&1.reason, "its function cannot be lifted: "))
   end
 end

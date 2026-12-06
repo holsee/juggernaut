@@ -61,6 +61,13 @@
         "mutant_id": null,
         "score": 0.0,
         "threshold": 80
+      },
+      {
+        "rule": "unproven",
+        "file": "lib/demo/grant.ex",
+        "mutant_id": null,
+        "score": null,
+        "threshold": null
       }
     ],
     "new_ignores": [

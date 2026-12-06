@@ -18,6 +18,10 @@ defmodule Juggernaut.Verdict do
     * `:changed` - each file's other mutants (`per: :file`), or all of them together
       (`per: :run`), scored at least `thresholds.changed`;
     * `:no_coverage` - under `no_coverage: :fail`, every mutant no test covers;
+    * `:unproven` - under `unproven: :fail` (the default), each core file with a mutant
+      the build left `unproven` (not decided: the compile budget ran out, or it was never
+      compiled), so a core score never rests on mutants that did not run; those left by
+      deaths by a signal are judged by `:incomplete` instead;
     * `:incomplete` - mutants left `pending` (`--fail-fast`, `--max-mutants`,
       `--budget`), with no file or score; or, when no other rule fails, each core or
       changed rule that would fail if every mutant left `unproven` by two deaths by a
@@ -157,7 +161,8 @@ defmodule Juggernaut.Verdict do
 
   defp rule_failures(rows, config) do
     core_failures(rows, config) ++
-      changed_failures(rows, config) ++ no_coverage_failures(rows, config)
+      changed_failures(rows, config) ++
+      no_coverage_failures(rows, config) ++ unproven_failures(rows, config)
   end
 
   # A mutant whose worker died by a signal from outside twice is unproven: the mirror of
@@ -213,6 +218,16 @@ defmodule Juggernaut.Verdict do
   end
 
   defp no_coverage_failures(_rows, _config), do: []
+
+  # A core file with a mutant the build left unproven fails under `unproven: :fail`, once.
+  # One left by deaths by a signal has `signals` and is judged by `:incomplete`.
+  defp unproven_failures(rows, %Config{unproven: :fail}) do
+    for %{status: :unproven, core?: true, signals: [], file: file} <- rows,
+        uniq: true,
+        do: failure(:unproven, file, nil, nil, nil)
+  end
+
+  defp unproven_failures(_rows, _config), do: []
 
   defp incomplete_failures(rows) do
     if Enum.any?(rows, &(&1.status == :pending)),

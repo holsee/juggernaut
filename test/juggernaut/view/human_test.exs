@@ -55,7 +55,10 @@ defmodule Juggernaut.View.HumanTest do
 
   test "the summary has the verdict, failed rules, measured timings and labelled reuse" do
     output = text(Human.summary(run(), @opts))
-    assert output =~ "Mutants   6: 2 killed, 1 survived, 1 no coverage, 1 ignored, 1 pending"
+
+    assert output =~
+             "Mutants   6: 2 killed, 1 survived, 1 no coverage, 1 ignored, 0 unproven, 1 pending"
+
     assert output =~ "Kills     1 assertion, 1 timeout"
     assert output =~ "Score     run 50.0% · core 100.0% (threshold 100)"
     assert output =~ ~r/lib\/demo\/grant.ex\s+100.0%  core/
@@ -75,7 +78,16 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~
              "Unproven  3, not scored: lib/demo/grant.ex 2 (core), lib/demo/client.ex 1\n"
 
-    refute text(Human.summary(run(), @opts)) =~ "Unproven"
+    # The core file fails the unproven rule, which says what that means.
+    assert output =~
+             "  - unproven: lib/demo/grant.ex has core mutants left unproven, so no test was " <>
+               "shown to catch the code they change
+"
+
+    # A run with none still shows the count, so a summary never leaves it out.
+    none = text(Human.summary(run(), @opts))
+    assert none =~ ~r/^Mutants   \d+: .*, 0 unproven/m
+    refute none =~ "Unproven  "
   end
 
   test "an incomplete run says which rules its unproven mutants could fail" do
@@ -215,6 +227,8 @@ defmodule Juggernaut.View.HumanTest do
       text(Human.summary(run(summary: pass, dirty?: false, env: %{}, phases: []), ansi: true))
 
     assert output =~ "commit 84d4297\e[0m"
+    # Killed, survived and unproven are always counted, even at 0 (HOL-182).
+    assert output =~ "Mutants   0: 0 killed, 0 survived, 0 unproven\n"
     refute output =~ "dirty"
     refute output =~ "by agent"
     assert output =~ "\e[32m\e[1mPASS"

@@ -177,7 +177,8 @@ defmodule Juggernaut.Schemata.Unit do
           else: {:ok, %{mutant: mutant, from: from, to: to, kind: {:lift, key}}, unit}
 
       {:error, reason, unit} ->
-        {:excluded, exclude_one(unit, mutant, "its function cannot be lifted: " <> reason)}
+        {:excluded,
+         exclude_one(unit, mutant, "its function cannot be lifted: " <> reason, :unproven)}
     end
   end
 

@@ -51,6 +51,13 @@ defmodule Juggernaut.Config.Schema do
               default: :killed,
               doc: "How a `timeout` kill is scored."
             ],
+            unproven: [
+              type: {:in, [:fail, :warn]},
+              default: :fail,
+              doc:
+                "`:fail` fails the gate for each core file with a mutant the build left " <>
+                  "unproven (not decided); `:warn` only counts and warns, as before 0.6.0."
+            ],
             base: [
               type: :string,
               default: "main",
