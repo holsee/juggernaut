@@ -15,7 +15,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`environment variables changed: FEATURE_LIMIT`). Before, the same commit run under
   another value reused the old results: 100% where a fresh run gave 83.3%. Values are
   never printed or stored; the cache keeps a short hash of each, so leave secrets out.
-  The default, `[]`, keeps the cache as before.
+  The default, `[]`, keeps the cache as before. A change to one also makes the sandbox
+  compile the project again, so code that reads it while compiling is never tested as it
+  was compiled under the old value.
 - `Juggernaut.cache_inputs/1` lists what the project's cached results rest on besides
   its code and its tests: the data files, the `cache_env` names and the path
   dependencies no key covers. A project's test can assert that a file its tests read
@@ -63,6 +65,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read it where no result sees it (an application's `start/2` at boot). Before, a commit
   that changed only `STANDARDS.md` reused the results of the test that reads it. A mention
   in a comment or a doc does not count, so docs-only commits still reuse everything.
+- A run whose data files, named documents, `cache_env` values, `mix.lock`, `config/`,
+  `priv/` or files under the test paths (but the tests) changed compiles the project in
+  the sandbox again before any mutant runs. Mix does not
+  recompile for a file read in a module body without `@external_resource`, an environment
+  variable, or a config value read with `Application.compile_env/3`, so the run tested
+  code compiled from the old value and cached results on it, and `--no-cache` gave the
+  same stale verdict. After a `config/` change that `Application.compile_env/3` reads,
+  the run stopped with exit 3 ("the sandbox compile raised: ... has a different value set
+  for key :limit during runtime compared to compile time") until the sandbox was deleted;
+  it now compiles again and runs.
 
 ## [0.5.2] - 2026-12-05
 

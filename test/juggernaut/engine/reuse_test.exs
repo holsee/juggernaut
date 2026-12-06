@@ -580,13 +580,15 @@ more"}))) ==
       assert Reuse.cache_inputs(request, ["test"]).files ==
                Enum.sort(named ++ ["data/seed.json", "lib/data.json"])
 
-      # A change to one the tests name is no change to every result.
+      # A change to one the tests name is no change to every result, but the sandbox
+      # compiles again: code may read it while it compiles.
       write!(ctx.root, "STANDARDS.md", "one\n")
       {:ok, before} = Reuse.start(request, ["test"])
       assert before.docs == named
       write!(ctx.root, "STANDARDS.md", "two\n")
       {:ok, changed} = Reuse.start(request, ["test"])
       assert changed.data == before.data
+      refute changed.build_key == before.build_key
 
       write!(ctx.root, "RULES.md", "two\n")
       {:ok, global} = Reuse.start(request, ["test"])
@@ -697,7 +699,76 @@ more"}))) ==
       assert again.miss.globals == nil
     end
 
-    test "the cache_env values are read only when the run uses the cache, from the system by default",
+    # Review C-1, C-6: the sandbox compiles again whole when what code may read while it
+    # compiles changes, in every mode, so a result is never decided on stale code.
+    test "the build key rests on the data files, the cache_env values and config/, in any mode",
+         ctx do
+      write!(ctx.root, "data/limit.txt", "5\n")
+      write!(ctx.root, "config/config.exs", "import Config\n")
+      config = %{ctx.config | cache_inputs: ["data/*.txt"], cache_env: ["JG_LIMIT"]}
+      git = tracked_git("")
+
+      key = fn lane, env ->
+        {:ok, reuse} = Reuse.start(request(ctx, lane, git, config: config, env: env), ["test"])
+        reuse.build_key
+      end
+
+      base = key.(:gate, %{"JG_LIMIT" => "5"})
+      assert base =~ ~r/\A[0-9a-f]{64}\z/
+      assert key.(:release, %{"JG_LIMIT" => "5"}) == base
+      assert key.(:inner, %{"JG_LIMIT" => "5", "OTHER" => "1"}) == base
+      refute key.(:gate, %{"JG_LIMIT" => "10"}) == base
+      refute key.(:release, %{}) == base
+
+      write!(ctx.root, "data/limit.txt", "10\n")
+      data = key.(:gate, %{"JG_LIMIT" => "5"})
+      refute data == base
+
+      write!(ctx.root, "config/config.exs", "import Config\nconfig :p, limit: 10\n")
+      config_only = key.(:gate, %{"JG_LIMIT" => "5"})
+      refute config_only == data
+
+      write!(ctx.root, "config/.secret.exs", "x\n")
+      refute key.(:gate, %{"JG_LIMIT" => "5"}) == config_only
+      File.rm!(Path.join(ctx.root, "config/.secret.exs"))
+
+      # A directory under config/ is no file of it.
+      File.mkdir_p!(Path.join(ctx.root, "config/dev"))
+      assert key.(:gate, %{"JG_LIMIT" => "5"}) == config_only
+
+      # Review R2-1: every global input of the cache key that code may read while it
+      # compiles: mix.lock, priv/, and the files under the test paths but the tests,
+      # which only the workers load.
+      last =
+        Enum.reduce(
+          [
+            {"test/fixtures/limit.txt", "5\n"},
+            {"test/support/case.ex", "defmodule Case do\nend\n"},
+            {"test/test_helper.exs", "ExUnit.start(exclude: [:slow])\n"},
+            {"priv/limit.txt", "5\n"},
+            {"mix.lock", ~s(%{"jason": {:hex, :jason, "1.4.4"}}\n)}
+          ],
+          config_only,
+          fn {file, text}, before ->
+            write!(ctx.root, file, text)
+            now = key.(:gate, %{"JG_LIMIT" => "5"})
+            refute now == before, "#{file} is not in the build key"
+            now
+          end
+        )
+
+      write!(ctx.root, "test/shop_test.exs", "# a test changed\n")
+      assert key.(:gate, %{"JG_LIMIT" => "5"}) == last
+
+      # Nothing else: Mix tracks the sources, and a file outside config/, priv/ and the
+      # test paths that is no data file is read by nothing the key covers.
+      write!(ctx.root, "lib/shop.ex", "defmodule Shop do\nend\n")
+      write!(ctx.root, "notes.txt", "one\n")
+      write!(ctx.root, "other/limit.txt", "5\n")
+      assert key.(:gate, %{"JG_LIMIT" => "5"}) == last
+    end
+
+    test "the cache_env values are in the cache key only when the run uses the cache, from the system by default",
          ctx do
       config = %{ctx.config | cache_env: ["PATH"]}
       git = tracked_git("")

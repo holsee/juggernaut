@@ -951,6 +951,22 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   NAME`), never its value. The environment is the request's, which for a run attached to
   the server is the server's, the one its workers have. With no variable named, the digest
   is the data files' alone, as before.
+- Build key (0.6.0, review C-1, C-6): Mix does not recompile for a file read in a module
+  body without `@external_resource`, an environment variable, or a config value read with
+  `Application.compile_env/3` (it checks those against the compiled `.app` and stops the
+  compile instead, exit 3). So after such a change the cache key moved but the sandbox
+  kept code compiled from the old value, and the run decided, and cached, its results on
+  it; `--no-cache` on the kept sandbox was stale too. The run's build key
+  (`Juggernaut.Engine.Reuse`, computed in every mode) digests the data files, the
+  documents the code or the tests name, the `cache_env` values and every file under
+  `config/`; the sandbox keeps the key it was last built under (`_build/juggernaut.key`),
+  and a run whose key differs compiles with `--force` before any mutant runs, keeping the
+  new key only once that compile succeeds. Review R2-1: the cache key's other global
+  inputs were left out, so lib code that read `test/fixtures/limit.txt` while compiling
+  dropped the cache ("the test support changed") but ran on the old build and wrote 4
+  wrong results. The build key now digests every input of the cache key that code can
+  read while it compiles: `mix.lock`, every file under `priv/` and every file under the
+  test paths but the tests (`*_test.exs`), which only the workers load.
 - Data files (R1 final review): a test can read a file at run time that is neither code
   nor a test, such as notbot's `personas/*.md`. The sandbox mirrors it, so a change
   reaches the tests, but no footprint hashes it; a cached verdict stood while the honest

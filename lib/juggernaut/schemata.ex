@@ -32,7 +32,8 @@ defmodule Juggernaut.Schemata do
                 deps_path: [type: :string],
                 rounds: [type: :pos_integer, default: @rounds],
                 bisect: [type: :pos_integer, default: @bisect],
-                compile: [type: {:fun, 2}]
+                compile: [type: {:fun, 2}],
+                build_key: [type: {:or, [:string, nil]}]
               )
 
   @type input :: %{file: String.t(), source: String.t(), mutants: [Mutant.t()]}
@@ -74,9 +75,12 @@ defmodule Juggernaut.Schemata do
   (the project's dependencies, default `<root>/deps`, mirrored once per build into
   `Juggernaut.Sandbox.deps_dir/1`, which the compile uses, so the project's own are only
   read), `:rounds` (poison rounds per file, default 5), `:bisect` (compiles per file when
-  a file's poison is bisected, default 32) and `:compile` (a `Compile.run/2`-shaped
+  a file's poison is bisected, default 32), `:compile` (a `Compile.run/2`-shaped
   function, for tests; by default the build's compiles share one compile server,
-  `Juggernaut.Schemata.Compile.open/2`). Unknown options raise.
+  `Juggernaut.Schemata.Compile.open/2`) and `:build_key` (a string or nil, the default:
+  see `Juggernaut.Sandbox.stale_build?/2`; when it differs from the one the sandbox was
+  last built under, the first compile is forced, and once the build succeeds it is
+  kept). Unknown options raise.
   """
   @spec build(Path.t(), [input()], keyword()) :: {:ok, result()} | {:error, Error.t()}
   def build(root, inputs, opts \\ []) do
@@ -84,10 +88,26 @@ defmodule Juggernaut.Schemata do
     deps = Keyword.get_lazy(opts, :deps_path, fn -> Path.join(Path.expand(root), "deps") end)
     sandbox = Keyword.get(opts, :sandbox, Sandbox.dir(root))
 
+    key = opts[:build_key]
+
     with {:ok, _report} <- Sandbox.sync_deps(deps, sandbox) do
       _ = Sandbox.ensure_build_format(sandbox)
-      opts = Keyword.put(opts, :deps_path, Sandbox.deps_dir(sandbox))
-      with_compile(opts, sandbox, &loop(units(inputs), root, &1, %{compiles: [], written: []}))
+
+      opts =
+        Keyword.merge(opts,
+          deps_path: Sandbox.deps_dir(sandbox),
+          force: Sandbox.stale_build?(sandbox, key)
+        )
+
+      with {:ok, result} <-
+             with_compile(
+               opts,
+               sandbox,
+               &loop(units(inputs), root, &1, %{compiles: [], written: []})
+             ) do
+        :ok = Sandbox.put_build_key(sandbox, key)
+        {:ok, result}
+      end
     end
   end
 
@@ -112,13 +132,15 @@ defmodule Juggernaut.Schemata do
     compile = Keyword.get(opts, :compile, &Compile.run/2)
 
     with {:ok, report} <- Sandbox.sync(root, sync_opts),
-         {:ok, compiled} <- compile.(sandbox, deps_path: opts[:deps_path]) do
+         {:ok, compiled} <- compile.(sandbox, deps_path: opts[:deps_path], force: opts[:force]) do
       log = %{
         compiles: log.compiles ++ [Map.take(compiled, [:status, :ms, :verification?, :output])],
         written: Enum.uniq(log.written ++ report.written)
       }
 
-      next(compiled, units, root, opts, log)
+      # Only the first compile of a build is forced: the later ones follow its build.
+      # juggernaut:ignore[map_keyword] build/3 always sets :force, so to replace it is to put it
+      next(compiled, units, root, Keyword.put(opts, :force, false), log)
     end
   end
 

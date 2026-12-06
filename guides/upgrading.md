@@ -10,6 +10,12 @@
     host to decide it, or raise `timeout` if the mutant only slows the test. A script that
     reads the agent document finds the mutant in `counts.unproven` and in `not_scored`,
     with a reason that starts "the timeout kill did not repeat".
+  - A commit that changes a data file, a document the code or the tests name, `mix.lock`,
+    a file under `config/` or `priv/`, or a file under the test paths other than a test
+    file, or a run under another `cache_env` value, compiles the project in the sandbox
+    again from scratch before any mutant runs, in every lane. Expect that run's compile to
+    take as long as the first one. It is what makes such a run right: before, code that
+    read the value while compiling was tested as compiled from the old one.
   - A document a test file names as a string (`"STANDARDS.md"`) now drops only the results
     of the tests of that file. One the code names still drops every result, since the code
     may read it where no result sees it (an application's `start/2` at boot), as does one a

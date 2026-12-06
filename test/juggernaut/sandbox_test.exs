@@ -345,6 +345,21 @@ defmodule Juggernaut.SandboxTest do
     refute File.exists?(beam)
   end
 
+  # Review C-1: a build key that changed forces the next build's first compile.
+  test "a build is stale under a key other than the one kept, and never under nil",
+       %{sandbox: sandbox} do
+    assert Sandbox.stale_build?(sandbox, "k1")
+    refute Sandbox.stale_build?(sandbox, nil)
+
+    assert Sandbox.put_build_key(sandbox, "k1") == :ok
+    assert File.read!(Path.join(sandbox, "_build/juggernaut.key")) == "k1"
+    refute Sandbox.stale_build?(sandbox, "k1")
+    assert Sandbox.stale_build?(sandbox, "k2")
+
+    assert Sandbox.put_build_key(sandbox, nil) == :ok
+    refute Sandbox.stale_build?(sandbox, "k1")
+  end
+
   describe "MixExs.rewrite/2" do
     test "expands relative literal paths only" do
       source = ~S"""

@@ -81,6 +81,17 @@ defmodule Juggernaut.Schemata.CompileTest do
     assert Map.new(second[:env])["JUGGERNAUT_COMPILE_ARGS"] == ""
   end
 
+  # Review C-1: a forced compile recompiles the project, with or without verification.
+  test "a forced compile passes --force to the compile task", %{tmp_dir: sandbox} do
+    cmd = fake([{:raised, "unknown option --no-verification"}, {:ok, []}])
+
+    assert {:ok, %{status: :ok}} = Compile.run(sandbox, cmd: cmd, force: true)
+    assert_received {:cmd, _e, _a, first}
+    assert_received {:cmd, _e, _a, second}
+    assert Map.new(first[:env])["JUGGERNAUT_COMPILE_ARGS"] == "--no-verification --force"
+    assert Map.new(second[:env])["JUGGERNAUT_COMPILE_ARGS"] == "--force"
+  end
+
   test "a compile that raises otherwise, or leaves no result, is a harness error",
        %{tmp_dir: sandbox} do
     for results <- [

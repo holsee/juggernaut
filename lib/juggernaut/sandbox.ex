@@ -88,6 +88,32 @@ defmodule Juggernaut.Sandbox do
   end
 
   @doc """
+  Whether the project must be compiled again whole in `sandbox` (`mix compile --force`)
+  before it runs under `key`: `key` (a digest of what code may read while it compiles that
+  Mix does not track, such as the `cache_env` values and the data files of the cache key)
+  differs from the one its last successful build was made under (`put_build_key/2`), or
+  none is kept. Mix recompiles a module when a source or an `@external_resource` changes,
+  not when `System.get_env/1` or a `File.read!/1` in its body would now give another
+  value, so a mutant would run, and its result be cached, against the old compiled code
+  (review C-1). A nil `key` (a run that does not use the cache) forces nothing.
+  """
+  @spec stale_build?(Path.t(), String.t() | nil) :: boolean()
+  def stale_build?(_sandbox, nil), do: false
+  def stale_build?(sandbox, key), do: File.read(key_file(sandbox)) != {:ok, key}
+
+  @doc "Keeps `key` as the one `sandbox` was last built under (`stale_build?/2`); nil keeps none."
+  @spec put_build_key(Path.t(), String.t() | nil) :: :ok
+  def put_build_key(_sandbox, nil), do: :ok
+
+  def put_build_key(sandbox, key) do
+    # juggernaut:ignore[string] the guard's label, named only for a write that leaves its root
+    guard = [root: Path.expand(sandbox), caller: "the sandbox build"]
+    :ok = Store.write_atomic(Path.expand(key_file(sandbox)), key, guard)
+  end
+
+  defp key_file(sandbox), do: Path.join([sandbox, "_build", "juggernaut.key"])
+
+  @doc """
   Whether the sandbox file `rel` is one a worker boots from: `mix.exs`, `mix.lock`, a file
   under `config/` or a source path, or a test path's `test_helper.exs` or `support/`
   (`Juggernaut.Sandbox.Watch` checks their content before every boot and after every job).

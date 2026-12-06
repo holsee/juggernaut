@@ -191,6 +191,8 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert opts[:paths] == ["lib"]
       # The compile budget of poison isolation is the config's `bisect`.
       assert opts[:bisect] == run_config(dir).bisect
+      # Review C-1: the build is keyed on what code may read while it compiles.
+      assert opts[:build_key] =~ ~r/\A[0-9a-f]{64}\z/
 
       [pool_opts] = one_call(:start_pool)
       assert pool_opts[:size] >= 1

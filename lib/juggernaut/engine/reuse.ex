@@ -50,6 +50,7 @@ defmodule Juggernaut.Engine.Reuse do
           data_hashes: [{String.t(), String.t()}],
           env_hashes: [{String.t(), String.t()}],
           docs: [String.t()],
+          build_key: String.t(),
           unwritable: String.t() | nil,
           inputs: Inputs.t() | nil,
           miss: miss() | nil,
@@ -86,13 +87,16 @@ defmodule Juggernaut.Engine.Reuse do
          {:ok, triage} <- Triage.read(request.root) do
       {commit, unwritable} = writable(mode, request, test_paths)
 
-      hashes =
-        if mode != :off, do: Cache.data_hashes(request.root, data_files(request, test_paths))
+      # Read in every mode: they key the sandbox's build too (`build_key/3`).
+      hashes = Cache.data_hashes(request.root, data_files(request, test_paths))
+      docs = named_docs(request, test_paths)
+      env = env_hashes(request)
+      cached? = mode != :off
 
-      env = if mode != :off, do: env_hashes(request), else: []
-      docs = if mode != :off, do: named_docs(request, test_paths), else: []
+      unkeyed = if cached?, do: elem(path_deps(request), 1), else: []
 
-      unkeyed = if mode != :off, do: elem(path_deps(request), 1), else: []
+      # juggernaut:ignore[operand_swap] order only: a key in another order forces one compile more
+      built_from = hashes ++ Cache.data_hashes(request.root, docs)
 
       {:ok,
        %{
@@ -105,10 +109,11 @@ defmodule Juggernaut.Engine.Reuse do
          weakening: [],
          cache: nil,
          tests: %{},
-         data: hashes && Cache.digest(hashes, env),
-         data_hashes: hashes || [],
-         env_hashes: env,
+         data: if(cached?, do: Cache.digest(hashes, env)),
+         data_hashes: if(cached?, do: hashes, else: []),
+         env_hashes: if(cached?, do: env, else: []),
          docs: docs,
+         build_key: build_key(request.root, built_from, env, test_paths),
          inputs: nil,
          miss: nil,
          unkeyed: unkeyed,
@@ -120,6 +125,35 @@ defmodule Juggernaut.Engine.Reuse do
   # The `cache_env` variables with a hash of each value in the request's environment.
   defp env_hashes(request),
     do: Cache.env_hashes(Map.get_lazy(request, :env, &System.get_env/0), request.config.cache_env)
+
+  # What the sandbox's build rests on besides the sources Mix tracks
+  # (`Juggernaut.Sandbox.stale_build?/2`, review C-1 and C-6): the data files, the
+  # documents a source names (`named_docs/2`) and the `cache_env` values, which code can
+  # read while it compiles (`File.read!/1`, `System.get_env/1` in a module body) without
+  # Mix recompiling it when they change; every file under `config/`, which
+  # `Application.compile_env/2` reads; and the cache key's other global inputs (review
+  # R2-1): `mix.lock`, every file under `priv/` and every file under the test paths but
+  # the tests (`*_test.exs`), which only the workers load. The same in every mode, so runs
+  # with and without the cache do not force each other's compiles.
+  defp build_key(root, hashes, env, test_paths) do
+    files =
+      ["config", "priv" | test_paths]
+      |> Enum.flat_map(&tree(root, &1))
+      |> Enum.reject(&String.ends_with?(&1, "_test.exs"))
+
+    # juggernaut:ignore[operand_swap] order only: a key in another order forces one compile more
+    Cache.digest(hashes ++ Cache.data_hashes(root, ["mix.lock" | files]), env)
+  end
+
+  # Every regular file under `dir` (relative to `root`), sorted.
+  defp tree(root, dir),
+    do:
+      root
+      |> Path.join(dir)
+      |> Path.join("**/*")
+      |> Path.wildcard(match_dot: true)
+      |> Enum.filter(&File.regular?/1)
+      |> Enum.map(&Path.relative_to(&1, root))
 
   # The commit a run may write the cache at, or nil with the reason it may not.
   defp writable(:read_write, request, test_paths) do
@@ -271,8 +305,8 @@ defmodule Juggernaut.Engine.Reuse do
   Under `:tracked`, the documents (`Juggernaut.Cache.Docs.doc?/1`) that a file git tracks
   under `paths` or the test paths names as a string, sorted: what a test or the code reads
   at run time or while it compiles (HOL-140). Each is an input of the cached results that
-  rest on a file naming it (`Juggernaut.Cache.entries/2`, review C-4). None with another
-  `cache_inputs`, or without git.
+  rest on a file naming it (`Juggernaut.Cache.entries/2`, review C-4), and of the
+  sandbox's build. None with another `cache_inputs`, or without git.
   """
   @spec named_docs(map(), [String.t()]) :: [String.t()]
   def named_docs(%{config: %{cache_inputs: :tracked}} = request, test_paths) do

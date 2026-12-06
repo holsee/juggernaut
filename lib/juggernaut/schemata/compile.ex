@@ -186,7 +186,8 @@ defmodule Juggernaut.Schemata.Compile do
               deps_path: [type: :string],
               preload: [type: {:list, :string}],
               server: [type: :map],
-              cmd: [type: {:fun, 3}]
+              cmd: [type: {:fun, 3}],
+              force: [type: :boolean, default: false]
             )
   @inputs_opts NimbleOptions.new!(
                  deps_path: [type: :string],
@@ -204,8 +205,9 @@ defmodule Juggernaut.Schemata.Compile do
   `Juggernaut.Sandbox.deps_dir(sandbox)`), `:preload` (beam paths without `.beam` loaded
   into the compiling VM unless their module already loads; default
   `Juggernaut.Peer.Switch`'s), `:server` (a compile server from `open/2`, which then
-  compiles, with the options it was opened with) and `:cmd` (a `System.cmd/3`-shaped
-  function, for tests). Unknown options raise.
+  compiles, with the options it was opened with), `:force` (default false: recompile
+  every module of the project, as `mix compile --force` does, not its dependencies) and
+  `:cmd` (a `System.cmd/3`-shaped function, for tests). Unknown options raise.
   """
   @spec run(Path.t(), keyword()) :: {:ok, result()} | {:error, Error.t()}
   def run(sandbox, opts \\ []) do
@@ -314,7 +316,7 @@ defmodule Juggernaut.Schemata.Compile do
     guard = [root: sandbox, caller: "the sandbox compile"]
     :ok = FileGuard.mkdir_p(Path.dirname(out), guard)
     _ = FileGuard.rm(out, guard)
-    args = if verification_off?, do: "--no-verification", else: ""
+    args = Enum.join(compile_args(verification_off?, opts[:force]), " ")
     output = exec(sandbox, out, args, opts)
 
     case read(out) do
@@ -339,6 +341,13 @@ defmodule Juggernaut.Schemata.Compile do
         harness("the sandbox compile left no result", output)
     end
   end
+
+  # `--force` recompiles every module of the project, as `mix compile --force` does, not
+  # its dependencies.
+  defp compile_args(verification_off?, force?),
+    do:
+      if(verification_off?, do: ["--no-verification"], else: []) ++
+        if(force?, do: ["--force"], else: [])
 
   # On the server when one is given and still running, else in a subprocess of its own
   # (after the output of a server that stopped on this compile).
