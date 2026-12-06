@@ -24,6 +24,7 @@ defmodule Juggernaut.ContractTest do
   alias Juggernaut.Operators.Catalog
   alias Juggernaut.Peer.Boot
   alias Juggernaut.Phase
+  alias Juggernaut.Plan
   alias Juggernaut.Result
   alias Juggernaut.Run
   alias Juggernaut.SchemaCheck
@@ -91,19 +92,27 @@ defmodule Juggernaut.ContractTest do
   defp errors(schema) do
     retries = retries()
 
-    for category <- Contract.enum(schema, "error_category") do
+    Enum.flat_map(Contract.enum(schema, "error_category"), fn category ->
       case category do
         "usage" ->
-          Error.usage("no such flag --nope", %{flag: "--nope"})
+          [Error.usage("no such flag --nope", %{flag: "--nope"})]
 
         "config" ->
-          Error.config("core must be a list", %{file: ".juggernaut.exs"})
+          [Error.config("core must be a list", %{file: ".juggernaut.exs"}), unmatched_core()]
 
         other ->
           retry = retries[other] in [true, :either]
-          Error.infrastructure("the #{other} failed", %{category: other, retry: retry})
+          [Error.infrastructure("the #{other} failed", %{category: other, retry: retry})]
       end
-    end
+    end)
+  end
+
+  # HOL-186: the config error of a core pattern that names no source file, as a run gets it.
+  defp unmatched_core do
+    {:ok, config} = Config.load(Path.expand("../fixtures/plain_lib", __DIR__), %{})
+    config = %{config | core: ["lib/plain_lib/gone/**", PlainLib.Gone]}
+    {:error, error} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+    error
   end
 
   defp guide, do: File.read!(Contract.guide())

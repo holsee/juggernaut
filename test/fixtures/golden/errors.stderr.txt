@@ -2,6 +2,8 @@ error: no such flag --nope
 
 error: core must be a list
 
+error: .juggernaut.exs: the core patterns "lib/plain_lib/gone/**", PlainLib.Gone name no source file under paths (less exclude): fix or remove them, or set unmatched_core: :warn to hold the code they mean to the changed threshold with a warning
+
 error: the lock failed
 category: lock; a retry can help
 

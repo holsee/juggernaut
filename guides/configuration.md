@@ -31,6 +31,7 @@ defaults, so you only write the keys you change.
   plan_limit: 5_000,
   test_paths: :project,
   core: [],
+  unmatched_core: :error,
   thresholds: [core: 100, changed: 80, per: :file],
   no_coverage: :count,
   timeouts: :killed,
@@ -65,7 +66,7 @@ defaults, so you only write the keys you change.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `paths` | `["lib"]` | Source roots to mutate (`.ex` files only). Each must be an existing directory, and the list may not be empty. |
-| `exclude` | `[]` | File globs that are never mutated. |
+| `exclude` | `[]` | File globs that are never mutated. Every run warns (code `unused_exclude`) of a glob that excludes no `.ex` file under `paths`. |
 | `plan_limit` | `5_000` | The size guard: a run whose plan holds more mutants than this (ignored ones left out) stops before anything compiles, with exit 2, the count, the largest files and an estimate of the run's time from the run history; `--size-ok` runs it anyway, and so does `--max-mutants N` with N within the limit. `:none` sets no limit. `mix juggernaut --dry-run` prints the same estimate. It is a lower bound: drawn from recent runs of any lane, it leaves out the boot lane when those runs had none, and the time outside the measured phases. The dry run counts every planned file, one with no mutant included (`files planned`), where a run's `summary.scope.files` counts only the files with mutants. The default sits above the largest gate runs measured (1,665 to 3,193 mutants, the decision cores of three Phoenix projects and of Juggernaut) and well under a whole tree (19,901 to 31,877 in the same projects, one of which ran for an hour unbounded). Changing it keeps cached results. |
 | `test_paths` | `:project` | Where the tests are. `:project` uses the Mix project's `:test_paths`; otherwise a list of directories. |
 | `operators` | `:default` | Which operator families run: `:default` and `:all` are every family; otherwise a non-empty list of family names (such as `:relational`) and categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). An unknown name is an error listing the valid ones. The families are the modules under `Juggernaut.Operators`. |
@@ -80,7 +81,8 @@ defaults, so you only write the keys you change.
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `core` | `[]` | What is held to `thresholds.core`: file globs (`"lib/my_app/auth/**"`) and module patterns, either a module (`MyApp.Billing`) or a string ending in `.*` (`"MyApp.Billing.*"`, its submodules). `mix juggernaut --core` adds these files to any scope. A pattern that names no source file is a warning in every run (on stderr; the agent summary lists it in `scope.unmatched_core`, the `--format json` report in its top-level `juggernaut` object, and the human, markdown and GitHub summaries in a `Warning` line), as the code it means is held to `changed`, not `core`; with `--core` it is a usage error. |
+| `core` | `[]` | What is held to `thresholds.core`: file globs (`"lib/my_app/auth/**"`) and module patterns, either a module (`MyApp.Billing`) or a string ending in `.*` (`"MyApp.Billing.*"`, its submodules). `mix juggernaut --core` adds these files to any scope. A pattern that names no `.ex` file under `paths` (less `exclude`) stops every run with exit 2 (category `config`, the patterns in the error's `patterns`), whatever the scope: it is checked against the project's files, not the files the scope selects, so a scope that selects nothing still passes. See `unmatched_core` to only warn. |
+| `unmatched_core` | `:error` | What a `core` pattern that names no source file does. `:error` stops the run with exit 2. `:warn` (as before 0.6.0) lets it go on with a warning on stderr, and the agent summary lists the pattern in `scope.unmatched_core`, the `--format json` report in its top-level `juggernaut` object, and the human, markdown and GitHub summaries in a `Warning` line; the code it means is held to `changed`, not `core`. With `--core` such a pattern is a usage error either way. Changing it keeps cached results. |
 | `thresholds` | `[core: 100, changed: 80, per: :file]` | `core` (0..100) is the minimum score of core mutants; `changed` (0..100) the minimum elsewhere; `per` applies `changed` to each non-core file on its own (`:file`) or to the whole run (`:run`). |
 | `no_coverage` | `:count` | A mutant no test reaches: `:count` scores it as not killed; `:fail` also fails the gate. |
 | `timeouts` | `:killed` | How a kill only by timeout is scored: `:killed`, or `:survived` to count it as a survivor. A kill only by timeout can differ between runs: a mutant that slows its tests to near their deadline (see `timeout`) lands on either side of it with the host's load, so the same commit can pass once and fail the next time. `:survived` keeps such a mutant from flipping the verdict, at the price of counting every timeout as a survivor. |
@@ -223,7 +225,7 @@ old results again.
 
 Each run records a SHA-256 over the validated options (nested keyword lists sorted, so
 formatting and key order do not matter), Juggernaut's code, the Elixir and OTP versions
-and `mix.lock`. `plan_limit` and `bisect` are left out: they decide whether a run starts,
+and `mix.lock`. `plan_limit`, `unmatched_core` and `bisect` are left out: they decide whether a run starts,
 or which mutants are proven to compile, not how a mutant is judged. A cached result is
 reused only under the same fingerprint, so changing the configuration, upgrading a
 dependency or upgrading Juggernaut re-runs the mutants.

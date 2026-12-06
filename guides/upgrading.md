@@ -1,5 +1,18 @@
 # Upgrading
 
+- **0.5.2 to 0.6.0:** one change can stop a run that passed on 0.5.2:
+  - A `core` pattern that names no `.ex` file under `paths` (less `exclude`) now stops
+    every run with exit 2 (category `config`; the error's `patterns` lists them), in every
+    lane and scope. In 0.5.2 it was a warning, and the run went on with the code the
+    pattern meant held to `changed`, not `core`: a typo such as `"lib/biling/**"` quietly
+    lowered the bar. The patterns are checked against the project's files, not the files
+    the scope selects, so a `--changed` or `--since` run with nothing to test still passes.
+    Fix or remove the pattern. To keep the 0.5.2 behaviour, a warning and a run that goes
+    on, set `unmatched_core: :warn` in `.juggernaut.exs`; it is the opt-out, as ESLint's
+    `--no-error-on-unmatched-pattern` is. 0.5.2 rejects the key (`unknown options
+    [:unmatched_core]`, exit 2), so add it in the same commit as the bump to 0.6.0, not
+    before. `--core` refuses such a pattern either way, as it did. An `exclude` glob that excludes nothing is only a warning (code
+    `unused_exclude`).
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:

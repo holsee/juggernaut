@@ -9,6 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Every run warns (code `unused_exclude`) of an `exclude` glob that excludes no `.ex`
+  file under `paths`. It is only a warning: such a glob leaves nothing out, but holds no
+  code to the wrong threshold.
+- `unmatched_core: :warn` in `.juggernaut.exs` keeps the 0.5.2 behaviour of a `core`
+  pattern that names no source file: a warning, and the run goes on.
 - The agent output guide ends with a JSON Schema of the documents agents read: the run,
   error, plan (`--dry-run`), check and explain documents, each event of the stream, a
   line of a recorded run's `mutants.ndjson` and Juggernaut's objects in the
@@ -19,6 +24,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `advise`).
 - The agent output guide has a table of what each status means in every document: its
   mutation-testing-elements status in `--format json`, and whether it is scored.
+
+### Changed
+
+- **Breaking:** a `core` pattern that names no `.ex` file under `paths` (less `exclude`),
+  such as the typo `"lib/biling/**"`, now stops every run with exit 2 (category
+  `config`, the patterns in the error's `patterns`), in every lane and scope. It was a
+  warning, and the code it meant was held to the `changed` threshold, not the core one.
+  The patterns are checked against the project's files, not the files the scope selects,
+  so a run with an empty diff still passes. Set `unmatched_core: :warn` to keep the
+  warning; see the [upgrading guide](guides/upgrading.md).
 
 ### Fixed
 

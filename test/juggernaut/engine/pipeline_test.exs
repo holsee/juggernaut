@@ -547,14 +547,37 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert {:error, %Error{type: :usage}} = Engine.run(request(dir, strict))
   end
 
-  # HOL-176: a core pattern that names nothing is told, not an ignore warning.
-  test "strict_ignores does not stop a run on a core pattern that names nothing",
+  # HOL-176: under `unmatched_core: :warn` a core pattern that names nothing is told, not
+  # an ignore warning, and so is an exclude glob that excludes nothing (HOL-186).
+  test "strict_ignores does not stop a run on a core pattern or exclude glob that names nothing",
        %{tmp_dir: dir} do
-    config = %{project(dir) | core: [Demo.Nope], strict_ignores: true}
+    config = %{
+      project(dir)
+      | core: [Demo.Nope],
+        unmatched_core: :warn,
+        exclude: ["lib/gone.ex"],
+        strict_ignores: true
+    }
+
     FakeHarness.script()
 
     assert {:ok, run} = Engine.run(request(dir, config))
     assert run.scope.unmatched_core == ["Demo.Nope"]
+
+    assert [:unmatched_core, :unused_exclude] =
+             for({:warning, %{code: code}} <- events(), do: code)
+  end
+
+  # HOL-186: by default such a pattern stops the run before anything runs, exit 2.
+  test "a core pattern that names nothing is a config error before the pool boots",
+       %{tmp_dir: dir} do
+    config = %{project(dir) | core: [Demo.Nope]}
+    FakeHarness.script()
+
+    assert {:error, %Error{type: :config, details: %{patterns: ["Demo.Nope"]}}} =
+             Engine.run(request(dir, config))
+
+    assert FakeHarness.calls() == []
   end
 
   test "an infrastructure error mid-run is recorded, as far as the run got", %{tmp_dir: dir} do
@@ -668,7 +691,7 @@ defmodule Juggernaut.Engine.PipelineTest do
 
     test "a core pattern that names nothing is warned of in every run, and in its scope",
          %{tmp_dir: dir} do
-      config = project(dir, ~S|[core: [Demo, "lib/biling/**"]]|)
+      config = project(dir, ~S|[core: [Demo, "lib/biling/**"], unmatched_core: :warn]|)
       FakeHarness.script()
 
       assert {:ok, run} = Engine.run(request(dir, config))

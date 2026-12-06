@@ -27,9 +27,12 @@ and plain `mix juggernaut` in the edit loop.
 | only when a person asks | `mix juggernaut --lane release --full` | every file under `paths`: a whole-tree baseline, larger than `plan_limit` in most projects |
 
 - `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: the files
-  a core glob names, whole, and the functions of the core modules. An empty `core`, or a
-  pattern that names no file under `paths`, is exit 2. Without `--core`, `--lane
-  release` mutates only the files changed against `base`, never the whole tree.
+  a core glob names, whole, and the functions of the core modules. An empty `core` is
+  exit 2. A `core` pattern that names no file under `paths` stops every run, with or
+  without `--core`: exit 2, a `config` error whose `patterns` lists it; fix or remove it
+  (`unmatched_core: :warn` lets a run without `--core` go on, with a warning). Without
+  `--core`, `--lane release` mutates only the files changed against `base`, never the
+  whole tree.
 - `--since REF --files PATH` mutates only the clauses of those files changed since REF.
   `--files` does not apply `exclude`, so leave excluded files out.
 - Hardening one file: `mix juggernaut --lane inner --files lib/x.ex`, then the gate.
@@ -100,7 +103,7 @@ not start or stopped prints an error document (`kind: error`) with `exit_code`,
 | --- | --- | --- |
 | 0 | passed (the inner lane: an advisory pass only) | still read `new_ignores`, `triage_claims`, `integration_only` and `not_scored`, and report them; an `unproven` entry in `not_scored` was never decided, so in a core file it means core code was never tested, even though the run passed |
 | 1 | `fail`: `summary.failures` (rule `core`, `changed` or `no_coverage`), or `incomplete` (rule `incomplete`): mutants left `pending` | kill the survivors; re-run an incomplete scope whole or narrower |
-| 2 | usage or configuration error: nothing was scored | fix the command or `.juggernaut.exs` (flags that cannot combine, a base ref that does not resolve, an ignore warning under `strict_ignores`) |
+| 2 | usage or configuration error: nothing was scored | fix the command or `.juggernaut.exs` (flags that cannot combine, a base ref that does not resolve, a `core` pattern that names no file, an ignore warning under `strict_ignores`) |
 | 3 | infrastructure or harness error | Exit 3 is never about the tests' strength: read `error.category`, `error.retry` and `error.message` (or `summary.error` and the `harness_error` entries in `not_scored`), act on them below, report it; never change tests or thresholds for it |
 
 Every exit 3 says what kind it is and whether running the same command again, with

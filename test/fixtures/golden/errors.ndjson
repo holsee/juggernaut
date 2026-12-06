@@ -1,5 +1,6 @@
 {"format":1,"kind":"error","exit_code":2,"error":{"type":"usage","message":"no such flag --nope","category":"usage","retry":false,"flag":"--nope"}}
 {"format":1,"kind":"error","exit_code":2,"error":{"type":"config","message":"core must be a list","category":"config","retry":false,"file":".juggernaut.exs"}}
+{"format":1,"kind":"error","exit_code":2,"error":{"type":"config","message":".juggernaut.exs: the core patterns \"lib/plain_lib/gone/**\", PlainLib.Gone name no source file under paths (less exclude): fix or remove them, or set unmatched_core: :warn to hold the code they mean to the changed threshold with a warning","category":"config","retry":false,"file":".juggernaut.exs","patterns":["lib/plain_lib/gone/**","PlainLib.Gone"]}}
 {"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the lock failed","category":"lock","retry":true}}
 {"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the probe failed","category":"probe","retry":true}}
 {"format":1,"kind":"error","exit_code":3,"error":{"type":"infrastructure","message":"the baseline failed","category":"baseline","retry":true}}

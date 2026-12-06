@@ -27,6 +27,14 @@ defmodule Juggernaut.Config.Schema do
               default: [],
               doc: "File globs or module patterns held to `thresholds.core`."
             ],
+            unmatched_core: [
+              type: {:in, [:error, :warn]},
+              default: :error,
+              doc:
+                "A `core` pattern that names no source file under `paths` (less `exclude`): " <>
+                  "`:error` stops every run with exit 2; `:warn` only warns, and the code " <>
+                  "it means is held to `thresholds.changed`. `--core` refuses one either way."
+            ],
             thresholds: [
               type: :keyword_list,
               default: [],

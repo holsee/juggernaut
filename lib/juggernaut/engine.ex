@@ -96,9 +96,10 @@ defmodule Juggernaut.Engine do
   @progress {__MODULE__, :progress}
   @boot_reason "it runs while the app starts or the tests load"
   # The inventory's warnings a run tells (HOL-176): a route that matched no call in a full
-  # scan, and core patterns that name nothing. Its ignore warnings stop it only under
+  # scan, core patterns that name nothing (under `unmatched_core: :warn`) and exclude globs
+  # that exclude nothing (HOL-186). Its ignore warnings stop it only under
   # strict_ignores (`check_ignores/2`).
-  @plan_warnings [:unused_route, :unmatched_core]
+  @plan_warnings [:unused_route, :unmatched_core, :unused_exclude]
 
   @typedoc """
   What to run. Required: `:root`, `:config`, `:lane`, `:scope`. Optional: `:env`
@@ -362,8 +363,8 @@ defmodule Juggernaut.Engine do
 
   @doc """
   `:ok`, or the usage error listing ignore-comment errors and, when `strict?`, the
-  ignore warnings (a route that matched no call and a core pattern that names nothing stay
-  warnings).
+  ignore warnings (a route that matched no call, a core pattern that names nothing and an
+  exclude glob that excludes nothing stay warnings).
   """
   @spec check_ignores(Plan.inventory(), boolean()) :: :ok | {:error, Error.t()}
   def check_ignores(%{errors: errors, warnings: warnings}, strict?) do

@@ -29,6 +29,7 @@ defmodule Juggernaut.ConfigTest do
       assert config.exclude == []
       assert config.test_paths == :project
       assert config.core == []
+      assert config.unmatched_core == :error
       assert config.thresholds == [core: 100, changed: 80, per: :file]
       assert config.no_coverage == :count
       assert config.timeouts == :killed
@@ -296,6 +297,15 @@ defmodule Juggernaut.ConfigTest do
       assert a.plan_limit == 5_000 and b.plan_limit == 10 and c.plan_limit == :none
       assert a.fingerprint == b.fingerprint and b.fingerprint == c.fingerprint
       assert error_message(dir, "[plan_limit: 0]") =~ "plan_limit"
+    end
+
+    test "is not changed by unmatched_core, which only decides whether a run starts",
+         %{tmp_dir: dir} do
+      {:ok, a} = load(project(dir, "[]"))
+      {:ok, b} = load(project(dir, "[unmatched_core: :warn]"))
+      assert a.unmatched_core == :error and b.unmatched_core == :warn
+      assert a.fingerprint == b.fingerprint
+      assert error_message(dir, "[unmatched_core: :ignore]") =~ "unmatched_core"
     end
 
     test "is not changed by bisect, which only decides which mutants are proven",
