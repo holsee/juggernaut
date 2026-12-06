@@ -247,6 +247,7 @@ mix juggernaut --since HEAD~3           # only the clauses changed since a ref
 mix juggernaut --since main --files lib/my_app/billing.ex   # only its clauses changed since main
 mix juggernaut --lane release --core --since v0.3.0   # before a tag: the core, plus the clauses changed since it
 JUGGERNAUT_BASE=v0.3.0 mix juggernaut --lane release --core   # wider: the files changed since it whole, plus what changed tests cover
+JUGGERNAUT_BASE=v0.3.0 mix juggernaut --lane release --core --fail-on-empty   # the same, failing if it measured nothing
 mix juggernaut --lane inner             # fast, advisory: changed clauses, fail fast, no control re-runs
 mix juggernaut --lane release --full    # everything, nothing reused
 mix juggernaut --dry-run --full         # list the mutants and estimate the time; run nothing
@@ -290,8 +291,11 @@ Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is
 as not run, never dropped silently), `--workers N`, `--no-cache` (neither reads nor writes
 the cache; the release lane never does, so there it changes nothing), `--seed N`, `--page N`
 and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`, and `--fail-on-empty` (exit 1 for a run that
-scored no mutant, a core file that scored none, or a `--changed` or `--since` run whose base
-is HEAD; for a release run that must test something). `mix help juggernaut` lists them all; every task takes `--help`.
+scored no mutant, a core file that scored none, or a `--changed` or `--since` run that
+compared HEAD with itself, its base HEAD and nothing uncommitted; for a release run that must test something). It is off by default in every lane,
+the release lane too: on by default it would fail a release run that passed on 0.5.2 when
+the core holds a file of only structs. Add it to your release command to turn it on. `mix
+help juggernaut` lists them all; every task takes `--help`.
 
 Output formats (`--format`, or `JUGGERNAUT_FORMAT`):
 

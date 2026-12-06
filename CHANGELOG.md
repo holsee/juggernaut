@@ -14,8 +14,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (rule `empty` with the file), and a `--changed` or `--since` run that compared HEAD with
   itself: its base is HEAD and nothing is changed or untracked in the working tree (rule
   `base`). Uncommitted work on the base branch is measured, so it is not `base`. Use it
-  where a gate must test something, such as a release run; it is off by default in every
-  lane.
+  where a gate must test something, such as a release run: add it to the release command
+  (`mix juggernaut --lane release --core --fail-on-empty`). It is off by default in every
+  lane, the release lane included, because on by default it would fail a release run that
+  passes on 0.5.2 when the core holds a file of only structs, and that would be a breaking
+  change.
 - Every run names the core files it planned whole that scored no mutant (warning
   `unscored_core`): a file of code Juggernaut does not mutate, such as a struct, or whose
   every mutant was ignored, equivalent, not compiled or unproven. Its core score of 100%

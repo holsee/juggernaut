@@ -33,6 +33,10 @@ and plain `mix juggernaut` in the edit loop.
   (`unmatched_core: :warn` lets a run without `--core` go on, with a warning). Without
   `--core`, `--lane release` mutates only the files changed against `base`, never the
   whole tree.
+- Add `--fail-on-empty` to a release run that must test something: it fails (exit 1) a
+  run that scored no mutant or a core file that scored none (rule `empty`), and a
+  `--changed` or `--since` scope that compared HEAD with itself (rule `base`). It is off
+  by default in every lane.
 - `--since REF --files PATH` mutates only the clauses of those files changed since REF.
   `--files` does not apply `exclude`, so leave excluded files out.
 - Hardening one file: `mix juggernaut --lane inner --files lib/x.ex`, then the gate.

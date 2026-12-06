@@ -85,7 +85,9 @@ defmodule Mix.Tasks.Juggernaut do
         type: :boolean,
         doc:
           "Fail (exit 1) a run that measured nothing: no mutant scored, a core file planned " <>
-            "whole that scored none, or a changed or since scope whose base is HEAD."
+            "whole that scored none, or a changed or since scope that compared HEAD with itself (its base is HEAD and " <>
+            "nothing is uncommitted). Off by " <>
+            "default in every lane; add it to a release run that must test something."
       ],
       seed: [
         type: :non_neg_integer,
