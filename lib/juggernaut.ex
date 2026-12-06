@@ -52,9 +52,11 @@ defmodule Juggernaut do
 
     * `files`: the data files of `cache_inputs`, relative to the root (`../` for one
       outside it) and sorted. With `:tracked`, the documentation is left out but for a
-      document a file under `paths` or the test paths names as a string. Every file git
-      tracks in a path dependency inside the repository counts too, but its
-      documentation and its tests. A change to any of them drops every cached result;
+      document a file under `paths` or the test paths names as a string: a change to one
+      named by a test file drops the results of that file's tests, and to one named by any
+      other file every result. Every file git tracks in a path
+      dependency inside the repository counts too, but its documentation and its tests.
+      A change to any other file listed drops every cached result;
     * `env`: the `cache_env` names, sorted. A change to one's value drops every cached
       result. The values are not read;
     * `unkeyed`: the path dependencies outside the git repository, which no key covers.

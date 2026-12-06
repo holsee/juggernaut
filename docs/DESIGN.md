@@ -973,7 +973,18 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   compile-time inputs see a file read while compiling, not one a test opens as it runs.
   Only a string literal counts: a mention in a comment or a doc (`see README.md`) keeps
   docs-only commits reusing, and a path built from parts (`Path.join("docs", "a.md")`)
-  is not found. Tracing file opens in the workers (the issue's follow-up) would find
+  is not found. Review C-4: as a data file, such a document dropped the whole cache, so
+  any test that named `"CHANGELOG.md"` for a fixture of its own (Juggernaut's do) made every
+  changelog commit reuse nothing (0 of 1295 where 0.5.2 reused 1289). A document is now an
+  input of the entries whose jobs ran tests of a test file that names it
+  (`Juggernaut.Cache.Docs`). Review R2-2: it was first also scoped to the entries whose
+  footprint or compile-time inputs held a compiled source naming it, but code can run
+  where no footprint sees it: an application's `start/2` that read `STANDARDS.md` at boot
+  was in no entry, so a change to it reused 5 of 5 where a fresh run failed 4 of 5 (at
+  b8cf212 it dropped the cache). Only a test file scopes a document now, since it runs
+  only in the jobs that ran its tests; one named by the code, test support, a helper or a
+  data file under `paths` is a data file of every entry, as before C-4. Measured on the review's script, a README-only commit now reuses 1320 of
+  1320. Tracing file opens in the workers (the issue's follow-up) would find
   those too, at the cost of a trace on every file call of every test.
 - Path dependencies (0.5.2, HOL-174): a path dependency is not in `mix.lock` and its
   sources are outside `paths`, so no footprint hashes them; a change to `Shared.limit/0`

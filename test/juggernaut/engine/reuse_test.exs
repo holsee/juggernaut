@@ -539,8 +539,11 @@ more"}))) ==
     end
 
     # HOL-140: notcomputer's canary test reads the root STANDARDS.md at run time, and
-    # :tracked left it out, so a commit that changed only it reused every result.
-    test "a doc a test or the code names as a string is a data file under :tracked (HOL-140)",
+    # :tracked left it out, so a commit that changed only it reused every result. Review
+    # C-4: such a document is an input of the results resting on the file that names it
+    # (`Juggernaut.Cache.entries/2`); only one a file no result is scoped to names (a test
+    # helper, test support) is a data file of every result.
+    test "a doc a test or the code names as a string is an input under :tracked (HOL-140)",
          ctx do
       write!(ctx.root, "test/gates/canary_test.exs", ~s|File.read!("STANDARDS.md")\n|)
 
@@ -551,24 +554,48 @@ more"}))) ==
       )
 
       write!(ctx.root, "lib/notes.ex", ~s|# See README.md and "docs/other" for more.\n|)
-      write!(ctx.root, "data/seed.json", ~s|{"doc": "CHANGELOG.md"}\n|)
+      write!(ctx.root, "data/seed.json", ~s|{"doc": "HISTORY.md"}\n|)
       write!(ctx.root, "test/gates/root_test.exs", ~s|File.read!(@root <> "/CONTRIBUTING.md")\n|)
+      write!(ctx.root, "test/support/rules.ex", ~s|@rules "RULES.md"\n|)
+      write!(ctx.root, "lib/data.json", ~s|{"see": "docs/data.md"}\n|)
 
       tracked =
         "STANDARDS.md\0README.md\0CHANGELOG.md\0docs/guide.md\0docs/other.md\0" <>
           ".github/ci.yml\0lib/guide.ex\0lib/notes.ex\0test/gates/canary_test.exs\0" <>
           "data/seed.json\0CONTRIBUTING.md\0test/gates/root_test.exs\0" <>
-          "test/gates/missing_test.exs\0"
+          "test/gates/missing_test.exs\0RULES.md\0test/support/rules.ex\0" <>
+          "docs/data.md\0lib/data.json\0"
 
-      assert Reuse.data_files(request(ctx, :gate, tracked_git(tracked)), ["test"]) ==
-               ["CONTRIBUTING.md", "STANDARDS.md", "data/seed.json", "docs/guide.md"]
+      request = request(ctx, :gate, tracked_git(tracked))
 
-      # A change to it brings every recorded result down.
+      # A doc code names is an input of every result: code may read it where no footprint
+      # sees it, as an application's start/2 does (review R2-2). A doc a test names is an
+      # input of the results whose jobs ran that test only.
+      assert Reuse.data_files(request, ["test"]) ==
+               ["RULES.md", "data/seed.json", "docs/data.md", "docs/guide.md", "lib/data.json"]
+
+      named = ["CONTRIBUTING.md", "RULES.md", "STANDARDS.md", "docs/data.md", "docs/guide.md"]
+      assert Reuse.named_docs(request, ["test"]) == named
+
+      assert Reuse.cache_inputs(request, ["test"]).files ==
+               Enum.sort(named ++ ["data/seed.json", "lib/data.json"])
+
+      # A change to one the tests name is no change to every result.
       write!(ctx.root, "STANDARDS.md", "one\n")
-      {:ok, before} = Reuse.start(request(ctx, :gate, tracked_git(tracked)), ["test"])
+      {:ok, before} = Reuse.start(request, ["test"])
+      assert before.docs == named
       write!(ctx.root, "STANDARDS.md", "two\n")
-      {:ok, changed} = Reuse.start(request(ctx, :gate, tracked_git(tracked)), ["test"])
-      assert changed.data != before.data
+      {:ok, changed} = Reuse.start(request, ["test"])
+      assert changed.data == before.data
+
+      write!(ctx.root, "RULES.md", "two\n")
+      {:ok, global} = Reuse.start(request, ["test"])
+      refute global.data == changed.data
+
+      # Not under :all_tracked, where every document is a data file already.
+      config = %{ctx.config | cache_inputs: :all_tracked}
+      all = request(ctx, :gate, tracked_git(tracked), config: config)
+      assert Reuse.named_docs(all, ["test"]) == []
     end
 
     test "an uncommitted change to a doc the tests name keeps a gate run from writing (HOL-140)",
@@ -632,6 +659,42 @@ more"}))) ==
       config = %{ctx.config | cache_inputs: ["data/*"]}
       request = request(ctx, :gate, git.({:ok, " M STANDARDS.md\n"}), config: config)
       assert {:ok, %{writable?: true}} = Reuse.start(request, ["test"])
+    end
+
+    # Review C-4: a doc a test names is an input of the results resting on that test only.
+    test "a recorded result rests on the docs its test files name, the others do not", ctx do
+      write!(ctx.root, "test/shop_test.exs", ~s|File.read!("STANDARDS.md")\n|)
+      write!(ctx.root, "test/other_test.exs", "# no document\n")
+      write!(ctx.root, "STANDARDS.md", "one\n")
+      git = tracked_git("STANDARDS.md\0test/shop_test.exs\0test/other_test.exs\0")
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert reuse.docs == ["STANDARDS.md"]
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+
+      ran =
+        run(%{
+          results.killed.mutant_id => results.killed,
+          results.survived.mutant_id => results.survived
+        })
+
+      footprints = %{
+        results.killed.mutant_id => killed_footprint(),
+        results.survived.mutant_id => survived_footprint()
+      }
+
+      record_ctx = Map.merge(lookup, %{config: ctx.config, footprints: footprints})
+      assert {:ok, %{written: true, entries: 2}} = Reuse.record(reuse, ran, jobs, record_ctx)
+
+      write!(ctx.root, "STANDARDS.md", "two\n")
+      {:ok, again} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[reused], [_missed], again} = Reuse.lookup(again, jobs(), lookup)
+      assert reused.status == :survived
+      assert again.miss.globals == nil
     end
 
     test "the cache_env values are read only when the run uses the cache, from the system by default",
@@ -1148,7 +1211,7 @@ more"}))) ==
       real = Path.join(top, "real/shared")
       write!(real, "mix.exs", "defmodule Shared.MixProject do end\n")
       write!(real, "lib/shared.ex", "defmodule Shared do def limit, do: 10 end\n")
-      write!(real, "README.md", "# Shared\n")
+      write!(real, "INTRO.md", "# Shared\n")
       write!(real, "test/shared_test.exs", "# a test\n")
       # Mix compiles `src/*.erl` too (N1), and a function can read a data file anywhere in
       # the dependency (N2); its docs are left out as the project's are.
@@ -1215,7 +1278,7 @@ more"}))) ==
       {:ok, committed} = Reuse.start(request, ["test"])
 
       for {file, body} <- [
-            {"README.md", "# Shared, again\n"},
+            {"INTRO.md", "# Shared, again\n"},
             {"docs/guide.md", "# Guide, again\n"},
             {".github/ci.yml", "on: pull_request\n"},
             {"test/shared_test.exs", "# another test\n"}

@@ -41,6 +41,7 @@ defmodule Juggernaut.Cache do
   """
 
   alias Juggernaut.Cache.CompileInputs
+  alias Juggernaut.Cache.Docs
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Error
@@ -322,10 +323,12 @@ defmodule Juggernaut.Cache do
   @typedoc """
   What recording needs: the project `root`, the current `tests` hashes, the `run_id`,
   the full `commit`, the source `paths` a footprint keeps, whether the lane
-  `controlled?` its kills, and the `compile`-time inputs of the project's files and test
-  files (`Juggernaut.Cache.CompileInputs`).
+  `controlled?` its kills, the `compile`-time inputs of the project's files and test
+  files (`Juggernaut.Cache.CompileInputs`) and, optionally, the `docs` that a file of the
+  project names (`Juggernaut.Engine.Reuse.named_docs/2`; none by default).
   """
   @type record_ctx :: %{
+          optional(:docs) => [String.t()],
           root: Path.t(),
           tests: %{String.t() => String.t()},
           run_id: String.t(),
@@ -358,8 +361,9 @@ defmodule Juggernaut.Cache do
 
   Each entry also rests on the compile-time inputs of its footprint's files and its test
   files (`Juggernaut.Cache.CompileInputs.of/2`, HOL-183): any change to a whole input,
-  or to the exports of an export-only one, brings it down. An input that cannot be
-  read is left out.
+  or to the exports of an export-only one, brings it down; and, whole, on the documents
+  of `ctx.docs` that those files name (review C-4). An input that cannot be read is left
+  out.
   """
   @spec entries([{Mutant.t(), Result.t(), [Footprint.function_ref()] | nil}], record_ctx()) ::
           %{String.t() => entry()}
@@ -388,6 +392,8 @@ defmodule Juggernaut.Cache do
         {{mutant, result, refs, files, inputs}, seen}
       end)
 
+    planned = with_docs(planned, ctx)
+
     scans =
       Footprint.scan(
         ctx.root,
@@ -404,6 +410,26 @@ defmodule Juggernaut.Cache do
         entry <- finish(mutant, result, refs, files, inputs, scans, ctx),
         into: %{},
         do: {mutant.key, entry}
+  end
+
+  # Each planned item with the documents its test files name (`ctx.docs`,
+  # `Juggernaut.Cache.Docs`, review C-4) among its whole inputs: a test file runs only in
+  # the jobs that ran its tests, so what it reads is an input of their results only. What
+  # code names is a data file of every result (review R2-2: code may run where no
+  # footprint sees it, as an application's `start/2` does). Each file is read once.
+  defp with_docs(planned, ctx) do
+    named =
+      Docs.by_source(
+        ctx.root,
+        Map.get(ctx, :docs, []),
+        Enum.flat_map(planned, fn {_m, _r, _refs, files, _inputs} -> files end)
+      )
+
+    for {mutant, result, refs, files, {whole, exports}} <- planned do
+      docs = Enum.flat_map(files, &Map.get(named, &1, []))
+      # juggernaut:ignore[call_removal, operand_swap] Footprint.recorded/4 maps the whole inputs
+      {mutant, result, refs, files, {Enum.uniq(whole ++ docs), exports}}
+    end
   end
 
   # `{mutant, result, its footprint's refs, its test files}` of an item that may be

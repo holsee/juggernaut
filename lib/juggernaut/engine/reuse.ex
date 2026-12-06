@@ -27,6 +27,7 @@ defmodule Juggernaut.Engine.Reuse do
 
   alias Juggernaut.Cache
   alias Juggernaut.Cache.CompileInputs
+  alias Juggernaut.Cache.Docs
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Cache.Weakening
@@ -48,6 +49,7 @@ defmodule Juggernaut.Engine.Reuse do
           data: String.t() | nil,
           data_hashes: [{String.t(), String.t()}],
           env_hashes: [{String.t(), String.t()}],
+          docs: [String.t()],
           unwritable: String.t() | nil,
           inputs: Inputs.t() | nil,
           miss: miss() | nil,
@@ -88,6 +90,7 @@ defmodule Juggernaut.Engine.Reuse do
         if mode != :off, do: Cache.data_hashes(request.root, data_files(request, test_paths))
 
       env = if mode != :off, do: env_hashes(request), else: []
+      docs = if mode != :off, do: named_docs(request, test_paths), else: []
 
       unkeyed = if mode != :off, do: elem(path_deps(request), 1), else: []
 
@@ -105,6 +108,7 @@ defmodule Juggernaut.Engine.Reuse do
          data: hashes && Cache.digest(hashes, env),
          data_hashes: hashes || [],
          env_hashes: env,
+         docs: docs,
          inputs: nil,
          miss: nil,
          unkeyed: unkeyed,
@@ -208,7 +212,7 @@ defmodule Juggernaut.Engine.Reuse do
     do: ["status", "--porcelain", "--" | Enum.map(globs, &(":(glob)" <> &1))]
 
   # Under `:tracked`, a changed doc that a file under `paths` or the test paths names
-  # (`named/3`) is a changed data file. The sources are listed only when a doc changed.
+  # (`named_docs/2`) is a changed input. The sources are listed only when a doc changed.
   defp named_docs_unchanged(%{config: %{cache_inputs: :tracked}} = request, test_paths, git) do
     with {:ok, out} when out != "" <-
            git.([
@@ -223,10 +227,10 @@ defmodule Juggernaut.Engine.Reuse do
          # juggernaut:ignore[operand_swap] pathspec order changes neither what git lists nor its order
          {:ok, sources} <-
            git.(["ls-files", "-z", "--" | trimmed(request.config.paths ++ test_paths)]) do
-      changed = out |> status_paths() |> Enum.filter(&doc?/1)
+      changed = out |> status_paths() |> Enum.filter(&Docs.doc?/1)
 
       # juggernaut:ignore[atom, boolean] an empty name reads as the root, a directory, which names nothing
-      named = named(request.root, changed, String.split(sources, <<0>>, trim: true))
+      named = Docs.named(request.root, changed, String.split(sources, <<0>>, trim: true))
       if named == [], do: :ok, else: {:dirty, "uncommitted changes in " <> listed(named)}
     else
       {:ok, ""} -> :ok
@@ -247,10 +251,13 @@ defmodule Juggernaut.Engine.Reuse do
   under `paths` (their functions are hashed one by one), the files under `test_paths`
   (test files are hashed one by one, the rest is in the coverage index's globals) and the
   triage file (claims apply on their own); with `:tracked` (the default), the same less
-  the documentation (the Markdown files at the root, `docs/**`, `.github/**`) but the
-  documents a file under `paths` or the test paths names as a string (`"STANDARDS.md"`,
-  `".../docs/guide.md"`), which a test or the code reads at run time (HOL-140); none
-  without git. With a list of globs, every regular file matching one.
+  the documentation (the Markdown files at the root, `docs/**`, `.github/**`), but for the
+  documents named as a string (`"STANDARDS.md"`, `Juggernaut.Cache.Docs`) by a file under
+  `paths` or the test paths that is not a test file: the code (which may read one where
+  no footprint sees it, as an application's `start/2` does, review R2-2), a test helper,
+  a file under test support, a data file. A document a test file names is an input only
+  of the results of that file's tests (`named_docs/2`, review C-4). None without git. With a list of globs, every
+  regular file matching one.
   """
   @spec data_files(map(), [String.t()]) :: [String.t()]
   def data_files(request, test_paths) do
@@ -261,22 +268,51 @@ defmodule Juggernaut.Engine.Reuse do
   end
 
   @doc """
+  Under `:tracked`, the documents (`Juggernaut.Cache.Docs.doc?/1`) that a file git tracks
+  under `paths` or the test paths names as a string, sorted: what a test or the code reads
+  at run time or while it compiles (HOL-140). Each is an input of the cached results that
+  rest on a file naming it (`Juggernaut.Cache.entries/2`, review C-4). None with another
+  `cache_inputs`, or without git.
+  """
+  @spec named_docs(map(), [String.t()]) :: [String.t()]
+  def named_docs(%{config: %{cache_inputs: :tracked}} = request, test_paths) do
+    case request.git.(["ls-files", "-z"], request.root) do
+      {:ok, out} ->
+        # juggernaut:ignore[operand_swap] order only: under?/2 asks whether any directory holds the file
+        dirs = trimmed(request.config.paths ++ test_paths)
+        # juggernaut:ignore[atom, boolean] an empty name is under no directory, so it is dropped
+        {docs, files} = out |> String.split(<<0>>, trim: true) |> Enum.split_with(&Docs.doc?/1)
+        Docs.named(request.root, docs, Enum.filter(files, &under?(&1, dirs)))
+
+      {:error, _reason} ->
+        []
+    end
+  end
+
+  def named_docs(_request, _test_paths), do: []
+
+  @doc """
   What cached results rest on besides the code, the tests and the globals every entry
-  shares (`Juggernaut.cache_inputs/1`): `files`, the data files (`data_files/2`); `env`,
-  the `cache_env` names, sorted; and `unkeyed`, the path dependencies outside the
-  repository, which no key covers.
+  shares (`Juggernaut.cache_inputs/1`): `files`, the data files (`data_files/2`) and the
+  documents a source names (`named_docs/2`), sorted; `env`, the `cache_env` names,
+  sorted; and `unkeyed`, the path dependencies outside the repository, which no key
+  covers.
   """
   @spec cache_inputs(map(), [String.t()]) :: %{
           files: [String.t()],
           env: [String.t()],
           unkeyed: [String.t()]
         }
-  def cache_inputs(request, test_paths),
-    do: %{
-      files: data_files(request, test_paths),
+  def cache_inputs(request, test_paths) do
+    # juggernaut:ignore[operand_swap] order only: the files are sorted
+    files = data_files(request, test_paths) ++ named_docs(request, test_paths)
+
+    %{
+      files: files |> Enum.uniq() |> Enum.sort(),
       env: request.config.cache_env |> Enum.uniq() |> Enum.sort(),
       unkeyed: request |> path_deps() |> elem(1)
     }
+  end
 
   defp inputs_files(tracked, request, test_paths) when tracked in [:tracked, :all_tracked] do
     case request.git.(["ls-files", "-z"], request.root) do
@@ -285,17 +321,19 @@ defmodule Juggernaut.Engine.Reuse do
         tests = trimmed(test_paths)
 
         files = String.split(out, <<0>>, trim: true)
-        {docs, files} = Enum.split_with(files, &(tracked == :tracked and doc?(&1)))
+        {docs, files} = Enum.split_with(files, &(tracked == :tracked and Docs.doc?(&1)))
 
         # juggernaut:ignore[operand_swap] order only: under?/2 asks whether any directory holds the file
-        sources = Enum.filter(files, &under?(&1, paths ++ tests))
+        dirs = paths ++ tests
+        # What a file no cached result is scoped to names is an input of every result.
+        unscoped = Enum.filter(files, &(under?(&1, dirs) and not scoped?(&1, tests)))
 
         files
         |> Enum.reject(
           &(&1 == Triage.file_name() or (under?(&1, paths) and source?(&1)) or
               under?(&1, tests))
         )
-        |> Enum.concat(named(request.root, docs, sources))
+        |> Enum.concat(Docs.named(request.root, docs, unscoped))
 
       {:error, _reason} ->
         []
@@ -482,36 +520,11 @@ defmodule Juggernaut.Engine.Reuse do
   defp under?(file, dirs),
     do: Enum.any?(dirs, &(file == &1 or String.starts_with?(file, &1 <> "/")))
 
-  defp doc?(file),
-    do:
-      (Path.extname(file) == ".md" and not String.contains?(file, "/")) or
-        under?(file, ["docs", ".github"])
-
-  # The documents of `docs` that a file of `sources` (both relative to `root`) names as a
-  # string: `"STANDARDS.md"`, or a path ending in it (`"/STANDARDS.md"`). A test or the
-  # code that reads one at run time names it so; a mention in a comment or a doc
-  # (`see README.md`) does not count. A path built from parts (`Path.join("docs", "a.md")`)
-  # is not found.
-  defp named(_root, [], _sources), do: []
-
-  defp named(root, docs, sources) do
-    pattern = :binary.compile_pattern(Enum.flat_map(docs, &[~s("#{&1}"), ~s(/#{&1}")]))
-
-    sources
-    |> Enum.flat_map(&names(File.read(Path.join(root, &1)), pattern))
-    |> Enum.uniq()
-  end
-
-  # The documents a source's text names: each match less the quote or slash before the
-  # path and the quote after it.
-  defp names({:ok, text}, pattern),
-    do:
-      for(
-        {at, length} <- :binary.matches(text, pattern),
-        do: binary_part(text, at + 1, length - 2)
-      )
-
-  defp names({:error, _reason}, _pattern), do: []
+  # A file some cached results are scoped to, so what it names is an input of those
+  # results only (`named_docs/2`): a test file (`*_test.exs`) under the test paths, which
+  # runs only in the jobs that ran its tests. Not a compiled source: code may run where no
+  # footprint sees it, as an application's `start/2` does at boot (review R2-2).
+  defp scoped?(file, tests), do: under?(file, tests) and String.ends_with?(file, "_test.exs")
 
   @doc "The pathspecs a run's results rest on: `paths`, the test paths, `config`, `priv`, `mix.lock`."
   @spec inputs([String.t()], [String.t()]) :: [String.t()]
@@ -702,7 +715,8 @@ defmodule Juggernaut.Engine.Reuse do
            commit: reuse.commit,
            paths: ctx.config.paths,
            controlled?: run.lane != :inner,
-           compile: compile
+           compile: compile,
+           docs: reuse.docs
          },
          entries = Cache.entries(items, record_ctx),
          true <- entries != %{} || {:ok, not_written("no new result to record")},

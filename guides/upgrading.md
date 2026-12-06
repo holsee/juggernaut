@@ -10,6 +10,11 @@
     host to decide it, or raise `timeout` if the mutant only slows the test. A script that
     reads the agent document finds the mutant in `counts.unproven` and in `not_scored`,
     with a reason that starts "the timeout kill did not repeat".
+  - A document a test file names as a string (`"STANDARDS.md"`) now drops only the results
+    of the tests of that file. One the code names still drops every result, since the code
+    may read it where no result sees it (an application's `start/2` at boot), as does one a
+    test helper or a file under test support names: name it in the tests that read it
+    instead to keep the rest.
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:

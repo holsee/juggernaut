@@ -16,7 +16,7 @@ defmodule Juggernaut.Coverage.WarmTest do
     write!(dir, "lib/a.ex", "defmodule A do\n  def f, do: 1\nend\n")
     write!(dir, "test/a_test.exs", "a")
     write!(dir, "test/test_helper.exs", "ExUnit.start()")
-    write!(dir, "README.md", "readme")
+    write!(dir, "INTRO.md", "readme")
     write!(dir, "mix.lock", "%{}\n")
     dir
   end
@@ -42,7 +42,7 @@ defmodule Juggernaut.Coverage.WarmTest do
     assert fingerprint(dir) == base
 
     # Documentation is not part of it.
-    write!(dir, "README.md", "changed")
+    write!(dir, "INTRO.md", "changed")
     assert fingerprint(dir) == base
 
     for {file, content} <- [

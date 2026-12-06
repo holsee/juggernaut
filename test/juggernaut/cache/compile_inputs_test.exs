@@ -60,12 +60,12 @@ defmodule Juggernaut.Cache.CompileInputsTest do
         %{"lib/a.ex" => %{"lib/b.ex" => "compile"}, "lib/b.ex" => %{}, "lib/x.ex" => %{}},
         %{
           "lib/a.ex" => ["priv/a.json"],
-          "lib/b.ex" => ["README.md"],
+          "lib/b.ex" => ["INTRO.md"],
           "lib/x.ex" => ["x.txt"]
         }
       )
 
-    assert CompileInputs.of(t, ["lib/a.ex"]) == {["README.md", "lib/b.ex", "priv/a.json"], []}
+    assert CompileInputs.of(t, ["lib/a.ex"]) == {["INTRO.md", "lib/b.ex", "priv/a.json"], []}
   end
 
   test "several files give the union, and a file the graph does not know gives its resources" do
@@ -163,7 +163,7 @@ defmodule Juggernaut.Cache.CompileInputsTest do
 
   describe "relative/3" do
     test "a path in the sandbox is named from it, as the project names it" do
-      assert CompileInputs.relative("/s/box/README.md", "/s/box", "/p") == "README.md"
+      assert CompileInputs.relative("/s/box/INTRO.md", "/s/box", "/p") == "INTRO.md"
       assert CompileInputs.relative("lib/a.ex", "/s/box", "/p") == "lib/a.ex"
     end
 

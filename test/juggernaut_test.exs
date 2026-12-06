@@ -42,7 +42,7 @@ defmodule JuggernautTest do
           {"lib/p/limit.txt", "5\n"},
           {"test/p_test.exs", ~s|File.read!("STANDARDS.md")\n|},
           {"STANDARDS.md", "rules\n"},
-          {"README.md", "readme\n"},
+          {"INTRO.md", "readme\n"},
           {"docs/guide.md", "guide\n"},
           {"shared/lib/s.ex", "defmodule S do\nend\n"}
         ] do
@@ -71,7 +71,7 @@ defmodule JuggernautTest do
     # :all_tracked keeps the documentation; a glob list takes only its files.
     all = %{config | cache_inputs: :all_tracked, cache_env: []}
 
-    assert %{files: [".gitignore", "README.md", "STANDARDS.md", "docs/guide.md" | _], env: []} =
+    assert %{files: [".gitignore", "INTRO.md", "STANDARDS.md", "docs/guide.md" | _], env: []} =
              Juggernaut.cache_inputs(%{root: dir, config: all})
 
     globs = %{config | cache_inputs: ["lib/**/*.txt"]}

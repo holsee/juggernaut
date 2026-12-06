@@ -354,11 +354,11 @@ defmodule Juggernaut.CacheTest do
     end
 
     test "and a change to a file read while compiling (@external_resource)", %{root: root} do
-      write!(root, "README.md", "# Shop\n")
-      cache = recorded(root, "g", "c0ffee", compile(%{}, %{"lib/shop.ex" => ["README.md"]}))
+      write!(root, "INTRO.md", "# Shop\n")
+      cache = recorded(root, "g", "c0ffee", compile(%{}, %{"lib/shop.ex" => ["INTRO.md"]}))
       assert length(reused_keys(cache, root)) == 2
 
-      write!(root, "README.md", "# Shop, renamed\n")
+      write!(root, "INTRO.md", "# Shop, renamed\n")
       assert Cache.lookup(cache, jobs(), lookup_ctx(root)).stats.reasons == %{code: 2}
     end
 
@@ -410,6 +410,51 @@ defmodule Juggernaut.CacheTest do
       # A function renamed: the exports changed.
       write!(root, "lib/limit.ex", String.replace(limit, "def max", "def most"))
       assert Cache.lookup(cache, jobs(), lookup_ctx(root)).stats.reasons == %{code: 1}
+    end
+  end
+
+  # Review C-4: a named document is an input of the entries resting on a file that names
+  # it, not of the whole cache.
+  describe "named documents" do
+    defp with_docs(root, docs, compile \\ CompileInputs.new(%{}, %{})) do
+      ctx = %{record_ctx(root) | compile: compile} |> Map.put(:docs, docs)
+      %{killed: killed, survived: survived} = mutants()
+      {:ok, k} = Cache.entry(killed, results().killed, killed_footprint(), ctx)
+      {:ok, s} = Cache.entry(survived, results().survived, survived_footprint(), ctx)
+      Cache.put(%Cache{globals: "g"}, %{killed.key => k, survived.key => s})
+    end
+
+    test "drop only the entries whose test files name them", %{root: root} do
+      write!(root, "STANDARDS.md", "# Rules\n")
+      write!(root, "INTRO.md", "# Shop\n")
+      shop_test = File.read!(Path.join(root, "test/shop_test.exs"))
+      write!(root, "test/shop_test.exs", shop_test <> "File.read!(\"STANDARDS.md\")\n")
+      cache = with_docs(root, ["INTRO.md", "STANDARDS.md"])
+
+      # A document no file names costs nothing.
+      write!(root, "INTRO.md", "# Shop, renamed\n")
+      assert length(reused_keys(cache, root)) == 2
+
+      write!(root, "STANDARDS.md", "# Rules, changed\n")
+      outcome = Cache.lookup(cache, jobs(), lookup_ctx(root))
+      assert outcome.stats.reasons == %{code: 1}
+      assert [{%{mutant: %{function: {:unused, 1}}}, _survivor}] = outcome.reused
+    end
+
+    # Review R2-2: code that names a doc may run where no footprint sees it (an
+    # application's start/2), so a doc only code names is a data file of every entry
+    # (`Juggernaut.Engine.Reuse.data_files/2`), not an input of the entries resting on it.
+    test "not those whose code, or its compile-time inputs, name them", %{root: root} do
+      write!(root, "docs/rates.md", "2\n")
+      write!(root, "NOTES.md", "n\n")
+      write!(root, "lib/shop.ex", source() <> "# rates: \"docs/rates.md\"\n")
+      write!(root, "lib/limit.ex", "defmodule Limit do\n  @notes \"NOTES.md\"\nend\n")
+      graph = %{"test/other_test.exs" => %{"lib/limit.ex" => "export"}}
+      cache = with_docs(root, ["NOTES.md", "docs/rates.md"], compile(graph))
+
+      write!(root, "NOTES.md", "m\n")
+      write!(root, "docs/rates.md", "3\n")
+      assert length(reused_keys(cache, root)) == 2
     end
   end
 

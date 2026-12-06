@@ -56,10 +56,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it
-  as a string (`File.read!("STANDARDS.md")`), is now a cache input under `:tracked`: a
-  commit that changes it drops the cache, as a data file does. Before, a commit that
-  changed only `STANDARDS.md` reused the results of the test that reads it. A mention in
-  a comment or a doc does not count, so docs-only commits still reuse everything.
+  as a string (`File.read!("STANDARDS.md")`), is now a cache input under `:tracked`. Named
+  by a test file, it is an input of the results of that file's tests only: a commit that
+  changes it drops those results, and the others are reused. Named by the code, a test
+  helper or a file under test support, it is an input of every result, since the code may
+  read it where no result sees it (an application's `start/2` at boot). Before, a commit
+  that changed only `STANDARDS.md` reused the results of the test that reads it. A mention
+  in a comment or a doc does not count, so docs-only commits still reuse everything.
 
 ## [0.5.2] - 2026-12-05
 
