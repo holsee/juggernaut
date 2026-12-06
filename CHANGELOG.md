@@ -68,6 +68,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The agent output guide's example run document lacked `scope.unmatched_core`, which
   every run document has.
+- The agent skill's row for exit 0 said a pass with an unproven mutant meant the project
+  set `unproven: :warn`. That holds only for one the build left in a core file; the row
+  now says what each `origin` means, and that the rule `incomplete` also covers mutants
+  left unproven by a signal or a timeout.
 
 ## [0.5.2] - 2026-12-05
 
