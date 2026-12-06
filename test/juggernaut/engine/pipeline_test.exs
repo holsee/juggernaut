@@ -547,6 +547,57 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert {:error, %Error{type: :usage}} = Engine.run(request(dir, strict))
   end
 
+  # HOL-185: a core file that scored no mutant is named, so its core score is not read as
+  # proof; it fails the run only under --fail-on-empty.
+  test "names the core files that scored no mutant", %{tmp_dir: dir} do
+    config = %{project(dir) | core: [Demo, "lib/shape.ex"]}
+    File.write!(Path.join(dir, "lib/shape.ex"), "defmodule Shape do\n  defstruct [:x]\nend\n")
+    FakeHarness.script()
+
+    scope = %{kind: :files, ref: nil, files: ["lib/demo.ex", "lib/shape.ex"]}
+    assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope}))
+    assert run.summary.verdict == :pass
+    # The run.s scope keeps them, so every document names them (HOL-185, review F2).
+    assert run.scope.unscored_core == ["lib/shape.ex"]
+
+    assert [%{code: :unscored_core, message: message, file: nil, line: nil}] =
+             for({:warning, w} <- events(), do: w)
+
+    assert message ==
+             "the core file lib/shape.ex scored no mutant: it holds no code Juggernaut " <>
+               "mutates, or every mutant in it was ignored, equivalent, not compiled or " <>
+               "unproven, so no test of it was measured"
+
+    File.write!(Path.join(dir, "lib/point.ex"), "defmodule Point do
+  defstruct [:x]
+end
+")
+    config = %{config | core: [Demo, "lib/shape.ex", "lib/point.ex"]}
+    scope = %{scope | files: ["lib/demo.ex", "lib/shape.ex", "lib/point.ex"]}
+    assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope}))
+    assert [%{message: plural}] = for({:warning, w} <- events(), do: w)
+    assert run.scope.unscored_core == ["lib/point.ex", "lib/shape.ex"]
+
+    assert plural ==
+             "the core files lib/point.ex, lib/shape.ex scored no mutant: they hold no " <>
+               "code Juggernaut mutates, or every mutant in them was ignored, equivalent, " <>
+               "not compiled or unproven, so no test of them was measured"
+  end
+
+  test "names a core file whose every mutant was ignored", %{tmp_dir: dir} do
+    config = project(dir)
+    ignored = "# juggernaut:ignore-file generated\n" <> @demo
+    File.write!(Path.join(dir, "lib/demo.ex"), ignored)
+    FakeHarness.script()
+
+    assert {:ok, run} = Engine.run(request(dir, config))
+    assert run.summary.counts.ignored > 0
+    assert run.scope.unscored_core == ["lib/demo.ex"]
+
+    assert [%{code: :unscored_core, message: "the core file lib/demo.ex scored no mutant" <> _}] =
+             for({:warning, w} <- events(), do: w)
+  end
+
   # HOL-217: the deprecation of mutare:ignore is told, not an ignore warning.
   test "strict_ignores does not stop a run on a mutare:ignore comment, which is told",
        %{tmp_dir: dir} do

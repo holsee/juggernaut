@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Every run names the core files it planned whole that scored no mutant (warning
+  `unscored_core`): a file of code Juggernaut does not mutate, such as a struct, or whose
+  every mutant was ignored, equivalent, not compiled or unproven. Its core score of 100%
+  measured no test, so a core made only of such files passed unseen. Every document names
+  them too: `scope.unscored_core` in the agent document, `juggernaut.unscored_core` in the
+  `--format json` report, and a `Warning` row in the human and markdown summaries.
 - Every run warns (code `unused_exclude`) of an `exclude` glob that excludes no `.ex`
   file under `paths`. It is only a warning: such a glob leaves nothing out, but holds no
   code to the wrong threshold.

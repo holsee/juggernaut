@@ -157,6 +157,7 @@ defmodule Juggernaut.Engine do
         store: store,
         phases: [],
         mutants: [],
+        planned: [],
         reuse: reuse,
         t0: t0,
         warm_safe: warm_safe,
@@ -214,15 +215,17 @@ defmodule Juggernaut.Engine do
   defp recorded_failure(state, error) do
     written = %{written: false, entries: 0, reason: "the run ended with an error"}
 
+    {summary, unscored} = summarize(state)
+
     summary = %{
-      summarize(state)
+      summary
       | verdict: :error,
         exit_code: 3,
         error: error.message,
         cache_written: written
     }
 
-    run = finished_run(state, %{recycles: []}, summary)
+    run = finished_run(state, %{recycles: []}, summary, unscored)
 
     case record(state, run) do
       :ok -> {:error, %{error | details: Map.put(error.details, :run_id, run.id)}}
@@ -329,7 +332,14 @@ defmodule Juggernaut.Engine do
       warnings = Enum.filter(inventory.warnings, &(&1.code in @plan_warnings))
       Enum.each(warnings, &request.on_event.({:warning, &1}))
       scope = unmatched_core(plan.scope, warnings)
-      {:ok, %{state | run: %{state.run | scope: scope}, mutants: inventory.mutants}}
+
+      {:ok,
+       %{
+         state
+         | run: %{state.run | scope: scope},
+           mutants: inventory.mutants,
+           planned: plan.files
+       }}
     else
       {{:error, error}, _state} -> {:error, error}
     end
@@ -1006,8 +1016,8 @@ defmodule Juggernaut.Engine do
     state = boot_lane(outcome, state)
 
     with {:ok, state} <- cache_phase(state, outcome) do
-      {summary, state} = phase(state, :report, fn -> summarize(state) end)
-      run = finished_run(state, outcome, summary)
+      {{summary, unscored}, state} = phase(state, :report, fn -> summarize(state) end)
+      run = finished_run(state, outcome, summary, unscored)
 
       with :ok <- record(state, run) do
         state.request.on_event.({:run_finished, run})
@@ -1279,33 +1289,64 @@ defmodule Juggernaut.Engine do
     ] ++ request.worker_opts
   end
 
+  # The summary, and the core files planned whole that scored no mutant, which the run's
+  # scope keeps so every document names them (`finished_run/4`).
   defp summarize(state) do
+    unscored = unscored_core(state)
+    Enum.each(unscored_warnings(unscored), &state.request.on_event.({:warning, &1}))
+
     summary =
       Verdict.summarize(state.mutants, state.run.results, state.request.config,
         lane: state.run.lane,
         wall_ms: now() - state.t0
       )
 
-    %{
-      summary
-      | triage_claims: state.reuse.claims,
-        weakening: state.reuse.weakening,
-        # juggernaut:ignore[map_keyword] Verdict's reused has no :miss, so put and put_new are one
-        reused: Map.put(summary.reused, :miss, state.reuse.miss),
-        cache_written: state.cache_written
-    }
+    {%{
+       summary
+       | triage_claims: state.reuse.claims,
+         weakening: state.reuse.weakening,
+         # juggernaut:ignore[map_keyword] Verdict's reused has no :miss, so put and put_new are one
+         reused: Map.put(summary.reused, :miss, state.reuse.miss),
+         cache_written: state.cache_written
+     }, unscored}
   end
 
-  defp finished_run(state, outcome, summary) do
+  # HOL-185: the core files planned whole that scored no core mutant (`Plan.unscored_core/3`).
+  defp unscored_core(state) do
+    scored =
+      for %{core?: true} = mutant <- state.mutants,
+          # A mutant with no result is pending, and so not scored.
+          %Result{} = result <- [Map.get(state.run.results, mutant.id)],
+          Result.scored?(result),
+          into: MapSet.new(),
+          do: mutant.file
+
+    Plan.unscored_core(state.request.config, state.planned, scored)
+  end
+
+  defp unscored_warnings([]), do: []
+
+  defp unscored_warnings(files),
+    do: [
+      %{code: :unscored_core, message: View.unscored_core_message(files), file: nil, line: nil}
+    ]
+
+  defp finished_run(state, outcome, summary, unscored) do
     %{
       state.run
-      | mutants: state.mutants,
+      | scope: unscored_scope(state.run.scope, unscored),
+        mutants: state.mutants,
         summary: summary,
         finished_at: DateTime.truncate(DateTime.utc_now(), :millisecond),
         phases: Enum.reverse(state.phases),
         recycles: Enum.map(outcome.recycles, &Map.take(&1, [:worker, :reason]))
     }
   end
+
+  # Like `unmatched_core`, the key is there only when some core file scored nothing.
+  defp unscored_scope(scope, []), do: scope
+  # juggernaut:ignore[map_keyword] a planned scope has no unscored_core yet
+  defp unscored_scope(scope, files), do: Map.put(scope, :unscored_core, files)
 
   defp record(%{request: %{record?: false}}, _run), do: :ok
 

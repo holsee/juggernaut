@@ -27,7 +27,9 @@ defmodule Juggernaut.View.MTE do
   A top-level `juggernaut` object holds the run's `run_id`, `verdict`, `exit_code`,
   `error` (the agent summary's: a harness error's kind, `null` without one), so a report
   kept with `--output` says what kind of exit 3 it was, and `unmatched_core` (the agent
-  summary's scope's: the core patterns that named no source file, `[]` when none). It is not put in `statusReason`, which on a kill
+  summary's scope's: the core patterns that named no source file, `[]` when none), and
+  `unscored_core` (as in that scope: the core files planned whole that scored no mutant,
+  `[]` when none). It is not put in `statusReason`, which on a kill
   reads as a doubt (`Juggernaut.Import.MTE`). `thresholds` are `high` and `low`, both the
   configured `changed` threshold (as Mutare writes a single minimum score); `performance`
   comes from the recorded phase clocks; optional fields without a value are left out.
@@ -87,7 +89,8 @@ defmodule Juggernaut.View.MTE do
       {"verdict", summary.verdict},
       {"exit_code", summary.exit_code},
       {"error", Agent.error(View.harness_error(run.mutants, run.results))},
-      {"unmatched_core", View.unmatched_core(run)}
+      {"unmatched_core", View.unmatched_core(run)},
+      {"unscored_core", View.unscored_core(run)}
     ])
   end
 

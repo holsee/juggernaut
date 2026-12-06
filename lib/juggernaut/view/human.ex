@@ -160,6 +160,7 @@ defmodule Juggernaut.View.Human do
         row("Weakened", weakening(summary.weakening)),
         row("Error", View.harness_error_line(run)),
         row("Warning", View.unmatched_core_line(run)),
+        row("Warning", View.unscored_core_line(run)),
         verdict(summary)
       ],
       opts

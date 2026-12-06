@@ -363,6 +363,37 @@ defmodule Juggernaut.Plan do
   defp excluded?(path, config), do: Enum.any?(config.exclude, &Glob.match?(&1, path))
 
   @doc """
+  The core files among `files` (a plan's) planned whole that are not in `scored`, the
+  files with a scored core mutant, sorted (HOL-185). A file is core when a core glob
+  matches it or it defines a module a module pattern names. Such a file holds no code
+  Juggernaut mutates, or its every mutant was ignored, equivalent, not compiled or
+  unproven, so a core score says nothing of its tests. A file planned in part is left
+  out: the lines left out may hold its mutants.
+  """
+  @spec unscored_core(Config.t(), [file_plan()], MapSet.t(String.t())) :: [String.t()]
+  def unscored_core(%Config{} = config, files, scored) do
+    {globs, modules} = Enum.split_with(config.core, &file_pattern?/1)
+    unscored = for %{path: path, lines: :all} <- files, not MapSet.member?(scored, path), do: path
+    {by_glob, rest} = Enum.split_with(unscored, &glob_core?(globs, &1))
+
+    # As in `unmatched_patterns/1`, a module pattern is looked for only in the files whose
+    # text holds its last name, and those are parsed in parallel: in a `--full` run every
+    # file outside the core is planned whole and scores no core mutant.
+    names = Enum.map(modules, &last_name/1)
+    mentioning = for path <- rest, mentions?(config.root, path, names), do: path
+
+    by_module =
+      for {path, found} <- Parallel.map(mentioning, &scan(config.root, &1)),
+          Enum.any?(found, &module_core?(modules, &1.module)),
+          do: path
+
+    # juggernaut:ignore[operand_swap] order only: the two share no path, and are sorted
+    Enum.sort(by_glob ++ by_module)
+  end
+
+  defp glob_core?(globs, path), do: Enum.any?(globs, &Glob.match?(&1, path))
+
+  @doc """
   Whether a mutant of `module` in `file` is core: `core` holds file globs and module
   patterns (`MyApp.Core`, `"MyApp.Core.*"`).
   """

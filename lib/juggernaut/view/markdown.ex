@@ -27,6 +27,7 @@ defmodule Juggernaut.View.Markdown do
       headline(run, summary),
       error(View.harness_error_line(run)),
       warning(View.unmatched_core_line(run, &"`#{&1}`")),
+      warning(View.unscored_core_line(run, &"`#{&1}`")),
       counts_table(summary),
       unproven(View.unproven(run)),
       failures(summary),

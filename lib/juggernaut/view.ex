@@ -254,6 +254,43 @@ defmodule Juggernaut.View do
     end
   end
 
+  @doc """
+  The core files of `run` planned whole that scored no mutant (HOL-185): `[]` when every
+  one scored, or for a run recorded before they were kept.
+  """
+  @spec unscored_core(Run.t()) :: [String.t()]
+  def unscored_core(%Run{scope: scope}), do: Map.get(scope, :unscored_core, [])
+
+  @doc """
+  The line that warns of the core files of `run` that scored no mutant
+  (`unscored_core/1`), each written by `name`; `nil` when there are none. The human,
+  markdown and GitHub documents show it, and stderr warns of it in the same words
+  (`unscored_core_message/2`).
+  """
+  @spec unscored_core_line(Run.t(), (String.t() -> String.t())) :: String.t() | nil
+  def unscored_core_line(%Run{} = run, name \\ & &1) do
+    case unscored_core(run) do
+      [] -> nil
+      files -> unscored_core_message(files, name)
+    end
+  end
+
+  @doc "The warning that names core `files` that scored no mutant, each written by `name`."
+  @spec unscored_core_message([String.t(), ...], (String.t() -> String.t())) :: String.t()
+  def unscored_core_message(files, name \\ & &1)
+
+  def unscored_core_message([file], name) do
+    "the core file #{name.(file)} scored no mutant: it holds no code Juggernaut mutates, " <>
+      "or every mutant in it was ignored, equivalent, not compiled or unproven, so no test " <>
+      "of it was measured"
+  end
+
+  def unscored_core_message(files, name) do
+    "the core files #{Enum.map_join(files, ", ", name)} scored no mutant: they hold no " <>
+      "code Juggernaut mutates, or every mutant in them was ignored, equivalent, not " <>
+      "compiled or unproven, so no test of them was measured"
+  end
+
   @doc "One page of `items` and where it sits. A page past the end is empty."
   @spec page([term()], pos_integer(), pos_integer()) :: {[term()], page()}
   def page(items, page, per_page) do

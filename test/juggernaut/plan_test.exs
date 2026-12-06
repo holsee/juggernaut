@@ -807,6 +807,50 @@ defmodule Juggernaut.PlanTest do
     end
   end
 
+  # HOL-185: a core file made only of code Juggernaut does not mutate, or whose mutants were
+  # all ignored, equivalent or not compiled, scores nothing, so its core 100% says nothing.
+  describe "unscored_core/3" do
+    test "the core files planned whole that scored no core mutant, sorted", %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [
+            {"lib/a.ex", @a},
+            {"lib/shape.ex", "defmodule Shape do\n  defstruct [:x]\nend\n"},
+            # One core module beside one that is not: the file is core.
+            {"lib/mixed.ex",
+             "defmodule Core.M do\n  defstruct [:x]\nend\n\ndefmodule Edge do\nend\n"},
+            {"lib/plain.ex", "defmodule Plain do\n  defstruct [:x]\nend\n"}
+          ],
+          ~S|[core: ["lib/a.ex", "lib/shape.ex", "Core.*"]]|
+        )
+
+      files = [
+        %{path: "lib/shape.ex", lines: :all},
+        %{path: "lib/plain.ex", lines: :all},
+        %{path: "lib/mixed.ex", lines: :all},
+        %{path: "lib/a.ex", lines: :all}
+      ]
+
+      assert Plan.unscored_core(config, files, MapSet.new(["lib/a.ex"])) ==
+               ["lib/mixed.ex", "lib/shape.ex"]
+
+      assert Plan.unscored_core(
+               config,
+               files,
+               MapSet.new(["lib/a.ex", "lib/shape.ex", "lib/mixed.ex"])
+             ) ==
+               []
+    end
+
+    test "a file planned in part is not listed: its other lines may hold its mutants",
+         %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}], ~S|[core: ["lib/a.ex"]]|)
+      files = [%{path: "lib/a.ex", lines: MapSet.new([1])}]
+      assert Plan.unscored_core(config, files, MapSet.new()) == []
+    end
+  end
+
   describe "core?/3" do
     test "file globs and module patterns" do
       patterns = ["lib/core/**", Shop.Cart, "Shop.Billing.*", "Shop.Exact"]

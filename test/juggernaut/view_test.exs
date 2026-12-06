@@ -53,6 +53,28 @@ defmodule Juggernaut.ViewTest do
     end
   end
 
+  # HOL-185 (review F2): the core files that scored no mutant are named in every document
+  # as stderr names them, worded once.
+  describe "unscored_core_line/2" do
+    defp unscored(files),
+      do: Fixtures.run(scope: %{kind: :files, ref: nil, files: [], unscored_core: files})
+
+    test "names the core files that scored no mutant, and nothing when every one did" do
+      assert View.unscored_core_line(Fixtures.run()) == nil
+      assert View.unscored_core_line(unscored([])) == nil
+
+      assert View.unscored_core_line(unscored(["lib/s.ex"])) ==
+               "the core file lib/s.ex scored no mutant: it holds no code Juggernaut mutates, " <>
+                 "or every mutant in it was ignored, equivalent, not compiled or unproven, so " <>
+                 "no test of it was measured"
+
+      assert View.unscored_core_line(unscored(["lib/s.ex", "lib/t.ex"]), &"`#{&1}`") ==
+               "the core files `lib/s.ex`, `lib/t.ex` scored no mutant: they hold no code " <>
+                 "Juggernaut mutates, or every mutant in them was ignored, equivalent, not " <>
+                 "compiled or unproven, so no test of them was measured"
+    end
+  end
+
   describe "harness_error_line/1" do
     test "says the run exits 3 and whether a retry helps; nothing without harness errors" do
       assert View.harness_error_line(Fixtures.harness_run(1)) ==

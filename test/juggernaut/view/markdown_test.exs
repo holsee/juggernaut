@@ -26,6 +26,19 @@ defmodule Juggernaut.View.MarkdownTest do
     refute text(run()) =~ "**Warning:**"
   end
 
+  test "a run whose core files scored no mutant says so under the verdict line" do
+    scope = %{kind: :files, ref: nil, files: [], unscored_core: ["lib/s.ex", "lib/t.ex"]}
+
+    assert text(run(scope: scope)) =~
+             "
+
+**Warning:** the core files `lib/s.ex`, `lib/t.ex` scored no mutant: they " <>
+               "hold no code Juggernaut mutates, or every mutant in them was ignored, " <>
+               "equivalent, not compiled or unproven, so no test of them was measured
+
+"
+  end
+
   test "a run with harness errors says so under the verdict line" do
     output = text(Fixtures.harness_run(1, version: "0.0.0-test"))
 
