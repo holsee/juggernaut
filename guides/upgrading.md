@@ -29,6 +29,8 @@
     128) caps those compiles for a whole file. 0.5.2's budget was 32 for the whole file,
     so a file gets at least as many compiles as before. Past the cap, the file's mutants
     not yet proven are `unproven`, never dropped.
+  - Each unproven mutant in `not_scored` and in a recorded run says why in `origin`:
+    `build`, `signal` or `timeout`. Only `build` fails the rule `unproven`.
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:
