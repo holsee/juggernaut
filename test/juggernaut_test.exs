@@ -84,6 +84,30 @@ defmodule JuggernautTest do
     assert %{files: []} = Juggernaut.cache_inputs(%{root: dir, config: config, git: no_git})
   end
 
+  # Review C-5: called as the guide shows it, the current project's path dependencies are
+  # listed (a VM of the project's own: `Juggernaut.CacheInputsMixTest`).
+  @tag :tmp
+  test "cache_inputs/1 lists the current project's path dependencies, when root is its own",
+       %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "lib"))
+    File.write!(Path.join(dir, "mix.exs"), "defmodule P.MixProject do\nend\n")
+    FixtureProject.commit!(dir)
+    {:ok, config} = Config.load(dir, %{})
+    request = %{root: dir, config: config}
+    deps = fn -> [Path.join(dir, "../elsewhere")] end
+    unkeyed = fn project -> Juggernaut.cache_inputs(request, fn -> project end).unkeyed end
+
+    assert unkeyed.({Path.join(dir, "mix.exs"), deps}) == ["../elsewhere"]
+    assert unkeyed.({Path.join(dir, "other/mix.exs"), deps}) == []
+    assert unkeyed.({nil, deps}) == []
+
+    # A caller's own list is taken as it is.
+    given = Map.put(request, :path_deps, [])
+
+    assert Juggernaut.cache_inputs(given, fn -> {Path.join(dir, "mix.exs"), deps} end).unkeyed ==
+             []
+  end
+
   @tag :tmp
   test "run/1 and check/2 run a project; check needs a recorded run", %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))

@@ -19,6 +19,7 @@ defmodule Juggernaut do
   alias Juggernaut.Engine
   alias Juggernaut.Engine.Checkout
   alias Juggernaut.Engine.Reuse
+  alias Mix.Tasks.Juggernaut, as: JuggernautTask
 
   @version Mix.Project.config()[:version]
 
@@ -66,19 +67,42 @@ defmodule Juggernaut do
   files compiled into the code and the tests, which each result rests on by itself.
 
   `request` takes `:root` and `:config` (`Juggernaut.Config.load/2`), and optionally
-  `:path_deps`, the directories of the path dependencies: `mix juggernaut` passes
-  `Mix.Tasks.Juggernaut.path_deps/0`, and without it none is listed. A test asserts on
-  it, as in `assert "STANDARDS.md" in Juggernaut.cache_inputs(request).files`.
+  `:path_deps`, the directories of the path dependencies, as `mix juggernaut` passes
+  them; by default, when `:root` is the current Mix project's, its path dependencies
+  (`Mix.Tasks.Juggernaut.path_deps/0`), so a project's own test lists what its runs key
+  (review C-5), and none otherwise. A test asserts on it, as in
+  `assert "STANDARDS.md" in Juggernaut.cache_inputs(request).files`.
   """
   @spec cache_inputs(%{required(:root) => Path.t(), required(:config) => Config.t()}) :: %{
           files: [String.t()],
           env: [String.t()],
           unkeyed: [String.t()]
         }
-  def cache_inputs(%{root: _root, config: %Config{} = config} = request) do
-    request = Map.put_new(request, :git, &Checkout.quiet/2)
+  def cache_inputs(request), do: cache_inputs(request, &mix_project/0)
+
+  @doc false
+  # `cache_inputs/1` with `project` giving the current Mix project: its file, nil outside
+  # one, and a function listing its path dependencies.
+  @spec cache_inputs(map(), (-> {Path.t() | nil, (-> [Path.t()])})) :: %{
+          files: [String.t()],
+          env: [String.t()],
+          unkeyed: [String.t()]
+        }
+  def cache_inputs(%{root: root, config: %Config{} = config} = request, project) do
+    request =
+      request
+      |> Map.put_new(:git, &Checkout.quiet/2)
+      |> Map.put_new_lazy(:path_deps, fn -> own_path_deps(root, project.()) end)
+
     Reuse.cache_inputs(request, Engine.test_paths(config))
   end
+
+  # The path dependencies of the project at `file` when `root` is its directory.
+  defp own_path_deps(root, {file, path_deps}) do
+    if file != nil and Path.expand(root) == Path.dirname(file), do: path_deps.(), else: []
+  end
+
+  defp mix_project, do: {Mix.Project.project_file(), &JuggernautTask.path_deps/0}
 
   @doc "Runs mutation testing (`Juggernaut.Engine.run/1`)."
   @spec run(Engine.request()) :: {:ok, Juggernaut.Run.t()} | {:error, Juggernaut.Error.t()}

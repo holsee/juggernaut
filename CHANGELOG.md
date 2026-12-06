@@ -22,7 +22,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   its code and its tests: the data files, the `cache_env` names and the path
   dependencies no key covers. A project's test can assert that a file its tests read
   is among them (`assert "STANDARDS.md" in Juggernaut.cache_inputs(request).files`)
-  instead of calling the internal `Juggernaut.Engine.Reuse.data_files/2`.
+  instead of calling the internal `Juggernaut.Engine.Reuse.data_files/2`. Called from the
+  project's own tests, it lists the project's path dependencies as a run keys them.
 
 ### Fixed
 
