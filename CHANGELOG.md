@@ -68,6 +68,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The agent output guide's example run document lacked `scope.unmatched_core`, which
   every run document has.
+- The configuration guide said that changing `plan_limit`, `bisect` or `unproven` keeps
+  cached results, as 0.5.2's did for the first two. Those keys are not in the config
+  fingerprint, but a tracked `.juggernaut.exs` is itself a cache input, so any edit of
+  the file drops every cached result (`nothing reused: data files changed:
+  .juggernaut.exs`). The guide now says so.
 - The agent skill's row for exit 0 said a pass with an unproven mutant meant the project
   set `unproven: :warn`. That holds only for one the build left in a core file; the row
   now says what each `origin` means, and that the rule `incomplete` also covers mutants

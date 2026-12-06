@@ -461,13 +461,13 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | --- | --- | --- |
 | `paths` | list of strings | Source roots to mutate (`.ex` only). Must exist. |
 | `exclude` | list of globs | Files never mutated. |
-| `plan_limit` | pos int or `:none` | The size guard (0.5.0, HOL-129; `Juggernaut.Plan.Size`): a run whose plan holds more mutants that would run (not ignored) than this is refused with exit 2 after the plan, before the compile, naming the count, the five largest files and an estimate from the run history, unless `--size-ok`, or `--max-mutants N` with N within the limit. `:none` sets none. Default 5,000: the largest runs meant as a gate that were measured hold 1,665 to 3,193 mutants (the cores of the three projects and of Juggernaut, an eight-file adoption), and whole-tree plans 19,901 (notbrain), 30,620 (notbot) and 31,877 (notcomputer); one of those ran unbounded for an hour. 5,000 leaves room above the first for a release scope (core plus the files changed since a tag) and sits well under the second. Not in the fingerprint: it decides whether a run starts, not how a mutant is judged. |
+| `plan_limit` | pos int or `:none` | The size guard (0.5.0, HOL-129; `Juggernaut.Plan.Size`): a run whose plan holds more mutants that would run (not ignored) than this is refused with exit 2 after the plan, before the compile, naming the count, the five largest files and an estimate from the run history, unless `--size-ok`, or `--max-mutants N` with N within the limit. `:none` sets none. Default 5,000: the largest runs meant as a gate that were measured hold 1,665 to 3,193 mutants (the cores of the three projects and of Juggernaut, an eight-file adoption), and whole-tree plans 19,901 (notbrain), 30,620 (notbot) and 31,877 (notcomputer); one of those ran unbounded for an hour. 5,000 leaves room above the first for a release scope (core plus the files changed since a tag) and sits well under the second. Not in the fingerprint: it decides whether a run starts, not how a mutant is judged. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `test_paths` | `:project` or list | Where tests are. |
 | `core` | list | File globs (`"lib/a/b.ex"`, `"lib/core/**"`) or module patterns (`MyApp.Core`, `"MyApp.Core.*"`). A pattern matching nothing is a warning in every run, whatever its scope (0.5.2, HOL-176: before, only `--core` noticed, so a typo held that code to `changed`), listed in the run's `scope.unmatched_core`; with `--core` it is exit 2. |
 | `thresholds` | keyword | `core` 0..100 (default 100), `changed` 0..100 (80), `per` `:file` (each non-core file on its own, as notbot's gate) or `:run`. |
 | `no_coverage` | `:count` \| `:fail` | `:count`: NoCoverage counts against the score (Stryker). `:fail`: any NoCoverage fails the gate (notbot). |
-| `timeouts` | `:killed` \| `unproven` | `:fail` | `:warn` | `:fail` (0.6.0, HOL-182): each core file with a mutant the build left `unproven` (`origin: :build`) fails the rule `unproven`. `:warn`: counted and warned of only, as in 0.5.2. Not in the fingerprint: it judges the run, not a mutant. |
-| `:survived` | How a `timeout` kill is scored. notbot: `:survived`. |
+| `timeouts` | `:killed` \| `:survived` | How a `timeout` kill is scored. notbot: `:survived`. |
+| `unproven` | `:fail` \| `:warn` | `:fail` (0.6.0, HOL-182): each core file with a mutant the build left `unproven` (`origin: :build`) fails the rule `unproven`. `:warn`: counted and warned of only, as in 0.5.2. Not in the fingerprint: it judges the run, not a mutant. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
 | `worker_schedulers` | pos int | `+S` per worker. Also caps pools sized from `schedulers_online` (notbot: pool 4). |
@@ -478,7 +478,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `raw_calls` | list | `{Mod, :fun}`, `{Mod, :fun, arity}`, `{Mod, :fun, arity, [pos]}`: the listed arguments never mutated; with none listed, the arguments in the brackets, while the value piped in (position 0) is mutated. Mutare's whole `:raw` also keeps the piped value, so it is the entry listing every position, 0 included. `Mod` may be `:*`. |
 | `skip_calls` | list | Same shapes without positions: the call, its arguments and its piped upstream are never mutated (Mutare `:skip`). |
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
-| `bisect` | pos int | Poison isolation's compile budget per function (§10.4; 0.5.2, HOL-171; per function from 0.6.0, HOL-180), default 32. Mutants not proven either way when it runs out are `unproven`. Not in the fingerprint: it decides which mutants are proven to compile, not how a mutant is judged. |
+| `bisect` | pos int | Poison isolation's compile budget per function (§10.4; 0.5.2, HOL-171; per function from 0.6.0, HOL-180), default 32. Mutants not proven either way when it runs out are `unproven`. Not in the fingerprint: it decides which mutants are proven to compile, not how a mutant is judged. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
 | `test_lanes` | keyword | E1, E3: `integration`: `tags` (atoms; a test with one set, by `@tag`, `@describetag` or `@moduletag`, to anything but `false` or `nil`), `paths` (globs of test files) and `timeout` (`multiplier`, `min_ms`; a key left out is the top-level `timeout`'s). Every other test is a unit test. A mutant runs its unit tests first and its integration tests only when they all pass (§10.6). `tags: [], paths: []` turns the lane off. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
@@ -493,8 +493,10 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
 sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
 `JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
-mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`
-and `bisect` are left out of the fingerprint for the same reason.
+mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`,
+`bisect` and `unproven` are left out of the fingerprint for the same reason, but that keeps
+no cached result when one is edited: a tracked `.juggernaut.exs` is a cache input (§7.3,
+`cache_inputs`), so any edit of the file drops the cache (review D-2; so on 0.5.2 too).
 
 Loading (E1): a file that does not evaluate (syntax error, raise, throw, exit) is also a
 config error; a `paths` entry that is not a directory is `:paths entry "src" does not exist`.

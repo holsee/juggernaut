@@ -11,7 +11,9 @@ defmodule Juggernaut.Config do
   versions and the contents of `mix.lock`. The `JUGGERNAUT_BASE` override, `plan_limit`,
   `bisect` and `unproven` are not part of it: they decide which mutants run, whether a
   run starts, which mutants are proven to compile, or whether unproven mutants fail the
-  gate, not how a mutant is judged, so changing them keeps the cached results.
+  gate, not how a mutant is judged. That keeps the cached results only for
+  `JUGGERNAUT_BASE`: `.juggernaut.exs` is itself a cache input (`cache_inputs`) when git
+  tracks it, so editing it, for any key, drops every cached result.
   """
 
   alias Juggernaut.Config.Loader
