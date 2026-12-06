@@ -455,7 +455,9 @@ defmodule Juggernaut.Engine.PipelineTest do
     {:ok, run} = Engine.run(request(dir, config))
     [stopped | _] = run.mutants
 
-    assert %Result{status: :unproven, reason: ^reason} = run.results[stopped.id]
+    assert %Result{status: :unproven, reason: ^reason, origin: :build} =
+             run.results[stopped.id]
+
     [[jobs, _, _]] = calls(:run_jobs)
     refute stopped.id in Enum.map(jobs, & &1.mutant.id)
     assert run.summary.counts.unproven == 1 and run.summary.counts.compile_error == 0

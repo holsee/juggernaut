@@ -587,7 +587,7 @@ defmodule Juggernaut.RunnerTest do
         %{results: %{"m" => result}} =
           Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
 
-        assert %{status: :unproven, kill_kind: nil, control: nil} = result
+        assert %{status: :unproven, kill_kind: nil, control: nil, origin: :signal} = result
         assert result.signals == [signal, signal]
         assert result.reason =~ "the worker died by #{signal} twice"
         # Never controlled: nothing ran with every mutant off.
@@ -642,7 +642,9 @@ defmodule Juggernaut.RunnerTest do
 
       %{results: results} = Runner.run(jobs, [{:boot, :boot}], opts)
 
-      assert %{status: :unproven, signals: ["SIGKILL", "SIGKILL"]} = results["boot"]
+      assert %{status: :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal} =
+               results["boot"]
+
       assert results["boot"].reason =~ "SIGKILL twice"
       assert %{status: :unproven, signals: ["SIGTERM", "SIGTERM"]} = results["run"]
       # The suite's tests of the second boot, which died running them.
@@ -857,7 +859,12 @@ defmodule Juggernaut.RunnerTest do
     unproven = mutant("u", nil, true)
 
     known = %{
-      "u" => %Result{mutant_id: "u", status: :unproven, reason: "its function cannot be lifted"}
+      "u" => %Result{
+        mutant_id: "u",
+        status: :unproven,
+        reason: "its function cannot be lifted",
+        origin: :build
+      }
     }
 
     %{results: results, stopped: stopped} =

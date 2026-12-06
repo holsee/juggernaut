@@ -191,6 +191,7 @@
       "function": "Demo.Client.retry/2",
       "operator": "integer",
       "reason": "test fails without the mutant: test/demo/client_test.exs:12 (refused)\nmore",
+      "origin": null,
       "category": "control",
       "retry": false,
       "control_failure": null
@@ -203,6 +204,7 @@
       "function": "Demo.Client.retry/2",
       "operator": "integer",
       "reason": "test fails without the mutant: test/demo/client_test.exs:12 (refused)\nmore",
+      "origin": null,
       "category": "control",
       "retry": false,
       "control_failure": null

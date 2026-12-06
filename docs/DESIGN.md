@@ -466,7 +466,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `core` | list | File globs (`"lib/a/b.ex"`, `"lib/core/**"`) or module patterns (`MyApp.Core`, `"MyApp.Core.*"`). A pattern matching nothing is a warning in every run, whatever its scope (0.5.2, HOL-176: before, only `--core` noticed, so a typo held that code to `changed`), listed in the run's `scope.unmatched_core`; with `--core` it is exit 2. |
 | `thresholds` | keyword | `core` 0..100 (default 100), `changed` 0..100 (80), `per` `:file` (each non-core file on its own, as notbot's gate) or `:run`. |
 | `no_coverage` | `:count` \| `:fail` | `:count`: NoCoverage counts against the score (Stryker). `:fail`: any NoCoverage fails the gate (notbot). |
-| `timeouts` | `:killed` \| `unproven` | `:fail` | `:warn` | `:fail` (0.6.0, HOL-182): each core file with a mutant the build left `unproven` (no signals) fails the rule `unproven`. `:warn`: counted and warned of only, as in 0.5.2. Not in the fingerprint: it judges the run, not a mutant. |
+| `timeouts` | `:killed` \| `unproven` | `:fail` | `:warn` | `:fail` (0.6.0, HOL-182): each core file with a mutant the build left `unproven` (`origin: :build`) fails the rule `unproven`. `:warn`: counted and warned of only, as in 0.5.2. Not in the fingerprint: it judges the run, not a mutant. |
 | `:survived` | How a `timeout` kill is scored. notbot: `:survived`. |
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
@@ -611,7 +611,8 @@ removed within format 1; new keys may be added.
 - When more survivors exist than the page: `"more": N, "next": "mix juggernaut.survivors
   --run RUN --page 2 --per-page P --format agent"`.
 - R1: after `survivors`, `not_scored` lists every `harness_error`, `compile_error`,
-  `unproven` and `pending` mutant (`id`, `status`, `file`, `line`, `function`, `operator`, `reason`),
+  `unproven` and `pending` mutant (`id`, `status`, `file`, `line`, `function`, `operator`, `reason`,
+  and from 0.6.0 `origin`, why an `unproven` one was not decided),
   never paged, so an agent that gets exit 3 or an incomplete run sees which mutants and
   why. `summary.scope.files` is the number of files with mutants (as the human summary),
   not the length of the `--files` list.
@@ -648,7 +649,13 @@ removed within format 1; new keys may be added.
   poison isolation's compile budget ran out, or the worker died by a signal twice (HOL-175,
   §10.7)) is counted in `counts.unproven`, listed in `not_scored`. Under `unproven: :fail`, the default from 0.6.0 (HOL-182), one
   the build left in a core file fails the rule `unproven` for its file; under `:warn` it fails
-  no rule, as in 0.5.2. One left by deaths by signal is judged by `incomplete` instead. The human summary has an
+  no rule, as in 0.5.2. One left by deaths by signal is judged by `incomplete` instead.
+  Origin (0.6.0, review D-3): the result says why in `origin`: `:build` (never ran; the only
+  origin the rule `unproven` judges), `:signal` (two deaths by a signal from outside) or
+  `:timeout` (its job timed out each time it was confirmed); the last two ran, and are judged
+  by `incomplete`. The rules key on `origin`, not on `signals`, so an unproven mutant with no
+  signals is not taken for a build one. Stored in `mutants.ndjson`; a result recorded before
+  0.6.0 reads `:signal` when it has `signals`, else `:build` (`Store.Codec`). The human summary has an
   `Unproven` row counting them per file, core files first (`View.unproven/1`), and every
   format ends a run that has any with a stderr warning: the count, each file with its count
   and one reason, core files first and named so (`View.Live.unproven/1`).
@@ -1933,10 +1940,10 @@ Baseline and probe:
   `RunnerFootprintTest`, `CacheTest`]. Owner decision (review Finding 1, the s5 repro: a
   second round of kills turned 57.1% FAIL into 100.0% PASS through `unproven`): when no
   rule fails, but one would with every mutant left `unproven` by two deaths by a signal
-  counted as survived, the verdict is `incomplete` (exit 1, the rule for `pending`), and
+  (from 0.6.0: of `origin` `:signal` or `:timeout`) counted as survived, the verdict is `incomplete` (exit 1, the rule for `pending`), and
   each such rule is an `incomplete` failure with the file (`null` for the run) and the
   score it would have; the mirror of `failed_already?/3`, which leaves them out, so
-  `--fail-fast` runs on. A mutant the build left `unproven` has no signals; it fails
+  `--fail-fast` runs on. A mutant the build left `unproven` (`origin: :build`) fails
   nothing in 0.5.x, and from 0.6.0 fails the rule `unproven` in a core file (below). [M] `test/fixtures/kill_kinds` kills its
   own worker with SIGKILL and SIGTERM (unproven) and aborts it (crash, SIGABRT twice).
   Cost (review, measured with a 1.2 GB container): a mutant whose own memory use brings in

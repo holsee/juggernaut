@@ -198,7 +198,8 @@ defmodule Juggernaut.View.Agent do
         {"line", Mutant.line(mutant)},
         {"function", Mutant.mfa(mutant)},
         {"operator", mutant.operator},
-        {"reason", result.reason}
+        {"reason", result.reason},
+        {"origin", result.origin}
         | kind(result) ++ [{"control_failure", result.control_failure}]
       ])
     end

@@ -110,7 +110,7 @@ defmodule Juggernaut.Report.OverviewTest do
 
       assert %{
                rule: :unproven,
-               subject: "lib/a.ex has core mutants left unproven",
+               subject: "lib/a.ex has core mutants the build left unproven",
                score: nil,
                passed: false
              } = List.last(rules)

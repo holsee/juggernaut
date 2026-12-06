@@ -121,7 +121,7 @@ defmodule Juggernaut.View.Markdown do
 
   defp failure(%{rule: :unproven} = failure, _counts),
     do:
-      "unproven: #{subject(failure)} has core mutants left unproven, so no test was shown to catch the code they change"
+      "unproven: #{subject(failure)} has core mutants the build left unproven, so no test was shown to catch the code they change"
 
   defp failure(failure, _counts) do
     "#{failure.rule}: #{subject(failure)} scored #{View.percent(failure[:score])}, threshold #{failure[:threshold]}"

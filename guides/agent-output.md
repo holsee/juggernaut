@@ -184,8 +184,15 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
 
 - `not_scored` lists every mutant that could not be judged (`harness_error`,
   `compile_error`, `unproven`: not decided, with the reason why, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
-  `function`, `operator`, `reason`, `category` and `retry` (see [Errors](#errors);
-  `null` but for a harness error), and `control_failure`. It is never paged.
+  `function`, `operator`, `reason`, `origin`, `category` and `retry` (see
+  [Errors](#errors); `null` but for a harness error), and `control_failure`. It is never
+  paged.
+- `origin` says why an `unproven` mutant was not decided (`null` for any other status):
+  `build` (the build never proved it compiles, so it never ran; a core file with one
+  fails the rule `unproven`), `signal` (its worker died by a signal from outside twice)
+  or `timeout` (its job timed out each time it was confirmed). The last two ran, and are
+  judged by the rule `incomplete`. A stored result has it too; one recorded before 0.6.0
+  reads `signal` when it has `signals`, else `build`.
 - `control_failure` says why a kill's control failed (category `control`; `null` for
   any other mutant): the control run's `status` (`ok` when its tests ran and failed,
   `timeout` when it passed its deadline, `down` when its worker died), a one-line
@@ -397,6 +404,7 @@ The status values have one meaning each, the same in every document:
     "error_type": {"enum": ["usage", "config", "infrastructure"]},
     "error_category": {"enum": ["usage", "config", "lock", "probe", "baseline", "pool", "database", "compile", "sandbox", "filesystem", "server", "internal"]},
     "harness_category": {"enum": ["database", "pool", "control", "sandbox", "harness_error"]},
+    "unproven_origin": {"enum": ["build", "signal", "timeout", null]},
     "worker": {"type": ["integer", "string", "null"]},
     "event_name": {"enum": ["run_started", "phase_started", "phase_finished", "plan", "reuse", "worker", "mutant", "survivor", "boot_lane", "warning", "run_finished", "report"]},
     "run_error": {
@@ -728,7 +736,7 @@ The status values have one meaning each, the same in every document:
     },
     "not_scored": {
       "type": "object",
-      "required": ["id", "status", "file", "line", "function", "operator", "reason", "category", "retry", "control_failure"],
+      "required": ["id", "status", "file", "line", "function", "operator", "reason", "origin", "category", "retry", "control_failure"],
       "additionalProperties": false,
       "properties": {
         "id": {"type": "string"},
@@ -738,6 +746,7 @@ The status values have one meaning each, the same in every document:
         "function": {"type": ["string", "null"]},
         "operator": {"type": "string"},
         "reason": {"type": ["string", "null"]},
+        "origin": {"$ref": "#/definitions/unproven_origin"},
         "category": {"anyOf": [{"$ref": "#/definitions/harness_category"}, {"type": "null"}]},
         "retry": {"type": ["boolean", "null"]},
         "control_failure": {"$ref": "#/definitions/control_failure"}
@@ -1204,7 +1213,7 @@ The status values have one meaning each, the same in every document:
     },
     "stored_result": {
       "type": ["object", "null"],
-      "required": ["mutant_id", "status", "kill_kind", "test_lane", "selection", "tests", "killed_by", "nearest_miss", "duration_ms", "worker", "reused_from", "control", "reason", "control_failure", "boots", "signals"],
+      "required": ["mutant_id", "status", "kill_kind", "test_lane", "selection", "tests", "killed_by", "nearest_miss", "duration_ms", "worker", "reused_from", "control", "reason", "control_failure", "boots", "signals", "origin"],
       "additionalProperties": false,
       "properties": {
         "mutant_id": {"type": "string"},
@@ -1243,7 +1252,8 @@ The status values have one meaning each, the same in every document:
             }
           }
         },
-        "signals": {"type": "array", "items": {"type": "string"}}
+        "signals": {"type": "array", "items": {"type": "string"}},
+        "origin": {"$ref": "#/definitions/unproven_origin"}
       }
     },
     "stored_test": {

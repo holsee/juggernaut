@@ -80,7 +80,7 @@ defmodule Juggernaut.View.HumanTest do
 
     # The core file fails the unproven rule, which says what that means.
     assert output =~
-             "  - unproven: lib/demo/grant.ex has core mutants left unproven, so no test was " <>
+             "  - unproven: lib/demo/grant.ex has core mutants the build left unproven, so no test was " <>
                "shown to catch the code they change
 "
 

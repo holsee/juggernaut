@@ -43,7 +43,7 @@ defmodule Juggernaut.View.MarkdownTest do
                "`lib/demo/grant.ex` 2 (core), `lib/demo/client.ex` 1\n"
 
     assert output =~
-             "- unproven: `lib/demo/grant.ex` has core mutants left unproven, so no test was " <>
+             "- unproven: `lib/demo/grant.ex` has core mutants the build left unproven, so no test was " <>
                "shown to catch the code they change\n"
 
     # A run with none still shows the count, in the table.

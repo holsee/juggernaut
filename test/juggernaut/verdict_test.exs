@@ -195,10 +195,10 @@ defmodule Juggernaut.VerdictTest do
 
       results = [
         result("a", :killed, kill_kind: :assertion),
-        result("b", :unproven, reason: @budget),
+        result("b", :unproven, reason: @budget, origin: :build),
         result("c", :killed, kill_kind: :assertion),
         result("d", :killed, kill_kind: :assertion),
-        result("e", :unproven, reason: @budget)
+        result("e", :unproven, reason: @budget, origin: :build)
       ]
 
       {mutants, results}
@@ -239,7 +239,9 @@ defmodule Juggernaut.VerdictTest do
         mutant("a", "lib/a.ex", true) | for(i <- 1..3, do: mutant("u#{i}", "lib/a.ex", true))
       ]
 
-      results = [result("a", :survived) | for(i <- 1..3, do: result("u#{i}", :unproven))]
+      results = [
+        result("a", :survived) | for(i <- 1..3, do: result("u#{i}", :unproven, origin: :build))
+      ]
 
       summary = summarize(mutants, results, config(dir))
 
@@ -271,7 +273,7 @@ defmodule Juggernaut.VerdictTest do
 
       results = [
         result("a", :killed, kill_kind: :assertion),
-        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)
       ]
 
       summary = summarize(mutants, results, config(dir))
@@ -289,7 +291,7 @@ defmodule Juggernaut.VerdictTest do
       mutants = for i <- 1..10, do: mutant("m#{i}", "lib/a.ex")
 
       results =
-        [result("m1", :unproven, signals: ["SIGTERM", "SIGKILL"])] ++
+        [result("m1", :unproven, signals: ["SIGTERM", "SIGKILL"], origin: :signal)] ++
           for(i <- 2..10, do: result("m#{i}", :killed, kill_kind: :assertion))
 
       summary = summarize(mutants, results, config(dir))
@@ -299,7 +301,11 @@ defmodule Juggernaut.VerdictTest do
     test "leave a run that fails anyway failed, with only its own failures",
          %{tmp_dir: dir} do
       mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/b.ex", true)]
-      results = [result("a", :survived), result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])]
+
+      results = [
+        result("a", :survived),
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)
+      ]
 
       summary = summarize(mutants, results, config(dir))
       assert summary.verdict == :fail and summary.exit_code == 1
@@ -312,7 +318,7 @@ defmodule Juggernaut.VerdictTest do
 
       results = [
         result("a", :killed, kill_kind: :assertion),
-        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)
       ]
 
       summary = summarize(mutants, results, config)
@@ -325,7 +331,11 @@ defmodule Juggernaut.VerdictTest do
 
     test "come after the pending mutants' incomplete failure", %{tmp_dir: dir} do
       mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
-      results = [result("a", :pending), result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])]
+
+      results = [
+        result("a", :pending),
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)
+      ]
 
       summary = summarize(mutants, results, config(dir))
       assert summary.verdict == :incomplete
@@ -336,9 +346,42 @@ defmodule Juggernaut.VerdictTest do
 
     test "do not fail the gate already, so --fail-fast runs on", %{tmp_dir: dir} do
       mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
-      results = %{"b" => result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])}
+      results = %{"b" => result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)}
 
       refute Verdict.failed_already?(mutants, results, config(dir))
+    end
+  end
+
+  describe "the origin of an unproven mutant decides its rule, not its signals (D-3)" do
+    test "one left by timeouts has no signals, and is judged as incomplete", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+
+      results = [
+        result("a", :killed, kill_kind: :assertion),
+        result("b", :unproven, reason: "timed out twice", origin: :timeout)
+      ]
+
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :incomplete
+
+      assert summary.failures == [
+               %{rule: :incomplete, file: "lib/a.ex", mutant_id: nil, score: 50.0, threshold: 100}
+             ]
+    end
+
+    test "one the build left fails the unproven rule, with signals or not", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+
+      results = [
+        result("a", :killed, kill_kind: :assertion),
+        result("b", :unproven, signals: ["SIGKILL"], origin: :build)
+      ]
+
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :fail
+      assert [%{rule: :unproven, file: "lib/a.ex"}] = summary.failures
     end
   end
 
@@ -347,7 +390,7 @@ defmodule Juggernaut.VerdictTest do
 
     results = [
       result("a", :survived, signals: ["SIGKILL"]),
-      result("b", :unproven, signals: ["SIGKILL", "SIGTERM"]),
+      result("b", :unproven, signals: ["SIGKILL", "SIGTERM"], origin: :signal),
       result("c", :killed, kill_kind: :assertion),
       # Reused: its death was an earlier run's.
       result("d", :survived, signals: ["SIGKILL"], reused_from: "run-1")

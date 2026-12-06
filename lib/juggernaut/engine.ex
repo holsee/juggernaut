@@ -586,13 +586,22 @@ defmodule Juggernaut.Engine do
       end)
 
     with {:ok, build} <- result do
+      # A mutant the build left unproven never ran: its origin is the build (`Result`).
       errors =
         for %{mutant: mutant, status: status, reason: reason} <- build.excluded,
-            do: %Result{mutant_id: mutant.id, status: status, reason: reason}
+            do: %Result{
+              mutant_id: mutant.id,
+              status: status,
+              reason: reason,
+              origin: origin(status)
+            }
 
       {:ok, build, put_results(state, errors, true)}
     end
   end
+
+  defp origin(:unproven), do: :build
+  defp origin(:compile_error), do: nil
 
   defp inputs(root, mutants) do
     mutants

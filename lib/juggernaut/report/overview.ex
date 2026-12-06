@@ -212,7 +212,7 @@ defmodule Juggernaut.Report.Overview do
     do: View.count(Map.get(counts, :pending, 0), "mutant", "mutants") <> " not run"
 
   defp other_subject(%{rule: :unproven} = failure, _counts),
-    do: failure.file <> " has core mutants left unproven"
+    do: failure.file <> " has core mutants the build left unproven"
 
   defp other_subject(failure, _counts),
     do: (failure.mutant_id || failure.file || "the run") <> " has no covering test"

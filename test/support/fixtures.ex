@@ -110,7 +110,8 @@ defmodule Juggernaut.Fixtures do
             "(#{Mutant.mfa(mutant)}'s bisect budget): compile error: " <>
             "#{mutant.file}:7: undefined variable \"o\"\nmore"
 
-        {mutant.id, %Result{mutant_id: mutant.id, status: :unproven, reason: reason}}
+        {mutant.id,
+         %Result{mutant_id: mutant.id, status: :unproven, reason: reason, origin: :build}}
       end)
 
     counts = %{run.summary.counts | pending: 0, mutants: 8} |> Map.put(:unproven, 3)
@@ -143,7 +144,7 @@ defmodule Juggernaut.Fixtures do
     run = unproven_run(opts)
     id = "Client.retry/2:integer:77ab012"
     %Result{} = unproven = run.results[id]
-    result = %{unproven | status: :harness_error, reason: "worker died"}
+    result = %{unproven | status: :harness_error, reason: "worker died", origin: nil}
     counts = %{run.summary.counts | unproven: 2} |> Map.put(:harness_error, 1)
 
     %{
@@ -419,7 +420,8 @@ defmodule Juggernaut.Fixtures do
        [status: :equivalent, reason: "triage: the delay is never read"]},
       {6, 119, [],
        [status: :compile_error, reason: "compile error: lib/demo/client.ex:119: undefined"]},
-      {7, 121, [], [status: :unproven, reason: "poison isolation stopped after 32 compiles"]},
+      {7, 121, [],
+       [status: :unproven, reason: "poison isolation stopped after 32 compiles", origin: :build]},
       {8, 123, [], harness.("FATAL 53300 (too_many_connections)")},
       {9, 124, [],
        harness.("the sandbox lost 1 files the workers boot from by the end of x's job")},
@@ -447,7 +449,15 @@ defmodule Juggernaut.Fixtures do
            reason: "generated",
            line: 1
          }
-       ], [status: :ignored, reason: "generated"]}
+       ], [status: :ignored, reason: "generated"]},
+      {15, 131, [],
+       [
+         status: :unproven,
+         reason: "the worker died by SIGKILL twice, the second time on a fresh worker",
+         signals: ["SIGKILL", "SIGKILL"],
+         origin: :signal
+       ]},
+      {16, 132, [], [status: :unproven, reason: "timed out twice", origin: :timeout]}
     ]
   end
 
@@ -461,14 +471,14 @@ defmodule Juggernaut.Fixtures do
         counts:
           %{
             summary.counts
-            | mutants: 20,
+            | mutants: 22,
               killed: 6,
               ignored: 3,
               equivalent: 1,
               compile_error: 1,
               harness_error: 5
           }
-          |> Map.put(:unproven, 1),
+          |> Map.put(:unproven, 3),
         kill_kinds: %{assertion: 2, exception: 1, timeout: 1, crash: 1, boot: 1},
         failures: [
           %{

@@ -95,7 +95,8 @@ defmodule Juggernaut.Store.Codec do
       "reason" => r.reason,
       "control_failure" => r.control_failure,
       "boots" => Enum.map(r.boots, &boot_clocks/1),
-      "signals" => r.signals
+      "signals" => r.signals,
+      "origin" => str(r.origin)
     }
   end
 
@@ -204,7 +205,7 @@ defmodule Juggernaut.Store.Codec do
   end
 
   defp decode!(:result, m) do
-    %Result{
+    result = %Result{
       mutant_id: req(m, "mutant_id", :string),
       status: atom!(fetch!(m, "status"), Result.statuses()),
       kill_kind: atom!(m["kill_kind"], Result.kill_kinds()),
@@ -222,6 +223,8 @@ defmodule Juggernaut.Store.Codec do
       boots: Enum.map(list(m, "boots"), &boot_clocks!/1),
       signals: get(m, "signals", [], :strings)
     }
+
+    %{result | origin: origin!(m, result)}
   end
 
   defp decode!(:test_ref, m) do
@@ -275,6 +278,13 @@ defmodule Juggernaut.Store.Codec do
       signal_deaths: get(m, "signal_deaths", %{}, :count_map)
     }
   end
+
+  # A result recorded before 0.6.0 has no origin: an unproven one with deaths by signal was
+  # left by them, one without by the build.
+  defp origin!(%{"origin" => origin}, _result), do: atom!(origin, Result.origins())
+  defp origin!(_m, %Result{status: :unproven, signals: [_ | _]}), do: :signal
+  defp origin!(_m, %Result{status: :unproven}), do: :build
+  defp origin!(_m, _result), do: nil
 
   defp miss(nil), do: nil
 

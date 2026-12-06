@@ -260,6 +260,10 @@ defmodule Juggernaut.ContractTest do
       assert Enum.sort(listed) == Enum.sort(Contract.enum(schema, "not_scored_status"))
     end
 
+    test "the origins of an unproven mutant", %{schema: schema} do
+      assert Contract.enum(schema, "unproven_origin") == strings(Result.origins()) ++ [nil]
+    end
+
     test "verdicts, rules, counts and kill kinds of the summary", %{schema: schema} do
       assert Contract.enum(schema, "verdict") == strings(Summary.verdicts())
       assert Contract.enum(schema, "rule") == strings(Summary.rules())
