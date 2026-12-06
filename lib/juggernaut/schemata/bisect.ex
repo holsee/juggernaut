@@ -21,27 +21,35 @@ defmodule Juggernaut.Schemata.Bisect do
   counted across bisections (`Unit.bisected`): a file whose proven mutants fail again
   later is bisected again with the compiles each function has left, and a file whose
   functions have none left is compiled as written, its mutants `unproven`.
+
+  The file has a cap too, `file` compiles of its bisections in all (`Unit.bisect_compiles`),
+  so a file of many such functions cannot take the build hostage: past it, the mutants
+  not yet proven are `unproven` with the file's reason, never dropped, and a file with
+  none left is compiled as written.
   """
 
   alias Juggernaut.Schemata.Unit
+
+  @typedoc "The compile budgets: each function's, and the file's cap over all of them."
+  @type budget :: %{function: pos_integer(), file: pos_integer()}
 
   @type state :: %{
           proven: [Unit.entry()],
           queue: [[Unit.entry()]],
           order: %{String.t() => non_neg_integer()},
-          max: pos_integer()
+          max: budget()
         }
 
   @doc """
   Starts bisecting `unit`, whose live mutants failed to compile with `error` (described),
-  for at most `max` compiles of each function, counting those earlier bisections of it
-  spent. The failure of all of them counts as the first group's. A function with no
-  compiles left has its mutants `unproven` at once; a file with none left is compiled as
-  written.
+  for at most `max.function` compiles of each function and `max.file` of the file,
+  counting those earlier bisections of it spent. The failure of all of them counts as the
+  first group's. A function with no compiles left has its mutants `unproven` at once; a
+  file with none left, or whose functions have none, is compiled as written.
   """
-  @spec start(Unit.t(), String.t(), pos_integer()) :: Unit.t()
+  @spec start(Unit.t(), String.t(), budget()) :: Unit.t()
   def start(%Unit{live: live} = unit, error, max) do
-    {done, left} = Enum.split_with(live, &(spent(unit, &1) >= max))
+    {done, left} = Enum.split_with(live, &out?(unit, &1, max))
     unit = stop(unit, done, max, error)
 
     case left do
@@ -55,19 +63,32 @@ defmodule Juggernaut.Schemata.Bisect do
     end
   end
 
-  # Takes out `entries` as unproven, each with its function's reason.
+  # Whether `entry` may take part in no more compiles: its function's budget or the
+  # file's cap is spent.
+  defp out?(unit, entry, max),
+    do: spent(unit, entry) >= max.function or unit.bisect_compiles >= max.file
+
+  # Takes out `entries` as unproven, each with its reason: its function's budget when
+  # that is spent, else the file's cap.
   defp stop(unit, entries, max, error) do
     entries
-    |> Enum.group_by(&function/1, & &1.mutant.key)
-    |> Enum.reduce(unit, fn {function, keys}, unit ->
-      Unit.exclude(unit, keys, stopped(max, function, error), :unproven)
+    |> Enum.group_by(&stopped(unit, &1, max, error), & &1.mutant.key)
+    |> Enum.reduce(unit, fn {reason, keys}, unit ->
+      Unit.exclude(unit, keys, reason, :unproven)
     end)
   end
 
-  defp stopped(max, {module, name, arity}, error) do
+  defp stopped(unit, entry, max, error) do
     budget =
-      "poison isolation stopped after #{max} compiles of the function's mutants " <>
-        "(#{inspect(module)}.#{name}/#{arity}'s bisect budget)"
+      if spent(unit, entry) >= max.function do
+        {module, name, arity} = function(entry)
+
+        "poison isolation stopped after #{max.function} compiles of the function's mutants " <>
+          "(#{inspect(module)}.#{name}/#{arity}'s bisect budget)"
+      else
+        "poison isolation stopped after #{max.file} compiles of the file's mutants " <>
+          "(#{unit.file}'s bisect_file budget)"
+      end
 
     if error, do: budget <> ": " <> error, else: budget
   end
@@ -103,7 +124,7 @@ defmodule Juggernaut.Schemata.Bisect do
     advance(unit, %{unit.bisect | queue: groups ++ rest, proven: state.proven}, error)
   end
 
-  # The compile of `group` counts once for each function in it.
+  # The compile of `group` counts once for each function in it, and once for the file.
   defp charge(unit, group) do
     bisected =
       group
@@ -113,7 +134,7 @@ defmodule Juggernaut.Schemata.Bisect do
         Map.update(acc, function, 1, &(&1 + 1))
       end)
 
-    %{unit | bisected: bisected}
+    %{unit | bisected: bisected, bisect_compiles: unit.bisect_compiles + 1}
   end
 
   # A failed group: split it between its functions when it has several; else lift its
@@ -149,9 +170,10 @@ defmodule Juggernaut.Schemata.Bisect do
 
   defp non_empty(groups), do: Enum.reject(groups, &(&1 == []))
 
-  # The mutants of functions with no compiles left wait no more: they are unproven.
+  # The mutants of functions with no compiles left, or of a file past its cap, wait no
+  # more: they are unproven.
   defp advance(unit, state, error) do
-    out? = &(spent(unit, &1) >= state.max)
+    out? = &out?(unit, &1, state.max)
     done = for group <- state.queue, entry <- group, out?.(entry), do: entry
     queue = for group <- state.queue, kept = Enum.reject(group, out?), kept != [], do: kept
 

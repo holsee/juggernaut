@@ -29,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   agent document's `not_scored` (`null` for any other status) and in a recorded run's
   `mutants.ndjson`; a run recorded before 0.6.0 reads `signal` for an unproven result
   with deaths by signal, else `build`.
+- A `bisect_file` configuration key (default 128) caps poison isolation's bisect compiles
+  for a whole file. `bisect` is a budget per function, so a file of many functions whose
+  mutants do not compile could spend `bisect` compiles on each of them; past the cap, the
+  file's mutants not yet proven are `unproven`, never dropped, with a reason naming the
+  file's budget. 128 is four times the budget 0.5.2 gave a whole file.
 
 ### Changed
 

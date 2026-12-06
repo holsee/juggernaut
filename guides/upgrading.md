@@ -25,6 +25,10 @@
     a piped one is. An existing `.juggernaut.exs` is kept; to take the new entries, copy
     the `raw_calls` of the configuration guide's [example](configuration.md#an-example).
     The whole entries an earlier installer wrote still work.
+  - `bisect` is now each function's budget, and the new optional `bisect_file` (default
+    128) caps those compiles for a whole file. 0.5.2's budget was 32 for the whole file,
+    so a file gets at least as many compiles as before. Past the cap, the file's mutants
+    not yet proven are `unproven`, never dropped.
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:

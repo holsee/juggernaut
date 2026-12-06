@@ -280,7 +280,9 @@ runs had none.
 Every mutant of a file is compiled at once. When that fails and the errors cannot be pinned
 on mutants, the file's mutants are compiled in groups to find those that do not compile,
 within a budget of `bisect` compiles per function (default 32), so a function whose
-mutants do not compile cannot use up the budget of the others in its file. A mutant proven
+mutants do not compile cannot use up the budget of the others in its file, and of
+`bisect_file` compiles for the whole file (default 128), so a file of many such functions
+cannot hold up the build. A mutant proven
 not to compile is a compile error; those not proven either way when the budget runs out
 are *unproven*, as are those whose function cannot be lifted. Neither is scored, but the
 code behind an unproven mutant was never tested, so the summary counts unproven mutants

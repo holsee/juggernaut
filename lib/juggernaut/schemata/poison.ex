@@ -26,8 +26,8 @@ defmodule Juggernaut.Schemata.Poison do
   The units after one round of isolation for `errors` (`Compile` diagnostics of severity
   `:error`, none after a compile that passed), or an infrastructure error when no unit
   can change. A unit whose errors cannot be traced within `rounds` rounds is bisected
-  (`Juggernaut.Schemata.Bisect`), for at most `bisect` compiles of each
-  function in its file.
+  (`Juggernaut.Schemata.Bisect`), for at most `bisect.function` compiles of each
+  function in its file and `bisect.file` of the file.
 
   A bisected unit's group is proven only by a compile that passed: Mix reports nothing
   for a file it never compiled (one that requires a module that failed), so a failed
@@ -35,7 +35,7 @@ defmodule Juggernaut.Schemata.Poison do
   next. It fails when its file has an error, or when no other unit can act on the errors
   (the first waiting unit then takes them, as the likeliest cause).
   """
-  @spec isolate([Unit.t()], [Compile.diagnostic()], pos_integer(), pos_integer()) ::
+  @spec isolate([Unit.t()], [Compile.diagnostic()], pos_integer(), Bisect.budget()) ::
           {:ok, [Unit.t()]} | {:error, Error.t()}
   def isolate(units, errors, rounds, bisect) do
     context = %{

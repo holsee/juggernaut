@@ -12,6 +12,9 @@ defmodule Juggernaut.Schemata.PoisonTest do
   alias Juggernaut.Schemata.Unit
   alias Juggernaut.SchemataHelpers
 
+  # The compile budgets of a bisection: per function, and a file cap that does not bind.
+  @budget %{function: 32, file: 1_000}
+
   @source """
   defmodule PoisonT do
     def a(x), do: x + 1
@@ -45,8 +48,8 @@ defmodule Juggernaut.Schemata.PoisonTest do
 
   # A bisected unit whose first group (no mutant) has compiled, so a group is on trial.
   defp on_trial(file \\ "lib/t.ex") do
-    {:ok, [started]} = Poison.isolate([unit()], [error_at({1, 1})], 5, 32)
-    {:ok, [stepped]} = Poison.isolate([started], [], 5, 32)
+    {:ok, [started]} = Poison.isolate([unit()], [error_at({1, 1})], 5, @budget)
+    {:ok, [stepped]} = Poison.isolate([started], [], 5, @budget)
     %{stepped | file: file}
   end
 
@@ -75,7 +78,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
     test "an inline mutant in error is lifted first, and taken out when its copy fails too" do
       unit = unit()
       [key] = Unit.keys(unit, [2])
-      {:ok, [lifted]} = Poison.isolate([unit], [error_at(branch_position(unit, 2))], 5, 32)
+      {:ok, [lifted]} = Poison.isolate([unit], [error_at(branch_position(unit, 2))], 5, @budget)
 
       assert isolated(unit, lifted) == [key]
       assert lifted.excluded == %{}
@@ -83,7 +86,9 @@ defmodule Juggernaut.Schemata.PoisonTest do
 
       lifted = Unit.render(lifted)
       switch = lifted.switches[key]
-      {:ok, [out]} = Poison.isolate([lifted], [error_at(branch_position(lifted, switch))], 5, 32)
+
+      {:ok, [out]} =
+        Poison.isolate([lifted], [error_at(branch_position(lifted, switch))], 5, @budget)
 
       assert out.excluded[key].reason ==
                ~s(compile error: lib/t.ex:#{elem(branch_position(lifted, switch), 0)}: undefined variable "y")
@@ -96,14 +101,14 @@ defmodule Juggernaut.Schemata.PoisonTest do
     test "an error not traced to a mutant is bisected, and with no mutant left the file " <>
            "is compiled as written" do
       unit = unit()
-      {:ok, [after_round]} = Poison.isolate([unit], [error_at({1, 1})], 5, 32)
+      {:ok, [after_round]} = Poison.isolate([unit], [error_at({1, 1})], 5, @budget)
 
       # The bisection compiles the file with no mutant first.
       assert Bisect.active?(after_round)
       assert after_round.live == []
       refute after_round.verbatim?
 
-      {:ok, [as_written]} = Poison.isolate([after_round], [error_at({1, 1})], 5, 32)
+      {:ok, [as_written]} = Poison.isolate([after_round], [error_at({1, 1})], 5, @budget)
 
       refute Bisect.active?(as_written)
       assert as_written.verbatim?
@@ -116,12 +121,12 @@ defmodule Juggernaut.Schemata.PoisonTest do
                    &1.status == :unproven)
              )
 
-      assert {:error, %Error{}} = Poison.isolate([as_written], [error_at({1, 1})], 5, 32)
+      assert {:error, %Error{}} = Poison.isolate([as_written], [error_at({1, 1})], 5, @budget)
     end
 
     test "a bisected unit takes a step after a compile that passed" do
-      {:ok, [started]} = Poison.isolate([unit()], [error_at({1, 1})], 5, 32)
-      {:ok, [stepped]} = Poison.isolate([started], [], 5, 32)
+      {:ok, [started]} = Poison.isolate([unit()], [error_at({1, 1})], 5, @budget)
+      {:ok, [stepped]} = Poison.isolate([started], [], 5, @budget)
 
       assert Bisect.active?(stepped)
       assert stepped.live != []
@@ -135,7 +140,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
       failing = on_trial("lib/u.ex")
 
       {:ok, [after_a, after_b]} =
-        Poison.isolate([waiting, failing], [error_at({1, 1}, "lib/u.ex")], 5, 32)
+        Poison.isolate([waiting, failing], [error_at({1, 1}, "lib/u.ex")], 5, @budget)
 
       # Mix gives no diagnostic to a file it never compiled, so the group stays on trial.
       assert after_a == waiting
@@ -148,7 +153,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
       second = on_trial("lib/u.ex")
 
       {:ok, [after_first, after_second]} =
-        Poison.isolate([first, second], [error_at({2, 1}, "lib/other.ex")], 5, 32)
+        Poison.isolate([first, second], [error_at({2, 1}, "lib/other.ex")], 5, @budget)
 
       assert after_first.live != first.live
       assert spent(after_first) == spent(first) + on_trial_functions(first)
@@ -165,7 +170,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
           "and __jg_#{second}_c__ and __jg_0_c__"
 
       error = %{error_at({1, 1}) | message: message}
-      {:ok, [after_round]} = Poison.isolate([unit], [error], 5, 32)
+      {:ok, [after_round]} = Poison.isolate([unit], [error], 5, @budget)
 
       assert isolated(unit, after_round) ==
                Enum.sort(Unit.keys(unit, unit.sites[first] ++ [second]))
@@ -182,10 +187,10 @@ defmodule Juggernaut.Schemata.PoisonTest do
       [named | _] = Enum.reject(Map.values(unit.switches) |> Enum.sort(), &(&1 in group))
       error = %{error_at(group_at) | message: "bad: __jg_#{named}_c__"}
 
-      {:ok, [after_round]} = Poison.isolate([unit], [error], 5, 32)
+      {:ok, [after_round]} = Poison.isolate([unit], [error], 5, @budget)
       assert isolated(unit, after_round) == Unit.keys(unit, [named])
 
-      {:ok, [by_group]} = Poison.isolate([unit], [error_at(group_at)], 5, 32)
+      {:ok, [by_group]} = Poison.isolate([unit], [error_at(group_at)], 5, @budget)
       assert isolated(unit, by_group) == Enum.sort(Unit.keys(unit, group))
     end
 
@@ -198,24 +203,29 @@ defmodule Juggernaut.Schemata.PoisonTest do
       }
 
       {:ok, [after_round]} =
-        Poison.isolate([unit], [summary, error_at(branch_position(unit, 2))], 5, 32)
+        Poison.isolate([unit], [summary, error_at(branch_position(unit, 2))], 5, @budget)
 
       assert isolated(unit, after_round) == Unit.keys(unit, [2])
-      {:ok, [alone]} = Poison.isolate([unit], [summary], 5, 32)
+      {:ok, [alone]} = Poison.isolate([unit], [summary], 5, @budget)
       assert Bisect.active?(alone)
     end
 
     test "an error without a position is not traced to a mutant" do
-      {:ok, [after_round]} = Poison.isolate([unit()], [error_at(nil)], 5, 32)
+      {:ok, [after_round]} = Poison.isolate([unit()], [error_at(nil)], 5, @budget)
       assert Bisect.active?(after_round)
     end
 
     test "after the last round the file's mutants are bisected" do
       unit = %{unit() | rounds: 2}
-      {:ok, [after_round]} = Poison.isolate([unit], [error_at(branch_position(unit, 1))], 2, 7)
+
+      {:ok, [after_round]} =
+        Poison.isolate([unit], [error_at(branch_position(unit, 1))], 2, %{
+          function: 7,
+          file: 1_000
+        })
 
       assert Bisect.active?(after_round)
-      assert after_round.bisect.max == 7
+      assert after_round.bisect.max == %{function: 7, file: 1_000}
       assert after_round.live == []
     end
 
@@ -223,12 +233,12 @@ defmodule Juggernaut.Schemata.PoisonTest do
       unit = unit()
 
       assert {:error, %Error{type: :infrastructure, message: message}} =
-               Poison.isolate([unit], [error_at({2, 1}, "lib/other.ex")], 5, 32)
+               Poison.isolate([unit], [error_at({2, 1}, "lib/other.ex")], 5, @budget)
 
       assert message =~ "failed outside the mutants:\nlib/other.ex:2: undefined variable"
 
       verbatim = Unit.verbatim(unit, "test")
-      assert {:error, %Error{}} = Poison.isolate([verbatim], [error_at({2, 1})], 5, 32)
+      assert {:error, %Error{}} = Poison.isolate([verbatim], [error_at({2, 1})], 5, @budget)
     end
   end
 
@@ -352,7 +362,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
       idle = %{unit() | file: "lib/u.ex"}
 
       assert {:ok, [failed, ^idle]} =
-               Poison.isolate([waiting, idle], [error_at({2, 1}, "lib/other.ex")], 5, 32)
+               Poison.isolate([waiting, idle], [error_at({2, 1}, "lib/other.ex")], 5, @budget)
 
       assert spent(failed) == spent(waiting) + on_trial_functions(waiting)
     end
@@ -360,14 +370,14 @@ defmodule Juggernaut.Schemata.PoisonTest do
     test "the same error twice acts as once" do
       unit = unit()
       error = error_at(branch_position(unit, 2))
-      {:ok, [once]} = Poison.isolate([unit], [error], 5, 32)
+      {:ok, [once]} = Poison.isolate([unit], [error], 5, @budget)
 
-      assert Poison.isolate([unit], [error, error], 5, 32) == {:ok, [once]}
+      assert Poison.isolate([unit], [error, error], 5, @budget) == {:ok, [once]}
     end
 
     test "a unit with no live mutant left is compiled as written, naming the error" do
       unit = %{unit() | live: []}
-      {:ok, [as_written]} = Poison.isolate([unit], [error_at({4, 2})], 5, 32)
+      {:ok, [as_written]} = Poison.isolate([unit], [error_at({4, 2})], 5, @budget)
 
       assert as_written.verbatim?
       refute Bisect.active?(as_written)
@@ -382,7 +392,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
       }
 
       {:ok, [after_round]} =
-        Poison.isolate([unit], [summary, error_at(branch_position(unit, 2))], 5, 32)
+        Poison.isolate([unit], [summary, error_at(branch_position(unit, 2))], 5, @budget)
 
       assert isolated(unit, after_round) == Unit.keys(unit, [2])
     end
@@ -391,7 +401,7 @@ defmodule Juggernaut.Schemata.PoisonTest do
       unit = unit()
       error = %{error_at(branch_position(unit, 2)) | message: "bad: __jg_3_c__"}
 
-      {:ok, [after_round]} = Poison.isolate([unit], [error], 5, 32)
+      {:ok, [after_round]} = Poison.isolate([unit], [error], 5, @budget)
       assert isolated(unit, after_round) == Unit.keys(unit, [2])
     end
 
@@ -400,16 +410,18 @@ defmodule Juggernaut.Schemata.PoisonTest do
       known = switches(unit)
       assert length(known) >= 12
 
-      {:ok, [two]} = Poison.isolate([unit], [named("Juggernaut.Peer.Switch.site(1, 2)")], 5, 32)
+      {:ok, [two]} =
+        Poison.isolate([unit], [named("Juggernaut.Peer.Switch.site(1, 2)")], 5, @budget)
+
       assert isolated(unit, two) == Enum.sort(Unit.keys(unit, [1, 2]))
 
       {:ok, [wide]} =
-        Poison.isolate([unit], [named("Juggernaut.Peer.Switch.site(10, 2)")], 5, 32)
+        Poison.isolate([unit], [named("Juggernaut.Peer.Switch.site(10, 2)")], 5, @budget)
 
       assert isolated(unit, wide) == Enum.sort(Unit.keys(unit, [10, 11]))
 
       {:ok, [long]} =
-        Poison.isolate([unit], [named("Juggernaut.Peer.Switch.site(1, 10)")], 5, 32)
+        Poison.isolate([unit], [named("Juggernaut.Peer.Switch.site(1, 10)")], 5, @budget)
 
       assert isolated(unit, long) == Enum.sort(Unit.keys(unit, Enum.to_list(1..10)))
     end
@@ -423,18 +435,18 @@ defmodule Juggernaut.Schemata.PoisonTest do
             "Juggernaut.Peer.SwitchXsite(1, 2)",
             "Juggernaut.Peer.Switch.site(, 2) and __jg__c__"
           ] do
-        {:ok, [after_round]} = Poison.isolate([unit], [named(message)], 5, 32)
+        {:ok, [after_round]} = Poison.isolate([unit], [named(message)], 5, @budget)
         assert Bisect.active?(after_round), message
       end
 
-      {:ok, [helper]} = Poison.isolate([unit], [named("in __jg_11_c__/1")], 5, 32)
+      {:ok, [helper]} = Poison.isolate([unit], [named("in __jg_11_c__/1")], 5, @budget)
       assert isolated(unit, helper) == Unit.keys(unit, [11])
     end
 
     test "a failure outside the mutants lists its first ten errors, one a line" do
       errors = for line <- 1..12, do: error_at({line, 1}, "lib/other.ex")
 
-      assert {:error, error} = Poison.isolate([unit()], errors, 5, 32)
+      assert {:error, error} = Poison.isolate([unit()], errors, 5, @budget)
 
       lines = for line <- 1..10, do: ~s(lib/other.ex:#{line}: undefined variable "y")
 

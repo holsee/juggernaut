@@ -197,6 +197,48 @@ defmodule Juggernaut.Schemata.NextTest do
            end)
   end
 
+  test "a file past its cap on bisect compiles: the rest of its mutants unproven (D-5)",
+       %{tmp_dir: dir} do
+    source =
+      "defmodule B do
+" <>
+        Enum.map_join(1..20, "", &"  def f#{&1}(x), do: x + #{&1}
+") <> "end
+"
+
+    root = Path.join(dir, "capped")
+    File.mkdir_p!(Path.join(root, "lib"))
+    File.write!(Path.join(root, "lib/b.ex"), source)
+    File.write!(Path.join(root, "mix.exs"), "defmodule B.MixProject do
+end
+")
+    [input] = inputs = SchemataHelpers.inputs(root, ["lib/b.ex"])
+
+    compile = fn sandbox, _opts ->
+      if File.read!(Path.join(sandbox, "lib/b.ex")) =~ "Juggernaut.Peer.Switch",
+        do: compiled(:error, [%{error_at(nil) | file: "lib/b.ex"}]),
+        else: compiled(:ok, [])
+    end
+
+    opts = [
+      sandbox: Path.join(dir, "capped_sandbox"),
+      deps_path: Path.join(dir, "deps"),
+      compile: compile,
+      bisect_file: 3
+    ]
+
+    assert {:ok, result} = Schemata.build(root, inputs, opts)
+    # Every function has budget left (32 each), but the file stops at 3: none is dropped.
+    assert result.mutants == [] and length(result.excluded) == length(input.mutants)
+
+    assert Enum.all?(result.excluded, fn excluded ->
+             excluded.status == :unproven and
+               excluded.reason =~
+                 "poison isolation stopped after 3 compiles of the file's mutants " <>
+                   "(lib/b.ex's bisect_file budget)"
+           end)
+  end
+
   test "a mutant whose function cannot be lifted is left out unproven, with its reason" do
     source = "defmodule T do\n  def a <~> b when a > 0, do: {a, b}\nend\n"
     mutants = Juggernaut.MutatorHelpers.mutate(source).mutants

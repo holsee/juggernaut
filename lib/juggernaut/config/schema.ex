@@ -120,6 +120,13 @@ defmodule Juggernaut.Config.Schema do
                 "Compiles per function that poison isolation may spend finding the mutants that " <>
                   "do not compile; those not proven either way when they run out are unproven."
             ],
+            bisect_file: [
+              type: :pos_integer,
+              default: 128,
+              doc:
+                "The cap on those compiles for a whole file; past it, the mutants of the file " <>
+                  "not yet proven are unproven."
+            ],
             timeout: [
               type: :keyword_list,
               default: [],

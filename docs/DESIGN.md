@@ -479,6 +479,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `skip_calls` | list | Same shapes without positions: the call, its arguments and its piped upstream are never mutated (Mutare `:skip`). |
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
 | `bisect` | pos int | Poison isolation's compile budget per function (§10.4; 0.5.2, HOL-171; per function from 0.6.0, HOL-180), default 32. Mutants not proven either way when it runs out are `unproven`. Not in the fingerprint: it decides which mutants are proven to compile, not how a mutant is judged. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
+| `bisect_file` | pos int | The cap on poison isolation's bisect compiles for a whole file, across bisections (0.6.0, review D-5; `Unit.bisect_compiles`), default 128: four functions' whole budgets, and four times 0.5.2's budget of 32 for the file. Past it, the mutants not yet proven are `unproven` (origin `:build`), never dropped, with the reason "poison isolation stopped after N compiles of the file's mutants (<file>'s bisect_file budget)"; a file with none left is compiled as written. Not in the fingerprint, as `bisect`. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
 | `test_lanes` | keyword | E1, E3: `integration`: `tags` (atoms; a test with one set, by `@tag`, `@describetag` or `@moduletag`, to anything but `false` or `nil`), `paths` (globs of test files) and `timeout` (`multiplier`, `min_ms`; a key left out is the top-level `timeout`'s). Every other test is a unit test. A mutant runs its unit tests first and its integration tests only when they all pass (§10.6). `tags: [], paths: []` turns the lane off. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
@@ -1497,7 +1498,11 @@ because a file is what is rendered and written).
   a query whose grammar is mutated cannot take the other functions' mutants with it
   (0.5.x spent one budget per file: the F1 repro lost all 22 mutants of `discount/2` to
   three `from/2` queries). A file whose functions have no compiles left is compiled as
-  written. The build loops until no file is bisecting. The run continues.
+  written. The file has a cap too, `bisect_file` compiles in all (0.6.0, review D-5;
+  `Unit.bisect_compiles`, counted across bisections): per-function budgets alone let a
+  file of many poisoned functions spend `bisect` compiles on each. Past the cap, the
+  mutants not yet proven are `unproven` with the file's reason, never dropped, and a file
+  with none left is compiled as written. [M: `BisectTest`, `NextTest`] The build loops until no file is bisecting. The run continues.
   E3 review: the first bisection proved a group whenever its own file had no
   diagnostic. With two files poisoned at once and one failing file reported per compile
   (a stand-in compile, 2 files of 31 live mutants with 1 poisoned lifted mutant each), it

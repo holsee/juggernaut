@@ -581,7 +581,8 @@ defmodule Juggernaut.Engine do
           sandbox: Sandbox.dir(request.root),
           deps_path: request.deps_path,
           paths: request.config.paths,
-          bisect: request.config.bisect
+          bisect: request.config.bisect,
+          bisect_file: request.config.bisect_file
         )
       end)
 

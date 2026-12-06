@@ -45,6 +45,7 @@ defaults, so you only write the keys you change.
   skip_calls: [],
   arid_calls: [],
   bisect: 32,
+  bisect_file: 128,
   timeout: [multiplier: 3.0, min_ms: 1_000],
   test_lanes: [
     integration: [tags: [:integration], paths: ["test/integration/**"], timeout: []]
@@ -73,6 +74,7 @@ defaults, so you only write the keys you change.
 | `skip_calls` | `[]` | `{Mod, :fun}` or `{Mod, :fun, arity}`: the call itself, its arguments and whatever is piped into it are never mutated. |
 | `arid_calls` | `[]` | Extra calls that the fast `inner` lane skips, outside core code. It already skips `Logger`, `IO` and `:telemetry` calls and treats the message of `raise/1,2` as raw. |
 | `bisect` | `32` | The compile budget of poison isolation, in compiles per function. All of a file's mutants are compiled at once; when that fails and the errors cannot be pinned on mutants, the file's mutants are compiled in groups, first split between functions, to find the ones that do not compile. Each function takes part in at most `bisect` of these compiles, so a function whose mutants do not compile (a mutated query) leaves the other functions in its file proven. A mutant proven not to compile is `compile_error`. Those not yet proven either way when the budget runs out are `unproven`: they are not scored, the summary counts them per file and the run warns about them on stderr, core files first, and in a core file they fail the gate (see `unproven`), so untested code does not pass unseen. Each of these compiles costs about as much as compiling the file's dependents, so a larger budget, or many such functions in one file, makes the file slower to build. The usual cause is a macro's own language, such as an Ecto query, being mutated: list that macro in `raw_calls` rather than raising the budget. Editing it in `.juggernaut.exs` drops every cached result, as any edit of that file does: the key is not in the config fingerprint, but a tracked `.juggernaut.exs` is itself a cache input (see `cache_inputs`). |
+| `bisect_file` | `128` | The cap on those compiles for a whole file, across all its functions: a file of many functions whose mutants do not compile would otherwise spend `bisect` compiles on each of them. Past it, the mutants of the file not yet proven either way are `unproven` (never dropped), with a reason naming the file's `bisect_file` budget, and fail the gate in a core file as any unproven mutant does. The default allows four functions' whole budgets. Editing it in `.juggernaut.exs` drops every cached result, as any edit of that file does: the key is not in the config fingerprint, but a tracked `.juggernaut.exs` is itself a cache input (see `cache_inputs`). |
 | `ignore_prefixes` | `["juggernaut:ignore", "mutare:ignore"]` | Comment prefixes read as ignore directives (see the README). |
 | `strict_ignores` | `false` | When `true`, an ignore warning (an ignore comment that cannot apply, such as an empty filter) is a usage error (exit 2). |
 
@@ -224,11 +226,11 @@ old results again.
 
 Each run records a SHA-256 over the validated options (nested keyword lists sorted, so
 formatting and key order do not matter), Juggernaut's code, the Elixir and OTP versions
-and `mix.lock`. `plan_limit`, `bisect` and `unproven` are left out: they decide whether a
-run starts, which mutants are proven to compile, or whether unproven mutants fail the gate,
-not how a mutant is judged. A cached result is reused only under the same fingerprint, so
-changing the configuration, upgrading a dependency or upgrading Juggernaut re-runs the
-mutants. Leaving a key out of the fingerprint does not keep the cache when you edit it:
+and `mix.lock`. `plan_limit`, `bisect`, `bisect_file` and `unproven` are left out: they
+decide whether a run starts, which mutants are proven to compile, or whether unproven
+mutants fail the gate, not how a mutant is judged. A cached result is reused only under the
+same fingerprint, so changing the configuration, upgrading a dependency or upgrading
+Juggernaut re-runs the mutants. Leaving a key out of the fingerprint does not keep the cache when you edit it:
 a tracked `.juggernaut.exs` is a cache input (`cache_inputs`), so any edit of the file
 drops every cached result (`nothing reused: data files changed: .juggernaut.exs`).
 
