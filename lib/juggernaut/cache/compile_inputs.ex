@@ -14,8 +14,10 @@ defmodule Juggernaut.Cache.CompileInputs do
     * a `compile` dependency on B (a macro, `use`, a call in the module body) counts with
       every file B reaches by any dependency, since B's code, and what it calls, runs
       while the file compiles (Mix's "compile-connected" files);
-    * an `export` dependency on B (a struct, an import) counts with B's own compile-time
-      inputs, not with what B calls at run time: only B's definition is compiled in;
+    * an `export` dependency on B (a struct, an import) counts B's exports only (its
+      modules' contexts, where a struct is defined, and its functions' names, not their
+      bodies), with B's own compile-time inputs, not with what B calls at run time: only
+      B's definition is compiled in;
     * a `runtime` dependency does not count: the footprint hashes what runs.
 
   The external resources of the file and of each of those files count too.
@@ -69,51 +71,6 @@ defmodule Juggernaut.Cache.CompileInputs do
 
   defp edges?(_other), do: false
 
-  @doc """
-  The compile-time inputs of `files` (see the module doc), sorted: the files their
-  compiled code depends on and the external resources of `files` and of those.
-  """
-  @spec of(t(), [file()]) :: [file()]
-  def of(%__MODULE__{} = t, files) do
-    connected =
-      files |> Enum.reduce(%{}, &Map.merge(compile_time(t.graph, &1, %{}), &2)) |> Map.keys()
-
-    resources =
-      for file <- Enum.concat(files, connected),
-          resource <- Map.get(t.externals, file, []),
-          do: resource
-
-    connected |> Enum.concat(resources) |> Enum.uniq() |> Enum.sort()
-  end
-
-  # The files `file`'s compiled code depends on, as the keys of a map: through each
-  # `compile` edge, everything the target reaches; through each `export` edge, the target
-  # and its own compile-time inputs. `seen` ends export cycles. Plain maps, not
-  # `MapSet`s: Dialyzer reads a `MapSet` carried through the recursion as an opaque
-  # mismatch.
-  defp compile_time(graph, file, seen) do
-    # juggernaut:ignore[boolean, map_keyword] a set: only its keys are read, and file is not in it yet
-    seen = Map.put(seen, file, true)
-
-    graph
-    |> Map.get(file, %{})
-    |> Enum.reduce(%{}, fn
-      {to, "compile"}, acc ->
-        Map.merge(acc, reach(graph, [to], %{}))
-
-      {to, "export"}, acc ->
-        # juggernaut:ignore[boolean, map_keyword] a set: only its keys are read
-        acc = Map.put(acc, to, true)
-
-        if Map.has_key?(seen, to),
-          do: acc,
-          else: Map.merge(acc, compile_time(graph, to, seen))
-
-      {_to, "runtime"}, acc ->
-        acc
-    end)
-  end
-
   # Every file reachable from `stack` by any edge, the files of `stack` included, as the
   # keys of a map.
   defp reach(_graph, [], seen), do: seen
@@ -124,6 +81,63 @@ defmodule Juggernaut.Cache.CompileInputs do
       # juggernaut:ignore[boolean, map_keyword, operand_swap] a set, walked in any order
       # only which files are reached counts
       else: reach(graph, Map.keys(Map.get(graph, file, %{})) ++ rest, Map.put(seen, file, true))
+  end
+
+  @doc """
+  The compile-time inputs of `files` (see the module doc), as `{whole, exports}`, each
+  sorted, no file in both:
+
+    * `whole`, the files whose every change counts: those a `compile` dependency reaches,
+      and the external resources of `files` and of every file they depend on;
+    * `exports`, the files only an `export` dependency reaches, whose exports alone count
+      (`Juggernaut.Cache.Footprint`: each module's context, where its struct and its
+      attributes are, and the names of its functions), as Mix recompiles a file on an
+      export dependency only when the target's exports change, not on an edit in a
+      function body (review: an edit to one function of `error.ex` brought down every
+      entry whose files build its struct).
+  """
+  @spec of(t(), [file()]) :: {[file()], [file()]}
+  def of(%__MODULE__{} = t, files) do
+    connected = Enum.reduce(files, %{}, &union(compile_time(t.graph, &1, %{}), &2))
+
+    resources =
+      for file <- Enum.concat(files, Map.keys(connected)),
+          resource <- Map.get(t.externals, file, []),
+          do: resource
+
+    whole = Enum.concat(for({file, :whole} <- connected, do: file), resources)
+    exports = for {file, :exports} <- connected, file not in whole, do: file
+    {whole |> Enum.uniq() |> Enum.sort(), Enum.sort(exports)}
+  end
+
+  # Two sets of files by kind: a file in both is `:whole` in either.
+  defp union(a, b), do: Map.merge(a, b, fn _file, k1, k2 -> if k1 == k2, do: k1, else: :whole end)
+
+  # The files `file`'s compiled code depends on, by kind (`of/2`): through each `compile`
+  # edge, everything the target reaches, whole; through each `export` edge, the target's
+  # exports and its own compile-time inputs. `seen` ends export cycles. Plain maps, not
+  # `MapSet`s: Dialyzer reads a `MapSet` carried through the recursion as an opaque
+  # mismatch.
+  defp compile_time(graph, file, seen) do
+    # juggernaut:ignore[boolean, map_keyword] a set: only its keys are read, and file is not in it yet
+    seen = Map.put(seen, file, true)
+
+    graph
+    |> Map.get(file, %{})
+    |> Enum.reduce(%{}, fn
+      {to, "compile"}, acc ->
+        union(acc, Map.new(Map.keys(reach(graph, [to], %{})), &{&1, :whole}))
+
+      {to, "export"}, acc ->
+        acc = union(acc, %{to => :exports})
+
+        if Map.has_key?(seen, to),
+          do: acc,
+          else: union(acc, compile_time(graph, to, seen))
+
+      {_to, "runtime"}, acc ->
+        acc
+    end)
   end
 
   @doc """

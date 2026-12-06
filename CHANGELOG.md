@@ -43,8 +43,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and tests that build the struct, and a cached run passed at 100% where a fresh run
   failed at 71.4%. Juggernaut now reads Mix's own graph of the project's files (`mix
   xref graph`) and traces what the test files compile in as they load. An unchanged or
-  docs-only commit still reuses every result, and an edit to one function still reuses
-  the results of the others. Reading the graph costs about a second, only in runs that
+  docs-only commit still reuses every result. An edit to one function reuses fewer
+  results than in 0.5.2: a result whose test compiles against code that reaches the
+  edited file through a macro, a `use` or a call made while compiling now rests on that
+  whole file. On Juggernaut itself, a one-function edit to `error.ex` reuses 61% to 79%
+  of the results, where 0.5.2 reused 99%. A file reached only through a struct or an
+  import counts by its exports (its attributes, its struct and its function names), as
+  Mix recompiles for them, so an edit inside one of its function bodies keeps the
+  results of the code and tests that build its struct. Reading the graph costs about a second, only in runs that
   write the cache; a run that cannot read it writes nothing and says why in
   `summary.cache_written`.
 - A test or a function that reads a root Markdown file, or one under `docs/` or

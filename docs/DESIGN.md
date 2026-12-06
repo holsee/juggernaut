@@ -1044,8 +1044,29 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   record layout changes between versions. A run that cannot read the graph writes
   nothing (`cache_written.reason`: `the compile-time inputs could not be read: ...`),
   never entries that would miss a change. An unchanged or docs-only commit still reuses
-  every result, and an edit to one function still reuses the results of the others (the
-  F3 repro and a follow-up, run on the branch).
+  every result (the F3 repro and a follow-up, run on the branch). An edit to one function
+  costs more than in 0.5.2: see the measurement below.
+  Review (hit rate): resting whole on every file an `export` dependency reaches made a
+  one-function edit to `error.ex` reuse 60% where 0.5.2 reused 82%, since every test that
+  builds `%Juggernaut.Error{}` rested on all of `error.ex`. Mix recompiles a file for an
+  export dependency only when the target's exports change, so such a file is recorded
+  under the key `#exports` (`Juggernaut.Cache.Footprint.resolve/2`): the hash of each of
+  its modules' contexts (attributes, `defstruct`, `use`, aliases) and of its sorted
+  function names, which an edit in a function body keeps. A file reached both ways, or
+  that is an external resource, is whole. Measured on the review's hit-rate script (6
+  files, 1320 cached results), the same edit reuses 1044 (79%) when the sandbox was
+  already built before the warm run, and 806 to 825 (61% to 62%) when the warm run built
+  it from nothing, the same with any seed; 0.5.2 reuses 1279 of 1289 (99%) on the
+  review's host. The gap to 0.5.2 is the reach of a `compile` edge: through one, every
+  file the target reaches by any edge, `runtime` included, is a whole input
+  (`Juggernaut.Cache.CompileInputs.of/2`), so a test that compiles against a module
+  whose run-time calls reach `Juggernaut.Error` rests on all of `error.ex`. Leaving the
+  `runtime` edges out would be unsound: a macro, or the code a `use` runs, may call any
+  function its module reaches while the caller compiles, and the compiler records that
+  call as a `runtime` edge of the macro's module (Mix recompiles across such edges for
+  the same reason). Narrowing it needs the functions that actually run while each file
+  compiles (traced at expansion time), not the files; that, and why a sandbox built from
+  nothing records more whole inputs than one already built, are open (0.6.x).
 - Timeout kills (0.6.0, HOL-188): a kill past the job deadline was never cached (its
   footprint is incomplete), but a kill by ExUnit's per-test timeout was, so a stall the
   mutant did not cause (a 1.5 s pause on a loaded host, in the report) became a cached

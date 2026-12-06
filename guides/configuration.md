@@ -198,7 +198,10 @@ on the files compiled into that code and into its tests: a struct's defaults (`d
 limit: 10`), a macro's body, a module attribute computed by a call to another module
 (`@limit B.limit()`), what a `use` injects, and a file read while compiling and declared
 with `@external_resource`. Juggernaut reads these from Mix (`mix xref graph`) and from the
-test files as they load, so a change to any of them drops the results that rest on it.
+test files as they load, so a change to any of them drops the results that rest on it. A
+file reached only by an export dependency (a struct a test builds, a module it imports)
+counts by its exports, as Mix recompiles for them: its modules' attributes and struct, and
+its functions' names. An edit inside one of its function bodies keeps the results.
 Some changes are still in no key, so after one a cached run can reuse results the new
 code would not give, and pass where a run without the cache fails:
 

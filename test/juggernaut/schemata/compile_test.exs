@@ -454,7 +454,7 @@ defmodule Juggernaut.Schemata.CompileInputsTest do
     assert inputs.graph["lib/a.ex"] == %{"lib/b.ex" => "compile"}
     assert inputs.graph["lib/c.ex"] == %{"lib/d.ex" => "export"}
     assert inputs.externals == %{"lib/b.ex" => ["data/limit.txt"]}
-    assert CompileInputs.of(inputs, ["lib/a.ex"]) == ["data/limit.txt", "lib/b.ex"]
+    assert CompileInputs.of(inputs, ["lib/a.ex"]) == {["data/limit.txt", "lib/b.ex"], []}
   end
 
   # A System.cmd/3 stand-in writing `result` as the subprocess would.

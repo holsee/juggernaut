@@ -395,6 +395,22 @@ defmodule Juggernaut.CacheTest do
       write!(root, "lib/limit.ex", String.replace(@limit, "10", "5"))
       assert Cache.lookup(loaded, jobs(), lookup_ctx(root)).stats.reasons == %{code: 2}
     end
+
+    test "an export-only input stands while its exports do, whatever its function bodies become",
+         %{root: root} do
+      limit = "defmodule Limit do\n  defstruct max: 10\n  def max, do: 10\nend\n"
+      write!(root, "lib/limit.ex", limit)
+      graph = %{"test/shop_test.exs" => %{"lib/limit.ex" => "export"}}
+      cache = recorded(root, "g", "c0ffee", compile(graph))
+
+      # A function body: Mix recompiles nothing that builds %Limit{} for it.
+      write!(root, "lib/limit.ex", String.replace(limit, "do: 10", "do: 11"))
+      assert length(reused_keys(cache, root)) == 2
+
+      # A function renamed: the exports changed.
+      write!(root, "lib/limit.ex", String.replace(limit, "def max", "def most"))
+      assert Cache.lookup(cache, jobs(), lookup_ctx(root)).stats.reasons == %{code: 1}
+    end
   end
 
   describe "load/2, write/2 and commits/1" do

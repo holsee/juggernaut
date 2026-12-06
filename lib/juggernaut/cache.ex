@@ -17,10 +17,12 @@ defmodule Juggernaut.Cache do
       unchanged test. It stands while they hash the same and the current coverage
       selects no test outside those files.
 
-  Each entry also rests, whole, on the compile-time inputs of its footprint's files and
-  its test files (`Juggernaut.Cache.CompileInputs`): a struct's defaults, a macro, an
-  attribute computed from another module, a `use`, an external resource. It stands
-  while each of them is unchanged.
+  Each entry also rests on the compile-time inputs of its footprint's files and its test
+  files (`Juggernaut.Cache.CompileInputs`): a macro, an attribute computed from another
+  module, a `use`, an external resource, whole; a struct's defaults, through the exports
+  of the file that defines it. And it rests, whole, on each document those files name
+  (`Juggernaut.Cache.Docs`, under `cache_inputs: :tracked`). It stands while each of
+  them is unchanged.
 
   The whole cache is dropped when its `globals` differ (`globals/2`: the config
   fingerprint, `mix.lock`, `config/`, test support and the helper, every file under
@@ -354,9 +356,10 @@ defmodule Juggernaut.Cache do
   per entry: a run that records thousands of entries over the same files no longer
   parses each file thousands of times.
 
-  Each entry also rests, whole, on the compile-time inputs of its footprint's files and
-  its test files (`Juggernaut.Cache.CompileInputs.of/2`, HOL-183): any change to one
-  brings it down. An input that cannot be read is left out.
+  Each entry also rests on the compile-time inputs of its footprint's files and its test
+  files (`Juggernaut.Cache.CompileInputs.of/2`, HOL-183): any change to a whole input,
+  or to the exports of an export-only one, brings it down. An input that cannot be
+  read is left out.
   """
   @spec entries([{Mutant.t(), Result.t(), [Footprint.function_ref()] | nil}], record_ctx()) ::
           %{String.t() => entry()}
@@ -389,9 +392,10 @@ defmodule Juggernaut.Cache do
       Footprint.scan(
         ctx.root,
         for(
-          {_m, _r, refs, _f, inputs} <- planned,
+          # juggernaut:ignore[pattern_swap] order only: Footprint.scan/2 keys its scans by file
+          {_m, _r, refs, _f, {whole, exports}} <- planned,
           # juggernaut:ignore[operand_swap] order only: Footprint.scan/2 keys its scans by file
-          file <- Enum.map(refs, &elem(&1, 0)) ++ inputs,
+          file <- Enum.map(refs, &elem(&1, 0)) ++ whole ++ exports,
           do: file
         )
       )
@@ -432,8 +436,8 @@ defmodule Juggernaut.Cache do
   # nothing that could bring it down, and an incomplete footprint is not recorded.
   defp finish(_mutant, _result, _refs, [], _inputs, _scans, _ctx), do: []
 
-  defp finish(mutant, result, refs, files, inputs, scans, ctx) do
-    footprint = Footprint.recorded(scans, refs, inputs)
+  defp finish(mutant, result, refs, files, {whole, exports}, scans, ctx) do
+    footprint = Footprint.recorded(scans, refs, whole, exports)
 
     if Footprint.complete?(footprint, refs) and Enum.all?(files, &Map.has_key?(ctx.tests, &1)) do
       [
