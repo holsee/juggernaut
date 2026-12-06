@@ -239,19 +239,33 @@ A Phoenix and Ecto project with a billing core:
   exclude: ["lib/my_app_web/telemetry.ex"],
   raw_calls: [
     {Ecto.Query, :from},
-    {Ecto.Query, :join},
-    {Ecto.Query, :where},
-    {Ecto.Query, :or_where},
-    {Ecto.Query, :select},
-    {Ecto.Query, :select_merge},
-    {Ecto.Query, :order_by},
-    {Ecto.Query, :group_by},
-    {Ecto.Query, :having},
-    {Ecto.Query, :or_having},
-    {Ecto.Query, :distinct},
-    {Ecto.Query, :preload},
-    {Ecto.Query, :update},
-    {Ecto.Query, :windows},
+    {Ecto.Query, :join, 3, [1, 2]},
+    {Ecto.Query, :join, 4, [1, 2, 3]},
+    {Ecto.Query, :join, 5, [1, 2, 3, 4]},
+    {Ecto.Query, :where, 2, [1]},
+    {Ecto.Query, :where, 3, [1, 2]},
+    {Ecto.Query, :or_where, 2, [1]},
+    {Ecto.Query, :or_where, 3, [1, 2]},
+    {Ecto.Query, :select, 2, [1]},
+    {Ecto.Query, :select, 3, [1, 2]},
+    {Ecto.Query, :select_merge, 2, [1]},
+    {Ecto.Query, :select_merge, 3, [1, 2]},
+    {Ecto.Query, :order_by, 2, [1]},
+    {Ecto.Query, :order_by, 3, [1, 2]},
+    {Ecto.Query, :group_by, 2, [1]},
+    {Ecto.Query, :group_by, 3, [1, 2]},
+    {Ecto.Query, :having, 2, [1]},
+    {Ecto.Query, :having, 3, [1, 2]},
+    {Ecto.Query, :or_having, 2, [1]},
+    {Ecto.Query, :or_having, 3, [1, 2]},
+    {Ecto.Query, :distinct, 2, [1]},
+    {Ecto.Query, :distinct, 3, [1, 2]},
+    {Ecto.Query, :preload, 2, [1]},
+    {Ecto.Query, :preload, 3, [1, 2]},
+    {Ecto.Query, :update, 2, [1]},
+    {Ecto.Query, :update, 3, [1, 2]},
+    {Ecto.Query, :windows, 2, [1]},
+    {Ecto.Query, :windows, 3, [1, 2]},
     {Ecto.Query, :dynamic},
     {Ecto.Schema, :schema},
     {Ecto.Schema, :embedded_schema}
@@ -263,15 +277,17 @@ A Phoenix and Ecto project with a billing core:
 ```
 
 Its `raw_calls` are the Ecto entries `mix juggernaut.install` writes for a project that
-depends on `ecto_sql`: `from`, the query macros a pipe chains after it, and the schema
-macros, each whole. A whole entry keeps the arguments in its brackets and mutates the value
-piped in, so in `query |> where([o], o.paid) |> order_by(:id) |> limit(10)` each listed
-stage keeps its query language, and the code that builds `query`, and the `10`, are still
-mutated. That holds only when the query is piped in: in the direct form,
-`where(base(shop), [o], o.paid)`, `base(shop)` is in the brackets and kept as written.
-Leave out a macro the chain uses and its query language is mutated: such mutants do not
-compile and show up as `compile_error` or `unproven`. Add any other macro your queries
-pipe through, such as `limit` when you write `limit([p], p.max)`.
+depends on `ecto_sql`. Each query macro lists every position but 0, the query it is given,
+for both of its arities: its bindings, clauses and pinned values are kept as written, and
+the code that builds the query is mutated whether it is piped in,
+`base(shop) |> where([o], o.paid)`, or written in the brackets, `where(base(shop), [o],
+o.paid)`. `from` and `dynamic` take no query and are whole, as are the schema macros.
+Juggernaut never mutates a query macro's grammar (its bindings, binding lists and clause
+keys), listed or not, so leaving a macro out mutates the expressions in its clauses (its
+conditions and pinned values), not its grammar. Add any other macro your queries pipe through, such as
+`{Ecto.Query, :limit, 3, [1, 2]}` when you write `limit([p], p.max)`. Before 0.6.0 the
+installer wrote each query macro whole, which keeps the query in the brackets as written;
+such a file still works.
 
 `mix juggernaut.install` writes a starting file, and `mix juggernaut.install
 --from-mutare` converts the call routes of an existing `.mutare.exs`.

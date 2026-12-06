@@ -397,9 +397,12 @@ with an arity lists every position, 0 included, so the value piped in stays as w
 as in Mutare; one without an arity becomes a whole entry, which mutates the piped value,
 and a notice per route says so (`Config.Mutare`). When
 `ecto_sql` is a dependency the created config lists the Ecto raw calls (§13): `from`,
-the query macros a pipe chains after it and the schema macros, each whole
+the query macros a pipe chains after it and the schema macros
 (`Install.ecto_raw_calls/0`; 0.5.2 widened it from `from`, `schema` and `embedded_schema`
-once an entry without positions stopped hiding the value piped in, HOL-172). The
+once an entry without positions stopped hiding the value piped in, HOL-172). Since 0.6.0
+(HOL-191) a query macro is listed for each arity with every position but 0, so the query
+it is given is mutated in the direct form too, as it is when piped in; `from`, `dynamic`
+and the schema macros, which take no query, stay whole. The
 configuration guide's example lists the same entries (a test holds them equal).
 E1: the created config names the integration test lane (`test_lanes`, §10.6): the
 `:integration` tag plus the conventional integration tags its test files set

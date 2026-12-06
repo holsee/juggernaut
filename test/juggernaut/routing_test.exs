@@ -11,6 +11,24 @@ defmodule Juggernaut.RoutingTest do
   end
 
   describe "raw calls" do
+    test "the installer's Ecto list keeps a query's language and mutates the query it is given" do
+      routing = Routing.new([raw_calls: Juggernaut.Install.ecto_raw_calls()], false)
+
+      code = """
+      import Ecto.Query
+      def direct(shop, n), do: where(base(shop + 1), [o], o.total > ^(n + 2))
+      def piped(shop, n), do: base(shop + 3) |> where([o], o.total > ^(n + 4))
+      def keyword(shop), do: order_by(base(shop + 5), desc: :total)
+      def joined(q), do: join(base(q + 6), :inner, [o], i in "items", on: i.id == o.id + 7)
+      def base(x), do: x
+      """
+
+      {originals, _routes} = originals(code, routing, [:arithmetic])
+      # The query each macro is given is mutated, in the direct form as in a pipe; its
+      # bindings, clauses and pinned values are kept as written.
+      assert originals == ["shop + 1", "shop + 3", "shop + 5", "q + 6"]
+    end
+
     test "notbot's three Ecto routes keep the macros' arguments as written" do
       routing =
         Routing.new(

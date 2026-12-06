@@ -36,6 +36,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them used up the compile budget. The expressions inside a query are still mutated
   when its macro is not in `raw_calls`, so a project without Ecto `raw_calls` sees fewer
   mutants that never ran and a truer score.
+- `mix juggernaut.install` writes each Ecto query macro by position for an `ecto_sql`
+  project, every position but 0, the query the macro is given, as the configuration
+  guide's example now does. The code that builds a query is mutated whether it is piped
+  in or written in the brackets (`where(base(shop), [o], o.paid)`), where a whole entry
+  kept it as written. An existing `.juggernaut.exs` is kept as it is.
 
 ### Fixed
 
