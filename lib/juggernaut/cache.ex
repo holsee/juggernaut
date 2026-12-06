@@ -113,6 +113,33 @@ defmodule Juggernaut.Cache do
     |> Enum.map(&{Path.relative_to(&1, root), Footprint.sha(File.read!(&1))})
   end
 
+  @doc """
+  The protocols the project in `sandbox` was compiled with, each with a hash of its
+  implementations, sorted (review C-3): a `defimpl` in a new file changes what a call
+  through the protocol runs, but is in no footprint and no compile graph, as dispatch is
+  linked when protocols are consolidated. Each protocol is hashed with the types its
+  implementations among the build's beams are for (their `__impl__` attribute), with or
+  without consolidation: a consolidated beam's bytes change when the project is compiled
+  again, though its implementations do not. Empty before the sandbox is compiled.
+  """
+  @spec protocols(Path.t()) :: [{String.t(), String.t()}]
+  def protocols(sandbox) do
+    sandbox
+    |> Path.join("_build/test/lib/*/ebin/*.beam")
+    |> Path.wildcard()
+    |> Enum.flat_map(fn beam ->
+      case :beam_lib.chunks(String.to_charlist(beam), [:attributes]) do
+        {:ok, {_module, [attributes: attributes]}} -> Keyword.get_values(attributes, :__impl__)
+        _unreadable -> []
+      end
+    end)
+    |> Enum.group_by(&inspect(&1[:protocol]), &inspect(&1[:for]))
+    |> Enum.map(fn {protocol, types} ->
+      {protocol, Footprint.sha(Enum.join(Enum.sort(types), ","))}
+    end)
+    |> Enum.sort()
+  end
+
   @doc "`globals/4` from the `priv/` hashes (`priv/1`) already read."
   @spec globals_of(String.t() | nil, String.t(), [{String.t(), String.t()}], String.t()) ::
           String.t()

@@ -16,6 +16,9 @@
     again from scratch before any mutant runs, in every lane. Expect that run's compile to
     take as long as the first one. It is what makes such a run right: before, code that
     read the value while compiling was tested as compiled from the old one.
+  - A change to a protocol's implementations (a `defimpl` added, removed or moved) drops
+    every cached result, and `summary.reused.miss.globals` says `protocol implementations
+    changed`.
   - A document a test file names as a string (`"STANDARDS.md"`) now drops only the results
     of the tests of that file. One the code names still drops every result, since the code
     may read it where no result sees it (an application's `start/2` at boot), as does one a

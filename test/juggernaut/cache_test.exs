@@ -458,6 +458,84 @@ defmodule Juggernaut.CacheTest do
     end
   end
 
+  # Review C-3: an implementation added in a new file is linked at consolidation, so it is
+  # in no footprint or compile graph; the protocols are keyed whole.
+  describe "protocols/1" do
+    @tag :tmp
+    test "hashes the types each protocol is implemented for, not a consolidated beam",
+         %{tmp_dir: dir} do
+      assert Cache.protocols(dir) == []
+
+      # A consolidated beam changes with every full compile, its implementations or not.
+      consolidated = Path.join(dir, "_build/test/lib/app/consolidated")
+      File.mkdir_p!(consolidated)
+      File.write!(Path.join(consolidated, "Elixir.Enumerable.beam"), "one")
+      assert Cache.protocols(dir) == []
+
+      n = System.unique_integer([:positive])
+      ebin = Path.join(dir, "_build/test/lib/app/ebin")
+      File.mkdir_p!(ebin)
+      File.write!(Path.join(ebin, "Elixir.Junk.beam"), "not a beam")
+
+      impl = fn source ->
+        for {module, beam} <- Code.compile_string(source),
+            do: File.write!(Path.join(ebin, "#{module}.beam"), beam)
+      end
+
+      impl.("""
+      defprotocol JgProto#{n} do
+        def f(x)
+      end
+
+      defimpl JgProto#{n}, for: Integer do
+        def f(x), do: x
+      end
+      """)
+
+      name = "JgProto#{n}"
+      assert [{^name, one}] = Cache.protocols(dir)
+      impl.("defimpl JgProto#{n}, for: Atom do\n  def f(x), do: x\nend\n")
+      assert [{^name, two}] = Cache.protocols(dir)
+      refute one == two
+    end
+
+    @tag :tmp
+    test "sorts the types and the protocols, whatever order the beams are read in",
+         %{tmp_dir: dir} do
+      n = System.unique_integer([:positive])
+
+      # An implementation's beam names its protocol and type in its `__impl__` attribute.
+      write = fn app, module, impl ->
+        ebin = Path.join(dir, "_build/test/lib/#{app}/ebin")
+        File.mkdir_p!(ebin)
+
+        source = """
+        defmodule #{module} do
+          Module.register_attribute(__MODULE__, :__impl__, persist: true)
+          @__impl__ #{impl}
+        end
+        """
+
+        for {module, beam} <- Code.compile_string(source),
+            do: File.write!(Path.join(ebin, "#{module}.beam"), beam)
+      end
+
+      # Read app by app: List, Atom, then Integer.
+      write.("a", "JgImpl#{n}.List", "[protocol: JgP#{n}.P0, for: List]")
+      write.("b", "JgImpl#{n}.Atom", "[protocol: JgP#{n}.P0, for: Atom]")
+      write.("c", "JgImpl#{n}.Integer", "[protocol: JgP#{n}.P0, for: Integer]")
+
+      # More protocols than a small map holds, which keeps its keys in order.
+      for i <- 1..40,
+          do: write.("d", "JgImpl#{n}.Q#{i}", "[protocol: JgP#{n}.P#{i}, for: Atom]")
+
+      protocols = Cache.protocols(dir)
+      assert length(protocols) == 41
+      assert protocols == Enum.sort(protocols)
+      assert {"JgP#{n}.P0", Footprint.sha("Atom,Integer,List")} in protocols
+    end
+  end
+
   describe "load/2, write/2 and commits/1" do
     test "a written cache loads under the same globals only", %{root: root} do
       path = Path.join(root, "_build/juggernaut/cache/results")

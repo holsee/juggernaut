@@ -1094,6 +1094,18 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   the same reason). Narrowing it needs the functions that actually run while each file
   compiles (traced at expansion time), not the files; that, and why a sandbox built from
   nothing records more whole inputs than one already built, are open (0.6.x).
+- Protocol implementations (0.6.0, review C-3): a `defimpl` added in a new file changes
+  what a protocol call dispatches to, but it is linked at consolidation, so it is in no
+  footprint, no test file and no compile graph: a cached run reused 4 of 4 where a fresh
+  one failed 3 of 4 (0.5.2 alike). At lookup, each protocol the sandbox was compiled
+  with joins the globals, with the SHA-256 of the types its implementations are for (the
+  `__impl__` attribute of each implementation beam), with or without consolidation. Not
+  the consolidated beam: its bytes change with every full compile, implementations
+  changed or not (measured: a README commit, which forces a compile since `install_test`
+  reads the README, dropped every result as "protocol implementations changed:
+  Enumerable, Inspect, Jason.Encoder"). A change drops every result and is named in
+  `miss.globals` (`protocol implementations changed: Lim`). Keying only the results that
+  call the protocol would need its call sites, which no footprint records.
 - Timeout kills (0.6.0, HOL-188): a kill past the job deadline was never cached (its
   footprint is incomplete), but a kill by ExUnit's per-test timeout was, so a stall the
   mutant did not cause (a 1.5 s pause on a loaded host, in the report) became a cached

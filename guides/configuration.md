@@ -201,7 +201,10 @@ with `@external_resource`. Juggernaut reads these from Mix (`mix xref graph`) an
 test files as they load, so a change to any of them drops the results that rest on it. A
 file reached only by an export dependency (a struct a test builds, a module it imports)
 counts by its exports, as Mix recompiles for them: its modules' attributes and struct, and
-its functions' names. An edit inside one of its function bodies keeps the results.
+its functions' names. An edit inside one of its function bodies keeps the results. A
+change to the implementations of a protocol (a `defimpl` added, removed or moved) drops
+every result, since dispatch is linked when protocols are consolidated, in no file a
+result rests on.
 
 When a data file, a named document, a `cache_env` value, `mix.lock`, or a file under
 `config/`, under `priv/` or under the test paths (but a test file) changes, the sandbox

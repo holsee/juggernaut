@@ -912,6 +912,50 @@ more"}))) ==
       assert inputs =~ "FEATURE_LIMIT"
     end
 
+    # Review C-3: an implementation in a new file is linked at consolidation, so it is in
+    # no footprint; the protocols the sandbox was built with key every result.
+    test "a changed protocol implementation brings down every recorded result, named", ctx do
+      git = tracked_git("")
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+      ebin = Path.join(Juggernaut.Sandbox.dir(ctx.root), "_build/test/lib/app/ebin")
+      File.mkdir_p!(ebin)
+      n = System.unique_integer([:positive])
+
+      impl = fn source ->
+        for {module, beam} <- Code.compile_string(source),
+            do: File.write!(Path.join(ebin, "#{module}.beam"), beam)
+      end
+
+      impl.("""
+      defprotocol JgReuse#{n} do
+        def f(x)
+      end
+
+      defimpl JgReuse#{n}, for: Integer do
+        def f(x), do: x
+      end
+      """)
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+      ran = run(%{results.killed.mutant_id => results.killed})
+      footprints = %{results.killed.mutant_id => killed_footprint()}
+      record_ctx = Map.merge(lookup, %{config: ctx.config, footprints: footprints})
+      assert {:ok, %{written: true}} = Reuse.record(reuse, ran, jobs, record_ctx)
+
+      {:ok, same} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[_], [_], same} = Reuse.lookup(same, jobs(), lookup)
+      assert same.miss.globals == nil
+
+      impl.("defimpl JgReuse#{n}, for: Atom do\n  def f(x), do: x\nend\n")
+      {:ok, changed} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[], [_, _], changed} = Reuse.lookup(changed, jobs(), lookup)
+      assert changed.miss.globals == "protocol implementations changed: JgReuse#{n}"
+    end
+
     test "a cache written before 0.5.0 says so, not that nothing was cached (HOL-161)", ctx do
       git = tracked_git("")
       store = Store.root(ctx.root)

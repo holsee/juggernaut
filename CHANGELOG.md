@@ -65,6 +65,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   read it where no result sees it (an application's `start/2` at boot). Before, a commit
   that changed only `STANDARDS.md` reused the results of the test that reads it. A mention
   in a comment or a doc does not count, so docs-only commits still reuse everything.
+- A protocol implementation added, removed or moved (a `defimpl` in a new file) drops the
+  cached results and is named in `summary.reused.miss.globals` (`protocol implementations
+  changed: Lim`). Before, the new implementation, linked when protocols are consolidated,
+  was in no key, and a cached run passed where a fresh run failed.
 - A run whose data files, named documents, `cache_env` values, `mix.lock`, `config/`,
   `priv/` or files under the test paths (but the tests) changed compiles the project in
   the sandbox again before any mutant runs. Mix does not

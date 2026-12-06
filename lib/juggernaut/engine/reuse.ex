@@ -33,6 +33,7 @@ defmodule Juggernaut.Engine.Reuse do
   alias Juggernaut.Cache.Weakening
   alias Juggernaut.Config.Loader
   alias Juggernaut.Error
+  alias Juggernaut.Sandbox
   alias Juggernaut.Store.Layout
   alias Juggernaut.Telemetry
   alias Juggernaut.Triage
@@ -607,7 +608,10 @@ defmodule Juggernaut.Engine.Reuse do
 
   def lookup(reuse, jobs, ctx) do
     priv = Cache.priv(ctx.root)
-    globals = Cache.globals_of(ctx.fingerprint, ctx.current.globals, priv, reuse.data)
+    # Compiled by now: what each protocol dispatch reaches (review C-3).
+    protocols = Cache.protocols(Sandbox.dir(ctx.root))
+    data = with_protocols(reuse.data, protocols)
+    globals = Cache.globals_of(ctx.fingerprint, ctx.current.globals, priv, data)
 
     inputs =
       Inputs.new(
@@ -616,7 +620,8 @@ defmodule Juggernaut.Engine.Reuse do
         ctx.current.globals,
         priv,
         reuse.data_hashes,
-        reuse.env_hashes
+        reuse.env_hashes,
+        protocols
       )
 
     path = Layout.cache_file(ctx.store)
@@ -651,6 +656,13 @@ defmodule Juggernaut.Engine.Reuse do
 
     {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, reuse}
   end
+
+  # The data digest with the protocols the sandbox was compiled with: a protocol
+  # implementation added in a new file is in no footprint and no compile graph, since it is
+  # linked at consolidation, so a change to them drops the whole cache.
+  defp with_protocols(data, []), do: data
+  # juggernaut:ignore[string, tuple] the label only: the digest still changes with the protocols
+  defp with_protocols(data, protocols), do: Cache.digest([{"data", data} | protocols])
 
   # Why nothing was cached under these globals, or nil when something was.
   defp globals_miss(path, inputs) do
