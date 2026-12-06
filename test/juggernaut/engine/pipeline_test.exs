@@ -547,6 +547,22 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert {:error, %Error{type: :usage}} = Engine.run(request(dir, strict))
   end
 
+  # HOL-217: the deprecation of mutare:ignore is told, not an ignore warning.
+  test "strict_ignores does not stop a run on a mutare:ignore comment, which is told",
+       %{tmp_dir: dir} do
+    config = %{project(dir) | strict_ignores: true}
+    ignored = String.replace(@demo, "  def sign(_n)", "  # mutare:ignore\n  def sign(_n)")
+    File.write!(Path.join(dir, "lib/demo.ex"), ignored)
+    FakeHarness.script()
+
+    assert {:ok, _run} = Engine.run(request(dir, config))
+
+    assert [{:warning, %{code: :deprecated_ignore_prefix, message: message}}] =
+             for({:warning, _} = e <- events(), do: e)
+
+    assert message =~ "1 mutare:ignore comment was honoured (lib/demo.ex:3)"
+  end
+
   # HOL-176: under `unmatched_core: :warn` a core pattern that names nothing is told, not
   # an ignore warning, and so is an exclude glob that excludes nothing (HOL-186).
   test "strict_ignores does not stop a run on a core pattern or exclude glob that names nothing",

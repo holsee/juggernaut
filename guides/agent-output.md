@@ -302,7 +302,9 @@ running (it hung in `setup_all` or `on_exit`).
 `run_started`, `phase_started`, `phase_finished`, `plan`, `reuse`, `worker`, `mutant`,
 `survivor` (the full survivor object, after its `mutant` line), `boot_lane`, `warning`
 (`code` `lock_takeover`; `unmatched_core`, under `unmatched_core: :warn` a core pattern
-that names no source file; `unused_exclude`, an `exclude` glob that excludes no source file; or
+that names no source file; `unused_exclude`, an `exclude` glob that excludes no source file;
+`deprecated_ignore_prefix`, `mutare:ignore` comments honoured only through the default
+`ignore_prefixes`; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.

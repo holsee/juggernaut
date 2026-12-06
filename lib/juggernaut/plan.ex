@@ -494,7 +494,48 @@ defmodule Juggernaut.Plan do
       errors: Enum.flat_map(results, & &1.errors),
       warnings:
         Enum.flat_map(results, & &1.warnings) ++
-          unused ++ unmatched_core_warning(config) ++ unused_exclude_warnings(config)
+          unused ++
+          unmatched_core_warning(config) ++
+          unused_exclude_warnings(config) ++ deprecated_prefix_warning(results, config)
+    }
+  end
+
+  # HOL-217: the comments of a deprecated prefix (`mutare:ignore`) that ignored a planned
+  # mutant only because the default ignore_prefixes lists it, in one warning per run: the
+  # first five by file and line, and how many more.
+  defp deprecated_prefix_warning(results, config) do
+    honoured =
+      for result <- results,
+          %{ignore: %{prefix: prefix, line: line}} <- result.mutants,
+          prefix in config.deprecated_prefixes,
+          uniq: true,
+          do: {result.file, line}
+
+    case Enum.sort(honoured) do
+      [] -> []
+      honoured -> [deprecation(honoured)]
+    end
+  end
+
+  defp deprecation(honoured) do
+    {shown, rest} = Enum.split(honoured, 5)
+    places = Enum.map_join(shown, ", ", fn {file, line} -> "#{file}:#{line}" end)
+    more = if rest == [], do: "", else: " and #{length(rest)} more"
+
+    {count, pronoun} =
+      case honoured do
+        [_one] -> {"1 mutare:ignore comment was", "it"}
+        many -> {"#{length(many)} mutare:ignore comments were", "them"}
+      end
+
+    %{
+      code: :deprecated_ignore_prefix,
+      message:
+        "#{count} honoured (#{places}#{more}) only because the default ignore_prefixes " <>
+          "lists mutare:ignore, which 1.0 drops: write juggernaut:ignore with a reason " <>
+          ~s(instead, or list "mutare:ignore" in ignore_prefixes to keep #{pronoun}),
+      file: nil,
+      line: nil
     }
   end
 

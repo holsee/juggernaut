@@ -13,6 +13,12 @@
     [:unmatched_core]`, exit 2), so add it in the same commit as the bump to 0.6.0, not
     before. `--core` refuses such a pattern either way, as it did. An `exclude` glob that excludes nothing is only a warning (code
     `unused_exclude`).
+  - Deprecated, not breaking: a `mutare:ignore` comment honoured only because the default
+    `ignore_prefixes` lists it now makes the run warn once (code
+    `deprecated_ignore_prefix`), never an error, under `strict_ignores` either. 1.0 drops
+    `mutare:ignore` from the default. Rename such comments to `juggernaut:ignore` with a
+    reason, or set `ignore_prefixes: ["juggernaut:ignore", "mutare:ignore"]` to keep them
+    and silence the warning.
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:

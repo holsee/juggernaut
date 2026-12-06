@@ -664,7 +664,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `test_lane` (E1: `unit`, `integration`, or `null` but for a kill), `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
-| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1; `unmatched_core`: a core pattern that names no source file, every run under `unmatched_core: :warn`; `unused_route`: a `raw_calls` or `skip_calls` entry that matched no call, full scope only; both 0.5.2, HOL-176; `unused_exclude`: an `exclude` glob that excludes no source file, every run, 0.6.0, HOL-186) |
+| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1; `unmatched_core`: a core pattern that names no source file, every run under `unmatched_core: :warn`; `unused_route`: a `raw_calls` or `skip_calls` entry that matched no call, full scope only; both 0.5.2, HOL-176; `unused_exclude`: an `exclude` glob that excludes no source file, every run, 0.6.0, HOL-186; `deprecated_ignore_prefix`: `mutare:ignore` comments honoured through the default `ignore_prefixes`, every run, 0.6.0, HOL-217) |
 | `run_finished` | `verdict`, `exit_code`, `error` (a harness error's kind, as `summary.error`; 0.5.2, HOL-195), `counts`, `durations_ms` |
 | `report` | with `--format agent`: the agent document as `document` (after `run_finished`) |
 
@@ -1170,7 +1170,11 @@ compiled. New ignores (lines not present at the merge base) are listed in the su
 
 E2 decision: a `juggernaut:ignore` directive (line, `-start` or `-file`) without a reason
 after its filter is an error (exit 2), so every new ignore says why; `mutare:ignore` keeps
-Mutare's rule (reason optional) so notbot's existing comments stay valid. A comment on a
+Mutare's rule (reason optional) so notbot's existing comments stay valid. Deprecated in 0.6.0
+(HOL-217): a run that honours a `mutare:ignore` comment only because the default
+`ignore_prefixes` lists it warns once (`deprecated_ignore_prefix`, not an ignore warning, so
+never an error under `strict_ignores`); 1.0 drops it from the default. A config that sets
+`ignore_prefixes` keeps what it lists, and is not warned. A comment on a
 code line covers that line; on its own line it covers the next code line. Matching is by
 the mutant's first line.
 

@@ -605,15 +605,114 @@ defmodule Juggernaut.PlanTest do
       assert {:ok, %{warnings: []}} = Plan.inventory(plan, config, :gate)
     end
 
+    # HOL-217: `mutare:ignore` is honoured only because the default ignore_prefixes lists
+    # it, and 1.0 drops it from the default: a run that honours one says so, once.
+    test "warns once of the mutare:ignore comments the default prefixes honoured",
+         %{tmp_dir: dir} do
+      a = """
+      defmodule A do
+        # mutare:ignore
+        def f(x), do: x + 1
+
+        def g(x) do
+          # mutare:ignore
+          x * 2
+        end
+
+        # juggernaut:ignore kept
+        def h(x), do: x - 1
+      end
+      """
+
+      b = "defmodule B do\n  # mutare:ignore\n  def f(x), do: x + 1\nend\n"
+      config = project(dir, [{"lib/a.ex", a}, {"lib/b.ex", b}])
+      assert config.deprecated_prefixes == ["mutare:ignore"]
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+
+      assert inventory.warnings == [
+               %{
+                 code: :deprecated_ignore_prefix,
+                 message:
+                   "3 mutare:ignore comments were honoured (lib/a.ex:2, lib/a.ex:6, " <>
+                     "lib/b.ex:2) only because the default ignore_prefixes lists " <>
+                     "mutare:ignore, which 1.0 drops: write juggernaut:ignore with a reason " <>
+                     ~S|instead, or list "mutare:ignore" in ignore_prefixes to keep them|,
+                 file: nil,
+                 line: nil
+               }
+             ]
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/b.ex"]})
+      assert {:ok, %{warnings: [%{message: one}]}} = Plan.inventory(plan, config, :gate)
+
+      assert one ==
+               "1 mutare:ignore comment was honoured (lib/b.ex:2) only because the default " <>
+                 "ignore_prefixes lists mutare:ignore, which 1.0 drops: write " <>
+                 ~S|juggernaut:ignore with a reason instead, or list "mutare:ignore" in | <>
+                 "ignore_prefixes to keep it"
+    end
+
+    test "names the first five mutare:ignore comments it honoured, and counts the rest",
+         %{tmp_dir: dir} do
+      clauses = for i <- 1..7, do: "  # mutare:ignore\n  def f#{i}(x), do: x + #{i}\n"
+      config = project(dir, [{"lib/a.ex", "defmodule A do\n#{Enum.join(clauses)}end\n"}])
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, %{warnings: [%{message: message}]}} = Plan.inventory(plan, config, :gate)
+
+      assert message =~
+               "7 mutare:ignore comments were honoured (lib/a.ex:2, lib/a.ex:4, lib/a.ex:6, " <>
+                 "lib/a.ex:8, lib/a.ex:10 and 2 more) only because"
+    end
+
+    test "names the honoured mutare:ignore comments in line order, not mutant order",
+         %{tmp_dir: dir} do
+      # The file directive at the end covers f, before the line directive that covers g.
+      source = """
+      defmodule A do
+        def f(x), do: x + 1
+
+        # mutare:ignore
+        def g(x), do: x - 1
+      end
+      # mutare:ignore-file
+      """
+
+      config = project(dir, [{"lib/a.ex", source}])
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, %{warnings: [%{message: message}]}} = Plan.inventory(plan, config, :gate)
+      assert message =~ "(lib/a.ex:4, lib/a.ex:7) only because"
+    end
+
+    test "does not warn of mutare:ignore when ignore_prefixes lists it", %{tmp_dir: dir} do
+      b = "defmodule B do\n  # mutare:ignore\n  def f(x), do: x + 1\nend\n"
+
+      config =
+        project(
+          dir,
+          [{"lib/b.ex", b}],
+          ~S|[ignore_prefixes: ["juggernaut:ignore", "mutare:ignore"]]|
+        )
+
+      assert config.deprecated_prefixes == []
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, %{warnings: [], mutants: mutants}} = Plan.inventory(plan, config, :gate)
+      assert Enum.all?(mutants, & &1.ignore)
+    end
+
     test "warns of an unused route only in a full scan", %{tmp_dir: dir} do
       config = project(dir, [{"lib/a.ex", @a}], "[raw_calls: [{Nope, :never}]]")
       {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"]})
       assert {:ok, %{warnings: []}} = Plan.inventory(plan, config, :gate)
     end
 
-    test "orders the warnings: the files' own, then unused routes, core patterns, exclude globs",
+    test "orders the warnings: the files' own, unused routes, core patterns, exclude globs, prefixes",
          %{tmp_dir: dir} do
-      source = "defmodule A do\n  # juggernaut:ingore\n  def f(x), do: x + 1\nend\n"
+      source =
+        "defmodule A do\n  # juggernaut:ingore\n  def f(x), do: x + 1\n  # mutare:ignore\n" <>
+          "  def g(x), do: x - 1\nend\n"
 
       config =
         project(
@@ -631,7 +730,8 @@ defmodule Juggernaut.PlanTest do
                %{message: nope},
                %{message: gone},
                %{code: :unmatched_core},
-               %{code: :unused_exclude}
+               %{code: :unused_exclude},
+               %{code: :deprecated_ignore_prefix}
              ] =
                inventory.warnings
 

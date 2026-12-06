@@ -154,7 +154,10 @@ def suffix(text), do: text <> "!"
 # juggernaut:ignore-end
 ```
 
-`mutare:ignore` comments are read too. New ignores are listed in every summary.
+`mutare:ignore` comments are read too, but that is deprecated: a run that honours one
+warns (code `deprecated_ignore_prefix`), as 1.0 drops it from the default
+`ignore_prefixes`. Rename them to `juggernaut:ignore` with a reason, or list
+`"mutare:ignore"` in `ignore_prefixes` to keep them. New ignores are listed in every summary.
 
 ## What gets mutated
 

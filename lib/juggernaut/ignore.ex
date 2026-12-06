@@ -1,7 +1,8 @@
 defmodule Juggernaut.Ignore do
   @moduledoc """
   Ignore comments (design notes §8.3): Mutare's grammar under each configured prefix
-  (default `juggernaut:ignore` and `mutare:ignore`).
+  (default `juggernaut:ignore` and `mutare:ignore`; `mutare:ignore` in the default is
+  deprecated, and `Juggernaut.Plan.inventory/3` warns of each run that honours one, HOL-217).
 
     * `# <prefix>` covers one line: its own line when it follows code, else the next code
       line, reading through comment lines (a blank line ends the search, and the directive

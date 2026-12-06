@@ -39,6 +39,7 @@ defmodule Juggernaut.ConfigTest do
       assert config.operators == :default
       assert config.ignore_prefixes == ["juggernaut:ignore", "mutare:ignore"]
       assert config.strict_ignores == false
+      assert config.deprecated_prefixes == ["mutare:ignore"]
       assert config.raw_calls == []
       assert config.skip_calls == []
       assert config.arid_calls == []

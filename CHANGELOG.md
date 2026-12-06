@@ -35,6 +35,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so a run with an empty diff still passes. Set `unmatched_core: :warn` to keep the
   warning; see the [upgrading guide](guides/upgrading.md).
 
+### Deprecated
+
+- `mutare:ignore` in the default `ignore_prefixes`. 1.0 drops it; until then a run that
+  honours a `mutare:ignore` comment through the default warns once (code
+  `deprecated_ignore_prefix`), naming the first five, and never fails for it. Rename such
+  comments to `juggernaut:ignore` with a reason, or list `"mutare:ignore"` in
+  `ignore_prefixes` to keep them.
+
 ### Fixed
 
 - The agent output guide's example run document lacked `scope.unmatched_core`, which
