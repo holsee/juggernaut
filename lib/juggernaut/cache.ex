@@ -367,20 +367,19 @@ defmodule Juggernaut.Cache do
     # Entries over the same files have the same inputs: each set is worked out once.
     {planned, _seen} =
       Enum.map_reduce(planned, %{}, fn {mutant, result, refs, files}, seen ->
-        # juggernaut:ignore-start[call_removal, collection_arity] the memo's key only: CompileInputs.of/2 sorts and dedupes, so another key gives the same inputs
-        sources =
-          refs |> Enum.map(&elem(&1, 0)) |> Enum.concat(files) |> Enum.uniq() |> Enum.sort()
+        sources = Enum.concat(Enum.map(refs, &elem(&1, 0)), files)
 
-        # juggernaut:ignore-end
+        # juggernaut:ignore[call_removal, collection_arity] the memo's key only: CompileInputs.of/2 takes its files as a set, so another key gives the same inputs
+        key = sources |> Enum.uniq() |> Enum.sort()
 
         {inputs, seen} =
           case seen do
-            %{^sources => inputs} ->
+            %{^key => inputs} ->
               {inputs, seen}
 
             _new ->
               # juggernaut:ignore[map_keyword] the memo only: a miss works out the same inputs again
-              CompileInputs.of(ctx.compile, sources) |> then(&{&1, Map.put(seen, sources, &1)})
+              CompileInputs.of(ctx.compile, sources) |> then(&{&1, Map.put(seen, key, &1)})
           end
 
         {{mutant, result, refs, files, inputs}, seen}
