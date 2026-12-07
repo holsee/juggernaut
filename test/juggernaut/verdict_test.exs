@@ -293,7 +293,11 @@ defmodule Juggernaut.VerdictTest do
 
       results = [
         result("a", :killed, kill_kind: :assertion),
-        result("b", :unproven, kill_kind: :timeout, reason: "the timeout kill did not repeat")
+        result("b", :unproven,
+          kill_kind: :timeout,
+          reason: "the timeout kill did not repeat",
+          origin: :timeout
+        )
       ]
 
       summary = summarize(mutants, results, config(dir))
