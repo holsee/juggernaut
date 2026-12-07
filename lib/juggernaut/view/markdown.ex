@@ -133,6 +133,7 @@ defmodule Juggernaut.View.Markdown do
 
   defp failure(%{rule: :base}, _counts),
     do: "base: the base is HEAD, so the changed scope compared HEAD with itself"
+
   defp failure(%{rule: :unproven} = failure, _counts),
     do:
       "unproven: #{subject(failure)} has core mutants the build left unproven, so no test was shown to catch the code they change"
