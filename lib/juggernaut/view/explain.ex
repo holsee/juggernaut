@@ -10,7 +10,8 @@ defmodule Juggernaut.View.Explain do
   The agent document is `{"format": 1, "kind": "explain", "run_id": ..., "mutant": ...}`
   where `mutant` is the agent survivor object (`Juggernaut.View.Agent.survivor/4`)
   followed by the keys only an explanation has: `key`, `kill_kind`, `test_lane`, `killed_by`,
-  `duration_ms`, `reused_from`, `control`, `reason`, `ignore` and `triage`.
+  `duration_ms`, `reused_from`, `control`, `reason`, `origin` (why an unproven mutant was
+  not decided, `null` for any other status), `control_failure`, `ignore` and `triage`.
 
   Options: see `Juggernaut.View`.
   """
@@ -45,6 +46,7 @@ defmodule Juggernaut.View.Explain do
       {"reused_from", result.reused_from},
       {"control", result.control},
       {"reason", result.reason},
+      {"origin", result.origin},
       {"control_failure", result.control_failure},
       {"ignore", ignore(mutant.ignore)},
       {"triage", run |> claims(mutant) |> Enum.map(&JSON.object(Enum.sort(&1)))}
@@ -106,6 +108,7 @@ defmodule Juggernaut.View.Explain do
         excerpt(View.excerpt(mutant, opts.sources), line, mutant.file),
         outcome(result),
         if(result.reason, do: row("reason", result.reason), else: []),
+        if(result.origin, do: row("origin", Atom.to_string(result.origin)), else: []),
         row("selection", "#{result.selection}: #{View.selection_text(result.selection)}"),
         nearest_miss(result.nearest_miss),
         ignore_row(mutant.ignore),

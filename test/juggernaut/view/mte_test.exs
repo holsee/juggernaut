@@ -164,9 +164,22 @@ defmodule Juggernaut.View.MTETest do
       [reported] = report(run) |> mutants() |> Map.values()
 
       assert {reported["status"], reported["statusReason"]} == {status, reason}
+      assert Map.fetch!(reported["juggernaut"], "origin") == nil
       assert reported["static"] == (fields[:kill_kind] == :boot || nil)
       assert SchemaCheck.errors(@schema, report(run)) == []
     end
+  end
+
+  # Review-0.6.0-d R2-1: every format names why an unproven mutant was not decided.
+  test "an unproven mutant names its origin in its juggernaut object" do
+    report = report(Fixtures.unproven_run(version: "0.0.0-test"))
+
+    origins =
+      for {_id, %{"status" => "Pending", "juggernaut" => ext}} <- mutants(report),
+          do: ext["origin"]
+
+    assert origins == ["build", "build", "build"]
+    assert SchemaCheck.errors(@schema, report) == []
   end
 
   test "an ignored mutant without a result reason takes the ignore comment's reason" do

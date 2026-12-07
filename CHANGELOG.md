@@ -49,10 +49,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   build never proved it compiles, so it never ran), `signal` (its worker died by a signal
   from outside twice) or `timeout` (the timeout kill did not repeat when confirmed). The
   rule `unproven` judges only those of origin `build`; the others ran, and are judged by
-  the rule `incomplete`. The field is in the
-  agent document's `not_scored` (`null` for any other status) and in a recorded run's
-  `mutants.ndjson`; a run recorded before 0.6.0 reads `signal` for an unproven result
-  with deaths by signal, else `build`.
+  the rule `incomplete`. The field is in the agent document's `not_scored` (`null` for
+  any other status), in `mix juggernaut.explain`, in each mutant's `juggernaut` object in
+  `--format json`, in the HTML report and in a recorded run's `mutants.ndjson`; a run
+  recorded before 0.6.0 reads `signal` for an unproven result with deaths by signal, else
+  `build`.
 - A `bisect_file` configuration key (default 128) caps poison isolation's bisect compiles
   for a whole file. `bisect` is a budget per function, so a file of many functions whose
   mutants do not compile could spend `bisect` compiles on each of them; past the cap, the

@@ -109,6 +109,15 @@ defmodule Juggernaut.Report.DataTest do
     assert %{shown: :no_coverage, selection: :none, tests: []} = no_cov
     assert %{status: :ignored, ignore: %{prefix: "mutare:ignore", reason: "log text"}} = ignored
     assert %{status: :pending, shown: :pending} = pending
+    assert Enum.map(data.mutants, & &1.origin) == List.duplicate(nil, 6)
+  end
+
+  # Review-0.6.0-d R2-1: the inspector says why an unproven mutant was not decided.
+  test "an unproven mutant carries its origin" do
+    data = Data.build(inputs(%{run: Fixtures.unproven_run()}))
+    unproven = Enum.filter(data.mutants, &(&1.status == :unproven))
+    assert [_, _, _] = unproven
+    assert Enum.all?(unproven, &(&1.origin == :build))
   end
 
   test "each test is written once, however many mutants ran it" do

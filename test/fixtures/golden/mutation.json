@@ -36,7 +36,8 @@
             "test_lane": null,
             "selection": "tests",
             "reused_from": null,
-            "worker": 3
+            "worker": 3,
+            "origin": null
           }
         },
         {
@@ -62,7 +63,8 @@
             "test_lane": null,
             "selection": "none",
             "reused_from": null,
-            "worker": null
+            "worker": null,
+            "origin": null
           }
         },
         {
@@ -89,7 +91,8 @@
             "test_lane": null,
             "selection": "none",
             "reused_from": null,
-            "worker": null
+            "worker": null,
+            "origin": null
           }
         },
         {
@@ -114,7 +117,8 @@
             "test_lane": null,
             "selection": "none",
             "reused_from": null,
-            "worker": null
+            "worker": null,
+            "origin": null
           }
         }
       ]
@@ -153,7 +157,8 @@
             "test_lane": "integration",
             "selection": "tests",
             "reused_from": null,
-            "worker": 1
+            "worker": 1,
+            "origin": null
           }
         },
         {
@@ -186,7 +191,8 @@
             "test_lane": "unit",
             "selection": "file",
             "reused_from": "20261122T090000Z-0001",
-            "worker": 2
+            "worker": 2,
+            "origin": null
           }
         }
       ]

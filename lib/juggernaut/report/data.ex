@@ -139,6 +139,7 @@ defmodule Juggernaut.Report.Data do
       reused_from: result.reused_from,
       control: result.control,
       reason: result.reason,
+      origin: result.origin,
       verify: View.verify_command(m.id, nil)
     }
   end

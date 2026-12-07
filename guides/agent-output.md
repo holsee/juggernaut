@@ -208,8 +208,10 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
   `build` (the build never proved it compiles, so it never ran; a core file with one
   fails the rule `unproven`), `signal` (its worker died by a signal from outside twice)
   or `timeout` (the timeout kill did not repeat when confirmed). The last two ran, and are
-  judged by the rule `incomplete`. A stored result has it too; one recorded before 0.6.0
-  reads `signal` when it has `signals`, else `build`.
+  judged by the rule `incomplete`. `mix juggernaut.explain`, each mutant's `juggernaut`
+  object in `--format json` and the HTML report (`mix juggernaut.report`) name it too. A
+  stored result has it too; one recorded before 0.6.0 reads `signal` when it has
+  `signals`, else `build`.
 - `control_failure` says why a kill's control failed (category `control`; `null` for
   any other mutant): the control run's `status` (`ok` when its tests ran and failed,
   `timeout` when it passed its deadline, `down` when its worker died), a one-line
@@ -232,7 +234,7 @@ Every task that offers `--format agent` writes the same envelope, `{"format": 1,
 | --- | --- | --- |
 | `mix juggernaut --dry-run` | `plan` | the mutants a run would make, by file and operator, and `size`: the mutants that would run, `plan_limit`, whether the plan is `over` it, and an `estimate` [E] of the run's time from the run history (`runs`, `per_mutant_ms`, `fixed_ms`, `wall_ms`, each range with `p50`, `min` and `max`; `null` with no recorded run) |
 | `mix juggernaut.check ID...` | `check` | `exit_code`, `error` (as `summary.error`) and `mutants`: each mutant with its status, `kill_kind`, `test_lane`, `killed_by`, `control`, `control_failure`, the tests that ran, `duration_ms`, `verify`, and `survivor` (whether the gate counts it as one) |
-| `mix juggernaut.explain ID` | `explain` | `run_id` and `mutant`: the survivor object above plus `key`, `kill_kind`, `test_lane`, `killed_by`, `duration_ms`, `reused_from`, `control`, `reason`, `control_failure`, `ignore` and `triage` |
+| `mix juggernaut.explain ID` | `explain` | `run_id` and `mutant`: the survivor object above plus `key`, `kill_kind`, `test_lane`, `killed_by`, `duration_ms`, `reused_from`, `control`, `reason`, `origin`, `control_failure`, `ignore` and `triage` |
 | `mix juggernaut.survivors` | `survivors` | a recorded run's survivors, grouped and paged |
 | `mix juggernaut.history` | `history` | one entry per recorded run |
 | `mix juggernaut.profile` | `profile` | where a run's time went |
@@ -996,7 +998,7 @@ The status values have one meaning each, the same in every document:
     },
     "explain_mutant": {
       "type": "object",
-      "required": ["id", "status", "core", "file", "line", "column", "function", "operator", "variant", "diff", "excerpt", "selection", "selection_reason", "tests_ran", "nearest_miss", "suggested_test_file", "verify", "key", "kill_kind", "test_lane", "killed_by", "duration_ms", "reused_from", "control", "reason", "control_failure", "ignore", "triage"],
+      "required": ["id", "status", "core", "file", "line", "column", "function", "operator", "variant", "diff", "excerpt", "selection", "selection_reason", "tests_ran", "nearest_miss", "suggested_test_file", "verify", "key", "kill_kind", "test_lane", "killed_by", "duration_ms", "reused_from", "control", "reason", "origin", "control_failure", "ignore", "triage"],
       "additionalProperties": false,
       "properties": {
         "id": {"type": "string"},
@@ -1033,6 +1035,7 @@ The status values have one meaning each, the same in every document:
         "reused_from": {"type": ["string", "null"]},
         "control": {"$ref": "#/definitions/control"},
         "reason": {"type": ["string", "null"]},
+        "origin": {"$ref": "#/definitions/unproven_origin"},
         "control_failure": {"$ref": "#/definitions/control_failure"},
         "ignore": {"$ref": "#/definitions/ignore"},
         "triage": {"type": "array", "items": {"$ref": "#/definitions/triage_claim"}}
@@ -1320,7 +1323,7 @@ The status values have one meaning each, the same in every document:
     },
     "mte_mutant": {
       "type": "object",
-      "required": ["key", "kill_kind", "test_lane", "selection", "reused_from", "worker"],
+      "required": ["key", "kill_kind", "test_lane", "selection", "reused_from", "worker", "origin"],
       "additionalProperties": false,
       "properties": {
         "key": {"type": "string"},
@@ -1329,6 +1332,7 @@ The status values have one meaning each, the same in every document:
         "selection": {"$ref": "#/definitions/selection"},
         "reused_from": {"type": ["string", "null"]},
         "worker": {"$ref": "#/definitions/worker"},
+        "origin": {"$ref": "#/definitions/unproven_origin"},
         "category": {"$ref": "#/definitions/harness_category"},
         "retry": {"type": "boolean"}
       }

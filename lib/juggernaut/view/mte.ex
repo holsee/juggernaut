@@ -22,8 +22,9 @@ defmodule Juggernaut.View.MTE do
   | `pending`, or no result | `Pending` |
 
   Juggernaut's own fields go in one `juggernaut` object per mutant (`key`, `kill_kind`,
-  `test_lane`, `selection`, `reused_from`, `worker`, and for a harness error its `category`
-  and `retry`): `test_lane` is `"integration"` for a kill only an integration test made.
+  `test_lane`, `selection`, `reused_from`, `worker`, `origin`, and for a harness error its
+  `category` and `retry`): `test_lane` is `"integration"` for a kill only an integration
+  test made, and `origin` says why an unproven mutant was not decided (`nil` otherwise).
   A top-level `juggernaut` object holds the run's `run_id`, `verdict`, `exit_code`,
   `error` (the agent summary's: a harness error's kind, `null` without one), so a report
   kept with `--output` says what kind of exit 3 it was, and `unmatched_core` (the agent
@@ -188,7 +189,8 @@ defmodule Juggernaut.View.MTE do
         {"test_lane", result.test_lane},
         {"selection", result.selection},
         {"reused_from", result.reused_from},
-        {"worker", result.worker}
+        {"worker", result.worker},
+        {"origin", result.origin}
       ] ++ harness_error(result)
     )
   end

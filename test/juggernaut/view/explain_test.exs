@@ -97,12 +97,23 @@ defmodule Juggernaut.View.ExplainTest do
       assert Enum.map(mutant.values, &elem(&1, 0)) ==
                ~w(id status core file line column function operator variant diff excerpt
                   selection selection_reason tests_ran nearest_miss suggested_test_file verify key kill_kind
-                  test_lane killed_by duration_ms reused_from control reason control_failure ignore triage)
+                  test_lane killed_by duration_ms reused_from control reason origin
+                  control_failure ignore triage)
 
       assert mutant["status"] == "killed"
       assert mutant["kill_kind"] == "assertion"
       assert mutant["killed_by"]["id"] == "test/demo/grant_test.exs:12"
       assert mutant["verify"] == "mix juggernaut.check 4be1c09 --format agent"
+      assert Map.fetch!(mutant, "origin") == nil
+    end
+
+    # Review-0.6.0-d R2-1: an agent asks explain why one mutant is unproven.
+    test "an unproven mutant names its origin, in both formats" do
+      run = Fixtures.unproven_run()
+      [id | _] = for {id, %{status: :unproven}} <- run.results, do: View.hash(id)
+      assert agent(run, id)["mutant"]["origin"] == "build"
+      assert human(run, id) =~ "\norigin     build\n"
+      refute human(Fixtures.run(), "4be1c09") =~ "\norigin "
     end
 
     test "an ignored mutant carries its ignore and triage entries" do
