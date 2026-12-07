@@ -481,7 +481,8 @@ def g(xs), do: where([1], &(&1 > 0))"
       originals = for {original, _replacement} <- offered(code), do: original
       assert ~S|"day"| in originals
       assert ~S|"ord"| in originals
-      assert Enum.count(originals, &(&1 == ~S|"ord"|)) == 2
+      # Both sites: the call at position 0, and the one piped there.
+      assert Enum.count(offered(code), &(&1 == {~S|"ord"|, ~S|""|})) == 2
 
       # A query expression is still the query language, outside the pin, and so is from's
       # binding at position 0.
