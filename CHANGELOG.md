@@ -212,8 +212,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   before: when the core has more mutants than `plan_limit` (pass `--size-ok` or raise
   `plan_limit`), or when a core file has an ignore comment that is an error, or under
   `strict_ignores` a warning (fix it; `mix juggernaut --dry-run --core` finds them all).
-  Support outside the test paths, path-dependency fakes and `priv/` data still do not
-  widen the plan (see the upgrading guide). This removes the known limit of 0.5.2, so its
+  Support outside the test paths, path-dependency fakes, `priv/` data and config reached
+  through a symlink still do not widen the plan (see the upgrading guide). This removes the known limit of 0.5.2, so its
   `--core` workaround is no longer needed.
 - `test_paths: :project` (the default) now means the test paths the project's `mix.exs`
   sets, as documented, not always `test`. A project whose tests live elsewhere (`spec/`)

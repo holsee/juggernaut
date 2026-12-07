@@ -258,7 +258,10 @@ commits:
   `import_config` of a literal path;
 - fakes in a path dependency inside the repository (`{:fakes, path: "fakes", only:
   :test}`);
-- data under `priv/` that tests read.
+- data under `priv/` that tests read;
+- config reached through a symlink (HOL-301): a config directory or imported config file
+  that git names by its real path, not the configured one (`cfg -> config` with
+  `config_path: "cfg/config.exs"`, or `config -> shared/cfg`).
 
 ## A path dependency on a read-only checkout
 
