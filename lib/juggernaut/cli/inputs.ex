@@ -69,9 +69,12 @@ defmodule Juggernaut.CLI.Inputs do
     |> Map.new()
   end
 
-  @doc "The `*_test.exs` files under the test paths (`:project` means `test`), relative to `root`."
+  @doc """
+  The `*_test.exs` files under the test paths (`:project` means the Mix project's, as
+  `Juggernaut.Config.project/1` reads them), relative to `root`.
+  """
   @spec test_files(Path.t(), :project | [String.t()]) :: [String.t()]
-  def test_files(root, :project), do: test_files(root, ["test"])
+  def test_files(root, :project), do: test_files(root, Config.project(root).test_paths)
 
   def test_files(root, paths) do
     paths

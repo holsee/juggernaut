@@ -48,7 +48,8 @@ defmodule Juggernaut.View.MTETest do
                "message" => "2 mutants hit a harness error"
              },
              "unmatched_core" => [],
-             "unscored_core" => []
+             "unscored_core" => [],
+             "widened" => nil
            }
 
     assert %{"status" => "RuntimeError", "juggernaut" => %{"category" => "control"} = ext} =
@@ -80,6 +81,14 @@ defmodule Juggernaut.View.MTETest do
     report = report(run(scope: scope))
     assert report["juggernaut"]["unscored_core"] == ["lib/s.ex"]
     assert SchemaCheck.errors(@schema, report) == []
+  end
+
+  test "the top-level object says what widened the changed scope" do
+    scope = %{kind: :changed, ref: "main", files: [], widened: %{by: ["mix.exs"], core: false}}
+    report = report(run(scope: scope))
+    assert report["juggernaut"]["widened"] == %{"by" => ["mix.exs"], "core" => false}
+    assert SchemaCheck.errors(@schema, report) == []
+    assert Map.fetch!(report(run())["juggernaut"], "widened") == nil
   end
 
   test "a harness error's category and retry follow the mutant's other fields" do

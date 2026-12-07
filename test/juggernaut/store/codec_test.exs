@@ -285,6 +285,29 @@ defmodule Juggernaut.Store.CodecTest do
     refute Map.has_key?(round_trip(:run, Fixtures.run()).scope, :unscored_core)
   end
 
+  test "a scope's widening round trips; a run without one has none" do
+    for core <- [true, false] do
+      scope = %{
+        kind: :changed,
+        ref: "main",
+        files: [],
+        core: false,
+        widened: %{by: ["config/a.exs", "mix.exs"], core: core}
+      }
+
+      assert round_trip(:run, %{Fixtures.run() | scope: scope}).scope == scope
+
+      encoded = Codec.encode(%{Fixtures.run() | scope: scope})
+
+      for key <- ["by", "core"] do
+        {_value, broken} = pop_in(encoded, ["scope", "widened", key])
+        assert {:error, _message} = Codec.decode(:run, broken), key
+      end
+    end
+
+    refute Map.has_key?(round_trip(:run, Fixtures.run()).scope, :widened)
+  end
+
   test "a run with no summary and no finish time round trips" do
     run = Fixtures.run(summary: nil, finished_at: nil, recycles: [])
     assert round_trip(:run, run) == %{run | mutants: [], results: %{}}

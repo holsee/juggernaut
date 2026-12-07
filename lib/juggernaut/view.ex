@@ -291,6 +291,33 @@ defmodule Juggernaut.View do
       "compiled or unproven, so no test of them was measured"
   end
 
+  @doc """
+  What widened the `--changed` scope of `run` (HOL-212): `%{"by" => files, "core" =>
+  boolean}`, or nil when nothing did, for the agent and JSON documents.
+  """
+  @spec widened(Run.t()) :: %{String.t() => [String.t()] | boolean()} | nil
+  def widened(%Run{scope: %{widened: %{by: by, core: core}}}), do: %{"by" => by, "core" => core}
+  def widened(%Run{}), do: nil
+
+  @doc """
+  The line that says what widened the `--changed` scope of `run`, each file written by
+  `name`, as stderr says it: `{:widened, line}` when the core was added, `{:warning,
+  line}` when there was no core file to add (so the run tested nothing more), `nil` when
+  nothing widened it. The human and markdown documents show it.
+  """
+  @spec widened_line(Run.t(), (String.t() -> String.t())) ::
+          {:widened | :warning, String.t()} | nil
+  def widened_line(%Run{} = run, name \\ & &1) do
+    case run.scope do
+      %{widened: %{by: by, core: core}} ->
+        kind = if core, do: :widened, else: :warning
+        {kind, Juggernaut.Plan.widening_message(Enum.map_join(by, ", ", name), core)}
+
+      _unwidened ->
+        nil
+    end
+  end
+
   @doc "One page of `items` and where it sits. A page past the end is empty."
   @spec page([term()], pos_integer(), pos_integer()) :: {[term()], page()}
   def page(items, page, per_page) do

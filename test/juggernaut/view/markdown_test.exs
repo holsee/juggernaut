@@ -39,6 +39,24 @@ defmodule Juggernaut.View.MarkdownTest do
 "
   end
 
+  test "a run whose changed scope could not be widened says so under the verdict line" do
+    scope = %{kind: :changed, ref: "main", files: [], widened: %{by: ["mix.exs"], core: false}}
+
+    assert text(run(scope: scope)) =~
+             "\n\n**Warning:** `mix.exs` changed, which can weaken any test, but `core` names " <>
+               "no source file to add to the changed scope, so it tests nothing more: run " <>
+               "--full to test such a change\n\n"
+
+    scope = %{scope | widened: %{by: ["mix.exs"], core: true}}
+
+    assert text(run(scope: scope)) =~
+             "\n\n**Widened:** `mix.exs` changed, so the changed scope adds the core: a change " <>
+               "to test support, config, mix.exs, mix.lock, .juggernaut.exs or .gates.exs can " <>
+               "weaken any test without changing a source or test file\n\n"
+
+    refute text(run()) =~ "**Widened:**"
+  end
+
   test "a run with harness errors says so under the verdict line" do
     output = text(Fixtures.harness_run(1, version: "0.0.0-test"))
 

@@ -208,6 +208,19 @@ defmodule Juggernaut.View.AgentTest do
     assert doc["summary"]["scope"]["unscored_core"] == []
   end
 
+  # HOL-212: an agent reads the summary, so it says what widened the changed scope, and
+  # that a scope could not be widened (a pass on nothing tested).
+  test "the scope says what widened it, null when nothing did" do
+    for core <- [true, false] do
+      scope = %{kind: :changed, ref: "main", files: [], widened: %{by: ["mix.exs"], core: core}}
+      doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))
+      assert doc["summary"]["scope"]["widened"] == %{"by" => ["mix.exs"], "core" => core}
+    end
+
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), [])))
+    assert Map.fetch!(doc["summary"]["scope"], "widened") == nil
+  end
+
   test "the summary counts the files mutated, whatever the scope" do
     for scope <- [%{kind: :full, ref: nil, files: []}, %{kind: :since, ref: "main", files: []}] do
       doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))

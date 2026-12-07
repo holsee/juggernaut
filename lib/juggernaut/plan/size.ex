@@ -131,8 +131,10 @@ defmodule Juggernaut.Plan.Size do
   @doc """
   `:ok` when the plan of `inventory` is within `limit` (`:none` sets none), else the usage
   error that refuses it. `opts`: `:size_ok` (`--size-ok`), `:max_mutants` (a run of at
-  most that many, within the limit, passes) and `:history`, a function giving the history
-  records for the estimate (called only for a refusal).
+  most that many, within the limit, passes), `:widened`, the files that widened a
+  `--changed` scope to the core (the refusal then says so, and that narrowing the scope
+  is not the remedy), and `:history`, a function giving the history records for the
+  estimate (called only for a refusal).
 
   It assumes valid arguments, as the task gives it: an inventory with `:mutants` and a
   keyword list `opts`. It reads `opts` before it compares, so other `opts` raise even for
@@ -159,11 +161,12 @@ defmodule Juggernaut.Plan.Size do
         :ok
 
       true ->
-        {:error, refusal(inventory, count, limit, Keyword.get(opts, :history, fn -> [] end))}
+        history = Keyword.get(opts, :history, fn -> [] end)
+        {:error, refusal(inventory, count, limit, history, opts[:widened])}
     end
   end
 
-  defp refusal(inventory, count, limit, history) do
+  defp refusal(inventory, count, limit, history, widened) do
     top = top_files(inventory)
     estimate = estimate(history.(), count)
 
@@ -173,8 +176,7 @@ defmodule Juggernaut.Plan.Size do
           "the plan has #{count} mutants, more than plan_limit (#{limit})",
           "  largest files: " <> Enum.map_join(top, ", ", &"#{&1.file} (#{&1.mutants})"),
           "  " <> estimate_text(estimate),
-          "Narrow the scope (--since REF, --files PATH, --core), or pass --size-ok to run " <>
-            "it anyway (plan_limit in .juggernaut.exs sets the limit)."
+          remedy(widened)
         ],
         "\n"
       )
@@ -186,6 +188,16 @@ defmodule Juggernaut.Plan.Size do
       estimate: estimate
     })
   end
+
+  defp remedy(nil),
+    do:
+      "Narrow the scope (--since REF, --files PATH, --core), or pass --size-ok to run " <>
+        "it anyway (plan_limit in .juggernaut.exs sets the limit)."
+
+  defp remedy(widened),
+    do:
+      "#{Enum.join(widened, ", ")} changed, so the changed scope adds the core: pass " <>
+        "--size-ok to run it, or raise plan_limit in .juggernaut.exs."
 
   @doc """
   The estimate for people: `estimate [E] from 4 recorded runs: 1 min 56 s to 28 min 48 s

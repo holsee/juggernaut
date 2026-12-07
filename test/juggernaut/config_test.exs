@@ -6,6 +6,11 @@ defmodule Juggernaut.ConfigTest do
 
   @moduletag :tmp
 
+  test "test_paths/1: :project is the project's (test by default), a list is itself" do
+    assert Config.test_paths(struct(Config, test_paths: :project)) == ["test"]
+    assert Config.test_paths(struct(Config, test_paths: ["spec", "t"])) == ["spec", "t"]
+  end
+
   defp project(dir, config \\ nil, lock \\ "%{}\n") do
     File.mkdir_p!(Path.join(dir, "lib"))
     File.write!(Path.join(dir, "mix.lock"), lock)

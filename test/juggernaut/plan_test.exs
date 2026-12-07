@@ -1102,4 +1102,350 @@ defmodule Juggernaut.PlanTest do
       assert plan.files == [%{path: "lib/a.ex", lines: :all}]
     end
   end
+
+  # HOL-212: a change that can weaken every test without changing a source or test file
+  # widens the changed scope to the core.
+  describe "--changed widens to the core" do
+    @widening [
+      "mix.exs",
+      "mix.lock",
+      ".juggernaut.exs",
+      ".gates.exs",
+      "config/config.exs",
+      "test/support/fake.ex",
+      "test/test_helper.exs",
+      "test/fixtures/data.json"
+    ]
+
+    defp widen_repo(dir, juggernaut) do
+      repo(
+        dir,
+        [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {"lib/config/c.ex", @a},
+          {"test/a_test.exs", "test"},
+          {"testing/x.ex", "x"},
+          {"README.md", "readme"},
+          {".juggernaut.exs", juggernaut}
+          | for(path <- @widening -- [".juggernaut.exs"], do: {path, "before"})
+        ]
+      )
+    end
+
+    defp change!(dir, path) do
+      git!(dir, ["checkout", "-q", "-B", "work", "main"])
+      File.write!(Path.join(dir, path), "after")
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", path])
+    end
+
+    defp changed(config), do: Plan.resolve(config, %{kind: :changed, ref: "main", files: []})
+
+    test "a change to test support, config, mix.exs, mix.lock, .juggernaut.exs or .gates.exs adds the core",
+         %{tmp_dir: dir} do
+      config = widen_repo(dir, ~S|[core: ["lib/b.ex"]]|)
+
+      for path <- @widening do
+        change!(dir, path)
+        assert {:ok, plan} = changed(config)
+        assert plan.files == [%{path: "lib/b.ex", lines: :all}], path
+
+        assert plan.warnings == [
+                 %{
+                   code: :widened_to_core,
+                   message:
+                     "#{path} changed, so the changed scope adds the core: a change to test " <>
+                       "support, config, mix.exs, mix.lock, .juggernaut.exs or .gates.exs " <>
+                       "can weaken any test without changing a source or test file",
+                   file: nil,
+                   line: nil,
+                   by: [path]
+                 }
+               ]
+      end
+    end
+
+    test "a source, test or other file does not widen the scope", %{tmp_dir: dir} do
+      config = widen_repo(dir, ~S|[core: ["lib/b.ex"]]|)
+
+      for {path, files} <- [
+            {"lib/a.ex", ["lib/a.ex"]},
+            {"lib/config/c.ex", ["lib/config/c.ex"]},
+            # Unknown to the coverage index: its conventional source file, whole.
+            {"test/a_test.exs", ["lib/a.ex"]},
+            {"testing/x.ex", []},
+            {"README.md", []}
+          ] do
+        change!(dir, path)
+        assert {:ok, plan} = changed(config)
+        assert {paths(plan), plan.warnings} == {files, []}, path
+      end
+    end
+
+    test "names every file that widened it, committed or untracked, in order",
+         %{tmp_dir: dir} do
+      config = widen_repo(dir, ~S|[core: ["lib/b.ex"]]|)
+      git!(dir, ["checkout", "-q", "-B", "work", "main"])
+      for path <- [".gates.exs", "mix.exs"], do: File.write!(Path.join(dir, path), "after")
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "two"])
+      File.write!(Path.join(dir, "config/new.exs"), "untracked")
+      File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x + 1", "x + 2"))
+
+      assert {:ok, plan} = changed(config)
+      assert paths(plan) == ["lib/a.ex", "lib/b.ex"]
+      assert [%{code: :widened_to_core, message: message}] = plan.warnings
+      assert message =~ ~r/\A\.gates\.exs, config\/new\.exs, mix\.exs changed, so /
+    end
+
+    test "under configured test paths, only their non-test files widen it", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {"spec/a_test.exs", "test"},
+          {"spec/support/fake.ex", "fake"},
+          {"test/support/fake.ex", "fake"},
+          {".juggernaut.exs", ~S|[core: ["lib/b.ex"], test_paths: ["spec/"]]|}
+        ])
+
+      change!(dir, "spec/support/fake.ex")
+      assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: [_widened]}} = changed(config)
+
+      change!(dir, "test/support/fake.ex")
+      assert {:ok, %{files: [], warnings: []}} = changed(config)
+
+      # Under any one of several test paths.
+      config = %{config | test_paths: ["spec/", "test"]}
+      assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: [_widened]}} = changed(config)
+    end
+
+    # F2 of the 0.6.0 review: `test_paths: :project` means the Mix project's test paths,
+    # not `test`, and a path given as `./test` is the same path.
+    test "test_paths :project reads the Mix project's; ./test is test", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/b.ex", @a},
+          {"spec/support/fake.ex", "fake"},
+          {"test/support/fake.ex", "fake"},
+          {".juggernaut.exs", ~S|[core: ["lib/b.ex"]]|}
+        ])
+
+      spec = %{config | project: %{config.project | test_paths: ["spec"]}}
+
+      change!(dir, "spec/support/fake.ex")
+      assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: [_widened]}} = changed(spec)
+      assert {:ok, %{files: [], warnings: []}} = changed(config)
+
+      change!(dir, "test/support/fake.ex")
+      assert {:ok, %{files: [], warnings: []}} = changed(spec)
+
+      dotted = %{config | test_paths: ["./test"]}
+      assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: [_widened]}} = changed(dotted)
+    end
+
+    # F5 of the 0.6.0 review: the config Mix loads is the project's `config_path` and the
+    # files it imports, wherever they are.
+    test "the project's config_path and the files it imports widen it", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/b.ex", @a},
+          {"config/config.exs", "import Config\n"},
+          {"conf/config.exs",
+           ~S|import Config| <>
+             "\n" <>
+             ~S|import_config "../etc/shared.exs"| <>
+             "\n" <> ~S|import_config "#{config_env()}.exs"| <> "\n"},
+          {"conf/test.exs", "import Config\n"},
+          {"etc/shared.exs", ~s|import Config\nimport_config "more.exs"\n|},
+          {"etc/more.exs", "import Config\n"},
+          {"etc/other.exs", "import Config\n"},
+          {"lib/b.exs", "import Config\n"},
+          {".juggernaut.exs", ~S|[core: ["lib/b.ex"]]|}
+        ])
+
+      config = %{config | project: %{config.project | config_path: "conf/config.exs"}}
+
+      for path <- ["conf/config.exs", "conf/test.exs", "etc/shared.exs", "etc/more.exs"] do
+        change!(dir, path)
+        assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: [_widened]}} = changed(config)
+      end
+
+      for path <- ["config/config.exs", "etc/other.exs"] do
+        change!(dir, path)
+        assert {:ok, %{files: [], warnings: []}} = changed(config), path
+      end
+    end
+
+    test "imports that cycle, or name ./ or ../ parts, are followed once, as git names them",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/b.ex", @a},
+          {"conf/config.exs",
+           ~s|import_config "../etc/./a.exs"\nimport_config "../../out.exs"\n|},
+          {"etc/a.exs",
+           ~s|import_config "a.exs"\nimport_config "../conf/config.exs"\n| <>
+             ~s|import_config "./b.exs"\n|},
+          {"etc/b.exs", ~s|import_config "a.exs"\n|},
+          {"etc/c.exs", "import Config\n"},
+          {"out.exs", "import Config\n"},
+          {".juggernaut.exs", ~S|[core: ["lib/b.ex"]]|}
+        ])
+
+      config = %{config | project: %{config.project | config_path: "conf/config.exs"}}
+
+      for path <- ["etc/a.exs", "etc/b.exs"] do
+        change!(dir, path)
+        assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: [widened]}} = changed(config)
+        assert widened.by == [path]
+      end
+
+      # `../../out.exs` from conf/ lies outside the root: no file in the repository.
+      for path <- ["etc/c.exs", "out.exs"] do
+        change!(dir, path)
+        assert {:ok, %{files: [], warnings: []}} = changed(config), path
+      end
+    end
+
+    # G1 of the 0.6.0 review (round 2): Mix reads a config_path written with `./` or as an
+    # absolute path as well as a plain one, so the same files widen under each; and one
+    # outside the project widens only on what it imports from inside it.
+    test "a config_path written with ./, absolute or outside the project, and its imports",
+         %{tmp_dir: dir} do
+      outside = Path.join(Path.dirname(dir), Path.basename(dir) <> "-outside")
+      File.mkdir_p!(outside)
+      on_exit(fn -> File.rm_rf!(outside) end)
+
+      File.write!(
+        Path.join(outside, "config.exs"),
+        ~s|import_config "#{Path.join(dir, "etc/shared.exs")}"\nimport_config "near.exs"\n|
+      )
+
+      File.write!(Path.join(outside, "near.exs"), "import Config\n")
+
+      config =
+        repo(dir, [
+          {"lib/b.ex", @a},
+          {"conf/config.exs", ~s|import Config\nimport_config "../etc/shared.exs"\n|},
+          {"conf/test.exs", "import Config\n"},
+          {"etc/shared.exs", ~s|import Config\nimport_config "./more.exs"\n|},
+          {"etc/more.exs", "import Config\n"},
+          {"etc/other.exs", "import Config\n"},
+          {"config.exs", "import Config\n"},
+          {".juggernaut.exs", ~S|[core: ["lib/b.ex"]]|}
+        ])
+
+      inside = ["conf/config.exs", "conf/test.exs", "etc/shared.exs", "etc/more.exs"]
+
+      for {config_path, widening} <- [
+            {"./conf/config.exs", inside},
+            {"./conf/../conf/config.exs", inside},
+            {Path.join(dir, "conf/config.exs"), inside},
+            {Path.join(outside, "config.exs"), ["etc/shared.exs", "etc/more.exs"]}
+          ] do
+        config = %{config | project: %{config.project | config_path: config_path}}
+
+        for path <- widening do
+          change!(dir, path)
+
+          assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: [%{by: [^path]}]}} =
+                   changed(config),
+                 "#{config_path}: #{path}"
+        end
+
+        for path <- ["etc/other.exs", "config.exs" | inside -- widening] do
+          change!(dir, path)
+          assert {:ok, %{files: [], warnings: []}} = changed(config), "#{config_path}: #{path}"
+        end
+      end
+
+      # A root given relative to the working directory names the same files.
+      relative = %{config | root: Path.relative_to(dir, File.cwd!(), force: true)}
+      relative = %{relative | project: %{config.project | config_path: "./conf/config.exs"}}
+      assert Path.type(relative.root) == :relative
+
+      change!(dir, "etc/more.exs")
+
+      assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: [%{by: ["etc/more.exs"]}]}} =
+               changed(relative)
+    end
+
+    test "a config file that does not parse, or is missing, imports nothing", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/b.ex", @a},
+          {"config/config.exs", "import_config ("},
+          {"config.exs", "import Config\n"},
+          {"etc/shared.exs", "import Config\n"},
+          {".juggernaut.exs", ~S|[core: ["lib/b.ex"]]|}
+        ])
+
+      change!(dir, "etc/shared.exs")
+      assert {:ok, %{files: [], warnings: []}} = changed(config)
+
+      missing = %{config | project: %{config.project | config_path: "none/config.exs"}}
+      assert {:ok, %{files: [], warnings: []}} = changed(missing)
+
+      # A config_path at the root widens on that file, not on every file beside it.
+      root = %{config | project: %{config.project | config_path: "config.exs"}}
+      assert {:ok, %{files: [], warnings: []}} = changed(root)
+      change!(dir, "config.exs")
+      assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: [_widened]}} = changed(root)
+    end
+
+    test "a core module pattern adds its clauses; under :warn a pattern that names nothing is left out",
+         %{tmp_dir: dir} do
+      config = widen_repo(dir, ~S|[core: [A, "lib/gone/**"], unmatched_core: :warn]|)
+      change!(dir, "test/support/fake.ex")
+
+      assert {:ok, plan} = changed(config)
+      assert paths(plan) == ["lib/a.ex", "lib/b.ex", "lib/config/c.ex"]
+      assert Enum.all?(plan.files, &(&1.lines == :all))
+      assert [%{code: :widened_to_core}] = plan.warnings
+    end
+
+    test "with no core file to add, it warns that nothing was added", %{tmp_dir: dir} do
+      for juggernaut <- ["[]", ~S|[core: ["lib/gone/**"], unmatched_core: :warn]|] do
+        File.rm_rf!(Path.join(dir, ".git"))
+        config = widen_repo(dir, juggernaut)
+        change!(dir, "mix.exs")
+
+        assert {:ok, plan} = changed(config)
+        assert plan.files == []
+
+        assert plan.warnings == [
+                 %{
+                   code: :not_widened,
+                   message:
+                     "mix.exs changed, which can weaken any test, but `core` names no source " <>
+                       "file to add to the changed scope, so it tests nothing more: run " <>
+                       "--full to test such a change",
+                   file: nil,
+                   line: nil,
+                   by: ["mix.exs"]
+                 }
+               ]
+      end
+    end
+
+    test "the inventory warns first of what widened the plan", %{tmp_dir: dir} do
+      config = widen_repo(dir, ~S|[core: ["lib/b.ex", "lib/gone/**"], unmatched_core: :warn]|)
+      change!(dir, "mix.exs")
+
+      assert {:ok, plan} = changed(config)
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+      assert [:widened_to_core, :unmatched_core] = Enum.map(inventory.warnings, & &1.code)
+    end
+
+    test "--since is never widened; with --core it has the core anyway", %{tmp_dir: dir} do
+      config = widen_repo(dir, ~S|[core: ["lib/b.ex"]]|)
+      change!(dir, "mix.exs")
+
+      assert {:ok, %{files: [], warnings: []}} =
+               Plan.resolve(config, %{kind: :since, ref: "main", files: []})
+
+      assert {:ok, %{files: [%{path: "lib/b.ex"}], warnings: []}} =
+               Plan.resolve(config, %{kind: :since, ref: "main", files: [], core: true})
+    end
+  end
 end

@@ -10,6 +10,8 @@ defmodule Juggernaut.Watch do
   them until interrupted (or, for tests, `:runs` runs).
   """
 
+  alias Juggernaut.Config
+
   @poll_ms 500
   @debounce_ms 300
 
@@ -36,15 +38,9 @@ defmodule Juggernaut.Watch do
   end
 
   @doc "The directories a watch covers for `config`."
-  @spec dirs(%{
-          required(:paths) => [String.t()],
-          required(:test_paths) => :project | [String.t()],
-          optional(atom()) => term()
-        }) :: [String.t()]
-  def dirs(config) do
-    tests = if config.test_paths == :project, do: ["test"], else: config.test_paths
-    Enum.uniq(config.paths ++ tests ++ ["config"])
-  end
+  @spec dirs(Config.t()) :: [String.t()]
+  def dirs(%Config{} = config),
+    do: Enum.uniq(config.paths ++ Config.test_paths(config) ++ ["config"])
 
   @doc """
   Watches `root`: on each settled change calls `on_change` with the changed files.

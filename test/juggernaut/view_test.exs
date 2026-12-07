@@ -75,6 +75,30 @@ defmodule Juggernaut.ViewTest do
     end
   end
 
+  describe "widened_line/2" do
+    defp widened(by, core),
+      do:
+        Fixtures.run(
+          scope: %{kind: :changed, ref: "main", files: [], widened: %{by: by, core: core}}
+        )
+
+    test "says what widened the scope, or that nothing could be added; nil when unwidened" do
+      assert View.widened_line(Fixtures.run()) == nil
+
+      assert View.widened_line(widened(["config/a.exs", "mix.exs"], true)) ==
+               {:widened,
+                "config/a.exs, mix.exs changed, so the changed scope adds the core: a change " <>
+                  "to test support, config, mix.exs, mix.lock, .juggernaut.exs or .gates.exs " <>
+                  "can weaken any test without changing a source or test file"}
+
+      assert View.widened_line(widened(["mix.exs"], false), &"`#{&1}`") ==
+               {:warning,
+                "`mix.exs` changed, which can weaken any test, but `core` names no source " <>
+                  "file to add to the changed scope, so it tests nothing more: run --full " <>
+                  "to test such a change"}
+    end
+  end
+
   describe "harness_error_line/1" do
     test "says the run exits 3 and whether a retry helps; nothing without harness errors" do
       assert View.harness_error_line(Fixtures.harness_run(1)) ==

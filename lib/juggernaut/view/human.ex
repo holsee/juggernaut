@@ -161,11 +161,16 @@ defmodule Juggernaut.View.Human do
         row("Error", View.harness_error_line(run)),
         row("Warning", View.unmatched_core_line(run)),
         row("Warning", View.unscored_core_line(run)),
+        widened_row(View.widened_line(run)),
         verdict(summary)
       ],
       opts
     )
   end
+
+  defp widened_row({:widened, line}), do: row("Widened", line)
+  defp widened_row({:warning, line}), do: row("Warning", line)
+  defp widened_row(nil), do: []
 
   defp header(run, summary) do
     parts =

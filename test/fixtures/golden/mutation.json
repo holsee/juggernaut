@@ -250,6 +250,7 @@
     "exit_code": 1,
     "error": null,
     "unmatched_core": [],
-    "unscored_core": []
+    "unscored_core": [],
+    "widened": null
   }
 }

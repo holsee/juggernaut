@@ -178,7 +178,8 @@ defmodule Juggernaut.View.Agent do
       {"files", mutated_files(run)},
       {"core", Map.get(scope, :core, false)},
       {"unmatched_core", View.unmatched_core(run)},
-      {"unscored_core", View.unscored_core(run)}
+      {"unscored_core", View.unscored_core(run)},
+      {"widened", View.widened(run)}
     ])
   end
 

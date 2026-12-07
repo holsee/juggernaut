@@ -153,6 +153,24 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
       dir
     end
 
+    # F1 of the 0.6.0 review (HOL-212): a widened plan that is refused says what widened it.
+    test "a refused widened plan names the file that widened it first", %{tmp_dir: dir} do
+      dir =
+        project(dir, "defmodule A do\n  def f, do: 1 # juggernaut:ignore\nend\n", "[core: [A]]")
+
+      File.write!(Path.join(dir, "mix.exs"), "# mix\n")
+      git = &System.cmd("git", ["-c", "user.email=t@t", "-c", "user.name=t" | &1], cd: dir)
+      {_out, 0} = git.(["init", "-q", "-b", "main"])
+      {_out, 0} = git.(["add", "."])
+      {_out, 0} = git.(["commit", "-qm", "init"])
+      {_out, 0} = git.(["checkout", "-qb", "work"])
+      File.write!(Path.join(dir, "mix.exs"), "# mix changed\n")
+
+      assert {2, [], [warning, error]} = run(~w(--dry-run), dir)
+      assert warning =~ "warning: mix.exs changed, so the changed scope adds the core"
+      assert error =~ "invalid ignore comments"
+    end
+
     test "an ignore error is exit 2 naming the file and line", %{tmp_dir: dir} do
       dir = project(dir, "defmodule A do\n  def f, do: 1 # mutare:ignore[integer:nope]\nend\n")
       assert {2, [], [message]} = run(~w(--dry-run --full), dir)

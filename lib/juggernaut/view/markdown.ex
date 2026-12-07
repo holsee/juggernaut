@@ -28,6 +28,7 @@ defmodule Juggernaut.View.Markdown do
       error(View.harness_error_line(run)),
       warning(View.unmatched_core_line(run, &"`#{&1}`")),
       warning(View.unscored_core_line(run, &"`#{&1}`")),
+      widened(View.widened_line(run, &"`#{&1}`")),
       counts_table(summary),
       unproven(View.unproven(run)),
       failures(summary),
@@ -60,6 +61,11 @@ defmodule Juggernaut.View.Markdown do
   # The patterns are in code spans, which escaping would break; the rest is plain words.
   defp warning(nil), do: []
   defp warning(line), do: ["**Warning:** ", line, "\n\n"]
+
+  # What widened the changed scope (HOL-212): a warning when nothing could be added.
+  defp widened({:widened, line}), do: ["**Widened:** ", line, "\n\n"]
+  defp widened({:warning, line}), do: warning(line)
+  defp widened(nil), do: []
 
   @columns [
     {"Mutants", :mutants},

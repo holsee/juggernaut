@@ -90,7 +90,8 @@ defmodule Juggernaut.View.MTE do
       {"exit_code", summary.exit_code},
       {"error", Agent.error(View.harness_error(run.mutants, run.results))},
       {"unmatched_core", View.unmatched_core(run)},
-      {"unscored_core", View.unscored_core(run)}
+      {"unscored_core", View.unscored_core(run)},
+      {"widened", View.widened(run)}
     ])
   end
 

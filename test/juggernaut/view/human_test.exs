@@ -57,6 +57,20 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~ ~r/Warning   the core pattern Gone.*\n.*Warning   the core file lib\/s\.ex/s
   end
 
+  test "the summary says what widened the changed scope, or that nothing could be added" do
+    widened = fn core ->
+      scope = %{kind: :changed, ref: "main", files: [], widened: %{by: ["mix.exs"], core: core}}
+      text(Human.summary(run(scope: scope), @opts))
+    end
+
+    assert widened.(true) =~ "\nWidened   mix.exs changed, so the changed scope adds the core"
+
+    assert widened.(false) =~
+             "\nWarning   mix.exs changed, which can weaken any test, but `core` names no source"
+
+    refute text(Human.summary(run(), @opts)) =~ "\nWidened"
+  end
+
   test "the summary names a harness error on its own row" do
     output = text(Human.summary(Fixtures.harness_run(1, version: "0.0.0-test"), @opts))
     assert output =~ "\nError     1 mutant hit a harness error, so the run exits 3"

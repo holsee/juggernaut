@@ -654,6 +654,46 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert {:error, %Error{type: :usage}} = Engine.run(request(dir, strict))
   end
 
+  defp changed_scope, do: %{kind: :changed, ref: "main", files: []}
+
+  # A commit on a `work` branch that changes only `path`.
+  defp widen!(dir, path) do
+    git!(dir, ["checkout", "-q", "-b", "work"])
+    File.write!(Path.join(dir, path), File.read!(Path.join(dir, path)) <> "\n# changed\n")
+    git!(dir, ["commit", "-qam", "change #{path}"])
+  end
+
+  # HOL-212: what widened the changed scope (or could not) is kept in the run's scope, so
+  # its documents say why core files appear, or why a run with no core tested nothing.
+  test "the run's scope keeps what widened it, and a scope that could not be widened",
+       %{tmp_dir: dir} do
+    config = project(dir)
+    widen!(dir, "mix.lock")
+    FakeHarness.script()
+
+    assert {:ok, run} = Engine.run(request(dir, config, %{scope: changed_scope()}))
+    assert run.scope.widened == %{by: ["mix.lock"], core: true}
+    # Told once, before the inventory, not again with the inventory's warnings.
+    assert [%{code: :widened_to_core}] = for({:warning, warning} <- events(), do: warning)
+    assert {:ok, stored} = Runs.load(Store.root(dir), run.id)
+    assert stored.scope.widened == run.scope.widened
+
+    assert {:ok, run} = Engine.run(request(dir, %{config | core: []}, %{scope: changed_scope()}))
+    assert run.scope.widened == %{by: ["mix.lock"], core: false}
+    assert run.summary.verdict == :pass
+    assert {:ok, stored} = Runs.load(Store.root(dir), run.id)
+    assert stored.scope.widened == run.scope.widened
+  end
+
+  test "a run whose changed scope nothing widened keeps no widening", %{tmp_dir: dir} do
+    config = project(dir)
+    widen!(dir, "lib/demo.ex")
+    FakeHarness.script()
+
+    assert {:ok, run} = Engine.run(request(dir, config, %{scope: changed_scope()}))
+    refute Map.has_key?(run.scope, :widened)
+  end
+
   # HOL-185: a core file that scored no mutant is named, so its core score is not read as
   # proof; it fails the run only under --fail-on-empty.
   test "names the core files that scored no mutant", %{tmp_dir: dir} do
@@ -1700,6 +1740,26 @@ end
       assert {:error, %Error{type: :usage} = error} = Engine.run(request(dir, small))
       assert error.message =~ "more than plan_limit (1)"
       assert %{runs: 1} = error.details.estimate
+      assert FakeHarness.calls() == []
+    end
+
+    # HOL-212: a widened plan over the limit says what widened it, and how to run it.
+    test "refuses a widened plan over plan_limit with the widening warning and its remedy",
+         %{tmp_dir: dir} do
+      config = %{project(dir) | plan_limit: 1}
+      widen!(dir, "mix.exs")
+      FakeHarness.script()
+
+      assert {:error, %Error{type: :usage} = error} =
+               Engine.run(request(dir, config, %{scope: changed_scope()}))
+
+      assert [%{code: :widened_to_core, message: "mix.exs changed, so " <> _}] =
+               for({:warning, warning} <- events(), do: warning)
+
+      assert error.message =~ "more than plan_limit (1)"
+      assert error.message =~ "mix.exs changed, so the changed scope adds the core"
+      assert error.message =~ "pass --size-ok to run it, or raise plan_limit"
+      refute error.message =~ "--core"
       assert FakeHarness.calls() == []
     end
 

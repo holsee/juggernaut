@@ -525,6 +525,21 @@ defmodule Juggernaut.Store.Codec do
     scope
     |> optional_scope(m, "unmatched_core", :unmatched_core)
     |> optional_scope(m, "unscored_core", :unscored_core)
+    |> widened_scope(m)
+  end
+
+  defp widened_scope(scope, m) do
+    case m do
+      %{"widened" => widened} ->
+        # juggernaut:ignore[map_keyword] the decoded scope has no widened key yet
+        Map.put(scope, :widened, %{
+          by: req(widened, "by", :strings),
+          core: req(widened, "core", :boolean)
+        })
+
+      _none ->
+        scope
+    end
   end
 
   defp optional_scope(scope, m, name, key) do
@@ -535,8 +550,9 @@ defmodule Juggernaut.Store.Codec do
     end
   end
 
-  # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176), and
-  # `unscored_core` only when some core file scored no mutant (HOL-185).
+  # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176),
+  # `unscored_core` only when some core file scored no mutant (HOL-185), and `widened` only
+  # when something widened its `--changed` scope (HOL-212).
   defp scope(scope) do
     encoded = %{
       "kind" => str(scope.kind),
@@ -545,9 +561,19 @@ defmodule Juggernaut.Store.Codec do
       "core" => Map.get(scope, :core, false)
     }
 
-    for {key, list} <- Map.take(scope, [:unmatched_core, :unscored_core]),
-        into: encoded,
-        do: {Atom.to_string(key), list}
+    encoded =
+      for {key, list} <- Map.take(scope, [:unmatched_core, :unscored_core]),
+          into: encoded,
+          do: {Atom.to_string(key), list}
+
+    case scope do
+      %{widened: %{by: by, core: core}} ->
+        # juggernaut:ignore[map_keyword] the encoded map has no widened key yet
+        Map.put(encoded, "widened", %{"by" => by, "core" => core})
+
+      _none ->
+        encoded
+    end
   end
 
   defp failure(f) do

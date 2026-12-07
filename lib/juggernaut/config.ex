@@ -18,6 +18,10 @@ defmodule Juggernaut.Config do
   `deprecated_prefixes` is not an option: the ignore prefixes honoured only because the
   default `ignore_prefixes` lists them (`mutare:ignore`, HOL-217), `[]` when the file sets
   `ignore_prefixes`.
+
+  `project` is what the Mix project at the root says (`project/1`): its `:test_paths`,
+  which `test_paths: :project` means (`test_paths/1`), and its `:config_path`. It is not
+  an option and not part of the fingerprint.
   """
 
   alias Juggernaut.Config.Loader
@@ -64,8 +68,10 @@ defmodule Juggernaut.Config do
   # a later major version drops from it.
   @deprecated_prefixes ["mutare:ignore"]
 
+  @project %{test_paths: ["test"], config_path: "config/config.exs"}
+
   @enforce_keys [:root, :fingerprint | @keys]
-  defstruct [:root, :file, :fingerprint, deprecated_prefixes: []] ++ @keys
+  defstruct [:root, :file, :fingerprint, deprecated_prefixes: [], project: @project] ++ @keys
 
   @type call ::
           {module() | :*, atom()}
@@ -77,6 +83,7 @@ defmodule Juggernaut.Config do
           file: Path.t() | nil,
           fingerprint: String.t(),
           deprecated_prefixes: [String.t()],
+          project: %{test_paths: [String.t()], config_path: String.t()},
           paths: [String.t()],
           exclude: [String.t()],
           plan_limit: pos_integer() | :none,
@@ -134,6 +141,7 @@ defmodule Juggernaut.Config do
           {:root, root},
           {:file, file},
           {:deprecated_prefixes, deprecated_prefixes(given)},
+          {:project, project(root)},
           {:fingerprint,
            fingerprint(
              Keyword.drop(opts, [:plan_limit, :bisect, :bisect_file, :unproven, :unmatched_core]),
@@ -149,6 +157,39 @@ defmodule Juggernaut.Config do
   # A file that sets ignore_prefixes keeps what it lists, whatever a later default drops.
   defp deprecated_prefixes(given),
     do: if(:ignore_prefixes in given, do: [], else: @deprecated_prefixes)
+
+  @doc """
+  What the Mix project at `root` sets: its `:test_paths` and `:config_path`, Mix's
+  defaults for what it leaves out (`["test"]`, `"config/config.exs"`). Only the current
+  Mix project can be read without loading it, so for any other root (a project Mix has
+  not loaded) these are Mix's defaults.
+  """
+  @spec project(Path.t()) :: %{test_paths: [String.t()], config_path: String.t()}
+  def project(root) do
+    if Mix.Project.get() && Mix.Project.project_file() == Path.expand("mix.exs", root) do
+      config = Mix.Project.config()
+
+      %{
+        test_paths: config[:test_paths] || @project.test_paths,
+        config_path: config[:config_path] || @project.config_path
+      }
+    else
+      @project
+    end
+  end
+
+  @doc """
+  The test paths of `config`, normalised (`./test/` is `test`):
+  the `test_paths` option, or for `:project` the Mix project's (`project/1`).
+  """
+  @spec test_paths(t()) :: [String.t()]
+  def test_paths(%__MODULE__{test_paths: :project, project: project}),
+    do: Enum.map(project.test_paths, &normalise/1)
+
+  def test_paths(%__MODULE__{test_paths: paths}), do: Enum.map(paths, &normalise/1)
+
+  # `./test/` is `test`: the plan matches changed files to these by prefix.
+  defp normalise(path), do: path |> Path.split() |> Enum.reject(&(&1 == ".")) |> Path.join()
 
   defp check_paths(root, paths) do
     case Enum.find(paths, &(not File.dir?(Path.join(root, &1)))) do
