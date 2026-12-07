@@ -113,7 +113,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Inside an Ecto query, a fragment's SQL (`fragment("lower(?)", o.name)`) and the unit of
   `ago`, `from_now`, `datetime_add` and `date_add` (`"day"`) are no longer offered as
   mutation sites: Ecto checks both when it compiles the query, so those mutants never
-  compiled. The fragment's values and the counts are still mutated.
+  compiled. The fragment's values and the counts are still mutated, and so is a project
+  function of the same name under a `^` pin or in the queryable a macro is given
+  (`where(fragment(x), [o], ...)`), which Ecto runs as Elixir.
 - `mix juggernaut.install` writes each Ecto query macro by position for an `ecto_sql`
   project, every position but 0, the query the macro is given, as the configuration
   guide's example now does. The code that builds a query is mutated whether it is piped

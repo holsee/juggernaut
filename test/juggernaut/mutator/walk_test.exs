@@ -466,6 +466,31 @@ def g(xs), do: where([1], &(&1 > 0))"
       assert {~S|"x"|, ~S|""|} in plain and {~S|"day"|, ~S|""|} in plain
     end
 
+    # Review-0.6.0-d R2 (walk.ex:424): Ecto evaluates a pinned expression, and the queryable
+    # at position 0 of a query macro, as Elixir, so there a project function named like an
+    # Ecto.Query.API one keeps its literals.
+    test "under a pin, and at a query macro's position 0, a local named like the API is code" do
+      code = """
+      def ago(n, unit), do: {n * 2, unit}
+      def fragment(s), do: from(o in s)
+      def pinned(x), do: from(o in "orders", where: o.n == ^elem(ago(x, "day"), 0), select: o.id)
+      def pos0(x), do: where(fragment("ord" <> x), [o], o.n > 1)
+      def piped(x), do: fragment("ord" <> x) |> where([o], o.at > ago(3, "week"))
+      """
+
+      originals = for {original, _replacement} <- offered(code), do: original
+      assert ~S|"day"| in originals
+      assert ~S|"ord"| in originals
+      assert Enum.count(originals, &(&1 == ~S|"ord"|)) == 2
+
+      # A query expression is still the query language, outside the pin, and so is from's
+      # binding at position 0.
+      refute ~S|"week"| in originals
+
+      source = offered(~S|def f(x), do: from(o in fragment("gen(?)", ^x), select: o.n)|)
+      refute Enum.any?(source, fn {original, _replacement} -> original == ~S|"gen(?)"| end)
+    end
+
     test "each mutant's path leads from its clause to its original" do
       for code <- [
             ~S|def a(x), do: from(o in "orders", join: i in "items", on: i.order_id == o.id, | <>

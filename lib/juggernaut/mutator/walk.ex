@@ -121,6 +121,11 @@ defmodule Juggernaut.Mutator.Walk do
   # A module attribute read is a value (a return path, say) but has nothing inside to walk.
   defp walk({:@, _meta, _args} = node, rev, ctx, _env, acc), do: offer(node, rev, ctx, acc)
 
+  # Ecto evaluates a pinned expression as Elixir, not as the query language, so the
+  # `Ecto.Query.API` grammar is not skipped under a pin (review-0.6.0-d R2).
+  defp walk({:^, _meta, [_value]} = node, rev, %Context{ecto_query?: true} = ctx, env, acc),
+    do: walk(node, rev, %{ctx | ecto_query?: false}, env, acc)
+
   defp walk({:&, _meta, [arg]}, rev, ctx, env, acc), do: capture(arg, rev, ctx, env, acc)
 
   defp walk({:=, _meta, [left, right]}, rev, ctx, env, acc),
@@ -421,7 +426,10 @@ defmodule Juggernaut.Mutator.Walk do
       else
         shape = EctoGrammar.shape(opts.call, position, ctx)
         actx = arg_ctx(ctx, opts.call, position, parent)
-        actx = %{actx | ecto_query?: actx.ecto_query? or EctoGrammar.query?(opts.call, ctx)}
+        actx = %{
+          actx
+          | ecto_query?: actx.ecto_query? or EctoGrammar.query?(opts.call, position, ctx)
+        }
         grammar(shape, arg, [i + opts.shift | rev], actx, env, acc)
       end
     end)

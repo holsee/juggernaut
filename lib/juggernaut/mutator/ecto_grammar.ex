@@ -76,14 +76,18 @@ defmodule Juggernaut.Mutator.EctoGrammar do
   @api [{:ago, 2, 1}, {:from_now, 2, 1}, {:datetime_add, 3, 2}, {:date_add, 3, 2}]
 
   @doc """
-  Whether `call` is an `Ecto.Query` call: its arguments are a query's, where
-  `Ecto.Query.API` is written as local calls (`Context` `ecto_query?`).
+  Whether argument `position` (0-based, piped value included) of `call` holds a query,
+  where `Ecto.Query.API` is written as local calls (`Context` `ecto_query?`): any argument
+  of an `Ecto.Query` call but the queryable at position 0, which is Elixir, save for
+  `from/1,2` (a binding) and `dynamic/1` (an expression) (review-0.6.0-d R2).
   """
-  @spec query?(Calls.call() | atom() | nil, Context.t()) :: boolean()
-  def query?(%{fun: fun} = call, %Context{} = ctx),
-    do: Routing.matches?({Ecto.Query, fun}, call, ctx)
+  @spec query?(Calls.call() | atom() | nil, non_neg_integer(), Context.t()) :: boolean()
+  def query?(%{fun: fun} = call, position, %Context{} = ctx),
+    do:
+      (position > 0 or fun in [:from, :dynamic]) and
+        Routing.matches?({Ecto.Query, fun}, call, ctx)
 
-  def query?(_call, _ctx), do: false
+  def query?(_call, _position, _ctx), do: false
 
   @doc "The shape of argument `position` (0-based, piped value included) of `call`."
   @spec shape(Calls.call() | atom() | nil, non_neg_integer(), Context.t()) :: shape()
