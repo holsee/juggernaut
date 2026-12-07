@@ -226,9 +226,11 @@ it, before anything else can stop the run, and the agent and JSON documents carr
 
 No configuration changes. So a 0.5 gate can newly fail on such a commit, on core
 survivors it never ran; that failure is real, as for a weakened test. It also takes
-longer, by the core's mutants. A core pattern that names nothing is left out here, not an
-error as with `--core`. With an empty `core` (or one that names no file) nothing is
-added: the run passes as before, but the warning (`not_widened`, and `"core": false` in
+longer, by the core's mutants. A core pattern that names nothing stops the run with the
+config error (exit 2) before anything widens, as in every scope since 0.6.0; under
+`unmatched_core: :warn` it is left out here and warned of, where `--core` refuses it either
+way. With an empty `core` (or, under `:warn`, one that names no file) nothing is added:
+the run passes as before, but the warning (`not_widened`, and `"core": false` in
 `widened`, a `Warning` row in the human summary) says to run `--full` to test such a
 change. `--since` is never widened. The `--core` workaround documented with 0.5.2 is no
 longer needed.

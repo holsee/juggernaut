@@ -198,8 +198,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   them in `scope.widened`. Test support here is every file under the test paths that is
   not a `*_test.exs` file, `test_helper.exs` and fixtures included; config is the
   directory of the project's `config_path` and the files it imports with `import_config`.
-  A core pattern that names nothing is left out rather than an error. With no core file
-  to add, the run passes as before, but the warning, `widened` and a `Warning` row in the
+  A core pattern that names nothing stops the run with the config error before anything
+  widens, as in every scope; under `unmatched_core: :warn` it is left out and warned of.
+  With no core file to add, the run passes as before, but the warning, `widened` and a `Warning` row in the
   human summary say to run `--full` instead. A gate can newly fail on such a commit, on
   core survivors it never ran, or stop with exit 2 where it passed on zero mutants
   before: when the core has more mutants than `plan_limit` (pass `--size-ok` or raise

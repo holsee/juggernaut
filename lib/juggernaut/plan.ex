@@ -12,7 +12,8 @@ defmodule Juggernaut.Plan do
       (or the given ref) and `HEAD`, committed or not, plus untracked files, whole; and
       the functions that the test files changed since then covered when last probed
       (`Juggernaut.Plan.Tested`), so a weakened test is caught; and the core's files
-      (`core_files/1`, less any pattern that names nothing) when a file that can weaken
+      (`core_files/1`; under `unmatched_core: :warn`, less any pattern that names nothing,
+      which otherwise stops the run first) when a file that can weaken
       every test changed (`widens?/3`: test support, the config, `mix.exs`,
       `mix.lock`, `.juggernaut.exs` or `.gates.exs`), with a warning naming it (HOL-212);
     * `:since` - only the function clauses whose lines changed since the merge base of
@@ -331,8 +332,9 @@ defmodule Juggernaut.Plan do
   # files, can weaken any test (a fake many tests rely on, a configured value, a test
   # library bumped in mix.lock), yet no changed source or test file shows it. Such a change
   # adds the core, whole: the code a weakened test must not let through. A core pattern
-  # that names nothing is left out (every run warns of it), and with no core file there is
-  # nothing to add, so the warning says to run `--full` instead. The warning keeps the
+  # that names nothing gets here only under `unmatched_core: :warn` (`check_core/2` runs
+  # first): it is left out (every run warns of it), and with no core file there is nothing
+  # to add, so the warning says to run `--full` instead. The warning keeps the
   # files (`by`) for the run's scope.
   defp widen(files, [], _config), do: {files, []}
 

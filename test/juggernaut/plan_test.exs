@@ -1404,6 +1404,20 @@ defmodule Juggernaut.PlanTest do
       assert [%{code: :widened_to_core}] = plan.warnings
     end
 
+    # Review-0.6.0-e F3: by default (HOL-186) such a pattern is the config error, found
+    # before the scope asks git anything, so no widening ever meets it.
+    test "by default a pattern that names nothing stops the run before anything widens",
+         %{tmp_dir: dir} do
+      config = widen_repo(dir, ~S|[core: [A, "lib/gone/**"]]|)
+      change!(dir, "test/support/fake.ex")
+      git = fn args, _root -> flunk("git ran before the core check: #{inspect(args)}") end
+
+      assert {:error, %Error{type: :config} = error} =
+               Plan.resolve(config, %{kind: :changed, ref: "main", files: []}, git: git)
+
+      assert error.details.patterns == ["lib/gone/**"]
+    end
+
     test "with no core file to add, it warns that nothing was added", %{tmp_dir: dir} do
       for juggernaut <- ["[]", ~S|[core: ["lib/gone/**"], unmatched_core: :warn]|] do
         File.rm_rf!(Path.join(dir, ".git"))
