@@ -29,6 +29,16 @@ defmodule Juggernaut.Examples.LibraryTest do
         )
       )
 
+    typo_warn =
+      Example.ctx(
+        Example.copy!("library",
+          as: "library_typo_warn",
+          files: [
+            {".juggernaut.exs", ~s([core: ["lib/libary/calc.ex"], unmatched_core: :warn]\n)}
+          ]
+        )
+      )
+
     broken =
       Example.ctx(
         Example.copy!("library",
@@ -51,6 +61,8 @@ defmodule Juggernaut.Examples.LibraryTest do
       usage: Example.run(ctx, ~w(--nope)),
       typo_files: Example.run(typo, @core ++ @flags),
       typo_core: Example.run(typo, ~w(--core) ++ @flags),
+      typo_warn_files: Example.run(typo_warn, @core ++ @flags),
+      typo_warn_core: Example.run(typo_warn, ~w(--core) ++ @flags),
       broken: Example.run(broken, @core ++ @flags)
     }
   end
@@ -107,15 +119,32 @@ defmodule Juggernaut.Examples.LibraryTest do
            } = run.document
   end
 
-  test "a core pattern naming no file is named, and --core refuses it (exit 2)", c do
-    assert c.typo_files.code == 0
-    scope = c.typo_files.document["summary"]["scope"]
-    assert scope["unmatched_core"] == ["lib/libary/calc.ex"]
-    assert c.typo_files.document["summary"]["score"]["core"] == nil
+  test "a core pattern naming no file is a config error in any scope (exit 2)", c do
+    assert c.typo_files.code == 2
+
+    assert %{
+             "kind" => "error",
+             "exit_code" => 2,
+             "error" => %{
+               "category" => "config",
+               "file" => ".juggernaut.exs",
+               "patterns" => ["lib/libary/calc.ex"]
+             }
+           } = c.typo_files.document
 
     assert c.typo_core.code == 2
     assert c.typo_core.document["error"]["category"] == "usage"
     assert c.typo_core.document["error"]["message"] =~ ~s(core pattern "lib/libary/calc.ex")
+  end
+
+  test "under unmatched_core: :warn it is named, and --core refuses it (exit 2)", c do
+    assert c.typo_warn_files.code == 0
+    scope = c.typo_warn_files.document["summary"]["scope"]
+    assert scope["unmatched_core"] == ["lib/libary/calc.ex"]
+    assert c.typo_warn_files.document["summary"]["score"]["core"] == nil
+
+    assert c.typo_warn_core.code == 2
+    assert c.typo_warn_core.document["error"]["category"] == "usage"
   end
 
   test "a test failing with no mutant on is exit 3, never a verdict", %{broken: run} do

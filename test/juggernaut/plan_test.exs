@@ -249,6 +249,40 @@ defmodule Juggernaut.PlanTest do
       assert paths(plan) == ["lib/a.ex", "lib/café.ex", "lib/new é.ex"]
     end
 
+    # HOL-185: only a diff that compared HEAD with itself is `base_is_head`.
+    test "base_is_head: a diff at HEAD that found nothing in the working tree",
+         %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}])
+      changed = %{kind: :changed, ref: "main", files: []}
+      since = %{kind: :since, ref: "HEAD", files: []}
+
+      for scope <- [changed, since],
+          do: assert({:ok, %{base_is_head: true}} = Plan.resolve(config, scope))
+
+      for scope <- [
+            %{kind: :full, ref: nil, files: []},
+            %{kind: :files, ref: nil, files: ["lib/a.ex"]}
+          ],
+          do: assert({:ok, %{base_is_head: false}} = Plan.resolve(config, scope))
+
+      File.write!(Path.join(dir, "lib/a.ex"), String.replace(@a, "x * 2", "x * 3"))
+
+      for scope <- [changed, since],
+          do: assert({:ok, %{base_is_head: false}} = Plan.resolve(config, scope))
+    end
+
+    test "base_is_head: not when the diff found nothing but its base is not HEAD",
+         %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}, {"notes.txt", "a"}])
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "notes.txt"), "b")
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "-am", "notes"])
+
+      # The since diff looks under paths only, so it finds nothing, against main, not HEAD.
+      assert {:ok, %{files: [], base_is_head: false}} =
+               Plan.resolve(config, %{kind: :since, ref: "main", files: []})
+    end
+
     test "an unresolvable base is a usage error", %{tmp_dir: dir} do
       config = repo(dir, [{"lib/a.ex", @a}])
 
@@ -408,6 +442,111 @@ defmodule Juggernaut.PlanTest do
     end
   end
 
+  # HOL-186: a core pattern that names no source file under paths (less exclude) is a
+  # config error in every scope, checked against the project's files rather than the
+  # scope's, so a scope that plans nothing still passes. `unmatched_core: :warn` keeps the
+  # 0.5 warning (HOL-176); `--core` refuses such a pattern either way, as before.
+  describe "resolve/3 and a core pattern that names nothing" do
+    @scopes [
+      %{kind: :full, ref: nil, files: []},
+      %{kind: :files, ref: nil, files: ["lib/a.ex"]},
+      %{kind: :changed, ref: "main", files: []},
+      %{kind: :since, ref: "main", files: []}
+    ]
+
+    test "is a config error in every scope, naming the patterns", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {".juggernaut.exs", ~S|[core: ["lib/biling/**", A, Demo.Nope]]|}
+        ])
+
+      for scope <- @scopes do
+        assert {:error, %Error{type: :config} = error} = Plan.resolve(config, scope)
+
+        assert error.message ==
+                 ~S|.juggernaut.exs: the core patterns "lib/biling/**", Demo.Nope name no | <>
+                   "source file under paths (less exclude): fix or remove them, or set " <>
+                   "unmatched_core: :warn to hold the code they mean to the changed " <>
+                   "threshold with a warning"
+
+        assert error.details == %{
+                 file: ".juggernaut.exs",
+                 patterns: ["lib/biling/**", "Demo.Nope"]
+               }
+      end
+    end
+
+    test "names one pattern in the singular", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}], ~S|[core: ["Gone.*"]]|)
+
+      assert {:error, %Error{type: :config, message: message}} =
+               Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+
+      assert message ==
+               ~S|.juggernaut.exs: the core pattern "Gone.*" names no source file under | <>
+                 "paths (less exclude): fix or remove it, or set unmatched_core: :warn to " <>
+                 "hold the code it means to the changed threshold with a warning"
+    end
+
+    test "is checked against the project, so a scope that plans nothing passes",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {".juggernaut.exs", ~S|[core: ["lib/b.ex", A]]|}
+        ])
+
+      # Nothing changed since main: the empty diff plans nothing, and that is no error.
+      for scope <- Enum.drop(@scopes, 2) do
+        assert {:ok, %{files: []}} = Plan.resolve(config, scope)
+      end
+
+      # A pattern that names a file outside the scope is matched all the same.
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"]})
+      assert paths(plan) == ["lib/a.ex"]
+    end
+
+    test "an excluded file matches no core pattern", %{tmp_dir: dir} do
+      config =
+        project(dir, [{"lib/a.ex", @a}], ~S|[core: ["lib/a.ex"], exclude: ["lib/a.ex"]]|)
+
+      assert {:error, %Error{type: :config, details: %{patterns: ["lib/a.ex"]}}} =
+               Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+    end
+
+    test "an empty core names nothing to check", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}])
+      assert {:ok, _plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+    end
+
+    test "unmatched_core: :warn lets the run go on, and the inventory warn", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {".juggernaut.exs", ~S|[core: ["lib/biling/**"], unmatched_core: :warn]|}
+        ])
+
+      for scope <- @scopes, do: assert({:ok, _plan} = Plan.resolve(config, scope))
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      {:ok, inventory} = Plan.inventory(plan, config, :gate)
+      assert [%{code: :unmatched_core, patterns: ["lib/biling/**"]}] = inventory.warnings
+    end
+
+    test "--core refuses it with or without the opt-out, as a usage error", %{tmp_dir: dir} do
+      scope = %{kind: :full, ref: nil, files: [], core: true}
+
+      for opt_out <- ["", ", unmatched_core: :warn"] do
+        config = project(dir, [{"lib/a.ex", @a}], ~s|[core: ["Gone.*"]#{opt_out}]|)
+
+        assert {:error, %Error{type: :usage, message: message}} = Plan.resolve(config, scope)
+        assert message =~ "--core: no source file"
+      end
+    end
+  end
+
   describe "inventory/3" do
     test "gives short ids, compile-time counts and warns of a route that matched nothing in a full scan",
          %{tmp_dir: dir} do
@@ -421,8 +560,8 @@ defmodule Juggernaut.PlanTest do
       assert message =~ "Nope"
     end
 
-    # HOL-176: a core pattern that names nothing holds that code to `changed`, not `core`,
-    # so every run warns of it, whatever its scope (only `--core` stops on it).
+    # HOL-176: under `unmatched_core: :warn` (HOL-186) a core pattern that names nothing
+    # holds that code to `changed`, not `core`, and every run warns of it, whatever its scope.
     test "warns of the core patterns that name no source file, in any scope", %{tmp_dir: dir} do
       nested = "defmodule Shop do\n  defmodule Cart do\n    def f(x), do: x\n  end\nend\n"
 
@@ -430,7 +569,7 @@ defmodule Juggernaut.PlanTest do
         project(
           dir,
           [{"lib/a.ex", @a}, {"lib/shop.ex", nested}],
-          ~S|[core: ["lib/biling/**", "lib/a.ex", Demo.Nope, Shop.Cart, "Shop.*", "Gone.*"]]|
+          ~S|[core: ["lib/biling/**", "lib/a.ex", Demo.Nope, Shop.Cart, "Shop.*", "Gone.*"], unmatched_core: :warn]|
         )
 
       {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"]})
@@ -447,7 +586,13 @@ defmodule Juggernaut.PlanTest do
       assert w.patterns == ["lib/biling/**", "Demo.Nope", "Gone.*"]
 
       assert [%{message: one, patterns: ["Gone.*"]}] =
-               core_warnings(project(dir, [{"lib/a.ex", @a}], ~S|[core: [A, "Gone.*"]]|))
+               core_warnings(
+                 project(
+                   dir,
+                   [{"lib/a.ex", @a}],
+                   ~S|[core: [A, "Gone.*"], unmatched_core: :warn]|
+                 )
+               )
 
       assert one ==
                ~S|the core pattern "Gone.*" names no source file under paths (less exclude), | <>
@@ -457,21 +602,158 @@ defmodule Juggernaut.PlanTest do
       assert core_warnings(project(dir, [{"lib/a.ex", @a}], "[]")) == []
     end
 
+    # HOL-186: an exclude glob that excludes nothing is only a warning, as in Stryker: it
+    # cannot hold code to the wrong threshold, it only fails to leave code out.
+    test "warns of each exclude glob that excludes no source file, in any scope",
+         %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [{"lib/a.ex", @a}, {"lib/skip.ex", @a}, {"lib/notes.txt", ""}],
+          ~S|[exclude: ["lib/skip.ex", "lib/gone/**", "lib/notes.txt"]]|
+        )
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"]})
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+
+      assert inventory.warnings == [
+               %{
+                 code: :unused_exclude,
+                 message: ~S|the exclude glob "lib/gone/**" excludes no source file under paths|,
+                 file: ".juggernaut.exs",
+                 line: nil
+               },
+               %{
+                 code: :unused_exclude,
+                 message:
+                   ~S|the exclude glob "lib/notes.txt" excludes no source file under paths|,
+                 file: ".juggernaut.exs",
+                 line: nil
+               }
+             ]
+
+      config =
+        project(dir, [{"lib/a.ex", @a}, {"lib/skip.ex", @a}], ~S|[exclude: ["lib/skip.ex"]]|)
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, %{warnings: []}} = Plan.inventory(plan, config, :gate)
+    end
+
+    # HOL-217: `mutare:ignore` is honoured only because the default ignore_prefixes lists
+    # it, and 1.0 drops it from the default: a run that honours one says so, once.
+    test "warns once of the mutare:ignore comments the default prefixes honoured",
+         %{tmp_dir: dir} do
+      a = """
+      defmodule A do
+        # mutare:ignore
+        def f(x), do: x + 1
+
+        def g(x) do
+          # mutare:ignore
+          x * 2
+        end
+
+        # juggernaut:ignore kept
+        def h(x), do: x - 1
+      end
+      """
+
+      b = "defmodule B do\n  # mutare:ignore\n  def f(x), do: x + 1\nend\n"
+      config = project(dir, [{"lib/a.ex", a}, {"lib/b.ex", b}])
+      assert config.deprecated_prefixes == ["mutare:ignore"]
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+
+      assert inventory.warnings == [
+               %{
+                 code: :deprecated_ignore_prefix,
+                 message:
+                   "3 mutare:ignore comments were honoured (lib/a.ex:2, lib/a.ex:6, " <>
+                     "lib/b.ex:2) only because the default ignore_prefixes lists " <>
+                     "mutare:ignore, which 1.0 drops: write juggernaut:ignore with a reason " <>
+                     ~S|instead, or list "mutare:ignore" in ignore_prefixes to keep them|,
+                 file: nil,
+                 line: nil
+               }
+             ]
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/b.ex"]})
+      assert {:ok, %{warnings: [%{message: one}]}} = Plan.inventory(plan, config, :gate)
+
+      assert one ==
+               "1 mutare:ignore comment was honoured (lib/b.ex:2) only because the default " <>
+                 "ignore_prefixes lists mutare:ignore, which 1.0 drops: write " <>
+                 ~S|juggernaut:ignore with a reason instead, or list "mutare:ignore" in | <>
+                 "ignore_prefixes to keep it"
+    end
+
+    test "names the first five mutare:ignore comments it honoured, and counts the rest",
+         %{tmp_dir: dir} do
+      clauses = for i <- 1..7, do: "  # mutare:ignore\n  def f#{i}(x), do: x + #{i}\n"
+      config = project(dir, [{"lib/a.ex", "defmodule A do\n#{Enum.join(clauses)}end\n"}])
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, %{warnings: [%{message: message}]}} = Plan.inventory(plan, config, :gate)
+
+      assert message =~
+               "7 mutare:ignore comments were honoured (lib/a.ex:2, lib/a.ex:4, lib/a.ex:6, " <>
+                 "lib/a.ex:8, lib/a.ex:10 and 2 more) only because"
+    end
+
+    test "names the honoured mutare:ignore comments in line order, not mutant order",
+         %{tmp_dir: dir} do
+      # The file directive at the end covers f, before the line directive that covers g.
+      source = """
+      defmodule A do
+        def f(x), do: x + 1
+
+        # mutare:ignore
+        def g(x), do: x - 1
+      end
+      # mutare:ignore-file
+      """
+
+      config = project(dir, [{"lib/a.ex", source}])
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, %{warnings: [%{message: message}]}} = Plan.inventory(plan, config, :gate)
+      assert message =~ "(lib/a.ex:4, lib/a.ex:7) only because"
+    end
+
+    test "does not warn of mutare:ignore when ignore_prefixes lists it", %{tmp_dir: dir} do
+      b = "defmodule B do\n  # mutare:ignore\n  def f(x), do: x + 1\nend\n"
+
+      config =
+        project(
+          dir,
+          [{"lib/b.ex", b}],
+          ~S|[ignore_prefixes: ["juggernaut:ignore", "mutare:ignore"]]|
+        )
+
+      assert config.deprecated_prefixes == []
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert {:ok, %{warnings: [], mutants: mutants}} = Plan.inventory(plan, config, :gate)
+      assert Enum.all?(mutants, & &1.ignore)
+    end
+
     test "warns of an unused route only in a full scan", %{tmp_dir: dir} do
       config = project(dir, [{"lib/a.ex", @a}], "[raw_calls: [{Nope, :never}]]")
       {:ok, plan} = Plan.resolve(config, %{kind: :files, ref: nil, files: ["lib/a.ex"]})
       assert {:ok, %{warnings: []}} = Plan.inventory(plan, config, :gate)
     end
 
-    test "orders the warnings: the files' own, then unused routes, then core patterns",
+    test "orders the warnings: the files' own, unused routes, core patterns, exclude globs, prefixes",
          %{tmp_dir: dir} do
-      source = "defmodule A do\n  # juggernaut:ingore\n  def f(x), do: x + 1\nend\n"
+      source =
+        "defmodule A do\n  # juggernaut:ingore\n  def f(x), do: x + 1\n  # mutare:ignore\n" <>
+          "  def g(x), do: x - 1\nend\n"
 
       config =
         project(
           dir,
           [{"lib/a.ex", source}],
-          ~S|[raw_calls: [{Nope, :never}], skip_calls: [{Gone, :never}], core: ["Gone.*"]]|
+          ~S|[raw_calls: [{Nope, :never}], skip_calls: [{Gone, :never}], core: ["Gone.*"],
+            unmatched_core: :warn, exclude: ["lib/gone.ex"]]|
         )
 
       {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
@@ -481,7 +763,9 @@ defmodule Juggernaut.PlanTest do
                %{code: :unknown_verb},
                %{message: nope},
                %{message: gone},
-               %{code: :unmatched_core}
+               %{code: :unmatched_core},
+               %{code: :unused_exclude},
+               %{code: :deprecated_ignore_prefix}
              ] =
                inventory.warnings
 
@@ -554,6 +838,50 @@ defmodule Juggernaut.PlanTest do
 
       assert {:error, %Error{type: :usage, message: "lib/a.ex:2:" <> _rest}} =
                Plan.inventory(plan, config, :gate)
+    end
+  end
+
+  # HOL-185: a core file made only of code Juggernaut does not mutate, or whose mutants were
+  # all ignored, equivalent or not compiled, scores nothing, so its core 100% says nothing.
+  describe "unscored_core/3" do
+    test "the core files planned whole that scored no core mutant, sorted", %{tmp_dir: dir} do
+      config =
+        project(
+          dir,
+          [
+            {"lib/a.ex", @a},
+            {"lib/shape.ex", "defmodule Shape do\n  defstruct [:x]\nend\n"},
+            # One core module beside one that is not: the file is core.
+            {"lib/mixed.ex",
+             "defmodule Core.M do\n  defstruct [:x]\nend\n\ndefmodule Edge do\nend\n"},
+            {"lib/plain.ex", "defmodule Plain do\n  defstruct [:x]\nend\n"}
+          ],
+          ~S|[core: ["lib/a.ex", "lib/shape.ex", "Core.*"]]|
+        )
+
+      files = [
+        %{path: "lib/shape.ex", lines: :all},
+        %{path: "lib/plain.ex", lines: :all},
+        %{path: "lib/mixed.ex", lines: :all},
+        %{path: "lib/a.ex", lines: :all}
+      ]
+
+      assert Plan.unscored_core(config, files, MapSet.new(["lib/a.ex"])) ==
+               ["lib/mixed.ex", "lib/shape.ex"]
+
+      assert Plan.unscored_core(
+               config,
+               files,
+               MapSet.new(["lib/a.ex", "lib/shape.ex", "lib/mixed.ex"])
+             ) ==
+               []
+    end
+
+    test "a file planned in part is not listed: its other lines may hold its mutants",
+         %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}], ~S|[core: ["lib/a.ex"]]|)
+      files = [%{path: "lib/a.ex", lines: MapSet.new([1])}]
+      assert Plan.unscored_core(config, files, MapSet.new()) == []
     end
   end
 

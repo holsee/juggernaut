@@ -47,6 +47,16 @@ defmodule Juggernaut.View.HumanTest do
     refute text(Human.summary(run(), @opts)) =~ "\nWarning"
   end
 
+  test "the summary names the core files that scored no mutant on a warning row" do
+    scope = %{kind: :files, ref: nil, files: [], unscored_core: ["lib/s.ex"]}
+    output = text(Human.summary(run(scope: scope), @opts))
+    assert output =~ "\nWarning   the core file lib/s.ex scored no mutant: it holds no code"
+
+    both = Map.put(scope, :unmatched_core, ["Gone.*"])
+    output = text(Human.summary(run(scope: both), @opts))
+    assert output =~ ~r/Warning   the core pattern Gone.*\n.*Warning   the core file lib\/s\.ex/s
+  end
+
   test "the summary names a harness error on its own row" do
     output = text(Human.summary(Fixtures.harness_run(1, version: "0.0.0-test"), @opts))
     assert output =~ "\nError     1 mutant hit a harness error, so the run exits 3"
@@ -147,7 +157,10 @@ defmodule Juggernaut.View.HumanTest do
       failures: [
         %{rule: :core, file: nil, mutant_id: "A.f/1:integer:abc1234", score: 0.0, threshold: 100},
         %{rule: :no_coverage, file: "lib/a.ex", mutant_id: nil, score: nil, threshold: nil},
-        %{rule: :changed, file: nil, mutant_id: nil, score: 70.0, threshold: 80}
+        %{rule: :changed, file: nil, mutant_id: nil, score: 70.0, threshold: 80},
+        %{rule: :empty, file: nil, mutant_id: nil, score: nil, threshold: nil},
+        %{rule: :empty, file: "lib/s.ex", mutant_id: nil, score: nil, threshold: nil},
+        %{rule: :base, file: nil, mutant_id: nil, score: nil, threshold: nil}
       ],
       new_ignores: [%{"file" => "lib/a.ex", "line" => 3, "prefix" => "juggernaut:ignore"}],
       triage_claims: [
@@ -181,6 +194,12 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~ "  - core: A.f/1:integer:abc1234 scored 0.0%, threshold 100"
     assert output =~ "  - no_coverage: lib/a.ex has no covering test"
     assert output =~ "  - changed: the run scored 70.0%, threshold 80"
+    assert output =~ "  - empty: the run scored no mutant
+"
+    assert output =~ "  - empty: lib/s.ex is core and scored no mutant
+"
+    assert output =~ "  - base: the base is HEAD, so the changed scope compared HEAD with itself
+"
 
     assert output =~
              "Triage    A.f/1:integer:abc1234 claimed equivalent, not applied: core, needs a " <>

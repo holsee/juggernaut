@@ -39,7 +39,7 @@ survivors' counts and whether the thresholds fail on them too.
     "error": null,
     "lane": "gate",
     "scope": {"kind": "changed", "base": "main", "files": 3, "core": false,
-              "unmatched_core": []},
+              "unmatched_core": [], "unscored_core": []},
     "commit": "84d4297",
     "dirty": true,
     "seed": 412093,
@@ -99,10 +99,16 @@ survivors' counts and whether the thresholds fail on them too.
 
 - `scope` is the scope asked for: `kind` (`changed`, `since`, `files` or `full`), `base`
   (the ref of `changed` and `since`), `files` (how many files have mutants), `core`
-  (`true` when `--core` added the decision core) and `unmatched_core`: the `core` patterns
-  that name no source file, so the code they mean is held to the `changed` threshold, not
-  the core one (`[]` when every pattern names one; each run also warns of them on stderr
-  and in the stream).
+  (`true` when `--core` added the decision core) and `unmatched_core`: under
+  `unmatched_core: :warn`, the `core` patterns that name no source file, so the code they
+  mean is held to the `changed` threshold, not the core one (`[]` when every pattern names
+  one; each run also warns of them on stderr and in the stream). By default such a pattern
+  stops the run with a `config` error (exit 2) whose `patterns` lists them, so without
+  that opt-out a run document always has `[]` here. `unscored_core` lists the core files
+  planned whole that scored no mutant (`[]` when every one scored): their core score of
+  100% measured no test, as they hold no code Juggernaut mutates or every mutant in them
+  was ignored, equivalent, not compiled or unproven. Each run also warns of them
+  (`unscored_core`), and `--fail-on-empty` fails each one (rule `empty`).
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
 - `error` is `null`, or for a run that ends with harness errors (exit 3) their `category`,
@@ -118,13 +124,18 @@ survivors' counts and whether the thresholds fail on them too.
   (`SIGKILL`, `SIGTERM`: the OOM killer, a CI timeout, `pkill`) leaves it `unproven`,
   not scored. Many of them mean the workers ran short of memory or were stopped.
 - `score.files` has the score of each file; `failures` lists every rule that failed.
-  Each entry always has the five keys `rule` (`core`, `changed`, `no_coverage` or
-  `incomplete`), `file`, `mutant_id`, `score` and `threshold`, with `null` where a key
+  Each entry always has the five keys `rule` (`core`, `changed`, `no_coverage`,
+  `incomplete`, `empty` or `base`), `file`, `mutant_id`, `score` and `threshold`, with `null` where a key
   does not apply. An `incomplete` entry with no `threshold` means mutants were left
   `pending`; one with a `threshold` means a core or changed rule would fail if the
   mutants left `unproven` by deaths by signal had survived: `file` names the file (`null`
   for the run) and `score` the score it would have. Run again, with more memory or
-  without what killed the workers, to decide them.
+  without what killed the workers, to decide them. `empty` and `base` come only with
+  `--fail-on-empty`: `empty` with `file` `null` means the run scored no mutant, and with a
+  `file` that this core file, planned whole, scored none (it holds no code Juggernaut
+  mutates, or every mutant in it was ignored, equivalent, not compiled or unproven);
+  `base` means a `changed` or `since` scope compared HEAD with itself: its base is HEAD
+  and the working tree held no change or untracked file it looked at.
 - `new_ignores` are ignore comments that are new in this run, and `triage_claims` the
   equivalence claims that apply (`state` is `applies`, `unacked` or `lapsed`). Both are
   shown to the people who review the run: say so when you add one.
@@ -263,7 +274,7 @@ when it is for each of them. `mix juggernaut.check` puts the same object at `err
 document. Every other format carries it too, so a document kept with `--output` says what
 the exit 3 was: `--format json` (the mutation-testing-elements report) has a top-level
 `juggernaut` object with `run_id`, `verdict`, `exit_code`, the same `error` (`null` for
-any other run) and `unmatched_core` (as in `scope`), and each `RuntimeError` mutant's `juggernaut` object has its `category`
+any other run), `unmatched_core` and `unscored_core` (as in `scope`), and each `RuntimeError` mutant's `juggernaut` object has its `category`
 and `retry`; the human summary has an `Error` row, the markdown document an `**Error:**`
 line and the GitHub summary annotation the same row, each with the count and the
 `category: ...` line; the stream's `run_finished` event has `error`.
@@ -299,7 +310,11 @@ running (it hung in `setup_all` or `on_exit`).
 `run_id` and `t_ms` (milliseconds since the run started) first. The events are
 `run_started`, `phase_started`, `phase_finished`, `plan`, `reuse`, `worker`, `mutant`,
 `survivor` (the full survivor object, after its `mutant` line), `boot_lane`, `warning`
-(`code` `lock_takeover`; `unmatched_core`, a core pattern that names no source file; or
+(`code` `lock_takeover`; `unmatched_core`, under `unmatched_core: :warn` a core pattern
+that names no source file; `unused_exclude`, an `exclude` glob that excludes no source file;
+`deprecated_ignore_prefix`, `mutare:ignore` comments honoured only through the default
+`ignore_prefixes`; `unscored_core`, the core files planned whole that scored no
+mutant, after the last mutant; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.
@@ -390,7 +405,7 @@ The status values have one meaning each, the same in every document:
     "test_lane": {"enum": ["unit", "integration", null]},
     "selection": {"enum": ["tests", "file", "suite", "warm_first", "boot", "reconfirm", "none"]},
     "control": {"enum": ["passed", "recovered", "failed", "skipped", null]},
-    "rule": {"enum": ["core", "changed", "no_coverage", "incomplete"]},
+    "rule": {"enum": ["core", "changed", "no_coverage", "incomplete", "empty", "base"]},
     "error_type": {"enum": ["usage", "config", "infrastructure"]},
     "error_category": {"enum": ["usage", "config", "lock", "probe", "baseline", "pool", "database", "compile", "sandbox", "filesystem", "server", "internal"]},
     "harness_category": {"enum": ["database", "pool", "control", "sandbox", "harness_error"]},
@@ -434,14 +449,15 @@ The status values have one meaning each, the same in every document:
         "lane": {"$ref": "#/definitions/lane"},
         "scope": {
           "type": "object",
-          "required": ["kind", "base", "files", "core", "unmatched_core"],
+          "required": ["kind", "base", "files", "core", "unmatched_core", "unscored_core"],
           "additionalProperties": false,
           "properties": {
             "kind": {"$ref": "#/definitions/scope_kind"},
             "base": {"type": ["string", "null"]},
             "files": {"$ref": "#/definitions/count"},
             "core": {"type": "boolean"},
-            "unmatched_core": {"type": "array", "items": {"type": "string"}}
+            "unmatched_core": {"type": "array", "items": {"type": "string"}},
+            "unscored_core": {"type": "array", "items": {"type": "string"}}
           }
         },
         "commit": {"type": ["string", "null"]},
@@ -1260,14 +1276,15 @@ The status values have one meaning each, the same in every document:
 
     "mte_run": {
       "type": "object",
-      "required": ["run_id", "verdict", "exit_code", "error", "unmatched_core"],
+      "required": ["run_id", "verdict", "exit_code", "error", "unmatched_core", "unscored_core"],
       "additionalProperties": false,
       "properties": {
         "run_id": {"type": ["string", "null"]},
         "verdict": {"enum": ["pass", "fail", "incomplete", "error", null]},
         "exit_code": {"enum": [0, 1, 3, null]},
         "error": {"$ref": "#/definitions/run_error"},
-        "unmatched_core": {"type": "array", "items": {"type": "string"}}
+        "unmatched_core": {"type": "array", "items": {"type": "string"}},
+        "unscored_core": {"type": "array", "items": {"type": "string"}}
       }
     },
     "mte_mutant": {

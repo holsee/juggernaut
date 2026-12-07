@@ -56,7 +56,10 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
            call_removal        1
            numeric             2
            return_value       19
-           clause_drop         3\
+           clause_drop         3
+
+           warnings:
+             2 mutare:ignore comments were honoured (lib/plain_lib/text.ex:6, lib/plain_lib/text.ex:17) only because the default ignore_prefixes lists mutare:ignore, which 1.0 drops: write juggernaut:ignore with a reason instead, or list "mutare:ignore" in ignore_prefixes to keep them\
            """
   end
 

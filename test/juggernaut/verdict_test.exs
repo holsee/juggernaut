@@ -278,6 +278,72 @@ defmodule Juggernaut.VerdictTest do
     end
   end
 
+  # HOL-185: --fail-on-empty fails a run that measured nothing: no mutant scored, a core
+  # file planned whole that scored none, or a changed scope whose base is HEAD.
+  describe "fail_on_empty" do
+    test "fails a run that scored no mutant, and each unscored core file", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true)]
+      opts = [fail_on_empty: true, unscored_core: ["lib/a.ex", "lib/b.ex"]]
+      summary = summarize(mutants, [result("a", :ignored)], config(dir), opts)
+
+      assert summary.verdict == :fail and summary.exit_code == 1
+
+      assert summary.failures == [
+               %{rule: :empty, file: nil, mutant_id: nil, score: nil, threshold: nil},
+               %{rule: :empty, file: "lib/a.ex", mutant_id: nil, score: nil, threshold: nil},
+               %{rule: :empty, file: "lib/b.ex", mutant_id: nil, score: nil, threshold: nil}
+             ]
+
+      assert summarize([], [], config(dir), fail_on_empty: true).failures == [
+               %{rule: :empty, file: nil, mutant_id: nil, score: nil, threshold: nil}
+             ]
+    end
+
+    test "fails a run whose base is HEAD, even with mutants scored, after the rules",
+         %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex"), mutant("c", "lib/c.ex", true)]
+      results = [result("a", :killed, kill_kind: :assertion), result("c", :survived)]
+      summary = summarize(mutants, results, config(dir), fail_on_empty: true, base_is_head: true)
+
+      assert summary.verdict == :fail
+
+      assert summary.failures == [
+               %{rule: :core, file: "lib/c.ex", mutant_id: nil, score: 0.0, threshold: 100},
+               %{rule: :base, file: nil, mutant_id: nil, score: nil, threshold: nil}
+             ]
+    end
+
+    test "passes a run that scored its mutants and its core", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true)]
+      results = [result("a", :killed, kill_kind: :assertion)]
+
+      summary =
+        summarize(mutants, results, config(dir),
+          fail_on_empty: true,
+          unscored_core: [],
+          base_is_head: false
+        )
+
+      assert summary.verdict == :pass and summary.failures == []
+    end
+
+    test "without it, an empty run passes whatever else is given", %{tmp_dir: dir} do
+      opts = [unscored_core: ["lib/a.ex"], base_is_head: true]
+      assert summarize([], [], config(dir), opts).verdict == :pass
+      assert summarize([], [], config(dir), [fail_on_empty: false] ++ opts).failures == []
+    end
+
+    test "an empty failure keeps unproven mutants from making the run incomplete",
+         %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true)]
+      results = [result("a", :unproven, signals: ["SIGKILL", "SIGKILL"])]
+      summary = summarize(mutants, results, config(dir), fail_on_empty: true)
+
+      assert summary.verdict == :fail
+      assert Enum.map(summary.failures, & &1.rule) == [:empty]
+    end
+  end
+
   test "deaths by signal are summed by signal over the results", %{tmp_dir: dir} do
     mutants = [mutant("a", "lib/a.ex"), mutant("b", "lib/a.ex"), mutant("c", "lib/a.ex")]
 

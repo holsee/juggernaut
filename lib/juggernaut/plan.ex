@@ -21,9 +21,12 @@ defmodule Juggernaut.Plan do
   these (`core_files/1`); a file both select keeps the wider selection.
 
   A scope that needs git fails with a usage error when git cannot answer (exit 2).
+  A `core` pattern that names no source file is a config error in every scope, unless
+  `unmatched_core: :warn` (HOL-186).
   """
 
   alias Juggernaut.Config
+  alias Juggernaut.Config.Loader
   alias Juggernaut.Coverage.Index
   alias Juggernaut.Error
   alias Juggernaut.Mutator
@@ -39,7 +42,11 @@ defmodule Juggernaut.Plan do
   alias Juggernaut.Store.Layout
 
   @type file_plan :: %{path: String.t(), lines: :all | MapSet.t(pos_integer())}
-  @type t :: %{scope: Juggernaut.Run.scope(), files: [file_plan()]}
+  @typedoc """
+  `base_is_head`: a changed or since scope compared HEAD with itself, its merge base being
+  HEAD and the working tree holding no change or untracked file it looked at (HOL-185).
+  """
+  @type t :: %{scope: Juggernaut.Run.scope(), files: [file_plan()], base_is_head: boolean()}
 
   @type inventory :: %{
           mutants: [Juggernaut.Mutant.t()],
@@ -57,10 +64,49 @@ defmodule Juggernaut.Plan do
   def resolve(%Config{} = config, scope, opts \\ []) do
     git = Keyword.get(opts, :git, &Git.run/2)
 
-    with {:ok, files, scope} <- files(scope, config, git, opts),
+    with :ok <- check_core(config, scope),
+         {:ok, files, scope, base_is_head} <- files(scope, config, git, opts),
          {:ok, files} <- with_core(files, scope, config) do
-      {:ok, %{scope: scope, files: Enum.sort_by(files, & &1.path)}}
+      {:ok, %{scope: scope, files: Enum.sort_by(files, & &1.path), base_is_head: base_is_head}}
     end
+  end
+
+  # HOL-186: a core pattern that names no source file is a config error in every scope.
+  # It is checked against the project's files (`unmatched_patterns/1`), not the scope's,
+  # so a typo fails every run while a scope that plans nothing (an empty diff) still
+  # passes. `--core` refuses such a pattern itself, as the usage error it always was
+  # (`core_files/1`). Under `unmatched_core: :warn` the run goes on and its inventory warns
+  # (HOL-176). So a widening of `--changed` to the core (HOL-212) meets a pattern that
+  # names nothing only under `:warn`, where leaving the pattern out is what `:warn` means.
+  defp check_core(%Config{unmatched_core: :warn}, _scope), do: :ok
+  defp check_core(_config, %{core: true}), do: :ok
+
+  defp check_core(config, _scope) do
+    case unmatched_patterns(config) do
+      [] -> :ok
+      patterns -> {:error, unmatched_config_error(patterns)}
+    end
+  end
+
+  defp unmatched_config_error(patterns) do
+    names = Enum.map_join(patterns, ", ", &inspect/1)
+
+    {subject, object} =
+      case patterns do
+        [_one] ->
+          {"the core pattern #{names} names",
+           "it, or set unmatched_core: :warn to hold the code it means"}
+
+        _many ->
+          {"the core patterns #{names} name",
+           "them, or set unmatched_core: :warn to hold the code they mean"}
+      end
+
+    Loader.error(
+      "#{subject} no source file under paths (less exclude): fix or remove #{object} to " <>
+        "the changed threshold with a warning",
+      %{patterns: Enum.map(patterns, &pattern_name/1)}
+    )
   end
 
   # `--core` adds the core's files to whatever the scope chose; a file both name keeps
@@ -124,9 +170,10 @@ defmodule Juggernaut.Plan do
 
   # The `core` patterns that name nothing among the `.ex` files under `paths` (less
   # `exclude`): a glob that matches no such file, a module pattern that no such file
-  # defines. The code such a pattern means is held to the `changed` threshold, not the core
-  # one, so every run's inventory warns of them (HOL-176), as `--core` stops on them
-  # (`core_files/1`). It is cheap enough for every run: a module pattern is looked for only
+  # defines. Every run but a `--core` one stops on them (`check_core/2`, HOL-186), and under
+  # `unmatched_core: :warn` its inventory warns of them instead (HOL-176), as the code they
+  # mean is held to the `changed` threshold; `--core` stops on them (`core_files/1`). It is
+  # cheap enough for every run: a module pattern is looked for only
   # in the files whose text holds its last name (`Cart` for `Shop.Cart`, `Core` for
   # `"MyApp.Core.*"`), as no other file can define such a module.
   defp unmatched_patterns(config) do
@@ -207,9 +254,12 @@ defmodule Juggernaut.Plan do
   end
 
   defp files(%{kind: :full} = scope, config, _git, _opts),
-    do: {:ok, whole(sources(config)), scope}
+    do: {:ok, whole(sources(config)), scope, false}
 
-  defp files(%{kind: :files} = scope, config, _git, _opts), do: named(scope, config)
+  defp files(%{kind: :files} = scope, config, _git, _opts) do
+    with {:ok, files, scope} <- named(scope, config), do: {:ok, files, scope, false}
+  end
+
   defp files(%{kind: :changed} = scope, config, git, opts), do: changed(scope, config, git, opts)
   defp files(%{kind: :since} = scope, config, git, _opts), do: since(scope, config, git)
 
@@ -236,7 +286,9 @@ defmodule Juggernaut.Plan do
       # `union/2` groups by path, so a file both changed and untracked is planned once.
       # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       paths = Enum.filter(changed ++ untracked, &in_scope?(&1, config))
-      {:ok, union(whole(paths), tested(changed, config, opts)), %{scope | ref: ref}}
+      files = union(whole(paths), tested(changed, config, opts))
+      # juggernaut:ignore[operand_swap] head_only?/4 asks only whether the two found anything
+      {:ok, files, %{scope | ref: ref}, head_only?(git, config.root, base, changed ++ untracked)}
     end
   end
 
@@ -277,9 +329,24 @@ defmodule Juggernaut.Plan do
             do: %{path: path, lines: lines}
 
       # juggernaut:ignore[operand_swap] order only: the two share no path, resolve/3 sorts
-      {:ok, new ++ changed, scope}
+      {:ok, new ++ changed, scope, head_only?(git, config.root, base, found(diff, untracked))}
     end
   end
+
+  # HOL-185: whether the diff compared HEAD with itself: it found nothing in the working
+  # tree and its merge base is HEAD. A git that cannot name HEAD is not taken for HEAD.
+  defp head_only?(git, root, base, []) do
+    case git.(["rev-parse", "HEAD"], root) do
+      {:ok, head} -> String.trim(head) == base
+      {:error, _reason} -> false
+    end
+  end
+
+  defp head_only?(_git, _root, _base, _found), do: false
+
+  # What a since diff found in the working tree: its hunks, if any, and the untracked files.
+  defp found("", untracked), do: untracked
+  defp found(diff, untracked), do: [diff | untracked]
 
   defp since_files(%{files: []}, _config), do: {:ok, :paths}
 
@@ -294,11 +361,13 @@ defmodule Juggernaut.Plan do
   defp kept?(:paths, path, config), do: in_scope?(path, config)
   defp kept?(only, path, _config), do: MapSet.member?(only, path)
 
-  defp sources(config) do
+  defp sources(config), do: Enum.reject(candidates(config), &excluded?(&1, config))
+
+  # Every `.ex` file under `paths`, before `exclude`.
+  defp candidates(config) do
     config.paths
     |> Enum.flat_map(&Path.wildcard(Path.join([config.root, &1, "**", "*.ex"])))
     |> Enum.map(&Path.relative_to(&1, config.root))
-    |> Enum.reject(&excluded?(&1, config))
     |> Enum.uniq()
   end
 
@@ -316,6 +385,37 @@ defmodule Juggernaut.Plan do
   end
 
   defp excluded?(path, config), do: Enum.any?(config.exclude, &Glob.match?(&1, path))
+
+  @doc """
+  The core files among `files` (a plan's) planned whole that are not in `scored`, the
+  files with a scored core mutant, sorted (HOL-185). A file is core when a core glob
+  matches it or it defines a module a module pattern names. Such a file holds no code
+  Juggernaut mutates, or its every mutant was ignored, equivalent, not compiled or
+  unproven, so a core score says nothing of its tests. A file planned in part is left
+  out: the lines left out may hold its mutants.
+  """
+  @spec unscored_core(Config.t(), [file_plan()], MapSet.t(String.t())) :: [String.t()]
+  def unscored_core(%Config{} = config, files, scored) do
+    {globs, modules} = Enum.split_with(config.core, &file_pattern?/1)
+    unscored = for %{path: path, lines: :all} <- files, not MapSet.member?(scored, path), do: path
+    {by_glob, rest} = Enum.split_with(unscored, &glob_core?(globs, &1))
+
+    # As in `unmatched_patterns/1`, a module pattern is looked for only in the files whose
+    # text holds its last name, and those are parsed in parallel: in a `--full` run every
+    # file outside the core is planned whole and scores no core mutant.
+    names = Enum.map(modules, &last_name/1)
+    mentioning = for path <- rest, mentions?(config.root, path, names), do: path
+
+    by_module =
+      for {path, found} <- Parallel.map(mentioning, &scan(config.root, &1)),
+          Enum.any?(found, &module_core?(modules, &1.module)),
+          do: path
+
+    # juggernaut:ignore[operand_swap] order only: the two share no path, and are sorted
+    Enum.sort(by_glob ++ by_module)
+  end
+
+  defp glob_core?(globs, path), do: Enum.any?(globs, &Glob.match?(&1, path))
 
   @doc """
   Whether a mutant of `module` in `file` is core: `core` holds file globs and module
@@ -356,7 +456,9 @@ defmodule Juggernaut.Plan do
   The mutants of `plan` under `config` in `lane`, with short ids, plus each file's
   compile-time site count and the ignore errors and warnings. A file that does not
   parse is a usage error. In a full scan, a raw or skip route that matched no call is a
-  warning, and in any scan so is a core pattern that names nothing (HOL-176).
+  warning, and in any scan so are a core pattern that names nothing (HOL-176; a run gets
+  here with one only under `unmatched_core: :warn`) and an exclude glob that excludes
+  nothing (HOL-186).
   """
   @spec inventory(t(), Config.t(), :inner | :gate | :release) ::
           {:ok, inventory()} | {:error, Error.t()}
@@ -445,11 +547,72 @@ defmodule Juggernaut.Plan do
       mutants: results |> Enum.flat_map(& &1.mutants) |> Mutator.assign_ids(),
       files: Enum.map(results, &%{path: &1.file, compile_time: &1.compile_time}),
       errors: Enum.flat_map(results, & &1.errors),
-      warnings: Enum.flat_map(results, & &1.warnings) ++ unused ++ unmatched_core_warning(config)
+      warnings:
+        Enum.flat_map(results, & &1.warnings) ++
+          unused ++
+          unmatched_core_warning(config) ++
+          unused_exclude_warnings(config) ++ deprecated_prefix_warning(results, config)
     }
   end
 
-  defp unmatched_core_warning(config) do
+  # HOL-217: the comments of a deprecated prefix (`mutare:ignore`) that ignored a planned
+  # mutant only because the default ignore_prefixes lists it, in one warning per run: the
+  # first five by file and line, and how many more.
+  defp deprecated_prefix_warning(results, config) do
+    honoured =
+      for result <- results,
+          %{ignore: %{prefix: prefix, line: line}} <- result.mutants,
+          prefix in config.deprecated_prefixes,
+          uniq: true,
+          do: {result.file, line}
+
+    case Enum.sort(honoured) do
+      [] -> []
+      honoured -> [deprecation(honoured)]
+    end
+  end
+
+  defp deprecation(honoured) do
+    {shown, rest} = Enum.split(honoured, 5)
+    places = Enum.map_join(shown, ", ", fn {file, line} -> "#{file}:#{line}" end)
+    more = if rest == [], do: "", else: " and #{length(rest)} more"
+
+    {count, pronoun} =
+      case honoured do
+        [_one] -> {"1 mutare:ignore comment was", "it"}
+        many -> {"#{length(many)} mutare:ignore comments were", "them"}
+      end
+
+    %{
+      code: :deprecated_ignore_prefix,
+      message:
+        "#{count} honoured (#{places}#{more}) only because the default ignore_prefixes " <>
+          "lists mutare:ignore, which 1.0 drops: write juggernaut:ignore with a reason " <>
+          ~s(instead, or list "mutare:ignore" in ignore_prefixes to keep #{pronoun}),
+      file: nil,
+      line: nil
+    }
+  end
+
+  # HOL-186: an exclude glob that excludes no `.ex` file under `paths` is only a warning,
+  # as in Stryker: it cannot hold code to the wrong threshold, only fail to leave code out.
+  defp unused_exclude_warnings(config) do
+    candidates = candidates(config)
+
+    for glob <- config.exclude, not Enum.any?(candidates, &Glob.match?(glob, &1)) do
+      %{
+        code: :unused_exclude,
+        message: "the exclude glob #{inspect(glob)} excludes no source file under paths",
+        file: ".juggernaut.exs",
+        line: nil
+      }
+    end
+  end
+
+  # Under the default `unmatched_core: :error` a run stopped on such patterns before its
+  # inventory (`check_core/2`, or `core_files/1` under `--core`), so only `:warn` looks
+  # for them again.
+  defp unmatched_core_warning(%Config{unmatched_core: :warn} = config) do
     case unmatched_patterns(config) do
       [] ->
         []
@@ -468,6 +631,8 @@ defmodule Juggernaut.Plan do
         [core_warning(patterns, "the core patterns #{names} name", "the code they mean")]
     end
   end
+
+  defp unmatched_core_warning(_config), do: []
 
   defp core_warning(patterns, subject, object),
     do: %{

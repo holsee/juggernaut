@@ -37,16 +37,17 @@ defmodule Juggernaut.Config.Loader do
   def file_name, do: @file_name
 
   @doc """
-  Reads the config of the project at `root`: `{:ok, options, path}` with defaults filled
-  (`path` is `nil` when there is no file), or a config error.
+  Reads the config of the project at `root`: `{:ok, options, path, given}` with defaults
+  filled (`path` is `nil` when there is no file; `given` lists the top-level keys the file
+  sets, so a default can be told from the same value written out), or a config error.
   """
-  @spec load(Path.t()) :: {:ok, keyword(), Path.t() | nil} | {:error, Error.t()}
+  @spec load(Path.t()) :: {:ok, keyword(), Path.t() | nil, [atom()]} | {:error, Error.t()}
   def load(root) do
     path = Path.join(root, @file_name)
 
     with {:ok, raw} <- read(path),
          {:ok, opts} <- check(raw) do
-      {:ok, opts, if(File.regular?(path), do: path)}
+      {:ok, opts, if(File.regular?(path), do: path), Keyword.keys(raw)}
     end
   end
 

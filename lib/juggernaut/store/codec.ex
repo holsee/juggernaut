@@ -512,17 +512,21 @@ defmodule Juggernaut.Store.Codec do
       core: get(m, "core", false, :boolean)
     }
 
-    case m do
-      %{"unmatched_core" => _patterns} ->
-        # juggernaut:ignore[map_keyword] the decoded scope has no unmatched_core key yet
-        Map.put(scope, :unmatched_core, get(m, "unmatched_core", [], :strings))
+    scope
+    |> optional_scope(m, "unmatched_core", :unmatched_core)
+    |> optional_scope(m, "unscored_core", :unscored_core)
+  end
 
-      _none ->
-        scope
+  defp optional_scope(scope, m, name, key) do
+    case m do
+      # juggernaut:ignore[map_keyword] the decoded scope has neither key yet
+      %{^name => _list} -> Map.put(scope, key, get(m, name, [], :strings))
+      _none -> scope
     end
   end
 
-  # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176).
+  # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176), and
+  # `unscored_core` only when some core file scored no mutant (HOL-185).
   defp scope(scope) do
     encoded = %{
       "kind" => str(scope.kind),
@@ -531,11 +535,9 @@ defmodule Juggernaut.Store.Codec do
       "core" => Map.get(scope, :core, false)
     }
 
-    case scope do
-      # juggernaut:ignore[map_keyword] the encoded map has no unmatched_core key yet
-      %{unmatched_core: patterns} -> Map.put(encoded, "unmatched_core", patterns)
-      _none -> encoded
-    end
+    for {key, list} <- Map.take(scope, [:unmatched_core, :unscored_core]),
+        into: encoded,
+        do: {Atom.to_string(key), list}
   end
 
   defp failure(f) do

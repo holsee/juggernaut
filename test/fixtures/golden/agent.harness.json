@@ -17,7 +17,8 @@
       "base": "main",
       "files": 2,
       "core": false,
-      "unmatched_core": []
+      "unmatched_core": [],
+      "unscored_core": []
     },
     "commit": "84d4297",
     "dirty": true,

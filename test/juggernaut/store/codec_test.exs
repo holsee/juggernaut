@@ -246,6 +246,20 @@ defmodule Juggernaut.Store.CodecTest do
     refute Map.has_key?(round_trip(:run, Fixtures.run()).scope, :unmatched_core)
   end
 
+  test "a scope.s unscored core files round trip; a run without any has none" do
+    scope = %{
+      kind: :files,
+      ref: nil,
+      files: ["lib/a.ex"],
+      core: false,
+      unscored_core: ["lib/s.ex"]
+    }
+
+    run = %{Fixtures.run() | scope: scope}
+    assert round_trip(:run, run).scope == scope
+    refute Map.has_key?(round_trip(:run, Fixtures.run()).scope, :unscored_core)
+  end
+
   test "a run with no summary and no finish time round trips" do
     run = Fixtures.run(summary: nil, finished_at: nil, recycles: [])
     assert round_trip(:run, run) == %{run | mutants: [], results: %{}}

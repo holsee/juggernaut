@@ -18,6 +18,11 @@ defmodule Juggernaut.Verdict do
     * `:changed` - each file's other mutants (`per: :file`), or all of them together
       (`per: :run`), scored at least `thresholds.changed`;
     * `:no_coverage` - under `no_coverage: :fail`, every mutant no test covers;
+    * `:base` - under `fail_on_empty`, a changed or since scope that compared HEAD with
+      itself (`base_is_head`): its base is HEAD and the working tree held no change;
+    * `:empty` - under `fail_on_empty`, a run that scored no mutant (no file), and each
+      core file planned whole that scored none (`unscored_core`,
+      `Juggernaut.Plan.unscored_core/3`);
     * `:incomplete` - mutants left `pending` (`--fail-fast`, `--max-mutants`,
       `--budget`), with no file or score; or, when no other rule fails, each core or
       changed rule that would fail if every mutant left `unproven` by two deaths by a
@@ -37,13 +42,14 @@ defmodule Juggernaut.Verdict do
 
   @doc """
   The summary of `mutants` and their `results` (by mutant id; a mutant without a result
-  is pending). Options: `:lane` (default `:gate`), `:wall_ms` (0).
+  is pending). Options: `:lane` (default `:gate`), `:wall_ms` (0), and for the `:base` and
+  `:empty` rules `:fail_on_empty` (false), `:base_is_head` (false) and `:unscored_core` ([]).
   """
   @spec summarize([Mutant.t()], %{String.t() => Result.t()}, Config.t(), keyword()) ::
           Summary.t()
   def summarize(mutants, results, %Config{} = config, opts \\ []) do
     rows = rows(mutants, results, config)
-    failures = failures(rows, config)
+    failures = failures(rows, config, opts)
     kill_kinds = kill_kinds(rows)
     counts = counts(rows, kill_kinds)
     {verdict, exit_code} = verdict(counts, failures)
@@ -150,9 +156,31 @@ defmodule Juggernaut.Verdict do
     end
   end
 
-  defp failures(rows, config) do
-    failed = rule_failures(rows, config)
+  defp failures(rows, config, opts) do
+    failed = rule_failures(rows, config) ++ empty_failures(rows, opts)
     failed ++ incomplete_failures(rows) ++ undecided_failures(rows, config, failed)
+  end
+
+  # HOL-185: under `fail_on_empty`, a run that measured nothing fails: its scope compared
+  # HEAD with itself (`:base`, `Juggernaut.Plan` `base_is_head`), it scored no mutant (`:empty`,
+  # no file), or a core file planned whole scored none (`:empty`, the file).
+  defp empty_failures(rows, opts) do
+    if opts[:fail_on_empty] do
+      base =
+        if opts[:base_is_head],
+          do: [failure(:base, nil, nil, nil, nil)],
+          else: []
+
+      run = if score(rows) == nil, do: [failure(:empty, nil, nil, nil, nil)], else: []
+
+      files =
+        for file <- Keyword.get(opts, :unscored_core, []),
+            do: failure(:empty, file, nil, nil, nil)
+
+      base ++ run ++ files
+    else
+      []
+    end
   end
 
   defp rule_failures(rows, config) do

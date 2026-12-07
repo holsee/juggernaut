@@ -8,10 +8,14 @@ defmodule Juggernaut.Config do
 
   The fingerprint is a SHA-256 over the validated options (nested keyword lists sorted,
   so formatting and key order do not matter), Juggernaut's version, the Elixir and OTP
-  versions and the contents of `mix.lock`. The `JUGGERNAUT_BASE` override, `plan_limit`
-  and `bisect` are not part of it: they decide which mutants run, whether a run starts,
+  versions and the contents of `mix.lock`. The `JUGGERNAUT_BASE` override, `plan_limit`,
+  `unmatched_core` and `bisect` are not part of it: they decide which mutants run, whether a run starts,
   or which mutants are proven to compile, not how a mutant is judged, so changing them
   keeps the cached results.
+
+  `deprecated_prefixes` is not an option: the ignore prefixes honoured only because the
+  default `ignore_prefixes` lists them (`mutare:ignore`, HOL-217), `[]` when the file sets
+  `ignore_prefixes`.
   """
 
   alias Juggernaut.Config.Loader
@@ -24,6 +28,7 @@ defmodule Juggernaut.Config do
     :plan_limit,
     :test_paths,
     :core,
+    :unmatched_core,
     :thresholds,
     :no_coverage,
     :timeouts,
@@ -50,8 +55,12 @@ defmodule Juggernaut.Config do
     :refuse_env
   ]
 
+  # HOL-217: the ignore prefixes honoured only because the default lists them, and which
+  # a later major version drops from it.
+  @deprecated_prefixes ["mutare:ignore"]
+
   @enforce_keys [:root, :fingerprint | @keys]
-  defstruct [:root, :file, :fingerprint | @keys]
+  defstruct [:root, :file, :fingerprint, deprecated_prefixes: []] ++ @keys
 
   @type call ::
           {module() | :*, atom()}
@@ -62,11 +71,13 @@ defmodule Juggernaut.Config do
           root: Path.t(),
           file: Path.t() | nil,
           fingerprint: String.t(),
+          deprecated_prefixes: [String.t()],
           paths: [String.t()],
           exclude: [String.t()],
           plan_limit: pos_integer() | :none,
           test_paths: :project | [String.t()],
           core: [String.t() | module()],
+          unmatched_core: :error | :warn,
           thresholds: [core: 0..100, changed: 0..100, per: :file | :run],
           no_coverage: :count | :fail,
           timeouts: :killed | :survived,
@@ -108,19 +119,28 @@ defmodule Juggernaut.Config do
   """
   @spec load(Path.t(), %{String.t() => String.t()}) :: {:ok, t()} | {:error, Error.t()}
   def load(root, env \\ System.get_env()) do
-    with {:ok, opts, file} <- Loader.load(root),
+    with {:ok, opts, file, given} <- Loader.load(root),
          :ok <- check_paths(root, opts[:paths]) do
       config =
         struct!(__MODULE__, [
           {:root, root},
           {:file, file},
-          {:fingerprint, fingerprint(Keyword.drop(opts, [:plan_limit, :bisect]), read_lock(root))}
+          {:deprecated_prefixes, deprecated_prefixes(given)},
+          {:fingerprint,
+           fingerprint(
+             Keyword.drop(opts, [:plan_limit, :bisect, :unmatched_core]),
+             read_lock(root)
+           )}
           | opts
         ])
 
       {:ok, apply_env(config, env)}
     end
   end
+
+  # A file that sets ignore_prefixes keeps what it lists, whatever a later default drops.
+  defp deprecated_prefixes(given),
+    do: if(:ignore_prefixes in given, do: [], else: @deprecated_prefixes)
 
   defp check_paths(root, paths) do
     case Enum.find(paths, &(not File.dir?(Path.join(root, &1)))) do

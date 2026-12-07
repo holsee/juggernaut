@@ -319,7 +319,8 @@ defmodule Juggernaut.Fixtures do
             kind: :since,
             ref: "v0.5.2",
             files: ["lib/demo/grant.ex", "lib/demo/client.ex"],
-            core: true
+            core: true,
+            unscored_core: ["lib/demo/shape.ex"]
           },
           phases:
             Phase.names()
@@ -475,7 +476,9 @@ defmodule Juggernaut.Fixtures do
             score: nil,
             threshold: nil
           },
-          %{rule: :incomplete, file: nil, mutant_id: nil, score: nil, threshold: nil}
+          %{rule: :incomplete, file: nil, mutant_id: nil, score: nil, threshold: nil},
+          %{rule: :empty, file: "lib/demo/shape.ex", mutant_id: nil, score: nil, threshold: nil},
+          %{rule: :base, file: nil, mutant_id: nil, score: nil, threshold: nil}
         ],
         triage_claims:
           for {id, state, acked} <- [

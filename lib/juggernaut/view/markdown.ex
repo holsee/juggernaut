@@ -27,6 +27,7 @@ defmodule Juggernaut.View.Markdown do
       headline(run, summary),
       error(View.harness_error_line(run)),
       warning(View.unmatched_core_line(run, &"`#{&1}`")),
+      warning(View.unscored_core_line(run, &"`#{&1}`")),
       counts_table(summary),
       unproven(View.unproven(run)),
       failures(summary),
@@ -118,6 +119,14 @@ defmodule Juggernaut.View.Markdown do
 
   defp failure(%{rule: :no_coverage} = failure, _counts),
     do: "no_coverage: #{subject(failure)} has no covering test"
+
+  defp failure(%{rule: :empty, file: nil}, _counts), do: "empty: the run scored no mutant"
+
+  defp failure(%{rule: :empty} = failure, _counts),
+    do: "empty: #{subject(failure)} is core and scored no mutant"
+
+  defp failure(%{rule: :base}, _counts),
+    do: "base: the base is HEAD, so the changed scope compared HEAD with itself"
 
   defp failure(failure, _counts) do
     "#{failure.rule}: #{subject(failure)} scored #{View.percent(failure[:score])}, threshold #{failure[:threshold]}"

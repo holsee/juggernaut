@@ -47,7 +47,8 @@ defmodule Juggernaut.View.MTETest do
                "retry" => false,
                "message" => "2 mutants hit a harness error"
              },
-             "unmatched_core" => []
+             "unmatched_core" => [],
+             "unscored_core" => []
            }
 
     assert %{"status" => "RuntimeError", "juggernaut" => %{"category" => "control"} = ext} =
@@ -71,6 +72,13 @@ defmodule Juggernaut.View.MTETest do
     scope = %{kind: :files, ref: nil, files: [], unmatched_core: ["lib/biling/**", "Demo.Nope"]}
     report = report(run(scope: scope))
     assert report["juggernaut"]["unmatched_core"] == ["lib/biling/**", "Demo.Nope"]
+    assert SchemaCheck.errors(@schema, report) == []
+  end
+
+  test "the top-level object lists the core files that scored no mutant" do
+    scope = %{kind: :files, ref: nil, files: [], unscored_core: ["lib/s.ex"]}
+    report = report(run(scope: scope))
+    assert report["juggernaut"]["unscored_core"] == ["lib/s.ex"]
     assert SchemaCheck.errors(@schema, report) == []
   end
 

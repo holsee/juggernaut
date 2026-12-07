@@ -18,7 +18,8 @@ defmodule Juggernaut.Config.Mutare do
     * anything else is a warning naming the route, and is not converted.
 
   Other `.mutare.exs` keys are listed in a warning: they have no Juggernaut equivalent
-  or are covered by defaults (`mutare:ignore` comments keep working unchanged).
+  or are covered by defaults (`mutare:ignore` comments keep working, with a warning that
+  1.0 drops `mutare:ignore` from the default `ignore_prefixes`, HOL-217).
   """
 
   @type conversion :: %{raw_calls: [tuple()], skip_calls: [tuple()], warnings: [String.t()]}
