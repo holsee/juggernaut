@@ -270,9 +270,9 @@ defmodule Juggernaut.Plan do
      Error.usage(
        "require_index: the coverage index does not know the changed test files " <>
          Enum.join(tests, ", ") <>
-         ", so they would be followed by name, not by what they ran; a run without " <>
-         "require_index probes them into the index, or keep _build/juggernaut/coverage " <>
-         "between runs",
+         ", so they would be followed by name, not by what they ran; in CI, build and " <>
+         "save the index (_build/juggernaut/coverage) at each release tag, keyed by the " <>
+         "tag, and have every other run restore the newest one and never save it",
        %{option: "require_index", tests: tests}
      )}
   end

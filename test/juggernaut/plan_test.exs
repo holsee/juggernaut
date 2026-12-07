@@ -801,8 +801,9 @@ defmodule Juggernaut.PlanTest do
       assert error.message ==
                "require_index: the coverage index does not know the changed test files " <>
                  "test/b_test.exs, test/x_test.exs, so they would be followed by name, not " <>
-                 "by what they ran; a run without require_index probes them into the index, " <>
-                 "or keep _build/juggernaut/coverage between runs"
+                 "by what they ran; in CI, build and save the index " <>
+                 "(_build/juggernaut/coverage) at each release tag, keyed by the tag, and " <>
+                 "have every other run restore the newest one and never save it"
 
       assert error.details == %{
                option: "require_index",
