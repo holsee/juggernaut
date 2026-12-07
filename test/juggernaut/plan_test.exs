@@ -764,8 +764,7 @@ defmodule Juggernaut.PlanTest do
 
       assert x.message ==
                "the coverage index does not know the changed test test/x_test.exs, and no " <>
-                 "source file under paths has its name, so it is followed by nothing: the " <>
-                 "code it covers is not mutated"
+                 "source file has its name, so it is followed by nothing"
     end
 
     test "names every source a test is followed by, after the core warnings", %{tmp_dir: dir} do

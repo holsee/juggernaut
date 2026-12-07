@@ -499,8 +499,7 @@ defmodule Juggernaut.Plan do
   defp followed_message(test, []),
     do:
       "the coverage index does not know the changed test #{test}, and no source file " <>
-        "under paths has its name, so it is followed by nothing: the code it covers is " <>
-        "not mutated"
+        "has its name, so it is followed by nothing"
 
   defp followed_message(test, sources),
     do:
