@@ -492,6 +492,22 @@ def g(xs), do: where([1], &(&1 > 0))"
       refute Enum.any?(source, fn {original, _replacement} -> original == ~S|"gen(?)"| end)
     end
 
+    # The release 0.6.0 lane's survivors at ecto_grammar.ex:87: a macro without a binding
+    # list holds its query at position 1, and dynamic/1 at position 0.
+    test "the query of a macro without a binding list keeps the API's literal grammar" do
+      code = """
+      def w(q), do: where(q, fragment("w_sql"))
+      def d, do: dynamic(fragment("d_sql"))
+      def l(q), do: where(q, [o], fragment("l_sql")) |> limit(fragment("n_sql"))
+      def e, do: fragment("e_sql")
+      """
+
+      originals = for {original, _replacement} <- offered(code), do: original
+      # Outside a query a local fragment/1 is code.
+      assert ~S|"e_sql"| in originals
+      for sql <- ~w(w_sql d_sql l_sql n_sql), do: refute(~s|"#{sql}"| in originals)
+    end
+
     test "each mutant's path leads from its clause to its original" do
       for code <- [
             ~S|def a(x), do: from(o in "orders", join: i in "items", on: i.order_id == o.id, | <>
