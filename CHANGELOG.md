@@ -93,6 +93,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The patterns are checked against the project's files, not the files the scope selects,
   so a run with an empty diff still passes. Set `unmatched_core: :warn` to keep the
   warning; see the [upgrading guide](guides/upgrading.md).
+- **Breaking:** a kill by ExUnit's per-test timeout that does not repeat is `unproven`,
+  not killed, so a gate that passed at 100% on 0.5.2 can now end `incomplete` (exit 1).
+  In a run that writes the cache, each timeout kill is confirmed before it counts: a stall
+  the mutant did not cause (a loaded host, a long GC pause) could pass the limit once,
+  the run passed at 100%, the kill was cached, and every later run reused it. Such a run
+  now makes the killing tests run once more, mutant on, with twice the per-test timeout
+  and deadline. A kill that times out again is cached. One that passes is `unproven`
+  (origin `timeout`): it is not cached, and, as a death by signal is since 0.5.2, it makes
+  the run `incomplete` when the gate would fail with it counted as survived, with a
+  reason naming the test ("the timeout kill did not repeat"). A confirmation that cannot
+  run (its worker fails, or its tests do not load) makes the kill `unproven` the same
+  way, with the cause, instead of passing silently. Before, the run passed at 100% and the
+  next run on the same commit failed. The extra run costs one test run per timeout kill,
+  only in runs that write the cache. There is no setting to keep 0.5.2's verdict: run
+  again on a quieter host to decide such a mutant, or raise `timeout` if the mutant only
+  slows the test; see the upgrading guide.
 - A mutant whose function cannot be lifted, and the mutants of a file that does not
   compile with every mutant off ("compile error outside its mutants"), are `unproven`, no
   longer `compile_error`: nothing showed that they do not compile.
@@ -143,18 +159,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   set `unproven: :warn`. That holds only for one the build left in a core file; the row
   now says what each `origin` means, and that the rule `incomplete` also covers mutants
   left unproven by a signal or a timeout.
-- A kill by ExUnit's per-test timeout is confirmed before it counts in a run that writes
-  the cache. A stall the mutant did not cause (a loaded host, a long GC pause) could pass
-  the limit once: the run passed at 100%, the kill was cached, and every later run reused
-  it. Such a run now makes the killing tests run once more, mutant on, with twice the
-  per-test timeout and deadline. A kill that times out again is cached. One that passes
-  is `unproven`, not killed: it is not cached, and, as a death by signal is since 0.5.2,
-  it makes the run `incomplete` (exit 1) when the gate would fail with it counted as
-  survived, with a reason naming the test ("the timeout kill did not repeat"). A
-  confirmation that cannot run (its worker fails, or its tests do not load) makes the kill
-  `unproven` the same way, with the cause, instead of passing silently. Before, the run
-  passed at 100% and the next run on the same commit failed. The extra run costs one test
-  run per timeout kill, only in runs that write the cache.
 - A cached result no longer outlives a change to code compiled into the code it rests
   on: a struct's defaults, a macro's body, a module attribute computed by a call to
   another module, what a `use` injects, or a file declared with `@external_resource`.

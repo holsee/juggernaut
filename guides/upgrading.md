@@ -1,8 +1,10 @@
 # Upgrading
 
-- **0.5.2 to 0.6.0:** several changes can stop a run that passed on 0.5.2. Two have an
-  opt-out in `.juggernaut.exs`, `unmatched_core: :warn` and `unproven: :warn`; the others
-  fix a wrong PASS and have none. In detail:
+- **0.5.2 to 0.6.0:** several changes can stop a run that passed on 0.5.2. Three are
+  breaking. Two of those have an opt-out in `.juggernaut.exs`, `unmatched_core: :warn` and
+  `unproven: :warn`; the third, a timeout kill that does not repeat, has none (run again on
+  a quieter host, or raise `timeout`). The others fix a wrong PASS and have none either.
+  In detail:
   - Breaking: a `core` pattern that names no `.ex` file under `paths` (less `exclude`) now stops
     every run with exit 2 (category `config`; the error's `patterns` lists them), in every
     lane and scope. In 0.5.2 it was a warning, and the run went on with the code the
@@ -43,8 +45,9 @@
     not yet proven are `unproven`, never dropped.
   - Each unproven mutant in `not_scored` and in a recorded run says why in `origin`:
     `build`, `signal` or `timeout`. Only `build` fails the rule `unproven`.
-  - A kill by ExUnit's per-test timeout that does not time out again when confirmed is
-    `unproven`, not killed (HOL-188). Only runs that write the cache confirm (the gate
+  - Breaking: a kill by ExUnit's per-test timeout that does not time out again when
+    confirmed is `unproven` (origin `timeout`), not killed (HOL-188), and no setting
+    keeps 0.5.2's verdict. Only runs that write the cache confirm (the gate
     lane on a clean commit): the killing tests run once more, mutant on, with twice the
     per-test timeout and deadline. A stall the mutant did not cause passes there, so a gate
     that passed at 100% on such a kill can now end `incomplete` (exit 1), with the
