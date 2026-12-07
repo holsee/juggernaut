@@ -56,6 +56,7 @@ defmodule Juggernaut.ContractTest do
       harness_and_unproven: Fixtures.harness_and_unproven_run(version: "0.0.0-test"),
       later: Fixtures.later_run(),
       loop: Fixtures.loop_run(),
+      followed: Fixtures.followed_run(version: "0.0.0-test"),
       rich: Fixtures.rich_run(version: "0.0.0-test")
     ]
   end
