@@ -211,6 +211,35 @@ defmodule Juggernaut.Plan.TestedTest do
                [%{test: "test/c_test.exs", sources: ["lib/c.ex"]}]
     end
 
+    # HOL-299 review H1: a rename's new path is followed by its old path's record, when the
+    # index knows the old path.
+    test "a renamed test whose old path the index knows is not followed by name",
+         %{tmp_dir: dir} do
+      index =
+        struct(Index,
+          files: %{"test/old_test.exs" => %{hit_sources: ["lib/a.ex"]}},
+          globals: "g",
+          key_sets: %{}
+        )
+
+      renamed = %{
+        "test/moved_test.exs" => "test/old_test.exs",
+        "test/other_test.exs" => "test/unknown_test.exs"
+      }
+
+      tests = ["test/moved_test.exs", "test/other_test.exs"]
+      config = config(dir, ["lib"])
+
+      assert Tested.followed_by_name(tests, config, ["test"], index, &keep_all/1, renamed) ==
+               [%{test: "test/other_test.exs", sources: ["lib/other.ex"]}]
+
+      assert Tested.followed_by_name(tests, config, ["test"], nil, &keep_all/1, renamed) ==
+               [
+                 %{test: "test/moved_test.exs", sources: ["lib/moved.ex"]},
+                 %{test: "test/other_test.exs", sources: ["lib/other.ex"]}
+               ]
+    end
+
     test "each test is listed in the order given", %{tmp_dir: dir} do
       tests = ["test/b_test.exs", "test/a_test.exs"]
 

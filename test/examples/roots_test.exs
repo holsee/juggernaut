@@ -66,7 +66,8 @@ defmodule Juggernaut.Examples.RootsTest do
     assert %{"kind" => "error", "error" => %{"type" => "usage", "message" => message}} =
              refused.document
 
-    assert message =~ "does not know the changed test files test/gates/config_test.exs, so"
+    assert message =~
+             "does not know the changed test files test/gates/config_test.exs, which existed at the base, so"
   end
 
   test "its run kills every mutant of it, the core at 100 (exit 0)", %{run: run} do

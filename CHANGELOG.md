@@ -28,10 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   summaries. It was silent, so a gate that followed a weakened test by a guess, or not at
   all, looked the same as one that followed what the test ran.
 - `mix juggernaut --require-index`, and `require_index: true` in `.juggernaut.exs`, refuse
-  such a test instead: the run is a usage error (exit 2) naming the test files, and never
-  falls back to the name. `--no-require-index` turns the option off for one run.
-  `--since` follows no tests, so it is unaffected. The option is off by default and leaves
-  the result cache's key alone.
+  such a test when it existed at the base (the index has lost its coverage, as when it is
+  stale): the run is a usage error (exit 2) naming the test files, and never falls back to
+  the name. A test added since the base had no coverage to lose, so it is still followed
+  by name and warned of, never refused, and a pull request that adds tests passes. A
+  renamed test whose old path the index knows is followed by that record, with no warning.
+  `--no-require-index` turns the option off for one run. `--since` follows no tests, so it
+  is unaffected. The option is off by default and leaves the result cache's key alone.
 
 ### Fixed
 

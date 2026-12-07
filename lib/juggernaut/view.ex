@@ -276,12 +276,13 @@ defmodule Juggernaut.View do
 
       [one] ->
         "a changed test the coverage index does not know was followed by name, not by " <>
-          "what it ran: #{followed(one, name)} (--require-index refuses it)"
+          "what it ran: #{followed(one, name)} (--require-index refuses it if it existed at " <>
+          "the base)"
 
       tests ->
         "#{length(tests)} changed tests the coverage index does not know were followed by " <>
           "name, not by what they ran: #{Enum.map_join(tests, "; ", &followed(&1, name))} " <>
-          "(--require-index refuses them)"
+          "(--require-index refuses those that existed at the base)"
     end
   end
 

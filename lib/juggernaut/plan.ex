@@ -235,7 +235,8 @@ defmodule Juggernaut.Plan do
     with {:ok, base} <- Git.merge_base(git, config.root, ref),
          {:ok, changed} <- Git.changed_files(git, config.root, base),
          {:ok, untracked} <- Git.untracked(git, config.root),
-         {:ok, tested, followed} <- tested(changed, config, opts) do
+         {:ok, tested, followed} <-
+           tested(changed, config, fn -> Git.changes(git, config.root, base) end, opts) do
       # `union/2` groups by path, so a file both changed and untracked is planned once.
       # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       paths = Enum.filter(changed ++ untracked, &in_scope?(&1, config))
@@ -243,10 +244,13 @@ defmodule Juggernaut.Plan do
     end
   end
 
-  # The code the changed (edited or deleted) test files cover (`Juggernaut.Plan.Tested`),
-  # and those the index does not know, followed by name (HOL-299), which `require_index`
-  # refuses. The coverage index is read only when a test file changed.
-  defp tested(changed, config, opts) do
+  # The code the changed (edited, deleted or added) test files cover
+  # (`Juggernaut.Plan.Tested`), and those the index does not know, followed by name
+  # (HOL-299). `require_index` refuses those of them that existed at the base: a test
+  # added since had no coverage to lose, and a rename's new path is followed by its old
+  # path's record when the index knows that. The coverage index, and what was added or
+  # renamed since the base (`changes`), are read only when a test file changed.
+  defp tested(changed, config, changes, opts) do
     test_paths = test_paths(config)
     keep? = &in_scope?(&1, config)
 
@@ -256,23 +260,26 @@ defmodule Juggernaut.Plan do
 
       tests ->
         index = Keyword.get_lazy(opts, :index, fn -> read_index(config.root) end)
-        followed = Tested.followed_by_name(tests, config, test_paths, index, keep?)
 
-        with :ok <- require_index(config, followed),
-             do: {:ok, Tested.files(tests, config, test_paths, index, keep?), followed}
+        with {:ok, %{added: added, renamed: renamed}} <- changes.(),
+             followed = Tested.followed_by_name(tests, config, test_paths, index, keep?, renamed),
+             :ok <- require_index(config, Enum.reject(followed, &(&1.test in added))) do
+          {:ok, Tested.files(tests, config, test_paths, index, keep?, renamed), followed}
+        end
     end
   end
 
-  defp require_index(%Config{require_index: true}, [_ | _] = followed) do
-    tests = Enum.map(followed, & &1.test)
+  defp require_index(%Config{require_index: true}, [_ | _] = refused) do
+    tests = Enum.map(refused, & &1.test)
 
     {:error,
      Error.usage(
        "require_index: the coverage index does not know the changed test files " <>
          Enum.join(tests, ", ") <>
-         ", so they would be followed by name, not by what they ran; in CI, build and " <>
-         "save the index (_build/juggernaut/coverage) at each release tag, keyed by the " <>
-         "tag, and have every other run restore the newest one and never save it",
+         ", which existed at the base, so they would be followed by name, not by what " <>
+         "they ran; in CI, build and save the index (_build/juggernaut/coverage) at each " <>
+         "release tag, keyed by the tag, and have every other run restore the newest one " <>
+         "and never save it",
        %{option: "require_index", tests: tests}
      )}
   end

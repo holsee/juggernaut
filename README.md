@@ -255,9 +255,12 @@ test without touching the code still runs the code it guarded. A test file the i
 not know, as in a fresh clone, is followed by name: it gives its conventional source file
 (`test/a/b_test.exs` gives `lib/a/b.ex`), whole, or nothing when no source file has its
 name. That is a guess, so the run warns of each such test (`test_followed_by_name`) and
-lists it, with what it was followed by, in every summary; `--require-index` (or
+lists it, with what it was followed by, in every summary. A renamed test whose old path
+the index knows is followed by that record instead, with no warning. `--require-index` (or
 `require_index: true` in `.juggernaut.exs`; `--no-require-index` turns it off for one run)
-refuses it instead, with exit 2. `--since` follows no tests, so it is unaffected.
+refuses, with exit 2, such a test that existed at the base: its coverage was lost, as when
+the index is stale. A test added since the base had none to lose, so it is followed by
+name and warned of, never refused. `--since` follows no tests, so it is unaffected.
 
 `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
 core glob names, whole, and the core modules' functions (the whole file when every module

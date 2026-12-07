@@ -106,9 +106,10 @@ survivors' counts and whether the thresholds fail on them too.
   index did not know, so the `changed` scope followed it by its name, not by what it ran,
   with the `sources` it took whole (`test/a/b_test.exs` gives `lib/a/b.ex`; `[]` when no
   source file has its name, so it was followed by nothing). It is `[]` when the index knew
-  every changed test, and in a `since` scope, which follows no tests. Each run also warns
-  of them on stderr and in the stream; `--require-index` refuses such a run instead
-  (exit 2).
+  every changed test, and in a `since` scope, which follows no tests. A renamed test whose
+  old path the index knows is followed by that record and is not listed. Each run also
+  warns of them on stderr and in the stream; `--require-index` refuses the run instead
+  (exit 2) when one of them existed at the base, never for a test added since.
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
 - `error` is `null`, or for a run that ends with harness errors (exit 3) their `category`,

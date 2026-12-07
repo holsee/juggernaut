@@ -33,7 +33,7 @@ defmodule Juggernaut.View.MarkdownTest do
     assert text(run(scope: scope)) =~
              "\n\n**Warning:** a changed test the coverage index does not know was followed " <>
                "by name, not by what it ran: `test/a_test.exs` by `lib/a.ex` (--require-index " <>
-               "refuses it)\n\n"
+               "refuses it if it existed at the base)\n\n"
   end
 
   test "a run with harness errors says so under the verdict line" do

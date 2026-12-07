@@ -12,8 +12,9 @@ defmodule Juggernaut.Plan.Tested do
   gives its conventional source file whole, when there is one (`test/a/b_test.exs` gives
   `lib/a/b.ex` under each of `paths`; `test/gates/x_test.exs` also gives `gates/x.ex` for
   a `gates` path, a test dir that mirrors the path by its name), and nothing otherwise:
-  it is followed by name, not by what it ran, which `followed_by_name/5` lists so the run
-  can say so (HOL-299).
+  it is followed by name, not by what it ran, which `followed_by_name/6` lists so the run
+  can say so (HOL-299). A renamed test whose old path the index knows is followed by that
+  record, not by name.
   """
 
   alias Juggernaut.Cache.Footprint
@@ -31,16 +32,23 @@ defmodule Juggernaut.Plan.Tested do
   @doc """
   The file plans (`t:Juggernaut.Plan.file_plan/0`) of the code the test files `tests`
   cover, by the coverage `index` (nil when there is none). `keep?` says whether a source
-  file can be mutated (under `paths`, not excluded, present).
+  file can be mutated (under `paths`, not excluded, present). `renamed` maps a renamed
+  test's new path to its old one: a new path whose old path the index knows gives nothing
+  of its own, as the old path, a changed (deleted) test too, gives what it covered.
   """
-  @spec files([String.t()], Config.t(), [String.t()], Index.t() | nil, (String.t() ->
-                                                                          boolean())) ::
-          [%{path: String.t(), lines: :all | MapSet.t(pos_integer())}]
-  def files(tests, config, test_paths, index, keep?) do
-    records = if index, do: index.files, else: %{}
+  @spec files(
+          [String.t()],
+          Config.t(),
+          [String.t()],
+          Index.t() | nil,
+          (String.t() -> boolean()),
+          %{String.t() => String.t()}
+        ) :: [%{path: String.t(), lines: :all | MapSet.t(pos_integer())}]
+  def files(tests, config, test_paths, index, keep?, renamed \\ %{}) do
+    records = records(index)
 
     tests
-    |> Enum.flat_map(&covered(&1, Map.get(records, &1), config, test_paths))
+    |> Enum.flat_map(&covered(&1, record(records, renamed, &1), config, test_paths))
     |> Enum.filter(fn {source, _functions} -> keep?.(source) end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Enum.flat_map(fn {source, functions} -> plan(config.root, source, functions) end)
@@ -48,22 +56,45 @@ defmodule Juggernaut.Plan.Tested do
 
   @doc """
   The test files among `tests` that the coverage `index` (nil when there is none) does not
-  know, each with the conventional source files it is followed by (`files/5` plans them
+  know, each with the conventional source files it is followed by (`files/6` plans them
   whole): those `keep?` keeps, in the order of `paths`, or none, when it is followed by
-  nothing (HOL-299). Such a test is followed by its name, not by what it ran.
+  nothing (HOL-299). Such a test is followed by its name, not by what it ran. A renamed
+  test whose old path the index knows (`renamed`, as for `files/6`) is not among them.
   """
-  @spec followed_by_name([String.t()], Config.t(), [String.t()], Index.t() | nil, (String.t() ->
-                                                                                     boolean())) ::
-          [%{test: String.t(), sources: [String.t()]}]
-  def followed_by_name(tests, config, test_paths, index, keep?) do
-    records = if index, do: index.files, else: %{}
+  @spec followed_by_name(
+          [String.t()],
+          Config.t(),
+          [String.t()],
+          Index.t() | nil,
+          (String.t() -> boolean()),
+          %{String.t() => String.t()}
+        ) :: [%{test: String.t(), sources: [String.t()]}]
+  def followed_by_name(tests, config, test_paths, index, keep?, renamed \\ %{}) do
+    records = records(index)
 
-    for test <- tests, not Map.has_key?(records, test) do
+    for test <- tests, record(records, renamed, test) == nil do
       %{test: test, sources: Enum.filter(conventional(test, config.paths, test_paths), keep?)}
     end
   end
 
+  defp records(nil), do: %{}
+  defp records(index), do: index.files
+
+  # The index's record of `test`; `:renamed` for a rename's new path whose old path it
+  # knows; nil when it knows neither.
+  defp record(records, renamed, test) do
+    case Map.fetch(records, test) do
+      {:ok, record} ->
+        record
+
+      :error ->
+        if Map.has_key?(records, Map.get(renamed, test)), do: :renamed
+    end
+  end
+
   # `{source, functions}` pairs: `:all`, or a list of function keys.
+  defp covered(_test, :renamed, _config, _test_paths), do: []
+
   defp covered(_test, %{hit_functions: by_source}, _config, _test_paths),
     do: Map.to_list(by_source)
 
