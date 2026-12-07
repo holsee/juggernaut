@@ -99,6 +99,23 @@ defmodule Juggernaut.View.LiveTest do
       assert stderr =~ "survivors: 1 survived, 1 with no coverage; the thresholds pass on them\n"
     end
 
+    test "says the thresholds fail on the survivors only for the rules that score them" do
+      run = harness_run()
+
+      for {rule, verb} <- [
+            core: "fail on them too",
+            changed: "fail on them too",
+            no_coverage: "fail on them too",
+            unproven: "pass on them",
+            incomplete: "pass on them"
+          ] do
+        failure = %{rule: rule, file: "lib/a.ex", mutant_id: nil, score: nil, threshold: nil}
+        run = %{run | summary: %{run.summary | failures: [failure]}}
+        stderr = to([{:run_finished, finish(run)}], :stderr)
+        assert stderr =~ ~r/survivors: 1 survived, 1 with no coverage; [^\n]*#{verb}\n/, "#{rule}"
+      end
+    end
+
     test "on a terminal the lines come after the progress line is cleared" do
       assert [{:stderr, "\r\e[2K"}, {:stdout, _summary}, {:stderr, _lines}] =
                finish(harness_run(), Keyword.put(@opts, :tty, true))
@@ -145,13 +162,12 @@ defmodule Juggernaut.View.LiveTest do
       assert [{:stdout, _summary}, {:stderr, _lines}] = writes
 
       budget =
-        "poison isolation stopped after 32 compiles of the file's mutants (its bisect budget): " <>
-          "compile error:"
+        &"poison isolation stopped after 32 compiles of the function's mutants (#{&1}'s bisect budget): compile error:"
 
       assert to([{:run_finished, writes}], :stderr) == """
-             warning: 3 mutants are unproven: they were not decided, so they are not scored and fail no rule (those left by deaths by signal can make the run incomplete), and no test was shown to catch the code they change:
-               lib/demo/grant.ex (core): 2, such as: #{budget} lib/demo/grant.ex:7: undefined variable "o"
-               lib/demo/client.ex: 1, such as: #{budget} lib/demo/client.ex:7: undefined variable "o"
+             warning: 3 mutants are unproven: they were not decided, so they are not scored, and no test was shown to catch the code they change:
+               lib/demo/grant.ex (core): 2, such as: #{budget.("Demo.Grant.check/2")} lib/demo/grant.ex:7: undefined variable "o"
+               lib/demo/client.ex: 1, such as: #{budget.("Demo.Client.retry/2")} lib/demo/client.ex:7: undefined variable "o"
              not_scored in the agent document lists each one with its reason
              """
     end

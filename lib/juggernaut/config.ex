@@ -9,9 +9,11 @@ defmodule Juggernaut.Config do
   The fingerprint is a SHA-256 over the validated options (nested keyword lists sorted,
   so formatting and key order do not matter), Juggernaut's version, the Elixir and OTP
   versions and the contents of `mix.lock`. The `JUGGERNAUT_BASE` override, `plan_limit`,
-  `unmatched_core` and `bisect` are not part of it: they decide which mutants run, whether a run starts,
-  or which mutants are proven to compile, not how a mutant is judged, so changing them
-  keeps the cached results.
+  `unmatched_core`, `bisect`, `bisect_file` and `unproven` are not part of it: they decide
+  which mutants run, whether a run starts, which mutants are proven to compile, or whether
+  unproven mutants fail the gate, not how a mutant is judged. That keeps the cached results
+  only for `JUGGERNAUT_BASE`: `.juggernaut.exs` is itself a cache input (`cache_inputs`) when
+  git tracks it, so editing it, for any key, drops every cached result.
 
   `deprecated_prefixes` is not an option: the ignore prefixes honoured only because the
   default `ignore_prefixes` lists them (`mutare:ignore`, HOL-217), `[]` when the file sets
@@ -32,6 +34,7 @@ defmodule Juggernaut.Config do
     :thresholds,
     :no_coverage,
     :timeouts,
+    :unproven,
     :base,
     :workers,
     :worker_schedulers,
@@ -43,6 +46,7 @@ defmodule Juggernaut.Config do
     :skip_calls,
     :arid_calls,
     :bisect,
+    :bisect_file,
     :timeout,
     :test_lanes,
     :env,
@@ -81,6 +85,7 @@ defmodule Juggernaut.Config do
           thresholds: [core: 0..100, changed: 0..100, per: :file | :run],
           no_coverage: :count | :fail,
           timeouts: :killed | :survived,
+          unproven: :fail | :warn,
           base: String.t(),
           workers: :auto | pos_integer(),
           worker_schedulers: pos_integer(),
@@ -92,6 +97,7 @@ defmodule Juggernaut.Config do
           skip_calls: [call()],
           arid_calls: [call()],
           bisect: pos_integer(),
+          bisect_file: pos_integer(),
           timeout: [multiplier: number(), min_ms: pos_integer()],
           test_lanes: [
             integration: [
@@ -128,7 +134,7 @@ defmodule Juggernaut.Config do
           {:deprecated_prefixes, deprecated_prefixes(given)},
           {:fingerprint,
            fingerprint(
-             Keyword.drop(opts, [:plan_limit, :bisect, :unmatched_core]),
+             Keyword.drop(opts, [:plan_limit, :bisect, :bisect_file, :unproven, :unmatched_core]),
              read_lock(root)
            )}
           | opts

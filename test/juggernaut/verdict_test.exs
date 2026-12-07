@@ -181,21 +181,87 @@ defmodule Juggernaut.VerdictTest do
     assert Enum.map(summary.failures, & &1.rule) == [:core, :incomplete]
   end
 
-  test "an unproven mutant is counted, not scored, and fails no rule", %{tmp_dir: dir} do
-    mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+  describe "mutants the build left unproven (HOL-182)" do
+    @budget "poison isolation stopped after 32 compiles of the function's mutants"
 
-    results = [
-      result("a", :killed, kill_kind: :assertion),
-      result("b", :unproven, reason: "the worker died by SIGKILL twice")
-    ]
+    defp core_and_other do
+      mutants = [
+        mutant("a", "lib/a.ex", true),
+        mutant("b", "lib/a.ex", true),
+        mutant("c", "lib/c.ex", true),
+        mutant("d", "lib/d.ex"),
+        mutant("e", "lib/d.ex")
+      ]
 
-    summary = summarize(mutants, results, config(dir))
+      results = [
+        result("a", :killed, kill_kind: :assertion),
+        result("b", :unproven, reason: @budget, origin: :build),
+        result("c", :killed, kill_kind: :assertion),
+        result("d", :killed, kill_kind: :assertion),
+        result("e", :unproven, reason: @budget, origin: :build)
+      ]
 
-    assert summary.verdict == :pass and summary.exit_code == 0 and summary.failures == []
-    assert summary.counts.unproven == 1 and summary.counts.mutants == 2
-    assert summary.counts.compile_error == 0
-    assert summary.score.core == 100.0 and summary.score.files == %{"lib/a.ex" => 100.0}
-    assert :unproven in Summary.count_keys() and not Result.scored?(:unproven)
+      {mutants, results}
+    end
+
+    test "fail the unproven rule for each core file with one, by default", %{tmp_dir: dir} do
+      {mutants, results} = core_and_other()
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :fail and summary.exit_code == 1
+      # Only the core file: lib/d.ex is held to the changed threshold, which it passes.
+      assert summary.failures == [
+               %{rule: :unproven, file: "lib/a.ex", mutant_id: nil, score: nil, threshold: nil}
+             ]
+
+      # Still counted, and not scored: unproven is not compile_error.
+      assert summary.counts.unproven == 2 and summary.counts.compile_error == 0
+      assert summary.score.core == 100.0 and summary.score.files["lib/a.ex"] == 100.0
+      assert :unproven in Summary.rules()
+      # Fail-fast reacts only to mutants that ran: the unproven rule fails at the end (D-1).
+      refute Verdict.failed_already?(mutants, Map.new(results, &{&1.mutant_id, &1}), config(dir))
+    end
+
+    test "only count and warn under unproven: :warn, as before 0.6.0", %{tmp_dir: dir} do
+      {mutants, results} = core_and_other()
+      config = config(dir, unproven: :warn)
+      summary = summarize(mutants, results, config)
+
+      assert summary.verdict == :pass and summary.exit_code == 0 and summary.failures == []
+      assert summary.counts.unproven == 2 and summary.counts.mutants == 5
+      assert summary.score.core == 100.0 and summary.score.files["lib/a.ex"] == 100.0
+      assert :unproven in Summary.count_keys() and not Result.scored?(:unproven)
+      refute Verdict.failed_already?(mutants, Map.new(results, &{&1.mutant_id, &1}), config)
+    end
+
+    test "come after the score rules, and a core file is named once", %{tmp_dir: dir} do
+      mutants = [
+        mutant("a", "lib/a.ex", true) | for(i <- 1..3, do: mutant("u#{i}", "lib/a.ex", true))
+      ]
+
+      results = [
+        result("a", :survived) | for(i <- 1..3, do: result("u#{i}", :unproven, origin: :build))
+      ]
+
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :fail
+
+      assert Enum.map(summary.failures, &{&1.rule, &1.file}) == [
+               core: "lib/a.ex",
+               unproven: "lib/a.ex"
+             ]
+
+      # And after no_coverage: the order of Summary.rules/0.
+      mutants = [mutant("n", "lib/a.ex", true) | mutants]
+      results = [result("n", :no_coverage) | results]
+      summary = summarize(mutants, results, config(dir, no_coverage: :fail))
+
+      assert Enum.map(summary.failures, & &1.rule) == [:core, :no_coverage, :unproven]
+
+      assert Summary.rules() |> Enum.filter(&(&1 in [:core, :no_coverage, :unproven])) ==
+               [:core, :no_coverage, :unproven]
+    end
   end
 
   describe "mutants left unproven by deaths by signal (F6, HOL-175)" do
@@ -207,7 +273,7 @@ defmodule Juggernaut.VerdictTest do
 
       results = [
         result("a", :killed, kill_kind: :assertion),
-        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)
       ]
 
       summary = summarize(mutants, results, config(dir))
@@ -225,7 +291,7 @@ defmodule Juggernaut.VerdictTest do
       mutants = for i <- 1..10, do: mutant("m#{i}", "lib/a.ex")
 
       results =
-        [result("m1", :unproven, signals: ["SIGTERM", "SIGKILL"])] ++
+        [result("m1", :unproven, signals: ["SIGTERM", "SIGKILL"], origin: :signal)] ++
           for(i <- 2..10, do: result("m#{i}", :killed, kill_kind: :assertion))
 
       summary = summarize(mutants, results, config(dir))
@@ -235,7 +301,11 @@ defmodule Juggernaut.VerdictTest do
     test "leave a run that fails anyway failed, with only its own failures",
          %{tmp_dir: dir} do
       mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/b.ex", true)]
-      results = [result("a", :survived), result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])]
+
+      results = [
+        result("a", :survived),
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)
+      ]
 
       summary = summarize(mutants, results, config(dir))
       assert summary.verdict == :fail and summary.exit_code == 1
@@ -248,7 +318,7 @@ defmodule Juggernaut.VerdictTest do
 
       results = [
         result("a", :killed, kill_kind: :assertion),
-        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)
       ]
 
       summary = summarize(mutants, results, config)
@@ -261,7 +331,11 @@ defmodule Juggernaut.VerdictTest do
 
     test "come after the pending mutants' incomplete failure", %{tmp_dir: dir} do
       mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
-      results = [result("a", :pending), result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])]
+
+      results = [
+        result("a", :pending),
+        result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)
+      ]
 
       summary = summarize(mutants, results, config(dir))
       assert summary.verdict == :incomplete
@@ -272,7 +346,7 @@ defmodule Juggernaut.VerdictTest do
 
     test "do not fail the gate already, so --fail-fast runs on", %{tmp_dir: dir} do
       mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
-      results = %{"b" => result("b", :unproven, signals: ["SIGKILL", "SIGKILL"])}
+      results = %{"b" => result("b", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)}
 
       refute Verdict.failed_already?(mutants, results, config(dir))
     end
@@ -336,11 +410,44 @@ defmodule Juggernaut.VerdictTest do
     test "an empty failure keeps unproven mutants from making the run incomplete",
          %{tmp_dir: dir} do
       mutants = [mutant("a", "lib/a.ex", true)]
-      results = [result("a", :unproven, signals: ["SIGKILL", "SIGKILL"])]
+      results = [result("a", :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal)]
       summary = summarize(mutants, results, config(dir), fail_on_empty: true)
 
       assert summary.verdict == :fail
       assert Enum.map(summary.failures, & &1.rule) == [:empty]
+    end
+  end
+
+  describe "the origin of an unproven mutant decides its rule, not its signals (D-3)" do
+    test "one left by timeouts has no signals, and is judged as incomplete", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+
+      results = [
+        result("a", :killed, kill_kind: :assertion),
+        result("b", :unproven, reason: "timed out twice", origin: :timeout)
+      ]
+
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :incomplete
+
+      assert summary.failures == [
+               %{rule: :incomplete, file: "lib/a.ex", mutant_id: nil, score: 50.0, threshold: 100}
+             ]
+    end
+
+    test "one the build left fails the unproven rule, with signals or not", %{tmp_dir: dir} do
+      mutants = [mutant("a", "lib/a.ex", true), mutant("b", "lib/a.ex", true)]
+
+      results = [
+        result("a", :killed, kill_kind: :assertion),
+        result("b", :unproven, signals: ["SIGKILL"], origin: :build)
+      ]
+
+      summary = summarize(mutants, results, config(dir))
+
+      assert summary.verdict == :fail
+      assert [%{rule: :unproven, file: "lib/a.ex"}] = summary.failures
     end
   end
 
@@ -349,7 +456,7 @@ defmodule Juggernaut.VerdictTest do
 
     results = [
       result("a", :survived, signals: ["SIGKILL"]),
-      result("b", :unproven, signals: ["SIGKILL", "SIGTERM"]),
+      result("b", :unproven, signals: ["SIGKILL", "SIGTERM"], origin: :signal),
       result("c", :killed, kill_kind: :assertion),
       # Reused: its death was an earlier run's.
       result("d", :survived, signals: ["SIGKILL"], reused_from: "run-1")

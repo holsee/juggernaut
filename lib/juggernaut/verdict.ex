@@ -18,6 +18,11 @@ defmodule Juggernaut.Verdict do
     * `:changed` - each file's other mutants (`per: :file`), or all of them together
       (`per: :run`), scored at least `thresholds.changed`;
     * `:no_coverage` - under `no_coverage: :fail`, every mutant no test covers;
+    * `:unproven` - under `unproven: :fail` (the default), each core file with a mutant
+      the build left `unproven` (`Result` `origin: :build`: the compile budget ran out, or
+      it was never compiled), so a core score never rests on mutants that did not run;
+      those left by deaths by a signal or by timeouts (`origin` `:signal`, `:timeout`)
+      ran, and are judged by `:incomplete` instead;
     * `:base` - under `fail_on_empty`, a changed or since scope that compared HEAD with
       itself (`base_is_head`): its base is HEAD and the working tree held no change;
     * `:empty` - under `fail_on_empty`, a run that scored no mutant (no file), and each
@@ -25,8 +30,8 @@ defmodule Juggernaut.Verdict do
       `Juggernaut.Plan.unscored_core/3`);
     * `:incomplete` - mutants left `pending` (`--fail-fast`, `--max-mutants`,
       `--budget`), with no file or score; or, when no other rule fails, each core or
-      changed rule that would fail if every mutant left `unproven` by two deaths by a
-      signal (`Result` `signals`) had survived, with the file (`nil` for the run) and the
+      changed rule that would fail if every mutant left `unproven` by deaths by a signal
+      or by timeouts (`Result` `origin` `:signal` or `:timeout`) had survived, with the file (`nil` for the run) and the
       score it would have.
 
   Verdict and exit code: any `harness_error` → `:error`, 3 (survivors are still
@@ -81,8 +86,10 @@ defmodule Juggernaut.Verdict do
   end
 
   @doc """
-  Whether the gate has already failed whatever the mutants still to run do: the rules
-  fail even if every mutant without a result were killed. `--fail-fast` stops there.
+  Whether the gate has already failed whatever the mutants still to run do: the score
+  rules fail even if every mutant without a result were killed. `--fail-fast` (on in the
+  inner lane) stops there. It reacts only to the results of mutants that ran: the
+  `:unproven` rule, whose mutants are known before any runs, fails the run at the end.
   """
   @spec failed_already?([Mutant.t()], %{String.t() => Result.t()}, Config.t()) :: boolean()
   def failed_already?(mutants, results, %Config{} = config) do
@@ -95,10 +102,11 @@ defmodule Juggernaut.Verdict do
         end
       end)
 
-    # Only the rules that fail for sure: a mutant left unproven may still be killed.
+    # Only the score rules, which fail for sure: a mutant left unproven by deaths by signal
+    # may still be killed, and one the build left unproven never ran.
     mutants
     |> rows(optimistic, config)
-    |> rule_failures(config)
+    |> score_failures(config)
     |> Enum.any?()
   end
 
@@ -118,7 +126,8 @@ defmodule Juggernaut.Verdict do
         integration_only?: Result.integration_only?(result),
         reused?: result.reused_from != nil,
         duration_ms: result.duration_ms,
-        signals: result.signals
+        signals: result.signals,
+        origin: result.origin
       }
     end
   end
@@ -183,7 +192,10 @@ defmodule Juggernaut.Verdict do
     end
   end
 
-  defp rule_failures(rows, config) do
+  defp rule_failures(rows, config),
+    do: score_failures(rows, config) ++ unproven_failures(rows, config)
+
+  defp score_failures(rows, config) do
     core_failures(rows, config) ++
       changed_failures(rows, config) ++ no_coverage_failures(rows, config)
   end
@@ -191,12 +203,16 @@ defmodule Juggernaut.Verdict do
   # A mutant whose worker died by a signal from outside twice is unproven: the mirror of
   # failed_already?/3. When the rules pass, but would fail with those mutants counted as
   # survived, the run is incomplete: each rule that would fail is named with the score it
-  # would have. A mutant the compile budget left unproven has no signals and fails nothing.
+  # would have. A mutant the build left unproven (origin `:build`) never ran: it is judged
+  # by `:unproven`, not here. Those left by timeouts ran, as those left by signals did.
   defp undecided_failures(rows, config, []) do
     rows
     |> Enum.map(fn
-      %{status: :unproven, signals: [_ | _]} = row -> %{row | scored?: true, killed?: false}
-      row -> row
+      %{status: :unproven, origin: origin} = row when origin in [:signal, :timeout] ->
+        %{row | scored?: true, killed?: false}
+
+      row ->
+        row
     end)
     |> rule_failures(config)
     |> Enum.map(&%{&1 | rule: :incomplete})
@@ -241,6 +257,16 @@ defmodule Juggernaut.Verdict do
   end
 
   defp no_coverage_failures(_rows, _config), do: []
+
+  # A core file with a mutant the build left unproven fails under `unproven: :fail`, once.
+  # One left by deaths by a signal or by timeouts ran, and is judged by `:incomplete`.
+  defp unproven_failures(rows, %Config{unproven: :fail}) do
+    for %{status: :unproven, core?: true, origin: :build, file: file} <- rows,
+        uniq: true,
+        do: failure(:unproven, file, nil, nil, nil)
+  end
+
+  defp unproven_failures(_rows, _config), do: []
 
   defp incomplete_failures(rows) do
     if Enum.any?(rows, &(&1.status == :pending)),

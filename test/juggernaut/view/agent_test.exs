@@ -252,13 +252,15 @@ defmodule Juggernaut.View.AgentTest do
     run = %{run | results: Map.put(run.results, first.id, compile_error)}
     doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run, [])))
 
-    assert %{"status" => "compile_error", "reason" => "nope"} =
+    assert %{"status" => "compile_error", "reason" => "nope", "origin" => nil} =
              Enum.find(doc["not_scored"], &(&1["id"] == first.id))
 
     unproven = Enum.filter(doc["not_scored"], &(&1["status"] == "unproven"))
 
     assert length(unproven) == 3 and doc["summary"]["counts"]["unproven"] == 3
     assert Enum.all?(unproven, &(&1["reason"] =~ "poison isolation stopped after 32 compiles"))
+    # Why each is unproven: the build left it (D-3).
+    assert Enum.all?(unproven, &(&1["origin"] == "build"))
   end
 
   test "a control failure goes with its mutant in not_scored" do

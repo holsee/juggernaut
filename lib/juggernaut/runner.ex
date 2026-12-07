@@ -926,7 +926,8 @@ defmodule Juggernaut.Runner do
       control: control,
       reason: reason(verdict, job),
       control_failure: Map.get(verdict, :control_failure),
-      signals: verdict.signals
+      signals: verdict.signals,
+      origin: verdict.origin
     }
   end
 

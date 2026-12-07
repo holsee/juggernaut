@@ -398,9 +398,12 @@ with an arity lists every position, 0 included, so the value piped in stays as w
 as in Mutare; one without an arity becomes a whole entry, which mutates the piped value,
 and a notice per route says so (`Config.Mutare`). When
 `ecto_sql` is a dependency the created config lists the Ecto raw calls (§13): `from`,
-the query macros a pipe chains after it and the schema macros, each whole
+the query macros a pipe chains after it and the schema macros
 (`Install.ecto_raw_calls/0`; 0.5.2 widened it from `from`, `schema` and `embedded_schema`
-once an entry without positions stopped hiding the value piped in, HOL-172). The
+once an entry without positions stopped hiding the value piped in, HOL-172). Since 0.6.0
+(HOL-191) a query macro is listed for each arity with every position but 0, so the query
+it is given is mutated in the direct form too, as it is when piped in; `from`, `dynamic`
+and the schema macros, which take no query, stay whole. The
 configuration guide's example lists the same entries (a test holds them equal).
 E1: the created config names the integration test lane (`test_lanes`, §10.6): the
 `:integration` tag plus the conventional integration tags its test files set
@@ -459,13 +462,14 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | --- | --- | --- |
 | `paths` | list of strings | Source roots to mutate (`.ex` only). Must exist. |
 | `exclude` | list of globs | Files never mutated. |
-| `plan_limit` | pos int or `:none` | The size guard (0.5.0, HOL-129; `Juggernaut.Plan.Size`): a run whose plan holds more mutants that would run (not ignored) than this is refused with exit 2 after the plan, before the compile, naming the count, the five largest files and an estimate from the run history, unless `--size-ok`, or `--max-mutants N` with N within the limit. `:none` sets none. Default 5,000: the largest runs meant as a gate that were measured hold 1,665 to 3,193 mutants (the cores of the three projects and of Juggernaut, an eight-file adoption), and whole-tree plans 19,901 (notbrain), 30,620 (notbot) and 31,877 (notcomputer); one of those ran unbounded for an hour. 5,000 leaves room above the first for a release scope (core plus the files changed since a tag) and sits well under the second. Not in the fingerprint: it decides whether a run starts, not how a mutant is judged. |
+| `plan_limit` | pos int or `:none` | The size guard (0.5.0, HOL-129; `Juggernaut.Plan.Size`): a run whose plan holds more mutants that would run (not ignored) than this is refused with exit 2 after the plan, before the compile, naming the count, the five largest files and an estimate from the run history, unless `--size-ok`, or `--max-mutants N` with N within the limit. `:none` sets none. Default 5,000: the largest runs meant as a gate that were measured hold 1,665 to 3,193 mutants (the cores of the three projects and of Juggernaut, an eight-file adoption), and whole-tree plans 19,901 (notbrain), 30,620 (notbot) and 31,877 (notcomputer); one of those ran unbounded for an hour. 5,000 leaves room above the first for a release scope (core plus the files changed since a tag) and sits well under the second. Not in the fingerprint: it decides whether a run starts, not how a mutant is judged. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `test_paths` | `:project` or list | Where tests are. |
 | `core` | list | File globs (`"lib/a/b.ex"`, `"lib/core/**"`) or module patterns (`MyApp.Core`, `"MyApp.Core.*"`). A pattern matching nothing is a config error (exit 2) in every run, whatever its scope (0.6.0, HOL-186), checked against the project's files rather than the scope's so an empty diff still passes; under `unmatched_core: :warn` it is the 0.5.2 warning (HOL-176: before, only `--core` noticed, so a typo held that code to `changed`), listed in the run's `scope.unmatched_core`; with `--core` it is exit 2 either way. |
 | `unmatched_core` | `:error` \| `:warn` | What a `core` pattern matching nothing does (0.6.0, HOL-186): `:error` (default) stops every run with a config error; `:warn` keeps the 0.5.2 warning. The opt-out follows ESLint's `--no-error-on-unmatched-pattern`; the check against the project tree, not the diff, follows Infection and cargo-mutants. Not in the fingerprint. |
 | `thresholds` | keyword | `core` 0..100 (default 100), `changed` 0..100 (80), `per` `:file` (each non-core file on its own, as notbot's gate) or `:run`. |
 | `no_coverage` | `:count` \| `:fail` | `:count`: NoCoverage counts against the score (Stryker). `:fail`: any NoCoverage fails the gate (notbot). |
 | `timeouts` | `:killed` \| `:survived` | How a `timeout` kill is scored. notbot: `:survived`. |
+| `unproven` | `:fail` \| `:warn` | `:fail` (0.6.0, HOL-182): each core file with a mutant the build left `unproven` (`origin: :build`) fails the rule `unproven`. `:warn`: counted and warned of only, as in 0.5.2. Not in the fingerprint: it judges the run, not a mutant. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
 | `worker_schedulers` | pos int | `+S` per worker. Also caps pools sized from `schedulers_online` (notbot: pool 4). |
@@ -476,7 +480,8 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `raw_calls` | list | `{Mod, :fun}`, `{Mod, :fun, arity}`, `{Mod, :fun, arity, [pos]}`: the listed arguments never mutated; with none listed, the arguments in the brackets, while the value piped in (position 0) is mutated. Mutare's whole `:raw` also keeps the piped value, so it is the entry listing every position, 0 included. `Mod` may be `:*`. |
 | `skip_calls` | list | Same shapes without positions: the call, its arguments and its piped upstream are never mutated (Mutare `:skip`). |
 | `arid_calls` | list | Extra calls whose arguments the inner lane skips (§9.1). |
-| `bisect` | pos int | Poison isolation's compile budget per file (§10.4; 0.5.2, HOL-171), default 32. Mutants not proven either way when it runs out are `unproven`. Not in the fingerprint: it decides which mutants are proven to compile, not how a mutant is judged. |
+| `bisect` | pos int | Poison isolation's compile budget per function (§10.4; 0.5.2, HOL-171; per function from 0.6.0, HOL-180), default 32. Mutants not proven either way when it runs out are `unproven`. Not in the fingerprint: it decides which mutants are proven to compile, not how a mutant is judged. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
+| `bisect_file` | pos int | The cap on poison isolation's bisect compiles for a whole file, across bisections (0.6.0, review D-5; `Unit.bisect_compiles`), default 128: four functions' whole budgets, and four times 0.5.2's budget of 32 for the file. Past it, the mutants not yet proven are `unproven` (origin `:build`), never dropped, with the reason "poison isolation stopped after N compiles of the file's mutants (<file>'s bisect_file budget)"; a file with none left is compiled as written. Not in the fingerprint, as `bisect`. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `timeout` | keyword | `multiplier` (float > 1.0), `min_ms` (pos int). §10.7. |
 | `test_lanes` | keyword | E1, E3: `integration`: `tags` (atoms; a test with one set, by `@tag`, `@describetag` or `@moduletag`, to anything but `false` or `nil`), `paths` (globs of test files) and `timeout` (`multiplier`, `min_ms`; a key left out is the top-level `timeout`'s). Every other test is a unit test. A mutant runs its unit tests first and its integration tests only when they all pass (§10.6). `tags: [], paths: []` turns the lane off. |
 | `env` | list of `{name, template}` | OS env for each worker, set through `:peer` `env:` before config loads. `${NAME}` is the controller's value (empty if unset), `{worker}` the worker index, or `boot<slot>` for a boot-lane worker (§10.8). |
@@ -491,8 +496,10 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
 sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
 `JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
-mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`
-and `bisect` are left out of the fingerprint for the same reason.
+mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`,
+`bisect` and `unproven` are left out of the fingerprint for the same reason, but that keeps
+no cached result when one is edited: a tracked `.juggernaut.exs` is a cache input (§7.3,
+`cache_inputs`), so any edit of the file drops the cache (review D-2; so on 0.5.2 too).
 
 Loading (E1): a file that does not evaluate (syntax error, raise, throw, exit) is also a
 config error; a `paths` entry that is not a directory is `:paths entry "src" does not exist`.
@@ -609,7 +616,8 @@ removed within format 1; new keys may be added.
 - When more survivors exist than the page: `"more": N, "next": "mix juggernaut.survivors
   --run RUN --page 2 --per-page P --format agent"`.
 - R1: after `survivors`, `not_scored` lists every `harness_error`, `compile_error`,
-  `unproven` and `pending` mutant (`id`, `status`, `file`, `line`, `function`, `operator`, `reason`),
+  `unproven` and `pending` mutant (`id`, `status`, `file`, `line`, `function`, `operator`, `reason`,
+  and from 0.6.0 `origin`, why an `unproven` one was not decided),
   never paged, so an agent that gets exit 3 or an incomplete run sees which mutants and
   why. `summary.scope.files` is the number of files with mutants (as the human summary),
   not the length of the `--files` list.
@@ -644,8 +652,15 @@ removed within format 1; new keys may be added.
   `explain` a `lane` row under the killing test.
 - Unproven (0.5.2, HOL-171): a mutant not decided (status `unproven`, with its reason;
   poison isolation's compile budget ran out, or the worker died by a signal twice (HOL-175,
-  §10.7)) is counted in `counts.unproven`, listed in `not_scored`, and fails no rule, though
-  one left by deaths by signal can make the run `incomplete`. The human summary has an
+  §10.7)) is counted in `counts.unproven`, listed in `not_scored`. Under `unproven: :fail`, the default from 0.6.0 (HOL-182), one
+  the build left in a core file fails the rule `unproven` for its file; under `:warn` it fails
+  no rule, as in 0.5.2. One left by deaths by signal is judged by `incomplete` instead.
+  Origin (0.6.0, review D-3): the result says why in `origin`: `:build` (never ran; the only
+  origin the rule `unproven` judges), `:signal` (two deaths by a signal from outside) or
+  `:timeout` (its job timed out each time it was confirmed); the last two ran, and are judged
+  by `incomplete`. The rules key on `origin`, not on `signals`, so an unproven mutant with no
+  signals is not taken for a build one. Stored in `mutants.ndjson`; a result recorded before
+  0.6.0 reads `:signal` when it has `signals`, else `:build` (`Store.Codec`). The human summary has an
   `Unproven` row counting them per file, core files first (`View.unproven/1`), and every
   format ends a run that has any with a stderr warning: the count, each file with its count
   and one reason, core files first and named so (`View.Live.unproven/1`).
@@ -1157,6 +1172,22 @@ into a raw call is position 0, and is walked unless 0 is listed (0.5.2, HOL-172;
 entry without positions hid every stage piped into the call). A skipped call is not walked
 and offers no call-level mutants, and takes its piped upstream with it. A route that matches nothing in a `--full` scan is a warning.
 
+The grammar of `Ecto.Query`'s macros is never walked, raw or not (0.6.0, HOL-181,
+`Mutator.EctoGrammar`; Google's arid nodes and cargo-mutants' unmutated macro calls are
+the prior art): a binding (`o in src` walks only `src`), a binding list, a join's
+qualifier, and the keys of `from/2`'s clauses, a join's options, an ordering (`asc:`,
+`desc:`) and an update or window. A call matches as an `{Ecto.Query, fun}` route would.
+Those mutants never compiled: the F1 repro's three `from/2` queries offered 69 mutants,
+of which 24 were compile errors and 18 unproven even with the budget per function; they
+now offer 36, with no compile error and none unproven. The values under the keys are
+walked as any expression. Inside an argument of an `Ecto.Query` call (`Context` `ecto_query?`,
+which the children keep), the literal grammar of `Ecto.Query.API`, written there as local
+calls, is skipped too (0.6.0, review D-4): a fragment's first argument, and the interval
+unit of `ago/2`, `from_now/2` (position 1) and `datetime_add/3`, `date_add/3` (position
+2). Ecto checks both when it compiles the query, so a mutant there never compiled. Their
+other arguments (a fragment's values, a count) are walked. A module's own `fragment/1`
+or `ago/2` outside a query is ordinary code. [M: `WalkTest`]
+
 ### 8.3 Ignore comments
 
 Mutare's grammar under each prefix in `ignore_prefixes`
@@ -1389,7 +1420,8 @@ written after the clock stops, so they are in neither.
   inside a default would never be reached and is left out as a compile error with that
   reason. A clause whose last argument is a keyword list without brackets cannot bind
   it, so its function is not lifted. A function named by an operator or `unquote` is not lifted (its lift-only
-  mutants are compile errors with the reason).
+  mutants are `unproven` with the reason: nothing was compiled, so nothing is proven; 0.6.0,
+  HOL-182).
 - Macros: a mutant in a `defmacro`/`defmacrop` body runs at compile time and no run-time
   switch can reach it; it is a compile error with that reason (E3 decision; Mutare
   compiles such mutants one at a time, which Juggernaut does not do yet).
@@ -1459,11 +1491,12 @@ because a file is what is rendered and written).
   file:line: message`. The file is rendered again and the sandbox compiled again.
 - At most 5 rounds per file; after that, or when an error is traced to no mutant, the
   file's mutants are bisected (`Juggernaut.Schemata.Bisect`, `build/3` option `:bisect`,
-  default 32 compiles per file): the file is compiled with no mutant first (an error
+  default 32 compiles per function): the file is compiled with no mutant first (an error
   there is outside the mutants: the file is compiled as written and every mutant in it
-  is `compile_error` with the diagnostic); then each group is compiled together with
-  the mutants already proven. A group that compiles is proven; a failing group with
-  inline mutants has them all lifted and is tried again; a failing group of lifted
+  is `unproven` with the diagnostic, since none was shown not to compile; 0.6.0, HOL-182); then each group is compiled together with
+  the mutants already proven. A group that compiles is proven; a failing group of
+  several functions is split in two between functions; a failing group of one function
+  with inline mutants has them all lifted and is tried again; a failing group of lifted
   mutants is split in two; a failing single lifted mutant is `compile_error`. After the
   budget, the mutants not yet proven are `unproven` ("poison isolation stopped after N
   compiles"; they were proven neither to compile nor not to) and the proven stay switched. A group is proven only by a compile
@@ -1471,9 +1504,17 @@ because a file is what is rendered and written).
   module that failed), so a failed compile with no error in a bisected file proves
   nothing and its group waits for the next compile. The group fails when its file has
   an error, or when no other file's errors can be acted on (the first waiting file then
-  takes them). The budget is the file's: a file bisected again (its proven mutants
-  failed later) gets only the compiles it has left, and with none left it is compiled
-  as written. The build loops until no file is bisecting. The run continues.
+  takes them). The budget is each function's (0.6.0, HOL-180, as Stryker.NET's Safe Mode is
+  scoped to the method): a function takes part in at most `bisect` compiles, counted
+  across bisections of its file, and then its mutants not yet proven are `unproven`, so
+  a query whose grammar is mutated cannot take the other functions' mutants with it
+  (0.5.x spent one budget per file: the F1 repro lost all 22 mutants of `discount/2` to
+  three `from/2` queries). A file whose functions have no compiles left is compiled as
+  written. The file has a cap too, `bisect_file` compiles in all (0.6.0, review D-5;
+  `Unit.bisect_compiles`, counted across bisections): per-function budgets alone let a
+  file of many poisoned functions spend `bisect` compiles on each. Past the cap, the
+  mutants not yet proven are `unproven` with the file's reason, never dropped, and a file
+  with none left is compiled as written. [M: `BisectTest`, `NextTest`] The build loops until no file is bisecting. The run continues.
   E3 review: the first bisection proved a group whenever its own file had no
   diagnostic. With two files poisoned at once and one failing file reported per compile
   (a stand-in compile, 2 files of 31 live mutants with 1 poisoned lifted mutant each), it
@@ -1918,11 +1959,11 @@ Baseline and probe:
   `RunnerFootprintTest`, `CacheTest`]. Owner decision (review Finding 1, the s5 repro: a
   second round of kills turned 57.1% FAIL into 100.0% PASS through `unproven`): when no
   rule fails, but one would with every mutant left `unproven` by two deaths by a signal
-  counted as survived, the verdict is `incomplete` (exit 1, the rule for `pending`), and
+  (from 0.6.0: of `origin` `:signal` or `:timeout`) counted as survived, the verdict is `incomplete` (exit 1, the rule for `pending`), and
   each such rule is an `incomplete` failure with the file (`null` for the run) and the
   score it would have; the mirror of `failed_already?/3`, which leaves them out, so
-  `--fail-fast` runs on. A mutant the compile budget left `unproven` has no signals and
-  fails nothing in 0.5.x. [M] `test/fixtures/kill_kinds` kills its
+  `--fail-fast` runs on. A mutant the build left `unproven` (`origin: :build`) fails
+  nothing in 0.5.x, and from 0.6.0 fails the rule `unproven` in a core file (below). [M] `test/fixtures/kill_kinds` kills its
   own worker with SIGKILL and SIGTERM (unproven) and aborts it (crash, SIGABRT twice).
   Cost (review, measured with a 1.2 GB container): a mutant whose own memory use brings in
   the OOM killer dies by SIGKILL twice and is `unproven`, where 0.5.1 made it a crash kill,
@@ -1942,8 +1983,9 @@ Baseline and probe:
   mutant is off (a control) is a failed control (§10.8).
 - Statuses: `killed`, `survived`, `no_coverage`, `ignored`, `equivalent`,
   `compile_error`, `unproven` (not decided, with the reason why: the compile budget ran out,
-  or the worker died by a signal twice; counted, not scored, and no rule fails on it,
-  though one left by deaths by signal can make the run `incomplete`), `harness_error`,
+  or the worker died by a signal twice; counted, not scored; under `unproven: :fail`, the
+  default from 0.6.0, one the build left in a core file fails the rule `unproven`, and one
+  left by deaths by signal can make the run `incomplete`), `harness_error`,
   `pending`. Score = killed / (killed + survived +
   no_coverage) × 100, where `timeouts: :survived` moves timeout kills to survived and
   `no_coverage: :fail` additionally fails the gate on any NoCoverage. Scores are shown
@@ -1951,7 +1993,11 @@ Baseline and probe:
 - Gate rules (`Juggernaut.Verdict`): each core file's scored mutants at least the `core`
   threshold (default 100; E6: per file, which at 100 is the same as every core mutant
   killed); each non-core file (`per: :file`) or all non-core mutants together (`per:
-  :run`) at least `changed`; `no_coverage: :fail`: one failure per NoCoverage; any
+  :run`) at least `changed`; `no_coverage: :fail`: one failure per NoCoverage; `unproven: :fail` (the
+  default from 0.6.0, HOL-182): one failure per core file with a mutant the build left
+  `unproven`, so a core score never rests on mutants that did not run; `failed_already?/3`
+  (`--fail-fast`, the inner lane) leaves this rule out, as it knows its mutants before any
+  runs, so those runs still run every mutant (review D-1); any
   `pending` → rule `incomplete`, as is each rule that only mutants left `unproven` by
   deaths by signal would fail (above). Verdict: any `harness_error` → `error` (exit 3;
   survivors still reported); else any `incomplete` failure → `incomplete` (1); else any
@@ -2490,7 +2536,7 @@ functions that only send a message (to `Store.Writer`, or any pid through
   counts: %{atom() => non_neg_integer()}, kill_kinds: %{atom() => non_neg_integer()},
   score: %{run: float() | nil, core: float() | nil, files: %{String.t() => float()}},
   verdict: :pass | :fail | :incomplete | :error, exit_code: 0..3, advisory?: boolean(),
-  failures: [%{rule: :core | :changed | :no_coverage | :incomplete, file: String.t() | nil,
+  failures: [%{rule: :core | :changed | :no_coverage | :unproven | :incomplete, file: String.t() | nil,
                mutant_id: String.t() | nil, score: float() | nil, threshold: number() | nil}],
   new_ignores: [map()], triage_claims: [map()],
   reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},

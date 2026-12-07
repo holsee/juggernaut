@@ -25,6 +25,7 @@ defmodule Juggernaut.Schemata do
 
   @rounds 5
   @bisect 32
+  @bisect_file 128
 
   @build_opts NimbleOptions.new!(
                 sandbox: [type: :string],
@@ -32,6 +33,7 @@ defmodule Juggernaut.Schemata do
                 deps_path: [type: :string],
                 rounds: [type: :pos_integer, default: @rounds],
                 bisect: [type: :pos_integer, default: @bisect],
+                bisect_file: [type: :pos_integer, default: @bisect_file],
                 compile: [type: {:fun, 2}]
               )
 
@@ -73,8 +75,9 @@ defmodule Juggernaut.Schemata do
   `root`. Options: `:sandbox`, `:paths` (as `Juggernaut.Sandbox.sync/2`), `:deps_path`
   (the project's dependencies, default `<root>/deps`, mirrored once per build into
   `Juggernaut.Sandbox.deps_dir/1`, which the compile uses, so the project's own are only
-  read), `:rounds` (poison rounds per file, default 5), `:bisect` (compiles per file when
-  a file's poison is bisected, default 32) and `:compile` (a `Compile.run/2`-shaped
+  read), `:rounds` (poison rounds per file, default 5), `:bisect` (compiles per function
+  when a file's poison is bisected, default 32), `:bisect_file` (the cap on those
+  compiles for the whole file, default 128) and `:compile` (a `Compile.run/2`-shaped
   function, for tests; by default the build's compiles share one compile server,
   `Juggernaut.Schemata.Compile.open/2`). Unknown options raise.
   """
@@ -140,7 +143,7 @@ defmodule Juggernaut.Schemata do
         {:ok, result(units, log)}
 
       true ->
-        with {:ok, units} <- Poison.isolate(units, errors, opts[:rounds], opts[:bisect]) do
+        with {:ok, units} <- Poison.isolate(units, errors, opts[:rounds], budget(opts)) do
           units |> Enum.map(&render_stale/1) |> loop(root, opts, log)
         end
     end
@@ -149,6 +152,8 @@ defmodule Juggernaut.Schemata do
   # Only a unit that poison isolation changed is rendered again.
   defp render_stale(%Unit{rendered: nil} = unit), do: Unit.render(unit)
   defp render_stale(unit), do: unit
+
+  defp budget(opts), do: %{function: opts[:bisect], file: opts[:bisect_file]}
 
   defp result(units, log) do
     excluded =

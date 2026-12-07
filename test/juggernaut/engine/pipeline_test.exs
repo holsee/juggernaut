@@ -192,6 +192,7 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert opts[:paths] == ["lib"]
       # The compile budget of poison isolation is the config's `bisect`.
       assert opts[:bisect] == run_config(dir).bisect
+      assert opts[:bisect_file] == run_config(dir).bisect_file
 
       [pool_opts] = one_call(:start_pool)
       assert pool_opts[:size] >= 1
@@ -437,7 +438,7 @@ defmodule Juggernaut.Engine.PipelineTest do
   test "a mutant the compile budget gave up on is unproven, not a compile error",
        %{tmp_dir: dir} do
     config = project(dir)
-    reason = "poison isolation stopped after 32 compiles of the file's mutants"
+    reason = "poison isolation stopped after 32 compiles of the function's mutants"
 
     FakeHarness.script(
       build: fn root, inputs, opts ->
@@ -456,7 +457,9 @@ defmodule Juggernaut.Engine.PipelineTest do
     {:ok, run} = Engine.run(request(dir, config))
     [stopped | _] = run.mutants
 
-    assert %Result{status: :unproven, reason: ^reason} = run.results[stopped.id]
+    assert %Result{status: :unproven, reason: ^reason, origin: :build} =
+             run.results[stopped.id]
+
     [[jobs, _, _]] = calls(:run_jobs)
     refute stopped.id in Enum.map(jobs, & &1.mutant.id)
     assert run.summary.counts.unproven == 1 and run.summary.counts.compile_error == 0
@@ -909,6 +912,38 @@ end
       assert calls(:reconfirm) == []
       refute :cache in phase_names(run)
       assert run.summary.cache_written.reason == "the inner lane only reads the cache"
+    end
+
+    test "the inner lane runs every mutant past one the build left unproven (D-1)",
+         %{tmp_dir: dir} do
+      config = project(dir)
+
+      FakeHarness.script(
+        build: fn root, inputs, opts ->
+          {:ok, build} = FakeHarness.default_build(root, inputs, opts)
+          [stopped | good] = build.mutants
+          reason = "its function cannot be lifted: function name :<~> cannot be lifted"
+
+          {:ok,
+           %{
+             build
+             | mutants: good,
+               excluded: [%{mutant: stopped, status: :unproven, reason: reason}]
+           }}
+        end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config, %{lane: :inner}))
+
+      # The fail-fast check the jobs get has not failed before any mutant runs.
+      assert {mutants, results, ^config} = jobs_opts()[:fail_fast]
+      refute Juggernaut.Verdict.failed_already?(mutants, results, config)
+
+      # Every other mutant ran, and the unproven rule fails the run at the end.
+      assert run.summary.counts.pending == 0
+      assert run.summary.counts.unproven == 1
+      assert [%{rule: :unproven, file: "lib/demo.ex"}] = run.summary.failures
+      assert run.summary.verdict == :fail and run.summary.advisory?
     end
 
     test "fail_fast: false turns it off in the inner lane", %{tmp_dir: dir} do

@@ -89,11 +89,36 @@ defmodule Juggernaut.Store.CodecTest do
     end
   end
 
+  test "an unproven result's origin round trips; an older one's is read from its signals" do
+    for origin <- [:build, :signal, :timeout] do
+      result = %Juggernaut.Result{mutant_id: "m", status: :unproven, origin: origin}
+      assert Codec.encode(result)["origin"] == Atom.to_string(origin)
+      assert round_trip(:result, result) == result
+    end
+
+    killed = %Juggernaut.Result{mutant_id: "m", status: :killed, kill_kind: :assertion}
+    assert Codec.encode(killed)["origin"] == nil
+    assert round_trip(:result, killed) == killed
+
+    # Before 0.6.0 an unproven result with deaths by signal was left by them, and one
+    # without by the build; any other status has no origin.
+    older = fn result -> result |> Codec.encode() |> Map.delete("origin") end
+    signal = %Juggernaut.Result{mutant_id: "m", status: :unproven, signals: ["SIGKILL"]}
+    build = %Juggernaut.Result{mutant_id: "m", status: :unproven, reason: "budget"}
+    assert {:ok, %{origin: :signal}} = Codec.decode(:result, older.(signal))
+    assert {:ok, %{origin: :build}} = Codec.decode(:result, older.(build))
+    assert {:ok, %{origin: nil}} = Codec.decode(:result, older.(killed))
+
+    assert {:error, _} =
+             Codec.decode(:result, %{Codec.encode(build) | "origin" => "cosmic_ray"})
+  end
+
   test "a result's and a summary's deaths by signal round trip; older records have none" do
     result = %Juggernaut.Result{
       mutant_id: "m",
       status: :unproven,
-      signals: ["SIGKILL", "SIGTERM"]
+      signals: ["SIGKILL", "SIGTERM"],
+      origin: :signal
     }
 
     assert Codec.encode(result)["signals"] == ["SIGKILL", "SIGTERM"]

@@ -97,6 +97,25 @@ defmodule Juggernaut.Report.OverviewTest do
                "the run with its mutants left unproven by deaths by signal as survivors"
     end
 
+    test "an unproven failure names its core file (HOL-182)" do
+      run = Fixtures.run()
+
+      unproven = %{rule: :unproven, file: "lib/a.ex", mutant_id: nil, score: nil, threshold: nil}
+
+      rules =
+        Overview.rules(
+          %{run | summary: %{run.summary | failures: [unproven]}},
+          options().thresholds
+        )
+
+      assert %{
+               rule: :unproven,
+               subject: "lib/a.ex has core mutants the build left unproven",
+               score: nil,
+               passed: false
+             } = List.last(rules)
+    end
+
     test "a core failure fails the core rule; per run judges the run" do
       run = Fixtures.run()
 

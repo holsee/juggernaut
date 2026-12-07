@@ -128,7 +128,8 @@ defmodule Juggernaut.Runner.ClassifyTest do
              kill_kind: :assertion,
              killed_by: @test,
              reason: "Assertion with == failed",
-             signals: []
+             signals: [],
+             origin: nil
            }
   end
 
@@ -143,7 +144,8 @@ defmodule Juggernaut.Runner.ClassifyTest do
              kill_kind: nil,
              killed_by: nil,
              reason: nil,
-             signals: []
+             signals: [],
+             origin: nil
            }
 
     assert %{reason: "the job passed its deadline; the worker was recycled"} =
@@ -174,7 +176,8 @@ defmodule Juggernaut.Runner.ClassifyTest do
              kill_kind: :crash,
              killed_by: nil,
              reason: "the worker died by SIGSEGV twice, the second time on a fresh worker",
-             signals: ["SIGSEGV", "SIGSEGV"]
+             signals: ["SIGSEGV", "SIGSEGV"],
+             origin: nil
            }
 
     assert Classify.died_twice("SIGKILL", "SIGABRT").reason ==
@@ -188,7 +191,9 @@ defmodule Juggernaut.Runner.ClassifyTest do
                "the worker died by SIGKILL twice, the second time on a fresh worker: a " <>
                  "signal from outside the tests (the OOM killer, a CI timeout, pkill), so the " <>
                  "mutant was never decided",
-             signals: ["SIGKILL", "SIGKILL"]
+             signals: ["SIGKILL", "SIGKILL"],
+             # Why it is unproven: deaths by signal, not the build (D-3).
+             origin: :signal
            }
 
     assert Classify.died_twice("SIGSEGV", "SIGTERM").reason =~

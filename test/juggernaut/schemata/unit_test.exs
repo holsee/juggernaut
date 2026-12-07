@@ -187,11 +187,13 @@ defmodule Juggernaut.Schemata.UnitTest do
     assert Enum.any?(unit.live, &match?({:lift, _}, &1.kind))
   end
 
-  test "a function whose name is an operator is not lifted" do
+  test "a function whose name is an operator is not lifted, so its mutants are unproven" do
     unit = unit("defmodule T do\n  def a <~> b when a > 0, do: {a, b}\nend\n")
 
     assert [reason] = reasons(unit)
     assert reason =~ "its function cannot be lifted: function name :<~> cannot be lifted"
+    # Nothing was compiled, so nothing was proven: not a compile error (HOL-182).
+    assert Enum.all?(Map.values(unit.excluded), &(&1.status == :unproven))
   end
 
   test "an inline site crossing another one is lifted instead" do

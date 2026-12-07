@@ -40,7 +40,8 @@ defmodule Juggernaut.Schemata.Unit do
     rounds: 0,
     verbatim?: false,
     bisect: nil,
-    bisected: 0,
+    bisected: %{},
+    bisect_compiles: 0,
     rendered: nil,
     spans: [],
     switches: %{},
@@ -69,7 +70,8 @@ defmodule Juggernaut.Schemata.Unit do
           rounds: non_neg_integer(),
           verbatim?: boolean(),
           bisect: Juggernaut.Schemata.Bisect.state() | nil,
-          bisected: non_neg_integer(),
+          bisected: %{{module(), atom(), arity()} => non_neg_integer()},
+          bisect_compiles: non_neg_integer(),
           rendered: binary() | nil,
           spans: [Text.span()],
           switches: %{String.t() => pos_integer()},
@@ -177,7 +179,8 @@ defmodule Juggernaut.Schemata.Unit do
           else: {:ok, %{mutant: mutant, from: from, to: to, kind: {:lift, key}}, unit}
 
       {:error, reason, unit} ->
-        {:excluded, exclude_one(unit, mutant, "its function cannot be lifted: " <> reason)}
+        {:excluded,
+         exclude_one(unit, mutant, "its function cannot be lifted: " <> reason, :unproven)}
     end
   end
 

@@ -233,6 +233,14 @@ offers no mutant:
 - struct defaults (`defstruct`) and schema field defaults (Ecto's `field ..., default:`);
 - EEx templates and HEEx (`~H`).
 
+Nor is the grammar of `Ecto.Query`'s macros, whose mutants would not compile: a binding
+(`o in "orders"`, where only the source is mutated), a binding list (`[o]`), a join's
+qualifier (`:inner`), and the keys of `from/2`'s clauses, a join's options, an ordering
+(`asc:`, `desc:`) and an update (`set:`). Inside a query, neither is a fragment's SQL
+(`fragment("lower(?)", o.name)`) nor the unit of `ago`, `from_now`, `datetime_add` or
+`date_add` (`"day"`). The expressions under those keys are mutated unless the macro is in
+`raw_calls`.
+
 A test can stop checking such code and no run will notice. A file in scope with no
 scored mutant fails no rule, so a core file made only of such code passes with
 `Mutants 0`: check what a scope plans with `--dry-run`.
@@ -277,14 +285,19 @@ runs had none.
 
 Every mutant of a file is compiled at once. When that fails and the errors cannot be pinned
 on mutants, the file's mutants are compiled in groups to find those that do not compile,
-within a budget of `bisect` compiles per file (default 32). A mutant proven not to compile
-is a compile error; those not proven either way when the budget runs out are *unproven*.
-Neither is scored, but the code behind an unproven mutant was never tested, so the summary
-counts unproven mutants per file (an `Unproven` row) and the run lists them on stderr,
-core files first, in every format. No rule fails on them. The usual cause is a macro's
-own language being mutated, such as an Ecto query: list the macro in `raw_calls` (see the
-[configuration guide](guides/configuration.md#what-to-mutate)). A mutant is also unproven
-when its worker died by a signal twice (the OOM killer, a CI timeout, `pkill`); those can
+within a budget of `bisect` compiles per function (default 32), so a function whose
+mutants do not compile cannot use up the budget of the others in its file, and of
+`bisect_file` compiles for the whole file (default 128), so a file of many such functions
+cannot hold up the build. A mutant proven
+not to compile is a compile error; those not proven either way when the budget runs out
+are *unproven*, as are those whose function cannot be lifted. Neither is scored, but the
+code behind an unproven mutant was never tested, so the summary counts unproven mutants
+per file (an `Unproven` row) and the run lists them on stderr, core files first, in every
+format, and a core file with one fails the gate (the rule `unproven`): a core score never
+rests on code no test was shown to catch. `unproven: :warn` only warns, as 0.5.2 did. The
+usual cause is a macro's own language being mutated, such as an Ecto query: list the macro
+in `raw_calls` (see the [configuration guide](guides/configuration.md#what-to-mutate)).
+A mutant is also unproven when its worker died by a signal twice (the OOM killer, a CI timeout, `pkill`); those can
 make the run incomplete (exit 1) when the run would fail with them counted as survived.
 
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported

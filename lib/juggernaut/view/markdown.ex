@@ -66,6 +66,7 @@ defmodule Juggernaut.View.Markdown do
     {"Killed", :killed},
     {"Survived", :survived},
     {"No coverage", :no_coverage},
+    {"Unproven", :unproven},
     {"Timeouts", :timeout},
     {"Ignored", :ignored},
     {"Pending", :pending},
@@ -92,8 +93,7 @@ defmodule Juggernaut.View.Markdown do
       end)
 
     [
-      "**Unproven: #{total}**, not scored (they fail no rule; those left by deaths by " <>
-        "signal can make the run incomplete): ",
+      "**Unproven: #{total}**, not scored, not decided: ",
       listed,
       "
 
@@ -127,6 +127,9 @@ defmodule Juggernaut.View.Markdown do
 
   defp failure(%{rule: :base}, _counts),
     do: "base: the base is HEAD, so the changed scope compared HEAD with itself"
+  defp failure(%{rule: :unproven} = failure, _counts),
+    do:
+      "unproven: #{subject(failure)} has core mutants the build left unproven, so no test was shown to catch the code they change"
 
   defp failure(failure, _counts) do
     "#{failure.rule}: #{subject(failure)} scored #{View.percent(failure[:score])}, threshold #{failure[:threshold]}"

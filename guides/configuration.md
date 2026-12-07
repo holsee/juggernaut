@@ -46,6 +46,7 @@ defaults, so you only write the keys you change.
   skip_calls: [],
   arid_calls: [],
   bisect: 32,
+  bisect_file: 128,
   timeout: [multiplier: 3.0, min_ms: 1_000],
   test_lanes: [
     integration: [tags: [:integration], paths: ["test/integration/**"], timeout: []]
@@ -67,13 +68,14 @@ defaults, so you only write the keys you change.
 | --- | --- | --- |
 | `paths` | `["lib"]` | Source roots to mutate (`.ex` files only). Each must be an existing directory, and the list may not be empty. |
 | `exclude` | `[]` | File globs that are never mutated. Every run warns (code `unused_exclude`) of a glob that excludes no `.ex` file under `paths`. |
-| `plan_limit` | `5_000` | The size guard: a run whose plan holds more mutants than this (ignored ones left out) stops before anything compiles, with exit 2, the count, the largest files and an estimate of the run's time from the run history; `--size-ok` runs it anyway, and so does `--max-mutants N` with N within the limit. `:none` sets no limit. `mix juggernaut --dry-run` prints the same estimate. It is a lower bound: drawn from recent runs of any lane, it leaves out the boot lane when those runs had none, and the time outside the measured phases. The dry run counts every planned file, one with no mutant included (`files planned`), where a run's `summary.scope.files` counts only the files with mutants. The default sits above the largest gate runs measured (1,665 to 3,193 mutants, the decision cores of three Phoenix projects and of Juggernaut) and well under a whole tree (19,901 to 31,877 in the same projects, one of which ran for an hour unbounded). Changing it keeps cached results. |
+| `plan_limit` | `5_000` | The size guard: a run whose plan holds more mutants than this (ignored ones left out) stops before anything compiles, with exit 2, the count, the largest files and an estimate of the run's time from the run history; `--size-ok` runs it anyway, and so does `--max-mutants N` with N within the limit. `:none` sets no limit. `mix juggernaut --dry-run` prints the same estimate. It is a lower bound: drawn from recent runs of any lane, it leaves out the boot lane when those runs had none, and the time outside the measured phases. The dry run counts every planned file, one with no mutant included (`files planned`), where a run's `summary.scope.files` counts only the files with mutants. The default sits above the largest gate runs measured (1,665 to 3,193 mutants, the decision cores of three Phoenix projects and of Juggernaut) and well under a whole tree (19,901 to 31,877 in the same projects, one of which ran for an hour unbounded). Editing it in `.juggernaut.exs` drops every cached result, as any edit of that file does: the key is not in the config fingerprint, but a tracked `.juggernaut.exs` is itself a cache input (see `cache_inputs`). |
 | `test_paths` | `:project` | Where the tests are. `:project` uses the Mix project's `:test_paths`; otherwise a list of directories. |
 | `operators` | `:default` | Which operator families run: `:default` and `:all` are every family; otherwise a non-empty list of family names (such as `:relational`) and categories (`:operator`, `:literal`, `:call`, `:condition`, `:function`, `:pattern`, `:clause`, `:otp`). An unknown name is an error listing the valid ones. The families are the modules under `Juggernaut.Operators`. |
 | `raw_calls` | `[]` | Calls whose arguments are never mutated: `{Mod, :fun}`, `{Mod, :fun, arity}` or `{Mod, :fun, arity, [positions]}` (zero-based argument positions; all of them when none are listed). The value piped into a call is position 0: it is mutated unless 0 is listed, so an entry without positions keeps only the arguments in the call's brackets, and `x |> Ecto.Query.limit(10)` still mutates `x` and every stage before it. `Mod` or `:fun` may be `:*`. A local call matches when the module is imported or `use`d. Use it for macros such as `Ecto.Query.from/2`, whose arguments are a query language rather than Elixir; for Ecto, list what the installer writes ([an example](#an-example)). A full-scope run warns of an entry that matched no call. |
 | `skip_calls` | `[]` | `{Mod, :fun}` or `{Mod, :fun, arity}`: the call itself, its arguments and whatever is piped into it are never mutated. |
 | `arid_calls` | `[]` | Extra calls that the fast `inner` lane skips, outside core code. It already skips `Logger`, `IO` and `:telemetry` calls and treats the message of `raise/1,2` as raw. |
-| `bisect` | `32` | The compile budget of poison isolation, in compiles per file. All of a file's mutants are compiled at once; when that fails and the errors cannot be pinned on mutants, the file's mutants are compiled in groups to find the ones that do not compile. A mutant proven not to compile is `compile_error`. Those not yet proven either way when the budget runs out are `unproven`: they are not scored and fail no rule yet, but the summary counts them per file and the run warns about them on stderr, core files first, so untested code does not pass unseen. Each of these compiles costs about as much as compiling the file's dependents, so a larger budget makes such a file slower to build. The usual cause is a macro's own language, such as an Ecto query, being mutated: list that macro in `raw_calls` rather than raising the budget. Changing it keeps cached results. |
+| `bisect` | `32` | The compile budget of poison isolation, in compiles per function. All of a file's mutants are compiled at once; when that fails and the errors cannot be pinned on mutants, the file's mutants are compiled in groups, first split between functions, to find the ones that do not compile. Each function takes part in at most `bisect` of these compiles, so a function whose mutants do not compile (a mutated query) leaves the other functions in its file proven. A mutant proven not to compile is `compile_error`. Those not yet proven either way when the budget runs out are `unproven`: they are not scored, the summary counts them per file and the run warns about them on stderr, core files first, and in a core file they fail the gate (see `unproven`), so untested code does not pass unseen. Each of these compiles costs about as much as compiling the file's dependents, so a larger budget, or many such functions in one file, makes the file slower to build. The usual cause is a macro's own language, such as an Ecto query, being mutated: list that macro in `raw_calls` rather than raising the budget. Editing it in `.juggernaut.exs` drops every cached result, as any edit of that file does: the key is not in the config fingerprint, but a tracked `.juggernaut.exs` is itself a cache input (see `cache_inputs`). |
+| `bisect_file` | `128` | The cap on those compiles for a whole file, across all its functions: a file of many functions whose mutants do not compile would otherwise spend `bisect` compiles on each of them. Past it, the mutants of the file not yet proven either way are `unproven` (never dropped), with a reason naming the file's `bisect_file` budget, and fail the gate in a core file as any unproven mutant does. The default allows four functions' whole budgets. Editing it in `.juggernaut.exs` drops every cached result, as any edit of that file does: the key is not in the config fingerprint, but a tracked `.juggernaut.exs` is itself a cache input (see `cache_inputs`). |
 | `ignore_prefixes` | `["juggernaut:ignore", "mutare:ignore"]` | Comment prefixes read as ignore directives (see the README). `mutare:ignore` in the default is deprecated: 1.0 drops it, and until then a run that honours a `mutare:ignore` comment through the default warns once (code `deprecated_ignore_prefix`), naming the first five. Rename such comments to `juggernaut:ignore` with a reason, or set `ignore_prefixes` to a list that names `"mutare:ignore"`, which keeps it and the warning away. |
 | `strict_ignores` | `false` | When `true`, an ignore warning (an ignore comment that cannot apply, such as an empty filter) is a usage error (exit 2). |
 
@@ -82,10 +84,11 @@ defaults, so you only write the keys you change.
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `core` | `[]` | What is held to `thresholds.core`: file globs (`"lib/my_app/auth/**"`) and module patterns, either a module (`MyApp.Billing`) or a string ending in `.*` (`"MyApp.Billing.*"`, its submodules). `mix juggernaut --core` adds these files to any scope. A pattern that names no `.ex` file under `paths` (less `exclude`) stops every run with exit 2 (category `config`, the patterns in the error's `patterns`), whatever the scope: it is checked against the project's files, not the files the scope selects, so a scope that selects nothing still passes. See `unmatched_core` to only warn. |
-| `unmatched_core` | `:error` | What a `core` pattern that names no source file does. `:error` stops the run with exit 2. `:warn` (as before 0.6.0) lets it go on with a warning on stderr, and the agent summary lists the pattern in `scope.unmatched_core`, the `--format json` report in its top-level `juggernaut` object, and the human, markdown and GitHub summaries in a `Warning` line; the code it means is held to `changed`, not `core`. With `--core` such a pattern is a usage error either way. Changing it keeps cached results. |
+| `unmatched_core` | `:error` | What a `core` pattern that names no source file does. `:error` stops the run with exit 2. `:warn` (as before 0.6.0) lets it go on with a warning on stderr, and the agent summary lists the pattern in `scope.unmatched_core`, the `--format json` report in its top-level `juggernaut` object, and the human, markdown and GitHub summaries in a `Warning` line; the code it means is held to `changed`, not `core`. With `--core` such a pattern is a usage error either way. Editing it in `.juggernaut.exs` drops every cached result, as any edit of that file does: the key is not in the config fingerprint, but a tracked `.juggernaut.exs` is itself a cache input (see `cache_inputs`). |
 | `thresholds` | `[core: 100, changed: 80, per: :file]` | `core` (0..100) is the minimum score of core mutants; `changed` (0..100) the minimum elsewhere; `per` applies `changed` to each non-core file on its own (`:file`) or to the whole run (`:run`). |
 | `no_coverage` | `:count` | A mutant no test reaches: `:count` scores it as not killed; `:fail` also fails the gate. |
 | `timeouts` | `:killed` | How a kill only by timeout is scored: `:killed`, or `:survived` to count it as a survivor. A kill only by timeout can differ between runs: a mutant that slows its tests to near their deadline (see `timeout`) lands on either side of it with the host's load, so the same commit can pass once and fail the next time. `:survived` keeps such a mutant from flipping the verdict, at the price of counting every timeout as a survivor. |
+| `unproven` | `:fail` | What a mutant left `unproven` by the build does to the gate: one whose compile budget ran out (see `bisect`), whose function cannot be lifted, or left when the file does not compile with every mutant off. Such a mutant never ran, so no test was shown to catch the code it changes. `:fail` fails the gate for each core file with one (the rule `unproven`); `:warn` only counts them and warns, as 0.5.2 did. Either way they are not scored, and mutants left unproven by a worker's deaths by signal are judged by the rule `incomplete` instead. Prefer fixing the cause, usually a macro's language to list in `raw_calls`, to `:warn`. Editing it in `.juggernaut.exs` drops every cached result, as any edit of that file does: the key is not in the config fingerprint, but a tracked `.juggernaut.exs` is itself a cache input (see `cache_inputs`). |
 | `base` | `"main"` | The git ref that the default "changed" scope is measured against. The `JUGGERNAUT_BASE` environment variable overrides it. A ref that does not resolve is an error, never a silent fallback. |
 
 ## Workers and the test environment
@@ -225,10 +228,13 @@ old results again.
 
 Each run records a SHA-256 over the validated options (nested keyword lists sorted, so
 formatting and key order do not matter), Juggernaut's code, the Elixir and OTP versions
-and `mix.lock`. `plan_limit`, `unmatched_core` and `bisect` are left out: they decide whether a run starts,
-or which mutants are proven to compile, not how a mutant is judged. A cached result is
-reused only under the same fingerprint, so changing the configuration, upgrading a
-dependency or upgrading Juggernaut re-runs the mutants.
+and `mix.lock`. `plan_limit`, `unmatched_core`, `bisect`, `bisect_file` and `unproven` are left
+out: they decide whether a run starts, which mutants are proven to compile, or whether
+unproven mutants fail the gate, not how a mutant is judged. A cached result is reused only
+under the same fingerprint, so changing the configuration, upgrading a dependency or upgrading
+Juggernaut re-runs the mutants. Leaving a key out of the fingerprint does not keep the cache when you edit it:
+a tracked `.juggernaut.exs` is a cache input (`cache_inputs`), so any edit of the file
+drops every cached result (`nothing reused: data files changed: .juggernaut.exs`).
 
 ## An example
 
@@ -241,19 +247,33 @@ A Phoenix and Ecto project with a billing core:
   exclude: ["lib/my_app_web/telemetry.ex"],
   raw_calls: [
     {Ecto.Query, :from},
-    {Ecto.Query, :join},
-    {Ecto.Query, :where},
-    {Ecto.Query, :or_where},
-    {Ecto.Query, :select},
-    {Ecto.Query, :select_merge},
-    {Ecto.Query, :order_by},
-    {Ecto.Query, :group_by},
-    {Ecto.Query, :having},
-    {Ecto.Query, :or_having},
-    {Ecto.Query, :distinct},
-    {Ecto.Query, :preload},
-    {Ecto.Query, :update},
-    {Ecto.Query, :windows},
+    {Ecto.Query, :join, 3, [1, 2]},
+    {Ecto.Query, :join, 4, [1, 2, 3]},
+    {Ecto.Query, :join, 5, [1, 2, 3, 4]},
+    {Ecto.Query, :where, 2, [1]},
+    {Ecto.Query, :where, 3, [1, 2]},
+    {Ecto.Query, :or_where, 2, [1]},
+    {Ecto.Query, :or_where, 3, [1, 2]},
+    {Ecto.Query, :select, 2, [1]},
+    {Ecto.Query, :select, 3, [1, 2]},
+    {Ecto.Query, :select_merge, 2, [1]},
+    {Ecto.Query, :select_merge, 3, [1, 2]},
+    {Ecto.Query, :order_by, 2, [1]},
+    {Ecto.Query, :order_by, 3, [1, 2]},
+    {Ecto.Query, :group_by, 2, [1]},
+    {Ecto.Query, :group_by, 3, [1, 2]},
+    {Ecto.Query, :having, 2, [1]},
+    {Ecto.Query, :having, 3, [1, 2]},
+    {Ecto.Query, :or_having, 2, [1]},
+    {Ecto.Query, :or_having, 3, [1, 2]},
+    {Ecto.Query, :distinct, 2, [1]},
+    {Ecto.Query, :distinct, 3, [1, 2]},
+    {Ecto.Query, :preload, 2, [1]},
+    {Ecto.Query, :preload, 3, [1, 2]},
+    {Ecto.Query, :update, 2, [1]},
+    {Ecto.Query, :update, 3, [1, 2]},
+    {Ecto.Query, :windows, 2, [1]},
+    {Ecto.Query, :windows, 3, [1, 2]},
     {Ecto.Query, :dynamic},
     {Ecto.Schema, :schema},
     {Ecto.Schema, :embedded_schema}
@@ -265,15 +285,17 @@ A Phoenix and Ecto project with a billing core:
 ```
 
 Its `raw_calls` are the Ecto entries `mix juggernaut.install` writes for a project that
-depends on `ecto_sql`: `from`, the query macros a pipe chains after it, and the schema
-macros, each whole. A whole entry keeps the arguments in its brackets and mutates the value
-piped in, so in `query |> where([o], o.paid) |> order_by(:id) |> limit(10)` each listed
-stage keeps its query language, and the code that builds `query`, and the `10`, are still
-mutated. That holds only when the query is piped in: in the direct form,
-`where(base(shop), [o], o.paid)`, `base(shop)` is in the brackets and kept as written.
-Leave out a macro the chain uses and its query language is mutated: such mutants do not
-compile and show up as `compile_error` or `unproven`. Add any other macro your queries
-pipe through, such as `limit` when you write `limit([p], p.max)`.
+depends on `ecto_sql`. Each query macro lists every position but 0, the query it is given,
+for both of its arities: its bindings, clauses and pinned values are kept as written, and
+the code that builds the query is mutated whether it is piped in,
+`base(shop) |> where([o], o.paid)`, or written in the brackets, `where(base(shop), [o],
+o.paid)`. `from` and `dynamic` take no query and are whole, as are the schema macros.
+Juggernaut never mutates a query macro's grammar (its bindings, binding lists and clause
+keys), listed or not, so leaving a macro out mutates the expressions in its clauses (its
+conditions and pinned values), not its grammar. Add any other macro your queries pipe through, such as
+`{Ecto.Query, :limit, 3, [1, 2]}` when you write `limit([p], p.max)`. Before 0.6.0 the
+installer wrote each query macro whole, which keeps the query in the brackets as written;
+such a file still works.
 
 `mix juggernaut.install` writes a starting file, and `mix juggernaut.install
 --from-mutare` converts the call routes of an existing `.mutare.exs`.

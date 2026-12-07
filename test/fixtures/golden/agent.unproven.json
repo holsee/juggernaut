@@ -62,6 +62,13 @@
         "mutant_id": null,
         "score": 0.0,
         "threshold": 80
+      },
+      {
+        "rule": "unproven",
+        "file": "lib/demo/grant.ex",
+        "mutant_id": null,
+        "score": null,
+        "threshold": null
       }
     ],
     "new_ignores": [
@@ -187,7 +194,8 @@
       "line": 122,
       "function": "Demo.Client.retry/2",
       "operator": "integer",
-      "reason": "poison isolation stopped after 32 compiles of the file's mutants (its bisect budget): compile error: lib/demo/client.ex:7: undefined variable \"o\"\nmore",
+      "reason": "poison isolation stopped after 32 compiles of the function's mutants (Demo.Client.retry/2's bisect budget): compile error: lib/demo/client.ex:7: undefined variable \"o\"\nmore",
+      "origin": "build",
       "category": null,
       "retry": null,
       "control_failure": null
@@ -199,7 +207,8 @@
       "line": 41,
       "function": "Demo.Grant.check/2",
       "operator": "relational",
-      "reason": "poison isolation stopped after 32 compiles of the file's mutants (its bisect budget): compile error: lib/demo/grant.ex:7: undefined variable \"o\"\nmore",
+      "reason": "poison isolation stopped after 32 compiles of the function's mutants (Demo.Grant.check/2's bisect budget): compile error: lib/demo/grant.ex:7: undefined variable \"o\"\nmore",
+      "origin": "build",
       "category": null,
       "retry": null,
       "control_failure": null
@@ -211,7 +220,8 @@
       "line": 41,
       "function": "Demo.Grant.check/2",
       "operator": "relational",
-      "reason": "poison isolation stopped after 32 compiles of the file's mutants (its bisect budget): compile error: lib/demo/grant.ex:7: undefined variable \"o\"\nmore",
+      "reason": "poison isolation stopped after 32 compiles of the function's mutants (Demo.Grant.check/2's bisect budget): compile error: lib/demo/grant.ex:7: undefined variable \"o\"\nmore",
+      "origin": "build",
       "category": null,
       "retry": null,
       "control_failure": null

@@ -587,7 +587,7 @@ defmodule Juggernaut.RunnerTest do
         %{results: %{"m" => result}} =
           Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
 
-        assert %{status: :unproven, kill_kind: nil, control: nil} = result
+        assert %{status: :unproven, kill_kind: nil, control: nil, origin: :signal} = result
         assert result.signals == [signal, signal]
         assert result.reason =~ "the worker died by #{signal} twice"
         # Never controlled: nothing ran with every mutant off.
@@ -642,7 +642,9 @@ defmodule Juggernaut.RunnerTest do
 
       %{results: results} = Runner.run(jobs, [{:boot, :boot}], opts)
 
-      assert %{status: :unproven, signals: ["SIGKILL", "SIGKILL"]} = results["boot"]
+      assert %{status: :unproven, signals: ["SIGKILL", "SIGKILL"], origin: :signal} =
+               results["boot"]
+
       assert results["boot"].reason =~ "SIGKILL twice"
       assert %{status: :unproven, signals: ["SIGTERM", "SIGTERM"]} = results["run"]
       # The suite's tests of the second boot, which died running them.
@@ -847,6 +849,37 @@ defmodule Juggernaut.RunnerTest do
     assert stopped == "--fail-fast: the gate has failed"
     assert results["a"].status == :survived
     assert results["b"].status == :pending and results["c"].status == :pending
+  end
+
+  @tag :tmp
+  test "--fail-fast runs on past a core mutant the build left unproven (D-1)", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "lib"))
+    {:ok, config} = Config.load(dir, %{})
+    jobs = [job("a", 1, core?: true), job("b", 2, core?: true)]
+    unproven = mutant("u", nil, true)
+
+    known = %{
+      "u" => %Result{
+        mutant_id: "u",
+        status: :unproven,
+        reason: "its function cannot be lifted",
+        origin: :build
+      }
+    }
+
+    %{results: results, stopped: stopped} =
+      Runner.run(
+        jobs,
+        [{1, :w1}],
+        [fail_fast: {[unproven | Enum.map(jobs, & &1.mutant)], known, config}] ++
+          scripted(&answer(&1, @b))
+      )
+
+    # The unproven mutant is known before any mutant runs: fail-fast reacts only to the
+    # results of mutants that ran, so every mutant runs and the unproven rule fails the
+    # run at the end.
+    assert stopped == nil
+    assert results["a"].status == :killed and results["b"].status == :killed
   end
 
   test "a test missing from the inventory is still referenced" do

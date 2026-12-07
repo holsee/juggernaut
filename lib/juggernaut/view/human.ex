@@ -204,7 +204,7 @@ defmodule Juggernaut.View.Human do
     listed =
       for {key, label} <- @count_labels,
           n = Map.get(counts, key, 0),
-          n > 0 or key in [:killed, :survived],
+          n > 0 or key in [:killed, :survived, :unproven],
           do: "#{n} #{label}"
 
     "#{Map.get(counts, :mutants, 0)}: " <> Enum.join(listed, ", ")
@@ -410,6 +410,9 @@ defmodule Juggernaut.View.Human do
 
   defp failure(%{rule: :base}, _counts),
     do: "base: the base is HEAD, so the changed scope compared HEAD with itself"
+  defp failure(%{rule: :unproven} = failure, _counts),
+    do:
+      "unproven: #{subject(failure)} has core mutants the build left unproven, so no test was shown to catch the code they change"
 
   defp failure(failure, _counts) do
     "#{failure.rule}: #{subject(failure)} scored #{View.percent(failure[:score])}, " <>

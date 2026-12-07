@@ -41,7 +41,7 @@ defmodule Juggernaut.Summary do
   ]
 
   @verdicts [:pass, :fail, :incomplete, :error]
-  @rules [:core, :changed, :no_coverage, :incomplete, :empty, :base]
+  @rules [:core, :changed, :no_coverage, :unproven, :incomplete, :empty, :base]
   @count_keys [
     :mutants,
     :killed,
@@ -59,7 +59,7 @@ defmodule Juggernaut.Summary do
   ]
 
   @type verdict :: :pass | :fail | :incomplete | :error
-  @type rule :: :core | :changed | :no_coverage | :incomplete | :empty | :base
+  @type rule :: :core | :changed | :no_coverage | :unproven | :incomplete | :empty | :base
   @type failure :: %{
           rule: rule(),
           file: String.t() | nil,

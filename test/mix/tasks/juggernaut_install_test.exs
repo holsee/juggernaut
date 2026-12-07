@@ -31,7 +31,7 @@ defmodule Mix.Tasks.Juggernaut.InstallTest do
     {:docs_v1, _, _, _, %{"en" => doc}, _, _} = Code.fetch_docs(Mix.Tasks.Juggernaut.Install)
     [_, ecto] = Regex.run(~r/`ecto_sql`, `raw_calls` (.*?)\(compile-time macros/s, doc)
     named = for [_, name] <- Regex.scan(~r/`(\w+)`/, ecto), do: String.to_atom(name)
-    assert named == for({_mod, fun} <- Install.ecto_raw_calls(), do: fun)
+    assert named == Install.ecto_raw_calls() |> Enum.map(&elem(&1, 1)) |> Enum.uniq()
   end
 
   test "the install example names the agent guidance" do

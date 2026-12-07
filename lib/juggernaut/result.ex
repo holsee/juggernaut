@@ -5,9 +5,10 @@ defmodule Juggernaut.Result do
   Statuses: `:killed`, `:survived` and `:no_coverage` are scored; `:ignored` and
   `:equivalent` are not; `:compile_error` mutants never ran; `:unproven` mutants were not
   decided, and the reason says why (poison isolation's compile budget ran out before they
-  were proven to compile or not, or their worker died by a signal twice); they are
-  counted, not scored, and fail no rule, but those left by deaths by signal can make
-  the run incomplete; `:harness_error` makes the run exit 3; `:pending` mutants were not
+  were proven to compile or not, their function cannot be lifted, the file does not
+  compile with every mutant off, or their worker died by a signal twice); they are
+  counted, not scored; under `unproven: :fail` those the build left in a core file fail
+  the rule `unproven`, and those left by deaths by signal can make the run incomplete; `:harness_error` makes the run exit 3; `:pending` mutants were not
   run (budget, `--max-mutants`, `--fail-fast`).
   `kill_kind` is set only for `:killed`, and so is `test_lane`: the test lane
   (`Juggernaut.TestLanes`) of the run that killed it, `:integration` when only an
@@ -20,6 +21,13 @@ defmodule Juggernaut.Result do
   (`Juggernaut.Pool.Signal`), in order (design notes §10.7): each death was followed by a
   try on a fresh worker, and two in a row decided the mutant. A job that runs the mutant
   again (a survivor's recheck, a control that recovered) adds that run's deaths too.
+  `origin` says why an `:unproven` mutant was not decided (`nil` for any other status):
+  `:build` - the build never proved it compiles (poison isolation's compile budget, a
+  function that cannot be lifted, a file that does not compile with every mutant off), so
+  it never ran, and under `unproven: :fail` it fails the rule `unproven` in a core file;
+  `:signal` - its worker died by a signal from outside twice; `:timeout` - its job timed
+  out each time it was confirmed. The last two ran and may still be killed, so they are
+  judged by the rule `incomplete`.
   """
 
   alias Juggernaut.TestRef
@@ -41,7 +49,8 @@ defmodule Juggernaut.Result do
     tests: [],
     duration_ms: 0,
     boots: [],
-    signals: []
+    signals: [],
+    origin: nil
   ]
 
   @statuses [
@@ -59,6 +68,7 @@ defmodule Juggernaut.Result do
   @selections [:tests, :file, :suite, :warm_first, :boot, :reconfirm, :none]
   @controls [:passed, :recovered, :failed, :skipped]
   @test_lanes [:unit, :integration]
+  @origins [:build, :signal, :timeout]
 
   @type status ::
           :killed
@@ -74,6 +84,7 @@ defmodule Juggernaut.Result do
   @type selection :: :tests | :file | :suite | :warm_first | :boot | :reconfirm | :none
   @type control :: :passed | :recovered | :failed | :skipped
   @type test_lane :: :unit | :integration
+  @type origin :: :build | :signal | :timeout
 
   @type t :: %__MODULE__{
           mutant_id: String.t(),
@@ -91,7 +102,8 @@ defmodule Juggernaut.Result do
           control_failure: map() | nil,
           reason: String.t() | nil,
           boots: [%{atom() => non_neg_integer()}],
-          signals: [String.t()]
+          signals: [String.t()],
+          origin: origin() | nil
         }
 
   @doc "Every status, in documentation order."
@@ -113,6 +125,10 @@ defmodule Juggernaut.Result do
   @doc "Every test lane a kill can come from."
   @spec test_lanes() :: [test_lane()]
   def test_lanes, do: @test_lanes
+
+  @doc "Every origin of an unproven mutant: why it was not decided."
+  @spec origins() :: [origin()]
+  def origins, do: @origins
 
   @doc """
   Whether a result is a kill that only an integration test made (`test_lane:

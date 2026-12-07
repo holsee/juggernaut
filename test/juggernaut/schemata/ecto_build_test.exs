@@ -2,8 +2,8 @@ defmodule Juggernaut.Schemata.EctoBuildTest do
   @moduledoc """
   The schemata of an Ecto project (`test/fixtures/ecto_app`) built and compiled by Mix,
   with `from` raw and `where/3`, `select/3` and `order_by/3` mutated, as in notbot:
-  a mutant that drops a query binding (`[i]` to `[]`) is a compile error and never
-  blocks the build, the mutants inside a value pinned with `^(case ...)` are switched,
+  their query grammar (the binding lists `[i]`) is offered no mutant (HOL-181), so the
+  build has no compile error, the mutants inside a value pinned with `^(case ...)` are switched,
   and the fixture's suite passes in the sandbox with every mutant off. Shares the
   sandbox (and its compiled dependencies) with `Juggernaut.Pool.EctoFixtureTest`.
   """
@@ -84,15 +84,9 @@ defmodule Juggernaut.Schemata.EctoBuildTest do
     switch
   end
 
-  test "a mutant that drops a query binding is a compile error, and only those are",
-       %{build: build} do
-    assert [_, _, _] = build.excluded
-
-    for %{mutant: mutant, status: status, reason: reason} <- build.excluded do
-      assert {mutant.operator, mutant.original, mutant.replacement} == {:list, "[i]", "[]"}
-      assert status == :compile_error
-      assert reason =~ ~r/^compile error: lib\/ecto_app\/items.ex:\d+: .*unbound variable `i`/
-    end
+  test "no query binding is offered, so no mutant is a compile error", %{build: build} do
+    assert build.excluded == []
+    refute Enum.any?(build.mutants, &(&1.original == "[i]"))
 
     assert Enum.all?(build.mutants, &is_integer(&1.switch))
     assert List.last(build.compiles).status == :ok

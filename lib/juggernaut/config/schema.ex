@@ -59,6 +59,13 @@ defmodule Juggernaut.Config.Schema do
               default: :killed,
               doc: "How a `timeout` kill is scored."
             ],
+            unproven: [
+              type: {:in, [:fail, :warn]},
+              default: :fail,
+              doc:
+                "`:fail` fails the gate for each core file with a mutant the build left " <>
+                  "unproven (not decided); `:warn` only counts and warns, as before 0.6.0."
+            ],
             base: [
               type: :string,
               default: "main",
@@ -118,8 +125,15 @@ defmodule Juggernaut.Config.Schema do
               type: :pos_integer,
               default: 32,
               doc:
-                "Compiles per file that poison isolation may spend finding the mutants that " <>
+                "Compiles per function that poison isolation may spend finding the mutants that " <>
                   "do not compile; those not proven either way when they run out are unproven."
+            ],
+            bisect_file: [
+              type: :pos_integer,
+              default: 128,
+              doc:
+                "The cap on those compiles for a whole file; past it, the mutants of the file " <>
+                  "not yet proven are unproven."
             ],
             timeout: [
               type: :keyword_list,

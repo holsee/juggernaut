@@ -12,7 +12,9 @@ defmodule Juggernaut.Mutator.Walk do
 
   What is never walked: `quote` blocks, module attribute reads, function captures by
   name (`&Mod.fun/2`), the positional argument of `&1`, keyword keys, struct names,
-  remote call heads, sigil contents, bitstring segment types and pinned variables. A
+  remote call heads, sigil contents, bitstring segment types and pinned variables, nor
+  the grammar of an `Ecto.Query` macro (`Juggernaut.Mutator.EctoGrammar`): its
+  bindings, binding lists, join qualifier and clause, option and ordering keys. A
   call routed `:skip` is not walked at all, nor is what is piped into it; a call routed raw
   keeps its node but not the listed arguments (`Juggernaut.Routing`). A piped call routed
   raw walks the value piped in (position 0) unless 0 is listed: an entry without positions
@@ -22,6 +24,7 @@ defmodule Juggernaut.Mutator.Walk do
   alias Juggernaut.Mutator.AST
   alias Juggernaut.Mutator.Calls
   alias Juggernaut.Mutator.Context
+  alias Juggernaut.Mutator.EctoGrammar
   alias Juggernaut.Mutator.ModuleScan
   alias Juggernaut.Mutator.Tails
 
@@ -416,10 +419,53 @@ defmodule Juggernaut.Mutator.Walk do
       if raw?(opts.raw, position) do
         acc
       else
-        walk(arg, [i + opts.shift | rev], arg_ctx(ctx, opts.call, position, parent), env, acc)
+        shape = EctoGrammar.shape(opts.call, position, ctx)
+        actx = arg_ctx(ctx, opts.call, position, parent)
+        actx = %{actx | ecto_query?: actx.ecto_query? or EctoGrammar.query?(opts.call, ctx)}
+        grammar(shape, arg, [i + opts.shift | rev], actx, env, acc)
       end
     end)
   end
+
+  # An argument of an Ecto query macro: its grammar is never offered (`EctoGrammar`).
+  defp grammar(:expr, arg, rev, ctx, env, acc), do: walk(arg, rev, ctx, env, acc)
+  defp grammar(:skip, _arg, _rev, _ctx, _env, acc), do: acc
+
+  defp grammar(:binding, {:in, _meta, [_binding, source]}, rev, ctx, env, acc),
+    do: walk(source, [1 | rev], Context.child(ctx), env, acc)
+
+  defp grammar(:binding, arg, rev, ctx, env, acc), do: walk(arg, rev, ctx, env, acc)
+
+  # A keyword list whose keys are grammar; any other shape is a bug, not code to walk.
+  # juggernaut:ignore[conditional] EctoGrammar gives no other shape: the guard only makes a
+  # wrong one fail loudly instead of walking its keys as code
+  defp grammar(shape, arg, rev, ctx, env, acc) when shape in [:options, :update, :clauses] do
+    case keywords(arg, rev) do
+      {:ok, items, rev} ->
+        items
+        |> Enum.with_index()
+        |> Enum.reduce(acc, fn {item, i}, acc ->
+          grammar_item(shape, item, [i | rev], ctx, env, acc)
+        end)
+
+      :error ->
+        walk(arg, rev, ctx, env, acc)
+    end
+  end
+
+  # A keyword's key is grammar, even one built by interpolation, and its value has the
+  # shape its key gives. Sourceror wraps a literal 2-tuple, so a bare one is a keyword.
+  defp grammar_item(shape, {key, value}, rev, ctx, env, acc) do
+    value_shape = EctoGrammar.value(shape, keyword(key))
+    grammar(value_shape, value, [1 | rev], Context.child(ctx), env, acc)
+  end
+
+  defp grammar_item(_shape, item, rev, ctx, env, acc), do: walk(item, rev, ctx, env, acc)
+
+  # The items of a list written bare (the last argument's keywords) or in brackets.
+  defp keywords(list, rev) when is_list(list), do: {:ok, list, rev}
+  defp keywords({:__block__, _meta, [list]}, rev) when is_list(list), do: {:ok, list, [0 | rev]}
+  defp keywords(_arg, _rev), do: :error
 
   defp arg_ctx(ctx, nil, _position, _parent), do: ctx
 

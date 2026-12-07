@@ -1,7 +1,8 @@
 # Upgrading
 
-- **0.5.2 to 0.6.0:** one change can stop a run that passed on 0.5.2:
-  - A `core` pattern that names no `.ex` file under `paths` (less `exclude`) now stops
+- **0.5.2 to 0.6.0:** two changes can stop a run that passed on 0.5.2. Each has an opt-out
+  in `.juggernaut.exs`: `unmatched_core: :warn` and `unproven: :warn`. In detail:
+  - Breaking: a `core` pattern that names no `.ex` file under `paths` (less `exclude`) now stops
     every run with exit 2 (category `config`; the error's `patterns` lists them), in every
     lane and scope. In 0.5.2 it was a warning, and the run went on with the code the
     pattern meant held to `changed`, not `core`: a typo such as `"lib/biling/**"` quietly
@@ -13,6 +14,34 @@
     [:unmatched_core]`, exit 2), so add it in the same commit as the bump to 0.6.0, not
     before. `--core` refuses such a pattern either way, as it did. An `exclude` glob that excludes nothing is only a warning (code
     `unused_exclude`).
+  - Breaking: a core file with a mutant the build left `unproven` fails the new rule
+    `unproven` (exit 1, verdict `fail`). In 0.5.2 such a mutant was only counted and warned
+    of, so a core file could pass at 100% with code no test was shown to catch. A mutant
+    is left `unproven` when poison isolation runs out of its compile budget, when its
+    function cannot be lifted, or when the file does not compile with every mutant off;
+    each says why in `not_scored`. The usual cause is a macro's own language being
+    mutated: list it in `raw_calls` (see the
+    [configuration guide](configuration.md#what-to-mutate)). To keep the 0.5.2 behaviour,
+    add `unproven: :warn` to `.juggernaut.exs`. Mutants left `unproven` by a worker's
+    deaths by signal are judged as before (rule `incomplete`). The inner lane and `--fail-fast` still
+    run every mutant: they stop only on the results of mutants that ran, and the rule
+    `unproven` fails the run at the end. A tool reading the agent
+    document sees the rule `unproven` in `summary.failures`, and the human and Markdown
+    summaries always show the unproven count.
+  - A mutant whose function cannot be lifted, or one left when the file does not compile
+    with every mutant off ("compile error outside its mutants"), is `unproven`, not
+    `compile_error`: nothing showed that it does not compile.
+  - `mix juggernaut.install` now writes the Ecto query macros by position (every
+    position but 0), so the query passed to `where(base(shop), [o], ...)` is mutated as
+    a piped one is. An existing `.juggernaut.exs` is kept; to take the new entries, copy
+    the `raw_calls` of the configuration guide's [example](configuration.md#an-example).
+    The whole entries an earlier installer wrote still work.
+  - `bisect` is now each function's budget, and the new optional `bisect_file` (default
+    128) caps those compiles for a whole file. 0.5.2's budget was 32 for the whole file,
+    so a file gets at least as many compiles as before. Past the cap, the file's mutants
+    not yet proven are `unproven`, never dropped.
+  - Each unproven mutant in `not_scored` and in a recorded run says why in `origin`:
+    `build`, `signal` or `timeout`. Only `build` fails the rule `unproven`.
   - Deprecated, not breaking: a `mutare:ignore` comment honoured only because the default
     `ignore_prefixes` lists it now makes the run warn once (code
     `deprecated_ignore_prefix`), never an error, under `strict_ignores` either. 1.0 drops

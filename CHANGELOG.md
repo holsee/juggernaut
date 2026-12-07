@@ -40,9 +40,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `advise`).
 - The agent output guide has a table of what each status means in every document: its
   mutation-testing-elements status in `--format json`, and whether it is scored.
+- An `unproven` configuration key (`:fail` by default, or `:warn`) decides what a mutant
+  left `unproven` by the build does to the gate; see Changed. `:warn` keeps the 0.5.2
+  verdicts.
+- An unproven mutant says why it was not decided, in a new `origin` field: `build` (the
+  build never proved it compiles, so it never ran), `signal` (its worker died by a signal
+  from outside twice) or `timeout`. The rule `unproven` judges only those of origin
+  `build`; the others ran, and are judged by the rule `incomplete`. The field is in the
+  agent document's `not_scored` (`null` for any other status) and in a recorded run's
+  `mutants.ndjson`; a run recorded before 0.6.0 reads `signal` for an unproven result
+  with deaths by signal, else `build`.
+- A `bisect_file` configuration key (default 128) caps poison isolation's bisect compiles
+  for a whole file. `bisect` is a budget per function, so a file of many functions whose
+  mutants do not compile could spend `bisect` compiles on each of them; past the cap, the
+  file's mutants not yet proven are `unproven`, never dropped, with a reason naming the
+  file's budget. 128 is four times the budget 0.5.2 gave a whole file.
 
 ### Changed
 
+- **Breaking:** a core file with a mutant the build left `unproven` now fails the gate,
+  under a new rule `unproven` (exit 1). In 0.5.2 such a mutant was only counted and
+  warned of, so a core file could pass at 100% while code in it was never tested. To keep
+  the 0.5.2 verdicts, add `unproven: :warn` to `.juggernaut.exs`; better, list the macro
+  whose language is mutated in `raw_calls`. Mutants left unproven by a worker's deaths by
+  signal are judged as before, by the rule `incomplete`. The inner lane and `--fail-fast`
+  still run every mutant: they stop only on the results of mutants that ran, and the rule
+  `unproven` fails the run at the end. Every summary (human, Markdown,
+  agent) now shows the unproven count, even when it is 0. See the upgrading guide.
 - **Breaking:** a `core` pattern that names no `.ex` file under `paths` (less `exclude`),
   such as the typo `"lib/biling/**"`, now stops every run with exit 2 (category
   `config`, the patterns in the error's `patterns`), in every lane and scope. It was a
@@ -50,6 +74,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The patterns are checked against the project's files, not the files the scope selects,
   so a run with an empty diff still passes. Set `unmatched_core: :warn` to keep the
   warning; see the [upgrading guide](guides/upgrading.md).
+- A mutant whose function cannot be lifted, and the mutants of a file that does not
+  compile with every mutant off ("compile error outside its mutants"), are `unproven`, no
+  longer `compile_error`: nothing showed that they do not compile.
+- The compile budget of poison isolation, `bisect`, is per function, not per file. A
+  function whose mutants do not compile (a mutated Ecto query, say) can no longer use up
+  the budget of the other functions in its file: their mutants are still compiled and
+  run, where 0.5.x left them `unproven`. In the reported case all 22 mutants of an
+  ordinary function were lost to three queries beside it. A mutant left unproven by the
+  budget names its function in the reason. A file with many such functions takes longer
+  to build; list the macro in `raw_calls` to avoid that.
+- The grammar of `Ecto.Query`'s macros is no longer offered as mutation sites: a
+  binding (`o in "orders"`), a binding list (`[o]`), a join's qualifier, and the keys of
+  `from/2`'s clauses, a join's options, an ordering (`asc:`, `desc:`) and an update.
+  None of those mutants compiled, so they were compile errors, or unproven when finding
+  them used up the compile budget. The expressions inside a query are still mutated
+  when its macro is not in `raw_calls`, so a project without Ecto `raw_calls` sees fewer
+  mutants that never ran and a truer score.
+- Inside an Ecto query, a fragment's SQL (`fragment("lower(?)", o.name)`) and the unit of
+  `ago`, `from_now`, `datetime_add` and `date_add` (`"day"`) are no longer offered as
+  mutation sites: Ecto checks both when it compiles the query, so those mutants never
+  compiled. The fragment's values and the counts are still mutated.
+- `mix juggernaut.install` writes each Ecto query macro by position for an `ecto_sql`
+  project, every position but 0, the query the macro is given, as the configuration
+  guide's example now does. The code that builds a query is mutated whether it is piped
+  in or written in the brackets (`where(base(shop), [o], o.paid)`), where a whole entry
+  kept it as written. An existing `.juggernaut.exs` is kept as it is.
 
 ### Deprecated
 
@@ -63,6 +113,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The agent output guide's example run document lacked `scope.unmatched_core`, which
   every run document has.
+- The configuration guide said that changing `plan_limit`, `bisect` or `unproven` keeps
+  cached results, as 0.5.2's did for the first two. Those keys are not in the config
+  fingerprint, but a tracked `.juggernaut.exs` is itself a cache input, so any edit of
+  the file drops every cached result (`nothing reused: data files changed:
+  .juggernaut.exs`). The guide now says so.
+- The agent skill's row for exit 0 said a pass with an unproven mutant meant the project
+  set `unproven: :warn`. That holds only for one the build left in a core file; the row
+  now says what each `origin` means, and that the rule `incomplete` also covers mutants
+  left unproven by a signal or a timeout.
 
 ## [0.5.2] - 2026-12-05
 

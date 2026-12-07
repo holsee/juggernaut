@@ -33,6 +33,7 @@ defmodule Juggernaut.ConfigTest do
       assert config.thresholds == [core: 100, changed: 80, per: :file]
       assert config.no_coverage == :count
       assert config.timeouts == :killed
+      assert config.unproven == :fail
       assert config.base == "main"
       assert config.workers == :auto
       assert config.worker_schedulers == 2
@@ -316,6 +317,24 @@ defmodule Juggernaut.ConfigTest do
       assert a.bisect == 32 and b.bisect == 64
       assert a.fingerprint == b.fingerprint
       assert error_message(dir, "[bisect: 0]") =~ "bisect"
+    end
+
+    test "is not changed by bisect_file, the file's cap on those compiles (D-5)",
+         %{tmp_dir: dir} do
+      {:ok, a} = load(project(dir, "[]"))
+      {:ok, b} = load(project(dir, "[bisect_file: 64]"))
+      assert a.bisect_file == 128 and b.bisect_file == 64
+      assert a.fingerprint == b.fingerprint
+      assert error_message(dir, "[bisect_file: 0]") =~ "bisect_file"
+    end
+
+    test "is not changed by unproven, which only decides how a run is judged",
+         %{tmp_dir: dir} do
+      {:ok, a} = load(project(dir, "[]"))
+      {:ok, b} = load(project(dir, "[unproven: :warn]"))
+      assert a.unproven == :fail and b.unproven == :warn
+      assert a.fingerprint == b.fingerprint
+      assert error_message(dir, "[unproven: :ignore]") =~ "unproven"
     end
 
     test "a project without mix.lock still has a fingerprint", %{tmp_dir: dir} do

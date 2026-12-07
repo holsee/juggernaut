@@ -2,9 +2,9 @@
 
 **Verdict: incomplete** (exit 1) · gate lane · changed vs main (2 files) · commit `84d4297` (dirty)
 
-| Mutants | Killed | Survived | No coverage | Timeouts | Ignored | Pending | Reused | Score | Core |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 6 | 2 | 1 | 1 | 1 | 1 | 1 | 1 | 50.0% | 100.0% |
+| Mutants | Killed | Survived | No coverage | Unproven | Timeouts | Ignored | Pending | Reused | Score | Core |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 6 | 2 | 1 | 1 | 0 | 1 | 1 | 1 | 1 | 50.0% | 100.0% |
 
 ### Failed rules
 

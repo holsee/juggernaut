@@ -102,6 +102,28 @@ defmodule Juggernaut.Schemata.NextTest do
     assert List.last(result.compiles).status == :ok
   end
 
+  test "after its rounds, a file whose errors are still blamed on mutants is bisected", %{
+    root: root,
+    inputs: inputs,
+    opts: opts
+  } do
+    # Fails at the first line with a switch while any is left: every round has a mutant to
+    # blame, so only the round limit sends the file to bisection.
+    compile = fn sandbox, _opts ->
+      lines = sandbox |> Path.join("lib/a.ex") |> File.read!() |> String.split("
+")
+
+      case Enum.find_index(lines, &(&1 =~ "Juggernaut.Peer.Switch")) do
+        nil -> compiled(:ok, [])
+        i -> compiled(:error, [error_at(i + 1)])
+      end
+    end
+
+    opts = [compile: compile, rounds: 1, bisect: 1, bisect_file: 1] ++ opts
+    assert {:ok, result} = Schemata.build(root, inputs, opts)
+    assert Enum.any?(result.excluded, &(&1.reason =~ "poison isolation stopped after 1 compiles"))
+  end
+
   test "the build syncs with its own options and compiles there; the result says what it did",
        %{root: root, inputs: inputs, opts: opts} do
     File.mkdir_p!(Path.join(root, "src"))
@@ -197,13 +219,55 @@ defmodule Juggernaut.Schemata.NextTest do
            end)
   end
 
-  test "a mutant left out before any compile is a compile error, with its reason" do
+  test "a file past its cap on bisect compiles: the rest of its mutants unproven (D-5)",
+       %{tmp_dir: dir} do
+    source =
+      "defmodule B do
+" <>
+        Enum.map_join(1..20, "", &"  def f#{&1}(x), do: x + #{&1}
+") <> "end
+"
+
+    root = Path.join(dir, "capped")
+    File.mkdir_p!(Path.join(root, "lib"))
+    File.write!(Path.join(root, "lib/b.ex"), source)
+    File.write!(Path.join(root, "mix.exs"), "defmodule B.MixProject do
+end
+")
+    [input] = inputs = SchemataHelpers.inputs(root, ["lib/b.ex"])
+
+    compile = fn sandbox, _opts ->
+      if File.read!(Path.join(sandbox, "lib/b.ex")) =~ "Juggernaut.Peer.Switch",
+        do: compiled(:error, [%{error_at(nil) | file: "lib/b.ex"}]),
+        else: compiled(:ok, [])
+    end
+
+    opts = [
+      sandbox: Path.join(dir, "capped_sandbox"),
+      deps_path: Path.join(dir, "deps"),
+      compile: compile,
+      bisect_file: 3
+    ]
+
+    assert {:ok, result} = Schemata.build(root, inputs, opts)
+    # Every function has budget left (32 each), but the file stops at 3: none is dropped.
+    assert result.mutants == [] and length(result.excluded) == length(input.mutants)
+
+    assert Enum.all?(result.excluded, fn excluded ->
+             excluded.status == :unproven and
+               excluded.reason =~
+                 "poison isolation stopped after 3 compiles of the file's mutants " <>
+                   "(lib/b.ex's bisect_file budget)"
+           end)
+  end
+
+  test "a mutant whose function cannot be lifted is left out unproven, with its reason" do
     source = "defmodule T do\n  def a <~> b when a > 0, do: {a, b}\nend\n"
     mutants = Juggernaut.MutatorHelpers.mutate(source).mutants
     [unit] = Schemata.units([%{file: "lib/t.ex", source: source, mutants: mutants}])
 
     assert [_ | _] = excluded = Map.values(unit.excluded)
-    assert Enum.all?(excluded, &(&1.status == :compile_error))
-    assert Enum.all?(excluded, &(&1.reason =~ "its function cannot be lifted"))
+    assert Enum.all?(excluded, &(&1.status == :unproven))
+    assert Enum.all?(excluded, &String.starts_with?(&1.reason, "its function cannot be lifted: "))
   end
 end

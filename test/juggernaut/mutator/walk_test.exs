@@ -10,6 +10,7 @@ defmodule Juggernaut.Mutator.WalkTest do
   alias Juggernaut.Mutator.ModuleScan
   alias Juggernaut.Mutator.Tails
   alias Juggernaut.Operators.Helpers
+  alias Sourceror.Zipper
 
   defp mutants(code, families), do: (code |> module() |> mutate(families: families)).mutants
 
@@ -286,6 +287,214 @@ defmodule Juggernaut.Mutator.WalkTest do
                {"~N[2024-01-01 10:00:00]", ~S|~N"2024-01-02T10:00:00"|, nil},
                {"~U[2024-01-01 10:00:00Z]", ~S|~U"2024-01-02T10:00:00Z"|, nil}
              ]
+    end
+  end
+
+  describe "Ecto query grammar (HOL-181)" do
+    defp offered(code) do
+      for m <- (module("import Ecto.Query
+" <> code) |> mutate()).mutants,
+          do: {m.original, m.replacement}
+    end
+
+    defp in_query(code) do
+      for {original, replacement} <- offered(code),
+          not String.starts_with?(original, ["from(", "\"orders\" |>"]),
+          do: {original, replacement}
+    end
+
+    test "a from/2 query offers its clause values, not its bindings or clause keys" do
+      code =
+        ~S|def a(x), do: from(o in "orders", join: i in "items", on: i.order_id == o.id, | <>
+          "where: o.shop == ^x, order_by: o.id, select: o.id)"
+
+      assert in_query(code) == [
+               {~S|"orders"|, ~S|""|},
+               {~S|"orders"|, ~S|"juggernaut"|},
+               {~S|"items"|, ~S|""|},
+               {~S|"items"|, ~S|"juggernaut"|},
+               {"i.order_id == o.id", "i.order_id != o.id"},
+               {"i.order_id == o.id", "true"},
+               {"i.order_id == o.id", "false"},
+               {"o.shop == ^x", "o.shop != ^x"},
+               {"o.shop == ^x", "true"},
+               {"o.shop == ^x", "false"}
+             ]
+    end
+
+    test "piped query macros offer no binding list, join qualifier or direction" do
+      join =
+        ~S{def q2(x), do: "orders" |> join(:inner, [o], i in "items", on: i.order_id == o.id) } <>
+          "|> where([o], o.shop == ^x) |> select([o], o.state)"
+
+      assert in_query(join) == [
+               {~S|"orders"|, ~S|""|},
+               {~S|"orders"|, ~S|"juggernaut"|},
+               {~S|"items"|, ~S|""|},
+               {~S|"items"|, ~S|"juggernaut"|},
+               {"i.order_id == o.id", "i.order_id != o.id"},
+               {"i.order_id == o.id", "true"},
+               {"i.order_id == o.id", "false"},
+               {"o.shop == ^x", "o.shop != ^x"},
+               {"o.shop == ^x", "true"},
+               {"o.shop == ^x", "false"}
+             ]
+
+      ordered =
+        "def q3(x), do: \"orders\" |> where([o], o.total > ^x) |> order_by([o], desc: o.total) " <>
+          "|> limit(10) |> select([o], o.total)"
+
+      assert in_query(ordered) == [
+               {~S|"orders"|, ~S|""|},
+               {~S|"orders"|, ~S|"juggernaut"|},
+               {"o.total > ^x", "o.total >= ^x"},
+               {"o.total > ^x", "o.total < ^x"},
+               {"o.total > ^x", "true"},
+               {"o.total > ^x", "false"},
+               {"10", "11"},
+               {"10", "9"},
+               {"10", "0"}
+             ]
+    end
+
+    test "keys of update, join options, ordering keywords and dynamic bindings are grammar" do
+      code = """
+      def u(q), do: update(q, [o], set: [state: "void"], inc: [n: 1])
+      def j(q), do: join(q, :left, [o], i in "items", on: i.id == o.id, as: :item)
+      def d(x), do: dynamic([o], o.n > ^x)
+      def f(x), do: from(o in "o", order_by: [asc: o.a, desc: o.b], distinct: [desc: o.c], where: o.n < x)
+      def k(q), do: q |> distinct([o], asc: o.a) |> group_by([o], o.a)
+      """
+
+      originals = for {original, _replacement} <- offered(code), do: original
+
+      for grammar <-
+            ~w(set: state: inc: n: on: as: :left [o] asc: desc: distinct: order_by: where:) do
+        refute grammar in originals, "offered #{grammar}"
+      end
+
+      refute Enum.any?(originals, &String.ends_with?(&1, ~S| in "items"|))
+      refute ~S|o in "o"| in originals
+      # The values are still offered.
+      assert ~S|"void"| in originals and "1" in originals and ":item" in originals
+      assert "i.id == o.id" in originals and "o.n > ^x" in originals and "o.n < x" in originals
+    end
+
+    test "a function of the module named like a query macro is ordinary code" do
+      code = "def where(xs, f), do: Enum.filter(xs, f)
+def g(xs), do: where([1], &(&1 > 0))"
+      assert {"[1]", "[]"} in offered(code)
+    end
+
+    test "without Ecto.Query imported, a where/3 is ordinary code" do
+      code = "def a(q, x), do: where(q, [x], x > 1)"
+      plain = for m <- (code |> module() |> mutate()).mutants, do: {m.original, m.replacement}
+      assert {"[x]", "[]"} in plain
+      refute {"[x]", "[]"} in offered(code)
+    end
+
+    test "Ecto.Query calls outside the grammar, and a source without in, are code" do
+      assert {"prefix:", "juggernaut:"} in offered(~S|def s(q), do: subquery(q, prefix: "p")|)
+      assert {"n + 1", "n - 1"} in offered("def b(n), do: from(build(n + 1), where: true)")
+    end
+
+    test "from/2's update, windows, order_by and distinct clauses keep their grammar" do
+      updated =
+        offered(
+          ~S|def u(x), do: from(o in "o", update: [set: [state: "void"]], | <>
+            "windows: [w: [partition_by: o.a]])"
+        )
+
+      originals = for {original, _replacement} <- updated, do: original
+
+      for grammar <- ~w(update: set: state: windows: w: partition_by:) do
+        refute grammar in originals, "offered #{grammar}"
+      end
+
+      assert ~S|"void"| in originals
+
+      # A direction computed at run time is code, and so is an expression under distinct.
+      dynamic =
+        offered(
+          "def k(x), do: from(o in \"o\", order_by: [{if(x > 0, do: :asc, else: :desc), o.a}], " <>
+            "distinct: [o.n + 1])"
+        )
+
+      assert {"x > 0", "x >= 0"} in dynamic and {"o.n + 1", "o.n - 1"} in dynamic
+
+      # A key built by interpolation is still a key: it was offered as a broken string.
+      keyed = offered(~S|def i(x), do: from(o in "o", order_by: ["#{x}_at": o.a])|)
+      refute Enum.any?(keyed, fn {original, _} -> String.starts_with?(original, ~S|"#{x}|) end)
+
+      # distinct: true is a flag, and a select's keyword list is code, not grammar.
+      flags = offered(~S|def t(x), do: from(o in "o", distinct: true, select: [n: o.n])|)
+      assert {"true", "false"} in flags and {"n:", "juggernaut:"} in flags
+    end
+
+    test "a fragment's SQL and an interval's unit are grammar inside a query (D-4)" do
+      clauses =
+        offered(
+          ~S|def a(x), do: from(o in "o", where: fragment("lower(?)", o.name) == ^x and | <>
+            ~S|o.at > ago(3, "day"), select: datetime_add(o.at, 2, "hour"))|
+        )
+
+      piped =
+        offered(
+          ~S{def b(q), do: q |> where([o], o.at < from_now(1, "week")) } <>
+            ~S{|> where([o], o.d > date_add(o.d, 1, "month")) |> select([o], fragment("?", o.n + 1))}
+        )
+
+      originals = for {original, _replacement} <- clauses ++ piped, do: original
+
+      for grammar <- [~S|"lower(?)"|, ~S|"day"|, ~S|"hour"|, ~S|"week"|, ~S|"month"|, ~S|"?"|] do
+        refute grammar in originals, "offered #{grammar}"
+      end
+
+      # The counts and the fragment's arguments are code.
+      assert "3" in originals and "2" in originals and "1" in originals
+      assert "o.n + 1" in originals
+
+      # Outside a query, a function named fragment or ago is ordinary code, also as the
+      # argument of a call, or of a function value.
+      plain =
+        offered("""
+        def fragment(s), do: s
+        def ago(n, u), do: {n, u}
+        def g(f), do: {List.wrap(fragment("x")), f.(ago(3, "day"))}
+        """)
+
+      assert {~S|"x"|, ~S|""|} in plain and {~S|"day"|, ~S|""|} in plain
+    end
+
+    test "each mutant's path leads from its clause to its original" do
+      for code <- [
+            ~S|def a(x), do: from(o in "orders", join: i in "items", on: i.order_id == o.id, | <>
+              "where: o.shop == ^x, order_by: [asc: o.id], select: o.id)",
+            ~S{def q(x), do: "orders" |> join(:inner, [o], i in "items", on: i.id == o.id) } <>
+              "|> where([o], o.shop == ^x)",
+            ~S|def u(q), do: update(q, [o], set: [state: "void"], inc: [n: 1])|,
+            "def k(x), do: from(o in \"o\", order_by: [{if(x > 0, do: :asc, else: :desc), o.a}])",
+            "def b(n), do: from(build(n + 1), distinct: true)"
+          ] do
+        {:ok, clause} = Sourceror.parse_string(code)
+        mutants = ("import Ecto.Query\n" <> code) |> module() |> mutate()
+        assert mutants.mutants != []
+
+        for m <- mutants.mutants do
+          assert Sourceror.to_string(node_at(clause, m.path), line_length: 1000) == m.original,
+                 "#{m.original} at #{inspect(m.path)} in #{code}"
+        end
+      end
+    end
+
+    # The node at `path` (Zipper numbering) under `node`.
+    defp node_at(node, path) do
+      path
+      |> Enum.reduce(Zipper.zip(node), fn i, z ->
+        assert i >= 0, "a negative step in #{inspect(path)}"
+        Enum.reduce(1..i//1, Zipper.down(z), fn _step, z -> Zipper.right(z) end)
+      end)
+      |> Zipper.node()
     end
   end
 end

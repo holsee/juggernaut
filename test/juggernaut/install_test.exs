@@ -46,13 +46,30 @@ defmodule Juggernaut.InstallTest do
       assert opts[:raw_calls] == Install.ecto_raw_calls()
     end
 
-    test "an Ecto project's piped query macros are raw too, each whole" do
+    test "an Ecto project's query macros are raw by position, all but the query they take" do
       raw = Install.ecto_raw_calls()
 
-      for macro <- [:from, :join, :where, :or_where, :select, :order_by, :group_by, :having],
-          do: assert({Ecto.Query, macro} in raw)
+      for macro <- [:where, :or_where, :select, :order_by, :group_by, :having, :update] do
+        assert {Ecto.Query, macro, 2, [1]} in raw
+        assert {Ecto.Query, macro, 3, [1, 2]} in raw
+        refute {Ecto.Query, macro} in raw
+      end
 
-      assert {Ecto.Schema, :schema} in raw and {Ecto.Schema, :embedded_schema} in raw
+      assert {Ecto.Query, :join, 3, [1, 2]} in raw
+      assert {Ecto.Query, :join, 4, [1, 2, 3]} in raw
+      assert {Ecto.Query, :join, 5, [1, 2, 3, 4]} in raw
+      # Only the macros that take no query are whole.
+      whole = for {_module, _fun} = entry <- raw, do: entry
+
+      assert whole == [
+               {Ecto.Query, :from},
+               {Ecto.Query, :dynamic},
+               {Ecto.Schema, :schema},
+               {Ecto.Schema, :embedded_schema}
+             ]
+
+      # Position 0, the query, is never listed: it is code worth mutating.
+      refute Enum.any?(raw, &match?({_module, _fun, _arity, [0 | _rest]}, &1))
       # A limit or an offset is an ordinary value, worth mutating.
       refute Enum.any?(raw, &(elem(&1, 1) in [:limit, :offset]))
     end

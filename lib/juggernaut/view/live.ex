@@ -137,18 +137,18 @@ defmodule Juggernaut.View.Live do
   @doc """
   The stderr lines that end a run with unproven mutants (not decided, whatever the
   reason), in every format: how many, then each file with its count, core files first and
-  named so, and the first line of one of its reasons (`View.unproven/1`). They fail no rule
-  (those left by deaths by signal can make the run incomplete), so this is how a run says
-  that no test was shown to catch that code. Nothing for any other run,
-  nor for one recorded before the status.
+  named so, and the first line of one of its reasons (`View.unproven/1`), so a run says
+  that no test was shown to catch that code whether or not they fail it (a core file with
+  one fails the `unproven` rule unless `unproven: :warn`; those left by deaths by signal
+  can make the run incomplete). Nothing for any other run, nor for one recorded before
+  the status.
   """
   @spec unproven(Run.t()) :: output()
   def unproven(%Run{summary: %Summary{counts: %{unproven: n}}} = run) when n > 0 do
     lines =
       [
         "warning: #{View.count(n, "mutant is", "mutants are")} unproven: they were not decided, " <>
-          "so they are not scored and fail no rule (those left by deaths by signal can make " <>
-          "the run incomplete), and no test was shown to catch the code they change:"
+          "so they are not scored, and no test was shown to catch the code they change:"
         | Enum.map(View.unproven(run), &unproven_file/1)
       ] ++ ["not_scored in the agent document lists each one with its reason"]
 
@@ -195,7 +195,7 @@ defmodule Juggernaut.View.Live do
   defp survivors(counts, failures) do
     counted = "survivors: #{counts.survived} survived, #{counts.no_coverage} with no coverage; "
 
-    if Enum.any?(failures, &(&1.rule != :incomplete)),
+    if Enum.any?(failures, &(&1.rule in [:core, :changed, :no_coverage])),
       do: counted <> "they are reported as in any run, and the thresholds fail on them too",
       else: counted <> "the thresholds pass on them"
   end
