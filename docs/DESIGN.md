@@ -660,7 +660,7 @@ removed within format 1; new keys may be added.
   no rule, as in 0.5.2. One left by deaths by signal is judged by `incomplete` instead.
   Origin (0.6.0, review D-3): the result says why in `origin`: `:build` (never ran; the only
   origin the rule `unproven` judges), `:signal` (two deaths by a signal from outside) or
-  `:timeout` (its job timed out each time it was confirmed); the last two ran, and are judged
+  `:timeout` (the timeout kill did not repeat when confirmed); the last two ran, and are judged
   by `incomplete`. The rules key on `origin`, not on `signals`, so an unproven mutant with no
   signals is not taken for a build one. Stored in `mutants.ndjson`; a result recorded before
   0.6.0 reads `:signal` when it has `signals`, else `:build` (`Store.Codec`). The human summary has an

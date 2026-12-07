@@ -5,6 +5,7 @@ defmodule Juggernaut.RunnerFootprintTest do
   alias Juggernaut.Mutant
   alias Juggernaut.Pool.Worker
   alias Juggernaut.Runner
+  alias Juggernaut.Store.Codec
 
   @a {T, :"test a"}
   @b {T, :"test b"}
@@ -209,6 +210,9 @@ defmodule Juggernaut.RunnerFootprintTest do
       assert %{status: :unproven, kill_kind: :timeout, test_lane: nil, reason: reason} =
                outcome.results["m"]
 
+      # Review-0.6.0-c R2-3: the origin, not the kind, is what the verdict reads.
+      assert outcome.results["m"].origin == :timeout
+
       assert reason ==
                "the timeout kill did not repeat: test/t_test.exs:7 timed out, then passed " <>
                  "with twice the limits, so a stall the mutant did not cause may have killed it"
@@ -306,6 +310,7 @@ defmodule Juggernaut.RunnerFootprintTest do
                outcome.results["m"]
 
       assert rest == "test/t_test.exs:7 timed out, then the tests did not load"
+      assert outcome.results["m"].origin == :timeout
     end
 
     test "is not cached when the confirmation's worker fails" do
@@ -330,7 +335,27 @@ defmodule Juggernaut.RunnerFootprintTest do
                "the timeout kill could not be confirmed: test/t_test.exs:7 timed out, " <>
                  "then the confirmation's worker failed: gone"
 
+      assert outcome.results["m"].origin == :timeout
       assert outcome.footprints == %{}
+    end
+
+    # Review-0.6.0-c R2-3: an unproven result without an origin is read back from the store
+    # as one the build left (`Juggernaut.Store.Codec`), which fails the rule `unproven` in a
+    # core file instead of making the run incomplete.
+    test "no unproven result it builds lacks an origin, and the origin is stored" do
+      run_job = timing_out(&(&1 < 2_000))
+
+      outcome =
+        Runner.run([job("m")], [{1, :w}], opts(nil, footprint?: true, run_job: run_job))
+
+      unproven = for {_id, %{status: :unproven} = result} <- outcome.results, do: result
+      assert [_one] = unproven
+      refute Enum.any?(unproven, &is_nil(&1.origin))
+
+      for result <- unproven do
+        encoded = result |> Codec.encode() |> Jason.encode!() |> Jason.decode!()
+        assert {:ok, %{origin: :timeout}} = Codec.decode(:result, encoded)
+      end
     end
   end
 

@@ -29,8 +29,9 @@ defmodule Juggernaut.Result do
   `:build` - the build never proved it compiles (poison isolation's compile budget, a
   function that cannot be lifted, a file that does not compile with every mutant off), so
   it never ran, and under `unproven: :fail` it fails the rule `unproven` in a core file;
-  `:signal` - its worker died by a signal from outside twice; `:timeout` - its job timed
-  out each time it was confirmed. The last two ran and may still be killed, so they are
+  `:signal` - its worker died by a signal from outside twice; `:timeout` - the timeout kill
+  did not repeat: a kill by ExUnit's per-test timeout passed, or could not run, when it
+  was confirmed with twice the limits. The last two ran and may still be killed, so they are
   judged by the rule `incomplete`.
   """
 

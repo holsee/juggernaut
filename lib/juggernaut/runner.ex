@@ -663,9 +663,11 @@ defmodule Juggernaut.Runner do
 
   defp confirmed(footprint, verdict, _runs, _job, _pid, _opts), do: {verdict, footprint}
 
-  # An unconfirmed timeout kill: it keeps its kind and the test that timed out, so the
-  # gate can count it as a survivor (`Juggernaut.Verdict`) and the reader can find it.
-  defp unproven(verdict, reason), do: {%{verdict | status: :unproven, reason: reason}, nil}
+  # An unconfirmed timeout kill: its origin is `:timeout`, which the gate reads to judge it
+  # by the rule `incomplete` (`Juggernaut.Verdict`, review-0.6.0-c R2-3), and it keeps its
+  # kind and the test that timed out, so the reader can find it.
+  defp unproven(verdict, reason),
+    do: {%{verdict | status: :unproven, reason: reason, origin: :timeout}, nil}
 
   # A survivor on a worker that entered its runs holding state earlier jobs left (the
   # peer's `residue`: a memo, a server's state) may have been spared by that state: it

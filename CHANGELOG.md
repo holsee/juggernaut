@@ -47,8 +47,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   verdicts.
 - An unproven mutant says why it was not decided, in a new `origin` field: `build` (the
   build never proved it compiles, so it never ran), `signal` (its worker died by a signal
-  from outside twice) or `timeout`. The rule `unproven` judges only those of origin
-  `build`; the others ran, and are judged by the rule `incomplete`. The field is in the
+  from outside twice) or `timeout` (the timeout kill did not repeat when confirmed). The
+  rule `unproven` judges only those of origin `build`; the others ran, and are judged by
+  the rule `incomplete`. The field is in the
   agent document's `not_scored` (`null` for any other status) and in a recorded run's
   `mutants.ndjson`; a run recorded before 0.6.0 reads `signal` for an unproven result
   with deaths by signal, else `build`.
