@@ -116,6 +116,11 @@ defmodule Mix.Tasks.JuggernautWidenRunTest do
         dry_run(%{ctx | env: %{"JUGGERNAUT_BASE" => "spec-base"}})
       end)
 
+    # Leaving the project marks Juggernaut's own as unprinted, so the next module's first
+    # shell line would be `==> juggernaut`: print it here, where it is drained.
+    Mix.shell().print_app()
+    _banner = drain(:info)
+
     %{plans: plans, narrow: narrow, run: run, refused: refused, spec: spec}
   end
 
