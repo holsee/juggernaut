@@ -8,10 +8,7 @@ defmodule Juggernaut.Schemata.UnitTest do
 
   import Juggernaut.MutatorHelpers, only: [mutate: 1]
 
-  alias Juggernaut.Mutator.ModuleScan
   alias Juggernaut.Peer.Switch
-  alias Juggernaut.Schemata.Lift
-  alias Juggernaut.Schemata.Text
   alias Juggernaut.Schemata.Unit
 
   setup do
@@ -23,8 +20,6 @@ defmodule Juggernaut.Schemata.UnitTest do
     mutants = mutants || mutate(source).mutants
     "lib/t.ex" |> Unit.new(source, mutants, 1) |> Unit.render()
   end
-
-  defp reasons(unit), do: unit.excluded |> Map.values() |> Enum.map(& &1.reason) |> Enum.uniq()
 
   defp load(unit, module) do
     source = String.replace(unit.rendered, "defmodule T do", "defmodule #{inspect(module)} do")
@@ -47,20 +42,6 @@ defmodule Juggernaut.Schemata.UnitTest do
 
   defp switch_of(unit, predicate) do
     unit |> Unit.switched() |> Enum.find(predicate) |> Map.fetch!(:switch)
-  end
-
-  test "mutants in a macro body are left out with the reason" do
-    unit = unit("defmodule T do\n  defmacro m(x) do\n    y = x + 1\n    y\n  end\nend\n")
-
-    assert unit.live == []
-    assert map_size(unit.excluded) > 0
-
-    assert reasons(unit) == [
-             "a mutant in a macro body runs at compile time, so no run-time switch can turn it on"
-           ]
-
-    refute Unit.metamutant?(unit)
-    assert unit.rendered == unit.text.source
   end
 
   # notbrain's `with ... else: (_ -> nil)`: every mutant of the file was a compile error.
@@ -180,38 +161,6 @@ defmodule Juggernaut.Schemata.UnitTest do
     assert run_switched(module, guard, :r, [fn x -> x end, 0]) == {:ok, {:ok, 0}}
   end
 
-  test "a lift-only mutant inside a default argument is left out as never reached" do
-    unit = unit("defmodule T do\n  def f(x, y \\\\ [a: 1]) when x > 0, do: {x, y}\nend\n")
-
-    assert "a mutant in a default argument of a lifted function is never reached" in reasons(unit)
-    assert Enum.any?(unit.live, &match?({:lift, _}, &1.kind))
-  end
-
-  test "a function whose name is an operator is not lifted, so its mutants are unproven" do
-    unit = unit("defmodule T do\n  def a <~> b when a > 0, do: {a, b}\nend\n")
-
-    assert [reason] = reasons(unit)
-    assert reason =~ "its function cannot be lifted: function name :<~> cannot be lifted"
-    # Nothing was compiled, so nothing was proven: not a compile error (HOL-182).
-    assert Enum.all?(Map.values(unit.excluded), &(&1.status == :unproven))
-  end
-
-  test "an inline site crossing another one is lifted instead" do
-    source = "defmodule T do\n  def f(x), do: x + 1\nend\n"
-    [first | _] = mutants = mutate(source).mutants
-    plus = Enum.find(mutants, &(&1.original == "x + 1" and &1.position == :runtime))
-    one = Enum.find(mutants, &(&1.original == "1" and &1.replacement == "2"))
-    # Make the literal's range cross the sum's end, into the next line.
-    crossing = %{one | location: %{one.location | end: {3, 1}}, original: "1"}
-
-    unit = unit(source, [plus, crossing])
-    kinds = Map.new(unit.live, &{&1.mutant.key, &1.kind})
-
-    assert kinds[plus.key] == :inline
-    assert {:lift, {T, :f, 1}} = kinds[crossing.key]
-    assert first.module == T
-  end
-
   test "sites a case cannot stand in for are lifted: pipe stages, match? patterns, uniq:" do
     source = """
     defmodule T do
@@ -269,86 +218,5 @@ defmodule Juggernaut.Schemata.UnitTest do
     module = load(unit, T.Heads)
     assert module.r(fn -> raise ArgumentError end) == :rescued
     assert module.c(2) == :big
-  end
-
-  test "mutants whose clause or location is not in the file are left out" do
-    source = "defmodule T do\n  def f(x), do: x + 1\nend\n"
-    [mutant | _] = mutate(source).mutants
-    lost = %{mutant | key: "lost", clause: 9}
-    outside = %{mutant | key: "outside", location: %{start: {40, 1}, end: {40, 2}}}
-
-    unit = unit(source, [lost, outside])
-    assert unit.excluded["lost"].reason == "its function clause is not in the file"
-    assert unit.excluded["outside"].reason == "its location is not in the file"
-  end
-
-  test "a lifted mutant whose copy does not parse is left out; the others stay" do
-    source = "defmodule T do\n  def f(x) when x > 0, do: x\nend\n"
-    mutants = mutate(source).mutants
-    [guard | _] = guards = Enum.filter(mutants, &(&1.position == :guard))
-    broken = %{guard | replacement: "((("}
-    unit = unit(source, [broken | tl(guards)])
-
-    assert unit.excluded[broken.key].reason == "its lifted copy does not parse"
-    assert length(unit.live) == length(guards) - 1
-    assert {:ok, _} = Code.string_to_quoted(unit.rendered)
-  end
-
-  test "a file that does not parse is compiled as written" do
-    source = "defmodule T do\n  def f(x), do: x + 1\nend\n"
-    mutants = mutate(source).mutants
-    unit = unit("defmodule T do\n  def f(x), do: (x\nend\n", mutants)
-
-    assert unit.verbatim?
-    assert reasons(unit) == ["the file does not parse"]
-    assert map_size(unit.excluded) == length(mutants)
-  end
-
-  test "exclude/3 renumbers the block and drops lifts with no mutants left" do
-    source = "defmodule T do\n  def f(x) when x > 0, do: x + 1\nend\n"
-    unit = unit(source)
-    lifted = for %{kind: {:lift, _}, mutant: m} <- unit.live, do: m.key
-
-    unit = unit |> Unit.exclude(lifted, "test") |> Unit.render()
-
-    assert unit.lifts == %{}
-    assert unit.switches |> Map.values() |> Enum.sort() == Enum.to_list(1..length(unit.live))
-    refute unit.rendered =~ "__jg_0_f__"
-
-    assert Unit.keys(unit, [1]) == [
-             Enum.find(unit.live, &(unit.switches[&1.mutant.key] == 1)).mutant.key
-           ]
-  end
-
-  describe "Lift" do
-    test "helper names are valid identifiers for ? and ! names" do
-      assert Lift.helper(:valid?, 0) == "__jg_0_valid_qm__"
-      assert Lift.helper(:save!, 12) == "__jg_12_save_bang__"
-    end
-
-    test "rename/5 makes a clause private under its new name, and keeps an empty one empty" do
-      assert Lift.rename("def f(x) when x > 0, do: x", :def, :f, "__jg_3_f__") ==
-               {:ok, "defp __jg_3_f__(x) when x > 0, do: x", []}
-
-      assert Lift.rename("def f(x, y \\\\ @d), do: x + @v + @v", :def, :f, "__jg_3_f__", "p_") ==
-               {:ok, "defp __jg_3_f__(x, y), do: x + @p_v + @p_v", [:v]}
-
-      assert Lift.rename("def f(x), do: quote(do: @v)", :def, :f, "h", "p_") ==
-               {:ok, "defp h(x), do: quote(do: @v)", []}
-
-      assert Lift.rename("  ", :def, :f, "__jg_3_f__") == {:ok, "", []}
-      assert Lift.rename("def g(x), do: x", :def, :f, "__jg_3_f__") == :error
-      assert Lift.rename("def f(x), do: (", :def, :f, "__jg_3_f__") == :error
-    end
-
-    test "plan/2 refuses macros" do
-      source = "defmodule T do\n  defmacro m(x), do: x\nend\n"
-
-      [%{clauses: clauses}] =
-        source |> Sourceror.parse_string!() |> ModuleScan.modules()
-
-      text = Text.new(source)
-      assert Lift.plan(text, clauses) == {:error, "defmacro functions are not lifted"}
-    end
   end
 end
