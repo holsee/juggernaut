@@ -355,6 +355,21 @@ defmodule Juggernaut.RunnerTest do
     assert result.reason =~ "test fails without the mutant: test/t_test.exs:3"
   end
 
+  test "a control that passes its deadline or loses its worker is not run again" do
+    for answer <- [%{status: :timeout}, %{status: :down, reason: ":killed"}] do
+      fun = fn
+        %{switch: 0} -> answer
+        request -> answer(request, @a)
+      end
+
+      %{results: %{"m" => result}} =
+        Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+      assert [{:w1, 4, _}, {:w1, 0, _}, {:w1, 0, _}] = requests()
+      assert result.status == :harness_error and result.control == :failed
+    end
+  end
+
   test "a control that fails on the fresh worker by an assertion is not run again" do
     fun = fn
       %{switch: 0} -> ran([outcome(@a, :failed)])
