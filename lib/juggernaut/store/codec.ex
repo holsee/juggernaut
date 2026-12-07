@@ -505,31 +505,16 @@ defmodule Juggernaut.Store.Codec do
   defp recycle!(m), do: %{worker: worker!(m["worker"]), reason: req(m, "reason", :string)}
 
   defp scope!(m) do
-    scope = %{
+    %{
       kind: atom!(fetch!(m, "kind"), Run.scope_kinds()),
       ref: opt(m, "ref", :string),
       files: get(m, "files", [], :strings),
       core: get(m, "core", false, :boolean)
     }
-
-    scope =
-      case m do
-        %{"unmatched_core" => _patterns} ->
-          # juggernaut:ignore[map_keyword] the decoded scope has no unmatched_core key yet
-          Map.put(scope, :unmatched_core, get(m, "unmatched_core", [], :strings))
-
-        _none ->
-          scope
-      end
-
-    case m do
-      %{"followed_by_name" => _followed} ->
-        # juggernaut:ignore[map_keyword] the decoded scope has no followed_by_name key yet
-        Map.put(scope, :followed_by_name, Enum.map(list(m, "followed_by_name"), &followed!/1))
-
-      _none ->
-        scope
-    end
+    |> present(m, "unmatched_core", :unmatched_core, &get(&1, "unmatched_core", [], :strings))
+    |> present(m, "followed_by_name", :followed_by_name, fn m ->
+      Enum.map(list(m, "followed_by_name"), &followed!/1)
+    end)
   end
 
   defp followed!(m), do: %{test: req(m, "test", :string), sources: req(m, "sources", :strings)}
@@ -537,31 +522,26 @@ defmodule Juggernaut.Store.Codec do
   # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176), and
   # `followed_by_name` only when it followed changed tests by name (HOL-299).
   defp scope(scope) do
-    encoded = %{
+    %{
       "kind" => str(scope.kind),
       "ref" => scope.ref,
       "files" => scope.files,
       "core" => Map.get(scope, :core, false)
     }
-
-    encoded =
-      case scope do
-        # juggernaut:ignore[map_keyword] the encoded map has no unmatched_core key yet
-        %{unmatched_core: patterns} -> Map.put(encoded, "unmatched_core", patterns)
-        _none -> encoded
-      end
-
-    case scope do
-      %{followed_by_name: followed} ->
-        # juggernaut:ignore[map_keyword] the encoded map has no followed_by_name key yet
-        Map.put(encoded, "followed_by_name", Enum.map(followed, &followed/1))
-
-      _none ->
-        encoded
-    end
+    |> present(scope, :unmatched_core, "unmatched_core", & &1.unmatched_core)
+    |> present(scope, :followed_by_name, "followed_by_name", fn scope ->
+      Enum.map(scope.followed_by_name, &followed/1)
+    end)
   end
 
   defp followed(f), do: %{"test" => f.test, "sources" => f.sources}
+
+  # `into` with `to` set to `value.(from)` when `from` has `key`, else as it is: the keys a
+  # scope has only when it needs them.
+  defp present(into, from, key, to, value) do
+    # juggernaut:ignore[map_keyword] `into` never has `to` yet
+    if Map.has_key?(from, key), do: Map.put(into, to, value.(from)), else: into
+  end
 
   defp failure(f) do
     %{
