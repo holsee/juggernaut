@@ -332,7 +332,8 @@ defmodule Juggernaut.Fixtures do
             ref: "v0.5.2",
             files: ["lib/demo/grant.ex", "lib/demo/client.ex"],
             core: true,
-            unscored_core: ["lib/demo/shape.ex"]
+            unscored_core: ["lib/demo/shape.ex"],
+            widened: %{by: ["config/config.exs"], core: true}
           },
           phases:
             Phase.names()
