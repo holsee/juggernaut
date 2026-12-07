@@ -25,6 +25,7 @@ defmodule Juggernaut.FakeHarness do
 
   @behaviour Juggernaut.Engine.Harness
 
+  alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Coverage
   alias Juggernaut.Coverage.Index
   alias Juggernaut.Result
@@ -53,9 +54,12 @@ defmodule Juggernaut.FakeHarness do
     %{
       tests: %{@test => %{file: "test/demo_test.exs", excluded?: false, tags: []}},
       boot_sites: [],
+      test_graph: %{},
+      test_externals: %{},
       hits: fn _mutant -> [{:test, @test}] end,
       verdict: fn _job -> :killed end,
       build: &default_build/3,
+      compile_inputs: fn _sandbox, _root, _opts -> {:ok, CompileInputs.new(%{}, %{})} end,
       start_pool: fn _opts -> {:ok, :fake_pool} end,
       stop_pool: fn _pool -> :ok end,
       await: fn _pool -> {:ok, %{1 => info()}} end,
@@ -79,10 +83,21 @@ defmodule Juggernaut.FakeHarness do
   end
 
   @doc "The boot info of the scripted worker."
-  def info, do: %{tests: setting(:tests), boot_sites: setting(:boot_sites)}
+  def info,
+    do: %{
+      tests: setting(:tests),
+      boot_sites: setting(:boot_sites),
+      compile: test_compile(setting(:test_graph))
+    }
+
+  # A `test_graph: nil` script stands for workers that traced nothing.
+  defp test_compile(nil), do: nil
+  defp test_compile(graph), do: %{graph: graph, externals: setting(:test_externals)}
 
   @impl true
   def build(root, inputs, opts), do: call(:build, [root, inputs, opts])
+  @impl true
+  def compile_inputs(sandbox, root, opts), do: call(:compile_inputs, [sandbox, root, opts])
   @impl true
   def start_pool(opts), do: call(:start_pool, [opts])
   @impl true

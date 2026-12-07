@@ -111,6 +111,12 @@ defmodule Juggernaut.Pool.FixtureTest do
     # plain_lib's and pool_extras' 11 tests, the 48 of pool_order_test.exs and the 2 of
     # pool_inflight_test.exs.
     assert map_size(infos[1].tests) == 61
+    # What the test files compile in from the project, traced as they load (HOL-183).
+    assert infos[1].compile.graph == %{
+             "test/plain_lib/pool_mode_test.exs" => %{"lib/plain_lib/core.ex" => "export"}
+           }
+
+    assert infos[1].compile.externals == %{}
     assert beams(context.sandbox) == before
     assert [{1, _}, {2, _}] = Pool.workers(pool)
   end

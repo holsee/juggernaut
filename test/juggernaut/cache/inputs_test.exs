@@ -11,7 +11,9 @@ defmodule Juggernaut.Cache.InputsTest do
       Keyword.get(opts, :config, "fp"),
       Keyword.get(opts, :index, "ig"),
       Keyword.get(opts, :priv, [{"priv/repo/seeds.exs", String.duplicate("a", 64)}]),
-      Keyword.get(opts, :data, [{"data/a.txt", String.duplicate("b", 64)}])
+      Keyword.get(opts, :data, [{"data/a.txt", String.duplicate("b", 64)}]),
+      Keyword.get(opts, :env, [{"FLAG", String.duplicate("d", 64)}]),
+      Keyword.get(opts, :protocols, [{"Enumerable", String.duplicate("e", 64)}])
     )
   end
 
@@ -28,7 +30,9 @@ defmodule Juggernaut.Cache.InputsTest do
     File.write!(Inputs.file(dir), ~s({"format": 2, "globals": "g"}))
     assert Inputs.read(dir) == nil
     File.write!(Inputs.file(dir), ~s({"format": 1, "globals": "g", "priv": 3}))
-    assert %{globals: "g", priv: %{}, data: %{}, config: nil} = Inputs.read(dir)
+    assert %{globals: "g", priv: %{}, data: %{}, config: nil, protocols: %{}} = Inputs.read(dir)
+    File.write!(Inputs.file(dir), ~s({"format": 1, "globals": 5}))
+    assert Inputs.read(dir) == nil
   end
 
   describe "changed/2" do
@@ -48,6 +52,11 @@ defmodule Juggernaut.Cache.InputsTest do
     test "names each part that changed, and the files" do
       previous = inputs()
 
+      assert Inputs.changed(previous, inputs(globals: "g2", env: [{"FLAG", "unset"}])) ==
+               "environment variables changed: FLAG"
+
+      assert %{env: %{"FLAG" => "dddddddddddddddd"}} = previous
+
       assert Inputs.changed(previous, inputs(globals: "g2", config: "fp2")) ==
                "the configuration changed (.juggernaut.exs, Juggernaut, Elixir, OTP or mix.lock)"
 
@@ -56,6 +65,9 @@ defmodule Juggernaut.Cache.InputsTest do
 
       assert Inputs.changed(previous, inputs(globals: "g2", priv: [])) ==
                "priv/ changed: priv/repo/seeds.exs"
+
+      assert Inputs.changed(previous, inputs(globals: "g2", protocols: [{"Enumerable", "f"}])) ==
+               "protocol implementations changed: Enumerable"
 
       data = for i <- 1..7, do: {"data/#{i}.txt", "c"}
 

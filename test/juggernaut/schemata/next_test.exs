@@ -64,6 +64,51 @@ defmodule Juggernaut.Schemata.NextTest do
     assert calls.() == 1
   end
 
+  # Review C-1: Mix does not see a `System.get_env/1` or a `File.read!/1` in a module body
+  # change, so a build under another key compiles the project again whole, first.
+  test "the first compile is forced under a build key other than the sandbox's, then kept",
+       %{root: root, inputs: inputs, opts: opts} do
+    test = self()
+
+    compile = fn _sandbox, compile_opts ->
+      send(test, {:force, compile_opts[:force]})
+      compiled(:ok, [])
+    end
+
+    build = fn key -> Schemata.build(root, inputs, [compile: compile, build_key: key] ++ opts) end
+    forced = fn -> receive(do: ({:force, force} -> force)) end
+
+    assert {:ok, _} = build.("k1")
+    assert forced.() == true
+    assert {:ok, _} = build.("k1")
+    assert forced.() == false
+    assert {:ok, _} = build.(nil)
+    assert forced.() == false
+    assert {:ok, _} = build.("k2")
+    assert forced.() == true
+  end
+
+  test "a build key is kept only once the build succeeds, and only the first compile is forced",
+       %{root: root, inputs: inputs, opts: opts} do
+    test = self()
+    {failing, _calls} = scripted([compiled(:error, [], "boom")])
+
+    assert {:error, _} =
+             Schemata.build(root, inputs, [compile: failing, build_key: "k1"] ++ opts)
+
+    {compile, calls} = scripted([compiled(:error, [error_at(2)]), compiled(:ok, [])])
+
+    recording = fn sandbox, compile_opts ->
+      send(test, {:force, compile_opts[:force]})
+      compile.(sandbox, compile_opts)
+    end
+
+    assert {:ok, _} = Schemata.build(root, inputs, [compile: recording, build_key: "k1"] ++ opts)
+    assert calls.() == 2
+    assert_received {:force, true}
+    assert_received {:force, false}
+  end
+
   test "an error diagnostic from a compile that succeeded is not acted on", %{
     root: root,
     inputs: inputs,
@@ -140,7 +185,7 @@ defmodule Juggernaut.Schemata.NextTest do
 
     sandbox = opts[:sandbox]
     assert_received {:compiled, ^sandbox, compile_opts}
-    assert compile_opts == [deps_path: Juggernaut.Sandbox.deps_dir(sandbox)]
+    assert compile_opts == [deps_path: Juggernaut.Sandbox.deps_dir(sandbox), force: false]
 
     # The metamutant is what the sandbox holds, and what a restore writes again.
     rendered = File.read!(Path.join(sandbox, "lib/a.ex"))

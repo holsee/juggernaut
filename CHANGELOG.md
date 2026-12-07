@@ -55,6 +55,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   mutants do not compile could spend `bisect` compiles on each of them; past the cap, the
   file's mutants not yet proven are `unproven`, never dropped, with a reason naming the
   file's budget. 128 is four times the budget 0.5.2 gave a whole file.
+- A `cache_env` key names the environment variables cached results rest on
+  (`cache_env: ["FEATURE_LIMIT"]`). A change to one's value, or setting or unsetting it,
+  drops every cached result, and the run says so in `summary.reused.miss.globals`
+  (`environment variables changed: FEATURE_LIMIT`). Before, the same commit run under
+  another value reused the old results: 100% where a fresh run gave 83.3%. Values are
+  never printed or stored; the cache keeps a short hash of each, so leave secrets out.
+  The default, `[]`, keeps the cache as before. A change to one also makes the sandbox
+  compile the project again, so code that reads it while compiling is never tested as it
+  was compiled under the old value.
+- `Juggernaut.cache_inputs/1` lists what the project's cached results rest on besides
+  its code and its tests: the data files, the `cache_env` names and the path
+  dependencies no key covers. A project's test can assert that a file its tests read
+  is among them (`assert "STANDARDS.md" in Juggernaut.cache_inputs(request).files`)
+  instead of calling the internal `Juggernaut.Engine.Reuse.data_files/2`. Called from the
+  project's own tests, it lists the project's path dependencies as a run keys them.
 
 ### Changed
 
@@ -122,6 +137,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   set `unproven: :warn`. That holds only for one the build left in a core file; the row
   now says what each `origin` means, and that the rule `incomplete` also covers mutants
   left unproven by a signal or a timeout.
+- A kill by ExUnit's per-test timeout is confirmed before it counts in a run that writes
+  the cache. A stall the mutant did not cause (a loaded host, a long GC pause) could pass
+  the limit once: the run passed at 100%, the kill was cached, and every later run reused
+  it. Such a run now makes the killing tests run once more, mutant on, with twice the
+  per-test timeout and deadline. A kill that times out again is cached. One that passes
+  is `unproven`, not killed: it is not cached, and, as a death by signal is since 0.5.2,
+  it makes the run `incomplete` (exit 1) when the gate would fail with it counted as
+  survived, with a reason naming the test ("the timeout kill did not repeat"). A
+  confirmation that cannot run (its worker fails, or its tests do not load) makes the kill
+  `unproven` the same way, with the cause, instead of passing silently. Before, the run
+  passed at 100% and the next run on the same commit failed. The extra run costs one test
+  run per timeout kill, only in runs that write the cache.
+- A cached result no longer outlives a change to code compiled into the code it rests
+  on: a struct's defaults, a macro's body, a module attribute computed by a call to
+  another module, what a `use` injects, or a file declared with `@external_resource`.
+  Before, changing `defstruct limit: 10` to `limit: 5` kept every result of the code
+  and tests that build the struct, and a cached run passed at 100% where a fresh run
+  failed at 71.4%. Juggernaut now reads Mix's own graph of the project's files (`mix
+  xref graph`) and traces what the test files compile in as they load. An unchanged or
+  docs-only commit still reuses every result. An edit to one function reuses fewer
+  results than in 0.5.2: a result whose test compiles against code that reaches the
+  edited file through a macro, a `use` or a call made while compiling now rests on that
+  whole file. On Juggernaut itself, a one-function edit to `error.ex` reuses 61% to 79%
+  of the results, where 0.5.2 reused 99%. A file reached only through a struct or an
+  import counts by its exports (its attributes, its struct and its function names), as
+  Mix recompiles for them, so an edit inside one of its function bodies keeps the
+  results of the code and tests that build its struct. Reading the graph costs about a second, only in runs that
+  write the cache; a run that cannot read it writes nothing and says why in
+  `summary.cache_written`.
+- A test or a function that reads a root Markdown file, or one under `docs/` or
+  `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
+  `:all_tracked`. Such a document, when a file under `paths` or the test paths names it
+  as a string (`File.read!("STANDARDS.md")`), is now a cache input under `:tracked`. Named
+  by a test file, it is an input of the results of that file's tests only: a commit that
+  changes it drops those results, and the others are reused. Named by the code, a test
+  helper or a file under test support, it is an input of every result, since the code may
+  read it where no result sees it (an application's `start/2` at boot). Before, a commit
+  that changed only `STANDARDS.md` reused the results of the test that reads it. A mention
+  in a comment or a doc does not count, so docs-only commits still reuse everything.
+- A protocol implementation added, removed or moved (a `defimpl` in a new file) drops the
+  cached results and is named in `summary.reused.miss.globals` (`protocol implementations
+  changed: Lim`). Before, the new implementation, linked when protocols are consolidated,
+  was in no key, and a cached run passed where a fresh run failed.
+- A run whose data files, named documents, `cache_env` values, `mix.lock`, `config/`,
+  `priv/` or files under the test paths (but the tests) changed compiles the project in
+  the sandbox again before any mutant runs. Mix does not
+  recompile for a file read in a module body without `@external_resource`, an environment
+  variable, or a config value read with `Application.compile_env/3`, so the run tested
+  code compiled from the old value and cached results on it, and `--no-cache` gave the
+  same stale verdict. After a `config/` change that `Application.compile_env/3` reads,
+  the run stopped with exit 3 ("the sandbox compile raised: ... has a different value set
+  for key :limit during runtime compared to compile time") until the sandbox was deleted;
+  it now compiles again and runs.
 
 ## [0.5.2] - 2026-12-05
 

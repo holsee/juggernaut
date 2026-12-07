@@ -4,6 +4,7 @@ defmodule Juggernaut.CacheTest do
   import Juggernaut.CacheHelpers
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Result
@@ -317,6 +318,224 @@ defmodule Juggernaut.CacheTest do
     end
   end
 
+  # HOL-183: code another file compiles in (a struct's defaults, a macro, `@attr B.f()`,
+  # a `use`, an `@external_resource`) is in no function hash. A change to it kept every
+  # cached result: 100.0% PASS where a fresh run gave 71.4% FAIL (F3).
+  describe "compile-time inputs (HOL-183)" do
+    @limit "defmodule Limit do\n  defstruct max: 10\nend\n"
+
+    defp compile(graph, externals \\ %{}), do: CompileInputs.new(graph, externals)
+
+    test "a change to a file the footprint's code depends on at compile time brings it down",
+         %{root: root} do
+      write!(root, "lib/limit.ex", @limit)
+
+      cache =
+        recorded(root, "g", "c0ffee", compile(%{"lib/shop.ex" => %{"lib/limit.ex" => "compile"}}))
+
+      assert length(reused_keys(cache, root)) == 2
+
+      write!(root, "lib/limit.ex", String.replace(@limit, "10", "5"))
+      outcome = Cache.lookup(cache, jobs(), lookup_ctx(root))
+      assert outcome.stats.reasons == %{code: 2}
+    end
+
+    test "so does a change to what a test file compiles in, for the entries resting on it",
+         %{root: root} do
+      write!(root, "lib/limit.ex", @limit)
+      graph = %{"test/shop_test.exs" => %{"lib/limit.ex" => "export"}}
+      cache = recorded(root, "g", "c0ffee", compile(graph))
+
+      # The test builds %Limit{}: its defaults are compiled into the test, not run.
+      write!(root, "lib/limit.ex", String.replace(@limit, "10", "5"))
+      outcome = Cache.lookup(cache, jobs(), lookup_ctx(root))
+      assert outcome.stats.reasons == %{code: 1}
+      assert [{%{mutant: %{function: {:unused, 1}}}, _survivor}] = outcome.reused
+    end
+
+    test "and a change to a file read while compiling (@external_resource)", %{root: root} do
+      write!(root, "INTRO.md", "# Shop\n")
+      cache = recorded(root, "g", "c0ffee", compile(%{}, %{"lib/shop.ex" => ["INTRO.md"]}))
+      assert length(reused_keys(cache, root)) == 2
+
+      write!(root, "INTRO.md", "# Shop, renamed\n")
+      assert Cache.lookup(cache, jobs(), lookup_ctx(root)).stats.reasons == %{code: 2}
+    end
+
+    test "a run-time dependency and a file no input names change nothing", %{root: root} do
+      write!(root, "lib/limit.ex", @limit)
+      write!(root, "lib/other.ex", "defmodule Other do\nend\n")
+
+      cache =
+        recorded(root, "g", "c0ffee", compile(%{"lib/shop.ex" => %{"lib/limit.ex" => "runtime"}}))
+
+      write!(root, "lib/limit.ex", String.replace(@limit, "10", "5"))
+      write!(root, "lib/other.ex", "defmodule Other do\n  def x, do: 1\nend\n")
+      assert length(reused_keys(cache, root)) == 2
+    end
+
+    test "an input that cannot be read when recording is left out, not the entry", %{root: root} do
+      cache =
+        recorded(root, "g", "c0ffee", compile(%{"lib/shop.ex" => %{"lib/gone.ex" => "compile"}}))
+
+      assert length(reused_keys(cache, root)) == 2
+    end
+
+    test "a whole-file input survives the shard format", %{root: root} do
+      write!(root, "lib/limit.ex", @limit)
+
+      cache =
+        recorded(root, "g", "c0ffee", compile(%{"lib/shop.ex" => %{"lib/limit.ex" => "compile"}}))
+
+      path = Path.join(root, "cache")
+      assert Cache.write(path, cache) == :ok
+      loaded = Cache.load(path, "g")
+      assert loaded.entries == cache.entries
+
+      write!(root, "lib/limit.ex", String.replace(@limit, "10", "5"))
+      assert Cache.lookup(loaded, jobs(), lookup_ctx(root)).stats.reasons == %{code: 2}
+    end
+
+    test "an export-only input stands while its exports do, whatever its function bodies become",
+         %{root: root} do
+      limit = "defmodule Limit do\n  defstruct max: 10\n  def max, do: 10\nend\n"
+      write!(root, "lib/limit.ex", limit)
+      graph = %{"test/shop_test.exs" => %{"lib/limit.ex" => "export"}}
+      cache = recorded(root, "g", "c0ffee", compile(graph))
+
+      # A function body: Mix recompiles nothing that builds %Limit{} for it.
+      write!(root, "lib/limit.ex", String.replace(limit, "do: 10", "do: 11"))
+      assert length(reused_keys(cache, root)) == 2
+
+      # A function renamed: the exports changed.
+      write!(root, "lib/limit.ex", String.replace(limit, "def max", "def most"))
+      assert Cache.lookup(cache, jobs(), lookup_ctx(root)).stats.reasons == %{code: 1}
+    end
+  end
+
+  # Review C-4: a named document is an input of the entries resting on a file that names
+  # it, not of the whole cache.
+  describe "named documents" do
+    defp with_docs(root, docs, compile \\ CompileInputs.new(%{}, %{})) do
+      ctx = %{record_ctx(root) | compile: compile} |> Map.put(:docs, docs)
+      %{killed: killed, survived: survived} = mutants()
+      {:ok, k} = Cache.entry(killed, results().killed, killed_footprint(), ctx)
+      {:ok, s} = Cache.entry(survived, results().survived, survived_footprint(), ctx)
+      Cache.put(%Cache{globals: "g"}, %{killed.key => k, survived.key => s})
+    end
+
+    test "drop only the entries whose test files name them", %{root: root} do
+      write!(root, "STANDARDS.md", "# Rules\n")
+      write!(root, "INTRO.md", "# Shop\n")
+      shop_test = File.read!(Path.join(root, "test/shop_test.exs"))
+      write!(root, "test/shop_test.exs", shop_test <> "File.read!(\"STANDARDS.md\")\n")
+      cache = with_docs(root, ["INTRO.md", "STANDARDS.md"])
+
+      # A document no file names costs nothing.
+      write!(root, "INTRO.md", "# Shop, renamed\n")
+      assert length(reused_keys(cache, root)) == 2
+
+      write!(root, "STANDARDS.md", "# Rules, changed\n")
+      outcome = Cache.lookup(cache, jobs(), lookup_ctx(root))
+      assert outcome.stats.reasons == %{code: 1}
+      assert [{%{mutant: %{function: {:unused, 1}}}, _survivor}] = outcome.reused
+    end
+
+    # Review R2-2: code that names a doc may run where no footprint sees it (an
+    # application's start/2), so a doc only code names is a data file of every entry
+    # (`Juggernaut.Engine.Reuse.data_files/2`), not an input of the entries resting on it.
+    test "not those whose code, or its compile-time inputs, name them", %{root: root} do
+      write!(root, "docs/rates.md", "2\n")
+      write!(root, "NOTES.md", "n\n")
+      write!(root, "lib/shop.ex", source() <> "# rates: \"docs/rates.md\"\n")
+      write!(root, "lib/limit.ex", "defmodule Limit do\n  @notes \"NOTES.md\"\nend\n")
+      graph = %{"test/other_test.exs" => %{"lib/limit.ex" => "export"}}
+      cache = with_docs(root, ["NOTES.md", "docs/rates.md"], compile(graph))
+
+      write!(root, "NOTES.md", "m\n")
+      write!(root, "docs/rates.md", "3\n")
+      assert length(reused_keys(cache, root)) == 2
+    end
+  end
+
+  # Review C-3: an implementation added in a new file is linked at consolidation, so it is
+  # in no footprint or compile graph; the protocols are keyed whole.
+  describe "protocols/1" do
+    @tag :tmp
+    test "hashes the types each protocol is implemented for, not a consolidated beam",
+         %{tmp_dir: dir} do
+      assert Cache.protocols(dir) == []
+
+      # A consolidated beam changes with every full compile, its implementations or not.
+      consolidated = Path.join(dir, "_build/test/lib/app/consolidated")
+      File.mkdir_p!(consolidated)
+      File.write!(Path.join(consolidated, "Elixir.Enumerable.beam"), "one")
+      assert Cache.protocols(dir) == []
+
+      n = System.unique_integer([:positive])
+      ebin = Path.join(dir, "_build/test/lib/app/ebin")
+      File.mkdir_p!(ebin)
+      File.write!(Path.join(ebin, "Elixir.Junk.beam"), "not a beam")
+
+      impl = fn source ->
+        for {module, beam} <- Code.compile_string(source),
+            do: File.write!(Path.join(ebin, "#{module}.beam"), beam)
+      end
+
+      impl.("""
+      defprotocol JgProto#{n} do
+        def f(x)
+      end
+
+      defimpl JgProto#{n}, for: Integer do
+        def f(x), do: x
+      end
+      """)
+
+      name = "JgProto#{n}"
+      assert [{^name, one}] = Cache.protocols(dir)
+      impl.("defimpl JgProto#{n}, for: Atom do\n  def f(x), do: x\nend\n")
+      assert [{^name, two}] = Cache.protocols(dir)
+      refute one == two
+    end
+
+    @tag :tmp
+    test "sorts the types and the protocols, whatever order the beams are read in",
+         %{tmp_dir: dir} do
+      n = System.unique_integer([:positive])
+
+      # An implementation's beam names its protocol and type in its `__impl__` attribute.
+      write = fn app, module, impl ->
+        ebin = Path.join(dir, "_build/test/lib/#{app}/ebin")
+        File.mkdir_p!(ebin)
+
+        source = """
+        defmodule #{module} do
+          Module.register_attribute(__MODULE__, :__impl__, persist: true)
+          @__impl__ #{impl}
+        end
+        """
+
+        for {module, beam} <- Code.compile_string(source),
+            do: File.write!(Path.join(ebin, "#{module}.beam"), beam)
+      end
+
+      # Read app by app: List, Atom, then Integer.
+      write.("a", "JgImpl#{n}.List", "[protocol: JgP#{n}.P0, for: List]")
+      write.("b", "JgImpl#{n}.Atom", "[protocol: JgP#{n}.P0, for: Atom]")
+      write.("c", "JgImpl#{n}.Integer", "[protocol: JgP#{n}.P0, for: Integer]")
+
+      # More protocols than a small map holds, which keeps its keys in order.
+      for i <- 1..40,
+          do: write.("d", "JgImpl#{n}.Q#{i}", "[protocol: JgP#{n}.P#{i}, for: Atom]")
+
+      protocols = Cache.protocols(dir)
+      assert length(protocols) == 41
+      assert protocols == Enum.sort(protocols)
+      assert {"JgP#{n}.P0", Footprint.sha("Atom,Integer,List")} in protocols
+    end
+  end
+
   describe "load/2, write/2 and commits/1" do
     test "a written cache loads under the same globals only", %{root: root} do
       path = Path.join(root, "_build/juggernaut/cache/results")
@@ -537,6 +756,16 @@ defmodule Juggernaut.CacheTest do
 
   test "misses/0 names every reason an entry may not stand, in order" do
     assert Cache.misses() == [:new, :boot, :weakened, :code, :tests, :coverage]
+  end
+
+  test "env_hashes/2 hashes each named variable once, sorted by name, an unset one as unset" do
+    env = %{"B" => "1", "A" => "2"}
+
+    assert Cache.env_hashes(env, ["B", "C", "A", "B"]) == [
+             {"A", Footprint.sha("2")},
+             {"B", Footprint.sha("1")},
+             {"C", "unset"}
+           ]
   end
 
   describe "data_digest/2" do

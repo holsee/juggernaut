@@ -42,6 +42,29 @@
     not yet proven are `unproven`, never dropped.
   - Each unproven mutant in `not_scored` and in a recorded run says why in `origin`:
     `build`, `signal` or `timeout`. Only `build` fails the rule `unproven`.
+  - A kill by ExUnit's per-test timeout that does not time out again when confirmed is
+    `unproven`, not killed (HOL-188). Only runs that write the cache confirm (the gate
+    lane on a clean commit): the killing tests run once more, mutant on, with twice the
+    per-test timeout and deadline. A stall the mutant did not cause passes there, so a gate
+    that passed at 100% on such a kill can now end `incomplete` (exit 1), with the
+    `unproven` warning naming the file and the test that timed out. Run again on a quieter
+    host to decide it, or raise `timeout` if the mutant only slows the test. A script that
+    reads the agent document finds the mutant in `counts.unproven` and in `not_scored`,
+    with a reason that starts "the timeout kill did not repeat".
+  - A commit that changes a data file, a document the code or the tests name, `mix.lock`,
+    a file under `config/` or `priv/`, or a file under the test paths other than a test
+    file, or a run under another `cache_env` value, compiles the project in the sandbox
+    again from scratch before any mutant runs, in every lane. Expect that run's compile to
+    take as long as the first one. It is what makes such a run right: before, code that
+    read the value while compiling was tested as compiled from the old one.
+  - A change to a protocol's implementations (a `defimpl` added, removed or moved) drops
+    every cached result, and `summary.reused.miss.globals` says `protocol implementations
+    changed`.
+  - A document a test file names as a string (`"STANDARDS.md"`) now drops only the results
+    of the tests of that file. One the code names still drops every result, since the code
+    may read it where no result sees it (an application's `start/2` at boot), as does one a
+    test helper or a file under test support names: name it in the tests that read it
+    instead to keep the rest.
   - Deprecated, not breaking: a `mutare:ignore` comment honoured only because the default
     `ignore_prefixes` lists it now makes the run warn once (code
     `deprecated_ignore_prefix`), never an error, under `strict_ignores` either. 1.0 drops

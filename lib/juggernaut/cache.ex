@@ -17,9 +17,17 @@ defmodule Juggernaut.Cache do
       unchanged test. It stands while they hash the same and the current coverage
       selects no test outside those files.
 
+  Each entry also rests on the compile-time inputs of its footprint's files and its test
+  files (`Juggernaut.Cache.CompileInputs`): a macro, an attribute computed from another
+  module, a `use`, an external resource, whole; a struct's defaults, through the exports
+  of the file that defines it. And it rests, whole, on each document those files name
+  (`Juggernaut.Cache.Docs`, under `cache_inputs: :tracked`). It stands while each of
+  them is unchanged.
+
   The whole cache is dropped when its `globals` differ (`globals/2`: the config
   fingerprint, `mix.lock`, `config/`, test support and the helper, every file under
-  `priv/`), and every entry of a commit is dropped when the tests were weakened since it
+  `priv/`, the data files and the values of the `cache_env` variables), and every
+  entry of a commit is dropped when the tests were weakened since it
   (`Juggernaut.Cache.Weakening`) or git cannot diff against it.
 
   Only `killed` (controlled, or the lane does not control) and `survived` results of
@@ -32,6 +40,8 @@ defmodule Juggernaut.Cache do
   `--no-cache` and `cache: false` neither read nor write.
   """
 
+  alias Juggernaut.Cache.CompileInputs
+  alias Juggernaut.Cache.Docs
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Error
@@ -85,7 +95,8 @@ defmodule Juggernaut.Cache do
   The cache's `globals`: SHA-256 over the config fingerprint, the coverage index's
   globals (`mix.lock`, `config/`, every non-test file under the test paths;
   `Juggernaut.Coverage.Index.current/4`), every file under `root`'s `priv/` and the
-  digest of the data files (`data_digest/2` of `cache_inputs`).
+  digest of the data files and the `cache_env` values (`digest/2` of `data_hashes/2` and
+  `env_hashes/2`).
   """
   @spec globals(Path.t(), String.t() | nil, String.t(), String.t()) :: String.t()
   def globals(root, fingerprint, index_globals, data),
@@ -100,6 +111,33 @@ defmodule Juggernaut.Cache do
     |> Path.wildcard(match_dot: true)
     |> Enum.filter(&File.regular?/1)
     |> Enum.map(&{Path.relative_to(&1, root), Footprint.sha(File.read!(&1))})
+  end
+
+  @doc """
+  The protocols the project in `sandbox` was compiled with, each with a hash of its
+  implementations, sorted (review C-3): a `defimpl` in a new file changes what a call
+  through the protocol runs, but is in no footprint and no compile graph, as dispatch is
+  linked when protocols are consolidated. Each protocol is hashed with the types its
+  implementations among the build's beams are for (their `__impl__` attribute), with or
+  without consolidation: a consolidated beam's bytes change when the project is compiled
+  again, though its implementations do not. Empty before the sandbox is compiled.
+  """
+  @spec protocols(Path.t()) :: [{String.t(), String.t()}]
+  def protocols(sandbox) do
+    sandbox
+    |> Path.join("_build/test/lib/*/ebin/*.beam")
+    |> Path.wildcard()
+    |> Enum.flat_map(fn beam ->
+      case :beam_lib.chunks(String.to_charlist(beam), [:attributes]) do
+        {:ok, {_module, [attributes: attributes]}} -> Keyword.get_values(attributes, :__impl__)
+        _unreadable -> []
+      end
+    end)
+    |> Enum.group_by(&inspect(&1[:protocol]), &inspect(&1[:for]))
+    |> Enum.map(fn {protocol, types} ->
+      {protocol, Footprint.sha(Enum.join(Enum.sort(types), ","))}
+    end)
+    |> Enum.sort()
   end
 
   @doc "`globals/4` from the `priv/` hashes (`priv/1`) already read."
@@ -135,6 +173,29 @@ defmodule Juggernaut.Cache do
   @doc "The digest of `data_hashes/2`."
   @spec digest([{String.t(), String.t()}]) :: String.t()
   def digest(hashes), do: Footprint.sha(:erlang.term_to_binary(hashes))
+
+  @doc """
+  Each of `names` (`cache_env`) with the SHA-256 of its value in `env`, or `"unset"`: what
+  joins the data digest (`digest/2`), so a change to one drops every cached result. The
+  value itself is never kept.
+  """
+  @spec env_hashes(%{String.t() => String.t()}, [String.t()]) :: [{String.t(), String.t()}]
+  def env_hashes(env, names) do
+    for name <- names |> Enum.uniq() |> Enum.sort() do
+      case Map.fetch(env, name) do
+        {:ok, value} -> {name, Footprint.sha(value)}
+        :error -> {name, "unset"}
+      end
+    end
+  end
+
+  @doc """
+  The digest of the data files' hashes and the `cache_env` hashes (`env_hashes/2`): with
+  no variable named, `digest/1` of the data files alone.
+  """
+  @spec digest([{String.t(), String.t()}], [{String.t(), String.t()}]) :: String.t()
+  def digest(hashes, []), do: digest(hashes)
+  def digest(hashes, env), do: Footprint.sha(:erlang.term_to_binary({hashes, env}))
 
   @doc """
   The cache in the directory `path` for `globals`: the shards of `files` (the source
@@ -288,16 +349,20 @@ defmodule Juggernaut.Cache do
 
   @typedoc """
   What recording needs: the project `root`, the current `tests` hashes, the `run_id`,
-  the full `commit`, the source `paths` a footprint keeps, and whether the lane
-  `controlled?` its kills.
+  the full `commit`, the source `paths` a footprint keeps, whether the lane
+  `controlled?` its kills, the `compile`-time inputs of the project's files and test
+  files (`Juggernaut.Cache.CompileInputs`) and, optionally, the `docs` that a file of the
+  project names (`Juggernaut.Engine.Reuse.named_docs/2`; none by default).
   """
   @type record_ctx :: %{
+          optional(:docs) => [String.t()],
           root: Path.t(),
           tests: %{String.t() => String.t()},
           run_id: String.t(),
           commit: String.t(),
           paths: [String.t()],
-          controlled?: boolean()
+          controlled?: boolean(),
+          compile: CompileInputs.t()
         }
 
   @doc """
@@ -308,8 +373,10 @@ defmodule Juggernaut.Cache do
   @spec entry(Mutant.t(), Result.t(), [Footprint.function_ref()] | nil, record_ctx()) ::
           {:ok, entry()} | :skip
   def entry(mutant, result, functions, ctx) do
-    item = {mutant, result, functions}
-    record(item, scans([item], ctx), ctx)
+    case entries([{mutant, result, functions}], ctx) do
+      %{} = none when map_size(none) == 0 -> :skip
+      %{} = one -> {:ok, Map.fetch!(one, mutant.key)}
+    end
   end
 
   @doc """
@@ -318,37 +385,89 @@ defmodule Juggernaut.Cache do
   read and parsed once for all of them (`Juggernaut.Cache.Footprint.scan/2`), not once
   per entry: a run that records thousands of entries over the same files no longer
   parses each file thousands of times.
+
+  Each entry also rests on the compile-time inputs of its footprint's files and its test
+  files (`Juggernaut.Cache.CompileInputs.of/2`, HOL-183): any change to a whole input,
+  or to the exports of an export-only one, brings it down; and, whole, on the documents
+  of `ctx.docs` that those files name (review C-4). An input that cannot be read is left
+  out.
   """
   @spec entries([{Mutant.t(), Result.t(), [Footprint.function_ref()] | nil}], record_ctx()) ::
           %{String.t() => entry()}
   def entries(items, ctx) do
-    scans = scans(items, ctx)
+    # A binding in `for` filters too: an item `plan/2` gives nil for is left out.
+    planned = for item <- items, plan = plan(item, ctx), do: plan
 
-    for {mutant, _result, _functions} = item <- items,
-        {:ok, entry} <- [record(item, scans, ctx)],
+    # Entries over the same files have the same inputs: each set is worked out once.
+    {planned, _seen} =
+      Enum.map_reduce(planned, %{}, fn {mutant, result, refs, files}, seen ->
+        sources = Enum.concat(Enum.map(refs, &elem(&1, 0)), files)
+
+        # juggernaut:ignore[call_removal, collection_arity] the memo's key only: CompileInputs.of/2 takes its files as a set, so another key gives the same inputs
+        key = sources |> Enum.uniq() |> Enum.sort()
+
+        {inputs, seen} =
+          case seen do
+            %{^key => inputs} ->
+              {inputs, seen}
+
+            _new ->
+              # juggernaut:ignore[map_keyword] the memo only: a miss works out the same inputs again
+              CompileInputs.of(ctx.compile, sources) |> then(&{&1, Map.put(seen, key, &1)})
+          end
+
+        {{mutant, result, refs, files, inputs}, seen}
+      end)
+
+    planned = with_docs(planned, ctx)
+
+    scans =
+      Footprint.scan(
+        ctx.root,
+        for(
+          # juggernaut:ignore[pattern_swap] order only: Footprint.scan/2 keys its scans by file
+          {_m, _r, refs, _f, {whole, exports}} <- planned,
+          # juggernaut:ignore[operand_swap] order only: Footprint.scan/2 keys its scans by file
+          file <- Enum.map(refs, &elem(&1, 0)) ++ whole ++ exports,
+          do: file
+        )
+      )
+
+    for {mutant, result, refs, files, inputs} <- planned,
+        entry <- finish(mutant, result, refs, files, inputs, scans, ctx),
         into: %{},
         do: {mutant.key, entry}
   end
 
-  # Every source file the footprints of `items` rest on, read and parsed once (the scan
-  # drops repeats). A reused result is never recorded, so its files are not read.
-  defp scans(items, ctx) do
-    files =
-      for {mutant, %Result{reused_from: nil}, functions} <- items,
-          is_list(functions),
-          {file, _module, _fun, _arity} <- refs(mutant, functions, ctx),
-          do: file
+  # Each planned item with the documents its test files name (`ctx.docs`,
+  # `Juggernaut.Cache.Docs`, review C-4) among its whole inputs: a test file runs only in
+  # the jobs that ran its tests, so what it reads is an input of their results only. What
+  # code names is a data file of every result (review R2-2: code may run where no
+  # footprint sees it, as an application's `start/2` does). Each file is read once.
+  defp with_docs(planned, ctx) do
+    named =
+      Docs.by_source(
+        ctx.root,
+        Map.get(ctx, :docs, []),
+        Enum.flat_map(planned, fn {_m, _r, _refs, files, _inputs} -> files end)
+      )
 
-    Footprint.scan(ctx.root, files)
+    for {mutant, result, refs, files, {whole, exports}} <- planned do
+      docs = Enum.flat_map(files, &Map.get(named, &1, []))
+      # juggernaut:ignore[call_removal, operand_swap] Footprint.recorded/4 maps the whole inputs
+      {mutant, result, refs, files, {Enum.uniq(whole ++ docs), exports}}
+    end
   end
 
-  defp record({mutant, %Result{reused_from: nil} = result, functions}, scans, ctx) do
+  # `{mutant, result, its footprint's refs, its test files}` of an item that may be
+  # recorded, or nil: a reused result, one that is not recorded, or one not traced.
+  defp plan({mutant, %Result{reused_from: nil} = result, functions}, ctx)
+       when is_list(functions) do
     if recordable?(result, ctx.controlled?),
-      do: build(mutant, result, functions, scans, ctx),
-      else: :skip
+      do: {mutant, result, refs(mutant, functions, ctx), result_files(result)}
   end
 
-  defp record(_reused, _scans, _ctx), do: :skip
+  defp plan(_reused_or_untraced, _ctx), do: nil
 
   defp recordable?(%Result{selection: selection}, _controlled?)
        when selection in [:boot, :warm_first, :none],
@@ -362,33 +481,31 @@ defmodule Juggernaut.Cache do
   defp recordable?(%Result{status: :killed}, false), do: true
   defp recordable?(_result, _controlled?), do: false
 
-  defp build(mutant, result, functions, scans, ctx) when is_list(functions),
-    do: finish(mutant, result, refs(mutant, functions, ctx), result_files(result), scans, ctx)
-
-  defp build(_mutant, _untraced, nil, _scans, _ctx), do: :skip
-
   # Duplicates are harmless: a footprint is keyed by file and function.
   defp refs(mutant, functions, ctx),
     do: [own(mutant) | Enum.filter(functions, &under?(&1, ctx.paths))]
 
-  defp finish(_mutant, _result, _refs, [], _scans, _ctx), do: :skip
+  # The entry of a planned item, in a list, or none: a result without test files rests on
+  # nothing that could bring it down, and an incomplete footprint is not recorded.
+  defp finish(_mutant, _result, _refs, [], _inputs, _scans, _ctx), do: []
 
-  defp finish(mutant, result, refs, files, scans, ctx) do
-    footprint = Footprint.recorded(scans, refs)
+  defp finish(mutant, result, refs, files, {whole, exports}, scans, ctx) do
+    footprint = Footprint.recorded(scans, refs, whole, exports)
 
     if Footprint.complete?(footprint, refs) and Enum.all?(files, &Map.has_key?(ctx.tests, &1)) do
-      {:ok,
-       %{
-         "file" => mutant.file,
-         "status" => Atom.to_string(result.status),
-         "result" => Codec.encode(result),
-         "footprint" => footprint,
-         "tests" => Map.new(files, &{&1, Map.fetch!(ctx.tests, &1)}),
-         "run_id" => ctx.run_id,
-         "commit" => ctx.commit
-       }}
+      [
+        %{
+          "file" => mutant.file,
+          "status" => Atom.to_string(result.status),
+          "result" => Codec.encode(result),
+          "footprint" => footprint,
+          "tests" => Map.new(files, &{&1, Map.fetch!(ctx.tests, &1)}),
+          "run_id" => ctx.run_id,
+          "commit" => ctx.commit
+        }
+      ]
     else
-      :skip
+      []
     end
   end
 

@@ -181,7 +181,7 @@ defmodule Juggernaut.Engine.PipelineTest do
     } do
       assert FakeHarness.call_names() ==
                [:build, :start_pool, :await, :workers, :stats, :coverage, :baseline, :run_jobs] ++
-                 [:reconfirm, :stats, :stop_pool]
+                 [:reconfirm, :stats, :stop_pool, :compile_inputs]
 
       [root, inputs, opts] = one_call(:build)
       assert root == dir
@@ -193,6 +193,8 @@ defmodule Juggernaut.Engine.PipelineTest do
       # The compile budget of poison isolation is the config's `bisect`.
       assert opts[:bisect] == run_config(dir).bisect
       assert opts[:bisect_file] == run_config(dir).bisect_file
+      # Review C-1: the build is keyed on what code may read while it compiles.
+      assert opts[:build_key] =~ ~r/\A[0-9a-f]{64}\z/
 
       [pool_opts] = one_call(:start_pool)
       assert pool_opts[:size] >= 1
@@ -248,6 +250,15 @@ defmodule Juggernaut.Engine.PipelineTest do
                History.read(store).records |> Enum.map(&Map.take(&1, ["run_id"]))
 
       refute File.exists?(Layout.lock_file(store))
+    end
+
+    test "reads the compile-time inputs of the sandbox to write the cache (HOL-183)", %{
+      tmp_dir: dir
+    } do
+      assert [sandbox, root, opts] = one_call(:compile_inputs)
+      assert sandbox == Path.join(dir, "_build/juggernaut/sandbox")
+      assert root == dir
+      assert opts == [deps_path: Path.join(dir, "deps")]
     end
 
     test "tells each event as it happens", %{run: run, events: events} do
@@ -312,6 +323,98 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert meta.counts == run.summary.counts
     assert meta.lane == :gate
     assert meta.scope == :files
+  end
+
+  # HOL-183: the test file builds %Limit{}, so the struct's defaults are compiled into the
+  # test; the workers trace that, and a change to lib/limit.ex brings the results down.
+  describe "compile-time inputs (HOL-183)" do
+    setup %{tmp_dir: dir} do
+      config = project(dir)
+
+      File.write!(
+        Path.join(dir, "lib/limit.ex"),
+        "defmodule Limit do\n  defstruct max: 10\nend\n"
+      )
+
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-q", "-m", "limit"])
+      %{config: config}
+    end
+
+    test "a change to what a test file compiles in brings its results down", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      FakeHarness.script(test_graph: %{"test/demo_test.exs" => %{"lib/limit.ex" => "export"}})
+      {:ok, first} = Engine.run(request(dir, config))
+      assert first.summary.cache_written.written
+
+      FakeHarness.script()
+      {:ok, same} = Engine.run(request(dir, config))
+      assert same.summary.counts.reused == length(first.mutants)
+
+      File.write!(Path.join(dir, "lib/limit.ex"), "defmodule Limit do\n  defstruct max: 5\nend\n")
+      git!(dir, ["commit", "-q", "-am", "limit 5"])
+      FakeHarness.script()
+      {:ok, changed} = Engine.run(request(dir, config))
+      assert changed.summary.counts.reused == 0
+      assert changed.summary.reused.miss.mutants == %{code: length(first.mutants)}
+    end
+
+    test "a file a test file reads while it compiles is an input, named from the root", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      # The worker names it in the sandbox, where it loaded the test file; untracked, so
+      # only the entries rest on it.
+      File.mkdir_p!(Path.join(dir, "data"))
+      File.write!(Path.join(dir, "data/cases.txt"), "1\n")
+      resource = Path.join([Juggernaut.Sandbox.dir(dir), "data", "cases.txt"])
+      externals = %{"test/demo_test.exs" => [resource]}
+      FakeHarness.script(test_externals: externals)
+      {:ok, first} = Engine.run(request(dir, config))
+      assert first.summary.cache_written.written
+
+      FakeHarness.script()
+      {:ok, same} = Engine.run(request(dir, config))
+      assert same.summary.counts.reused == length(first.mutants)
+
+      File.write!(Path.join(dir, "data/cases.txt"), "2\n")
+      FakeHarness.script()
+      {:ok, changed} = Engine.run(request(dir, config))
+      assert changed.summary.counts.reused == 0
+      assert changed.summary.reused.miss.mutants == %{code: length(first.mutants)}
+    end
+
+    test "workers that traced nothing leave nothing written, and say why", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      FakeHarness.script(test_graph: nil)
+      {:ok, run} = Engine.run(request(dir, config))
+
+      assert run.summary.cache_written == %{
+               written: false,
+               entries: 0,
+               reason:
+                 "the compile-time inputs could not be read: the workers did not trace " <>
+                   "their test files' compile-time dependencies"
+             }
+    end
+
+    test "a run that cannot read them writes nothing, and says why", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      FakeHarness.script(compile_inputs: fn _sandbox, _root, _opts -> {:error, "xref raised"} end)
+      {:ok, run} = Engine.run(request(dir, config))
+
+      assert run.summary.cache_written == %{
+               written: false,
+               entries: 0,
+               reason: "the compile-time inputs could not be read: xref raised"
+             }
+    end
   end
 
   describe "a run the cache answers whole" do

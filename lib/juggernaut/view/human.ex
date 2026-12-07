@@ -394,7 +394,7 @@ defmodule Juggernaut.View.Human do
   defp failure(%{rule: :incomplete, threshold: threshold} = failure, _counts)
        when is_number(threshold) do
     "incomplete: #{failure[:file] || "the run"} would score #{View.percent(failure[:score])} " <>
-      "if its mutants left unproven by deaths by signal had survived, threshold #{threshold}"
+      "if its mutants left unproven by deaths by signal or unrepeated timeout kills had survived, threshold #{threshold}"
   end
 
   defp failure(%{rule: :incomplete}, counts),

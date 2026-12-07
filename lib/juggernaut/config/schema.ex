@@ -251,6 +251,13 @@ defmodule Juggernaut.Config.Schema do
                   "`.github/**`), `:all_tracked` (the same with the documentation) or a list " <>
                   "of globs."
             ],
+            cache_env: [
+              type: {:custom, __MODULE__, :cache_env, []},
+              default: [],
+              doc:
+                "Environment variables whose values join the cache key: a change to one " <>
+                  "drops every cached result. Only a hash of each value is kept."
+            ],
             refuse_env: [
               type: {:custom, __MODULE__, :refuse_env, []},
               default: :secrets,
@@ -367,6 +374,18 @@ defmodule Juggernaut.Config.Schema do
 
   defp env_entry?({name, template}), do: is_binary(name) and name != "" and is_binary(template)
   defp env_entry?(_other), do: false
+
+  @doc false
+  def cache_env(list) when is_list(list) do
+    if Enum.all?(list, &env_name?/1),
+      do: {:ok, list},
+      else: {:error, "expected a list of environment variable names, got: #{inspect(list)}"}
+  end
+
+  def cache_env(other),
+    do: {:error, "expected a list of environment variable names, got: #{inspect(other)}"}
+
+  defp env_name?(name), do: is_binary(name) and name != "" and not String.contains?(name, "=")
 
   @doc false
   def refuse_env(:secrets), do: {:ok, :secrets}

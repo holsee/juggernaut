@@ -80,7 +80,7 @@ defmodule Juggernaut.View.MarkdownTest do
 
     assert text(%{run | summary: summary}) =~
              "- incomplete: `lib/a.ex` would score 50.0% if its mutants left unproven by " <>
-               "deaths by signal had survived, threshold 100
+               "deaths by signal or unrepeated timeout kills had survived, threshold 100
 "
   end
 

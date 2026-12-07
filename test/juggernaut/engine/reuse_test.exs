@@ -4,6 +4,8 @@ defmodule Juggernaut.Engine.ReuseTest do
   import Juggernaut.CacheHelpers
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.CompileInputs
+  alias Juggernaut.Cache.Footprint
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Config
   alias Juggernaut.Engine.Checkout
@@ -161,7 +163,8 @@ more"}))) ==
         test_paths: ["test"],
         git: fn _args, _root -> {:ok, ""} end,
         current: %{globals: "index-globals", tests: test_hashes(ctx.root)},
-        inventory: inventory()
+        inventory: inventory(),
+        compile_inputs: fn -> {:ok, CompileInputs.new(%{}, %{})} end
       }
     end
 
@@ -217,6 +220,110 @@ more"}))) ==
       {reused, [], _reuse} = Reuse.lookup(again, jobs(), lookup)
       assert reused |> Enum.map(& &1.status) |> Enum.sort() == [:killed, :survived]
       assert Enum.all?(reused, &(&1.reused_from == ran.id))
+    end
+
+    # HOL-183: the compile-time inputs come from a subprocess in the sandbox, so they are
+    # read only when there is a result to record, and a run that cannot read them writes
+    # nothing rather than entries that would miss a change to them.
+    test "the compile-time inputs are read only to record, and without them nothing is written",
+         ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      test = self()
+
+      read = fn answer ->
+        fn ->
+          send(test, :read)
+          answer
+        end
+      end
+
+      lookup = reuse_ctx(ctx, store)
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+      ran = run(%{results.killed.mutant_id => results.killed})
+      footprints = %{results.killed.mutant_id => killed_footprint()}
+
+      record_ctx = fn answer ->
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: footprints,
+          compile_inputs: read.(answer)
+        })
+      end
+
+      failed = record_ctx.({:error, "xref raised"})
+
+      assert Reuse.record(reuse, run(%{}), [], failed) ==
+               {:ok, %{written: false, entries: 0, reason: "no new result to record"}}
+
+      refute_received :read
+
+      # Jobs the run has no result for are no items either.
+      assert Reuse.record(reuse, run(%{}), jobs, failed) ==
+               {:ok, %{written: false, entries: 0, reason: "no new result to record"}}
+
+      refute_received :read
+
+      assert Reuse.record(reuse, ran, jobs, failed) ==
+               {:ok,
+                %{
+                  written: false,
+                  entries: 0,
+                  reason: "the compile-time inputs could not be read: xref raised"
+                }}
+
+      assert_received :read
+      refute File.exists?(Layout.cache_file(store))
+
+      graph = CompileInputs.new(%{"lib/shop.ex" => %{"lib/limit.ex" => "compile"}}, %{})
+      write!(ctx.root, "lib/limit.ex", "defmodule Limit do\nend\n")
+
+      assert {:ok, %{written: true, entries: 1}} =
+               Reuse.record(reuse, ran, jobs, record_ctx.({:ok, graph}))
+
+      write!(ctx.root, "lib/limit.ex", "defmodule Limit do\n  def max, do: 5\nend\n")
+      {:ok, again} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      assert {[], [_, _], again} = Reuse.lookup(again, jobs(), lookup)
+      assert again.miss.mutants == %{code: 1, new: 1}
+    end
+
+    test "results that give no entry write nothing; a lane that controls records only controlled kills",
+         ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      lookup = reuse_ctx(ctx, store)
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+      id = results.killed.mutant_id
+
+      record_ctx =
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: %{id => killed_footprint()}
+        })
+
+      none = {:ok, %{written: false, entries: 0, reason: "no new result to record"}}
+
+      # A job that was not traced has no footprint, so no entry.
+      untraced = %{record_ctx | footprints: %{}}
+      assert Reuse.record(reuse, run(%{id => results.killed}), jobs, untraced) == none
+
+      # The gate lane controls its kills: one without a control is not recorded ...
+      uncontrolled = %{results.killed | control: nil}
+      assert Reuse.record(reuse, run(%{id => uncontrolled}), jobs, record_ctx) == none
+
+      # ... where in a lane that does not control, it is.
+      inner = %{
+        Run.new(lane: :inner, scope: %{kind: :full, ref: nil, files: []})
+        | results: %{id => uncontrolled}
+      }
+
+      assert {:ok, %{written: true, entries: 1}} = Reuse.record(reuse, inner, jobs, record_ctx)
     end
 
     test "nothing is written when the tree changed during the run, or when read only", ctx do
@@ -431,6 +538,253 @@ more"}))) ==
       assert_received {:git, ["status", "--porcelain", "--untracked-files=no", "--", "."]}
     end
 
+    # HOL-140: notcomputer's canary test reads the root STANDARDS.md at run time, and
+    # :tracked left it out, so a commit that changed only it reused every result. Review
+    # C-4: such a document is an input of the results resting on the file that names it
+    # (`Juggernaut.Cache.entries/2`); only one a file no result is scoped to names (a test
+    # helper, test support) is a data file of every result.
+    test "a doc a test or the code names as a string is an input under :tracked (HOL-140)",
+         ctx do
+      write!(ctx.root, "test/gates/canary_test.exs", ~s|File.read!("STANDARDS.md")\n|)
+
+      write!(
+        ctx.root,
+        "lib/guide.ex",
+        ~s|def text, do: File.read!(Path.join(@root, "docs/guide.md"))\n|
+      )
+
+      write!(ctx.root, "lib/notes.ex", ~s|# See README.md and "docs/other" for more.\n|)
+      write!(ctx.root, "data/seed.json", ~s|{"doc": "HISTORY.md"}\n|)
+      write!(ctx.root, "test/gates/root_test.exs", ~s|File.read!(@root <> "/CONTRIBUTING.md")\n|)
+      write!(ctx.root, "test/support/rules.ex", ~s|@rules "RULES.md"\n|)
+      write!(ctx.root, "lib/data.json", ~s|{"see": "docs/data.md"}\n|)
+
+      tracked =
+        "STANDARDS.md\0README.md\0CHANGELOG.md\0docs/guide.md\0docs/other.md\0" <>
+          ".github/ci.yml\0lib/guide.ex\0lib/notes.ex\0test/gates/canary_test.exs\0" <>
+          "data/seed.json\0CONTRIBUTING.md\0test/gates/root_test.exs\0" <>
+          "test/gates/missing_test.exs\0RULES.md\0test/support/rules.ex\0" <>
+          "docs/data.md\0lib/data.json\0"
+
+      request = request(ctx, :gate, tracked_git(tracked))
+
+      # A doc code names is an input of every result: code may read it where no footprint
+      # sees it, as an application's start/2 does (review R2-2). A doc a test names is an
+      # input of the results whose jobs ran that test only.
+      assert Reuse.data_files(request, ["test"]) ==
+               ["RULES.md", "data/seed.json", "docs/data.md", "docs/guide.md", "lib/data.json"]
+
+      named = ["CONTRIBUTING.md", "RULES.md", "STANDARDS.md", "docs/data.md", "docs/guide.md"]
+      assert Reuse.named_docs(request, ["test"]) == named
+
+      assert Reuse.cache_inputs(request, ["test"]).files ==
+               Enum.sort(named ++ ["data/seed.json", "lib/data.json"])
+
+      # A change to one the tests name is no change to every result, but the sandbox
+      # compiles again: code may read it while it compiles.
+      write!(ctx.root, "STANDARDS.md", "one\n")
+      {:ok, before} = Reuse.start(request, ["test"])
+      assert before.docs == named
+      write!(ctx.root, "STANDARDS.md", "two\n")
+      {:ok, changed} = Reuse.start(request, ["test"])
+      assert changed.data == before.data
+      refute changed.build_key == before.build_key
+
+      write!(ctx.root, "RULES.md", "two\n")
+      {:ok, global} = Reuse.start(request, ["test"])
+      refute global.data == changed.data
+
+      # Not under :all_tracked, where every document is a data file already.
+      config = %{ctx.config | cache_inputs: :all_tracked}
+      all = request(ctx, :gate, tracked_git(tracked), config: config)
+      assert Reuse.named_docs(all, ["test"]) == []
+    end
+
+    test "an uncommitted change to a doc the tests name keeps a gate run from writing (HOL-140)",
+         ctx do
+      # Named twice, it is listed once.
+      write!(
+        ctx.root,
+        "test/gates/canary_test.exs",
+        ~s|File.read!("STANDARDS.md") <> File.read!("STANDARDS.md")\n|
+      )
+
+      tracked = "STANDARDS.md\0README.md\0test/gates/canary_test.exs\0"
+      parent = self()
+
+      git = fn status ->
+        fn
+          [
+            "status",
+            "--porcelain",
+            "--untracked-files=no",
+            "--",
+            ":(glob)*.md",
+            "docs",
+            ".github"
+          ],
+          _root ->
+            status
+
+          ["ls-files", "-z", "--", "lib", "test"], _root ->
+            send(parent, :listed)
+            {:ok, "test/gates/canary_test.exs\0"}
+
+          args, root ->
+            tracked_git(tracked).(args, root)
+        end
+      end
+
+      # The sources are listed only when a doc changed.
+      assert {:ok, %{writable?: true}} =
+               Reuse.start(request(ctx, :gate, git.({:ok, ""})), ["test"])
+
+      refute_received :listed
+
+      assert {:ok, %{writable?: true}} =
+               Reuse.start(request(ctx, :gate, git.({:ok, " M README.md\n"})), ["test"])
+
+      assert_received :listed
+
+      assert {:ok, %{writable?: false, unwritable: reason}} =
+               Reuse.start(request(ctx, :gate, git.({:ok, " M STANDARDS.md\n"})), ["test"])
+
+      assert reason ==
+               "the tree was not clean when the run started: uncommitted changes in STANDARDS.md"
+
+      assert {:ok, %{writable?: false, unwritable: failed}} =
+               Reuse.start(request(ctx, :gate, git.({:error, "fatal: boom\nmore"})), ["test"])
+
+      assert failed ==
+               "the tree was not clean when the run started: git status failed: fatal: boom"
+
+      config = %{ctx.config | cache_inputs: ["data/*"]}
+      request = request(ctx, :gate, git.({:ok, " M STANDARDS.md\n"}), config: config)
+      assert {:ok, %{writable?: true}} = Reuse.start(request, ["test"])
+    end
+
+    # Review C-4: a doc a test names is an input of the results resting on that test only.
+    test "a recorded result rests on the docs its test files name, the others do not", ctx do
+      write!(ctx.root, "test/shop_test.exs", ~s|File.read!("STANDARDS.md")\n|)
+      write!(ctx.root, "test/other_test.exs", "# no document\n")
+      write!(ctx.root, "STANDARDS.md", "one\n")
+      git = tracked_git("STANDARDS.md\0test/shop_test.exs\0test/other_test.exs\0")
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert reuse.docs == ["STANDARDS.md"]
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+
+      ran =
+        run(%{
+          results.killed.mutant_id => results.killed,
+          results.survived.mutant_id => results.survived
+        })
+
+      footprints = %{
+        results.killed.mutant_id => killed_footprint(),
+        results.survived.mutant_id => survived_footprint()
+      }
+
+      record_ctx = Map.merge(lookup, %{config: ctx.config, footprints: footprints})
+      assert {:ok, %{written: true, entries: 2}} = Reuse.record(reuse, ran, jobs, record_ctx)
+
+      write!(ctx.root, "STANDARDS.md", "two\n")
+      {:ok, again} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[reused], [_missed], again} = Reuse.lookup(again, jobs(), lookup)
+      assert reused.status == :survived
+      assert again.miss.globals == nil
+    end
+
+    # Review C-1, C-6: the sandbox compiles again whole when what code may read while it
+    # compiles changes, in every mode, so a result is never decided on stale code.
+    test "the build key rests on the data files, the cache_env values and config/, in any mode",
+         ctx do
+      write!(ctx.root, "data/limit.txt", "5\n")
+      write!(ctx.root, "config/config.exs", "import Config\n")
+      config = %{ctx.config | cache_inputs: ["data/*.txt"], cache_env: ["JG_LIMIT"]}
+      git = tracked_git("")
+
+      key = fn lane, env ->
+        {:ok, reuse} = Reuse.start(request(ctx, lane, git, config: config, env: env), ["test"])
+        reuse.build_key
+      end
+
+      base = key.(:gate, %{"JG_LIMIT" => "5"})
+      assert base =~ ~r/\A[0-9a-f]{64}\z/
+      assert key.(:release, %{"JG_LIMIT" => "5"}) == base
+      assert key.(:inner, %{"JG_LIMIT" => "5", "OTHER" => "1"}) == base
+      refute key.(:gate, %{"JG_LIMIT" => "10"}) == base
+      refute key.(:release, %{}) == base
+
+      write!(ctx.root, "data/limit.txt", "10\n")
+      data = key.(:gate, %{"JG_LIMIT" => "5"})
+      refute data == base
+
+      write!(ctx.root, "config/config.exs", "import Config\nconfig :p, limit: 10\n")
+      config_only = key.(:gate, %{"JG_LIMIT" => "5"})
+      refute config_only == data
+
+      write!(ctx.root, "config/.secret.exs", "x\n")
+      refute key.(:gate, %{"JG_LIMIT" => "5"}) == config_only
+      File.rm!(Path.join(ctx.root, "config/.secret.exs"))
+
+      # A directory under config/ is no file of it.
+      File.mkdir_p!(Path.join(ctx.root, "config/dev"))
+      assert key.(:gate, %{"JG_LIMIT" => "5"}) == config_only
+
+      # Review R2-1: every global input of the cache key that code may read while it
+      # compiles: mix.lock, priv/, and the files under the test paths but the tests,
+      # which only the workers load.
+      last =
+        Enum.reduce(
+          [
+            {"test/fixtures/limit.txt", "5\n"},
+            {"test/support/case.ex", "defmodule Case do\nend\n"},
+            {"test/test_helper.exs", "ExUnit.start(exclude: [:slow])\n"},
+            {"priv/limit.txt", "5\n"},
+            {"mix.lock", ~s(%{"jason": {:hex, :jason, "1.4.4"}}\n)}
+          ],
+          config_only,
+          fn {file, text}, before ->
+            write!(ctx.root, file, text)
+            now = key.(:gate, %{"JG_LIMIT" => "5"})
+            refute now == before, "#{file} is not in the build key"
+            now
+          end
+        )
+
+      write!(ctx.root, "test/shop_test.exs", "# a test changed\n")
+      assert key.(:gate, %{"JG_LIMIT" => "5"}) == last
+
+      # Nothing else: Mix tracks the sources, and a file outside config/, priv/ and the
+      # test paths that is no data file is read by nothing the key covers.
+      write!(ctx.root, "lib/shop.ex", "defmodule Shop do\nend\n")
+      write!(ctx.root, "notes.txt", "one\n")
+      write!(ctx.root, "other/limit.txt", "5\n")
+      assert key.(:gate, %{"JG_LIMIT" => "5"}) == last
+    end
+
+    test "the cache_env values are in the cache key only when the run uses the cache, from the system by default",
+         ctx do
+      config = %{ctx.config | cache_env: ["PATH"]}
+      git = tracked_git("")
+
+      assert {:ok, %{env_hashes: [{"PATH", sha}]}} =
+               Reuse.start(request(ctx, :gate, git, config: config), ["test"])
+
+      assert sha == Footprint.sha(System.get_env("PATH"))
+
+      assert {:ok, %{env_hashes: [{"PATH", "unset"}]}} =
+               Reuse.start(request(ctx, :gate, git, config: config, env: %{}), ["test"])
+
+      release = request(ctx, :release, git, config: config, env: %{"PATH" => "x"})
+      assert {:ok, %{env_hashes: []}} = Reuse.start(release, ["test"])
+    end
+
     test "a list of globs takes the files matching them, tracked or not", ctx do
       write!(ctx.root, "data/limit.txt", "5\n")
       write!(ctx.root, "data/.seed.txt", "1\n")
@@ -516,6 +870,90 @@ more"}))) ==
                "the configuration changed (.juggernaut.exs, Juggernaut, Elixir, OTP or " <>
                  "mix.lock); mix.lock, config/ or the test support changed; " <>
                  "data files changed: data/limit.txt"
+    end
+
+    # HOL-189: the same commit under another value of a variable the tests read reused
+    # 100% where the truth was 83.3%. A variable named in `cache_env` joins the globals.
+    test "a changed cache_env variable brings down every recorded result, named without its value",
+         ctx do
+      git = tracked_git("")
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+      ctx = %{ctx | config: %{ctx.config | cache_env: ["FEATURE_LIMIT", "UNSET_ONE"]}}
+      env = fn value -> [env: %{"FEATURE_LIMIT" => value, "OTHER" => "x"}] end
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git, env.("secret-5")), ["test"])
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+      ran = run(%{results.killed.mutant_id => results.killed})
+      footprints = %{results.killed.mutant_id => killed_footprint()}
+      record_ctx = Map.merge(lookup, %{config: ctx.config, footprints: footprints})
+      assert {:ok, %{written: true}} = Reuse.record(reuse, ran, jobs, record_ctx)
+
+      # Another variable, not named, changes nothing.
+      other = [env: %{"FEATURE_LIMIT" => "secret-5", "OTHER" => "y"}]
+      {:ok, same} = Reuse.start(request(ctx, :gate, git, other), ["test"])
+      assert {[_], [_], same} = Reuse.lookup(same, jobs(), lookup)
+      assert same.miss.globals == nil
+
+      {:ok, changed} = Reuse.start(request(ctx, :gate, git, env.("secret-10")), ["test"])
+      assert {[], [_, _], changed} = Reuse.lookup(changed, jobs(), lookup)
+      assert changed.miss.globals == "environment variables changed: FEATURE_LIMIT"
+
+      # A variable that goes from set to unset is a change too.
+      {:ok, unset} = Reuse.start(request(ctx, :gate, git, env: %{}), ["test"])
+      assert {[], [_, _], unset} = Reuse.lookup(unset, jobs(), lookup)
+      assert unset.miss.globals == "environment variables changed: FEATURE_LIMIT"
+
+      # The values are never written down, only a hash of each.
+      inputs = File.read!(Inputs.file(Layout.cache_file(store)))
+      refute inputs =~ "secret"
+      assert inputs =~ "FEATURE_LIMIT"
+    end
+
+    # Review C-3: an implementation in a new file is linked at consolidation, so it is in
+    # no footprint; the protocols the sandbox was built with key every result.
+    test "a changed protocol implementation brings down every recorded result, named", ctx do
+      git = tracked_git("")
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = %{reuse_ctx(ctx, store) | git: git}
+      ebin = Path.join(Juggernaut.Sandbox.dir(ctx.root), "_build/test/lib/app/ebin")
+      File.mkdir_p!(ebin)
+      n = System.unique_integer([:positive])
+
+      impl = fn source ->
+        for {module, beam} <- Code.compile_string(source),
+            do: File.write!(Path.join(ebin, "#{module}.beam"), beam)
+      end
+
+      impl.("""
+      defprotocol JgReuse#{n} do
+        def f(x)
+      end
+
+      defimpl JgReuse#{n}, for: Integer do
+        def f(x), do: x
+      end
+      """)
+
+      {:ok, reuse} = Reuse.start(request(ctx, :gate, git), ["test"])
+      {[], jobs, reuse} = Reuse.lookup(reuse, jobs(), lookup)
+      results = results()
+      ran = run(%{results.killed.mutant_id => results.killed})
+      footprints = %{results.killed.mutant_id => killed_footprint()}
+      record_ctx = Map.merge(lookup, %{config: ctx.config, footprints: footprints})
+      assert {:ok, %{written: true}} = Reuse.record(reuse, ran, jobs, record_ctx)
+
+      {:ok, same} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[_], [_], same} = Reuse.lookup(same, jobs(), lookup)
+      assert same.miss.globals == nil
+
+      impl.("defimpl JgReuse#{n}, for: Atom do\n  def f(x), do: x\nend\n")
+      {:ok, changed} = Reuse.start(request(ctx, :gate, git), ["test"])
+      assert {[], [_, _], changed} = Reuse.lookup(changed, jobs(), lookup)
+      assert changed.miss.globals == "protocol implementations changed: JgReuse#{n}"
     end
 
     test "a cache written before 0.5.0 says so, not that nothing was cached (HOL-161)", ctx do
@@ -888,7 +1326,7 @@ more"}))) ==
       real = Path.join(top, "real/shared")
       write!(real, "mix.exs", "defmodule Shared.MixProject do end\n")
       write!(real, "lib/shared.ex", "defmodule Shared do def limit, do: 10 end\n")
-      write!(real, "README.md", "# Shared\n")
+      write!(real, "INTRO.md", "# Shared\n")
       write!(real, "test/shared_test.exs", "# a test\n")
       # Mix compiles `src/*.erl` too (N1), and a function can read a data file anywhere in
       # the dependency (N2); its docs are left out as the project's are.
@@ -955,7 +1393,7 @@ more"}))) ==
       {:ok, committed} = Reuse.start(request, ["test"])
 
       for {file, body} <- [
-            {"README.md", "# Shared, again\n"},
+            {"INTRO.md", "# Shared, again\n"},
             {"docs/guide.md", "# Guide, again\n"},
             {".github/ci.yml", "on: pull_request\n"},
             {"test/shared_test.exs", "# another test\n"}

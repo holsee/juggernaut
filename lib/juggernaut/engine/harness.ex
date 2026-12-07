@@ -26,6 +26,13 @@ defmodule Juggernaut.Engine.Harness do
   @callback build(Path.t(), [Schemata.input()], keyword()) ::
               {:ok, Schemata.result()} | {:error, Error.t()}
 
+  @doc """
+  The compile-time inputs of the files of the compiled `sandbox`, as the project at `root`
+  names them (`Juggernaut.Schemata.Compile.inputs/3`).
+  """
+  @callback compile_inputs(Path.t(), Path.t(), keyword()) ::
+              {:ok, Juggernaut.Cache.CompileInputs.t()} | {:error, String.t()}
+
   @doc "Starts a run's own pool (`Juggernaut.Pool.start_link/1`)."
   @callback start_pool(keyword()) :: {:ok, pool()}
 
@@ -69,6 +76,9 @@ defmodule Juggernaut.Engine.Harness do
 
   @impl true
   defdelegate build(root, inputs, opts), to: Schemata
+
+  @impl true
+  defdelegate compile_inputs(sandbox, root, opts), to: Juggernaut.Schemata.Compile, as: :inputs
 
   @impl true
   defdelegate start_pool(opts), to: Pool, as: :start_link

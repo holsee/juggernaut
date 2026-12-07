@@ -26,11 +26,14 @@ defmodule Juggernaut.Engine.Reuse do
   """
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.CompileInputs
+  alias Juggernaut.Cache.Docs
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Cache.Weakening
   alias Juggernaut.Config.Loader
   alias Juggernaut.Error
+  alias Juggernaut.Sandbox
   alias Juggernaut.Store.Layout
   alias Juggernaut.Telemetry
   alias Juggernaut.Triage
@@ -46,6 +49,9 @@ defmodule Juggernaut.Engine.Reuse do
           tests: %{String.t() => String.t()},
           data: String.t() | nil,
           data_hashes: [{String.t(), String.t()}],
+          env_hashes: [{String.t(), String.t()}],
+          docs: [String.t()],
+          build_key: String.t(),
           unwritable: String.t() | nil,
           inputs: Inputs.t() | nil,
           miss: miss() | nil,
@@ -82,10 +88,16 @@ defmodule Juggernaut.Engine.Reuse do
          {:ok, triage} <- Triage.read(request.root) do
       {commit, unwritable} = writable(mode, request, test_paths)
 
-      hashes =
-        if mode != :off, do: Cache.data_hashes(request.root, data_files(request, test_paths))
+      # Read in every mode: they key the sandbox's build too (`build_key/3`).
+      hashes = Cache.data_hashes(request.root, data_files(request, test_paths))
+      docs = named_docs(request, test_paths)
+      env = env_hashes(request)
+      cached? = mode != :off
 
-      unkeyed = if mode != :off, do: elem(path_deps(request), 1), else: []
+      unkeyed = if cached?, do: elem(path_deps(request), 1), else: []
+
+      # juggernaut:ignore[operand_swap] order only: a key in another order forces one compile more
+      built_from = hashes ++ Cache.data_hashes(request.root, docs)
 
       {:ok,
        %{
@@ -98,8 +110,11 @@ defmodule Juggernaut.Engine.Reuse do
          weakening: [],
          cache: nil,
          tests: %{},
-         data: hashes && Cache.digest(hashes),
-         data_hashes: hashes || [],
+         data: if(cached?, do: Cache.digest(hashes, env)),
+         data_hashes: if(cached?, do: hashes, else: []),
+         env_hashes: if(cached?, do: env, else: []),
+         docs: docs,
+         build_key: build_key(request.root, built_from, env, test_paths),
          inputs: nil,
          miss: nil,
          unkeyed: unkeyed,
@@ -107,6 +122,39 @@ defmodule Juggernaut.Engine.Reuse do
        }}
     end
   end
+
+  # The `cache_env` variables with a hash of each value in the request's environment.
+  defp env_hashes(request),
+    do: Cache.env_hashes(Map.get_lazy(request, :env, &System.get_env/0), request.config.cache_env)
+
+  # What the sandbox's build rests on besides the sources Mix tracks
+  # (`Juggernaut.Sandbox.stale_build?/2`, review C-1 and C-6): the data files, the
+  # documents a source names (`named_docs/2`) and the `cache_env` values, which code can
+  # read while it compiles (`File.read!/1`, `System.get_env/1` in a module body) without
+  # Mix recompiling it when they change; every file under `config/`, which
+  # `Application.compile_env/2` reads; and the cache key's other global inputs (review
+  # R2-1): `mix.lock`, every file under `priv/` and every file under the test paths but
+  # the tests (`*_test.exs`), which only the workers load. The same in every mode, so runs
+  # with and without the cache do not force each other's compiles.
+  defp build_key(root, hashes, env, test_paths) do
+    files =
+      ["config", "priv" | test_paths]
+      |> Enum.flat_map(&tree(root, &1))
+      |> Enum.reject(&String.ends_with?(&1, "_test.exs"))
+
+    # juggernaut:ignore[operand_swap] order only: a key in another order forces one compile more
+    Cache.digest(hashes ++ Cache.data_hashes(root, ["mix.lock" | files]), env)
+  end
+
+  # Every regular file under `dir` (relative to `root`), sorted.
+  defp tree(root, dir),
+    do:
+      root
+      |> Path.join(dir)
+      |> Path.join("**/*")
+      |> Path.wildcard(match_dot: true)
+      |> Enum.filter(&File.regular?/1)
+      |> Enum.map(&Path.relative_to(&1, root))
 
   # The commit a run may write the cache at, or nil with the reason it may not.
   defp writable(:read_write, request, test_paths) do
@@ -140,7 +188,8 @@ defmodule Juggernaut.Engine.Reuse do
   results rest on, else `{:dirty, reason}`. Clean means `git status` lists nothing there,
   in the path dependencies inside the repository (`request.path_deps`) nor among the
   data files of `cache_inputs` (with `:tracked`, no tracked file outside the
-  documentation is modified; with `:all_tracked`, none at all) and the project's `mix.exs`
+  documentation is modified, nor a document `data_files/2` takes; with `:all_tracked`,
+  none at all) and the project's `mix.exs`
   is tracked: a project inside a directory its repository ignores (whose files git status
   never lists) is never clean. Without git, or before the first commit, it is not clean.
   """
@@ -154,6 +203,7 @@ defmodule Juggernaut.Engine.Reuse do
 
     with :ok <- unchanged(git.(["status", "--porcelain", "--" | specs])),
          :ok <- unchanged(git.(data_status(request.config.cache_inputs))),
+         :ok <- named_docs_unchanged(request, test_paths, git),
          :ok <- tracked(git.(["ls-files", "--", "mix.exs"])) do
       head(git.(["rev-parse", "HEAD"]))
     end
@@ -196,6 +246,35 @@ defmodule Juggernaut.Engine.Reuse do
   defp data_status(globs),
     do: ["status", "--porcelain", "--" | Enum.map(globs, &(":(glob)" <> &1))]
 
+  # Under `:tracked`, a changed doc that a file under `paths` or the test paths names
+  # (`named_docs/2`) is a changed input. The sources are listed only when a doc changed.
+  defp named_docs_unchanged(%{config: %{cache_inputs: :tracked}} = request, test_paths, git) do
+    with {:ok, out} when out != "" <-
+           git.([
+             "status",
+             "--porcelain",
+             "--untracked-files=no",
+             "--",
+             ":(glob)*.md",
+             "docs",
+             ".github"
+           ]),
+         # juggernaut:ignore[operand_swap] pathspec order changes neither what git lists nor its order
+         {:ok, sources} <-
+           git.(["ls-files", "-z", "--" | trimmed(request.config.paths ++ test_paths)]) do
+      changed = out |> status_paths() |> Enum.filter(&Docs.doc?/1)
+
+      # juggernaut:ignore[atom, boolean] an empty name reads as the root, a directory, which names nothing
+      named = Docs.named(request.root, changed, String.split(sources, <<0>>, trim: true))
+      if named == [], do: :ok, else: {:dirty, "uncommitted changes in " <> listed(named)}
+    else
+      {:ok, ""} -> :ok
+      {:error, reason} -> {:dirty, "git status failed: " <> first_line(reason)}
+    end
+  end
+
+  defp named_docs_unchanged(_request, _test_paths, _git), do: :ok
+
   @doc """
   The files outside the code and the tests that cached results rest on, relative to
   `request.root` (a file outside it starts with `../`) and sorted: those of
@@ -207,8 +286,13 @@ defmodule Juggernaut.Engine.Reuse do
   under `paths` (their functions are hashed one by one), the files under `test_paths`
   (test files are hashed one by one, the rest is in the coverage index's globals) and the
   triage file (claims apply on their own); with `:tracked` (the default), the same less
-  the documentation (the Markdown files at the root, `docs/**`, `.github/**`); none
-  without git. With a list of globs, every regular file matching one.
+  the documentation (the Markdown files at the root, `docs/**`, `.github/**`), but for the
+  documents named as a string (`"STANDARDS.md"`, `Juggernaut.Cache.Docs`) by a file under
+  `paths` or the test paths that is not a test file: the code (which may read one where
+  no footprint sees it, as an application's `start/2` does, review R2-2), a test helper,
+  a file under test support, a data file. A document a test file names is an input only
+  of the results of that file's tests (`named_docs/2`, review C-4). None without git. With a list of globs, every
+  regular file matching one.
   """
   @spec data_files(map(), [String.t()]) :: [String.t()]
   def data_files(request, test_paths) do
@@ -218,18 +302,73 @@ defmodule Juggernaut.Engine.Reuse do
     |> Enum.sort()
   end
 
+  @doc """
+  Under `:tracked`, the documents (`Juggernaut.Cache.Docs.doc?/1`) that a file git tracks
+  under `paths` or the test paths names as a string, sorted: what a test or the code reads
+  at run time or while it compiles (HOL-140). Each is an input of the cached results that
+  rest on a file naming it (`Juggernaut.Cache.entries/2`, review C-4), and of the
+  sandbox's build. None with another `cache_inputs`, or without git.
+  """
+  @spec named_docs(map(), [String.t()]) :: [String.t()]
+  def named_docs(%{config: %{cache_inputs: :tracked}} = request, test_paths) do
+    case request.git.(["ls-files", "-z"], request.root) do
+      {:ok, out} ->
+        # juggernaut:ignore[operand_swap] order only: under?/2 asks whether any directory holds the file
+        dirs = trimmed(request.config.paths ++ test_paths)
+        # juggernaut:ignore[atom, boolean] an empty name is under no directory, so it is dropped
+        {docs, files} = out |> String.split(<<0>>, trim: true) |> Enum.split_with(&Docs.doc?/1)
+        Docs.named(request.root, docs, Enum.filter(files, &under?(&1, dirs)))
+
+      {:error, _reason} ->
+        []
+    end
+  end
+
+  def named_docs(_request, _test_paths), do: []
+
+  @doc """
+  What cached results rest on besides the code, the tests and the globals every entry
+  shares (`Juggernaut.cache_inputs/1`): `files`, the data files (`data_files/2`) and the
+  documents a source names (`named_docs/2`), sorted; `env`, the `cache_env` names,
+  sorted; and `unkeyed`, the path dependencies outside the repository, which no key
+  covers.
+  """
+  @spec cache_inputs(map(), [String.t()]) :: %{
+          files: [String.t()],
+          env: [String.t()],
+          unkeyed: [String.t()]
+        }
+  def cache_inputs(request, test_paths) do
+    # juggernaut:ignore[operand_swap] order only: the files are sorted
+    files = data_files(request, test_paths) ++ named_docs(request, test_paths)
+
+    %{
+      files: files |> Enum.uniq() |> Enum.sort(),
+      env: request.config.cache_env |> Enum.uniq() |> Enum.sort(),
+      unkeyed: request |> path_deps() |> elem(1)
+    }
+  end
+
   defp inputs_files(tracked, request, test_paths) when tracked in [:tracked, :all_tracked] do
     case request.git.(["ls-files", "-z"], request.root) do
       {:ok, out} ->
         paths = trimmed(request.config.paths)
         tests = trimmed(test_paths)
 
-        out
-        |> String.split(<<0>>, trim: true)
+        files = String.split(out, <<0>>, trim: true)
+        {docs, files} = Enum.split_with(files, &(tracked == :tracked and Docs.doc?(&1)))
+
+        # juggernaut:ignore[operand_swap] order only: under?/2 asks whether any directory holds the file
+        dirs = paths ++ tests
+        # What a file no cached result is scoped to names is an input of every result.
+        unscoped = Enum.filter(files, &(under?(&1, dirs) and not scoped?(&1, tests)))
+
+        files
         |> Enum.reject(
           &(&1 == Triage.file_name() or (under?(&1, paths) and source?(&1)) or
-              under?(&1, tests) or (tracked == :tracked and doc?(&1)))
+              under?(&1, tests))
         )
+        |> Enum.concat(Docs.named(request.root, docs, unscoped))
 
       {:error, _reason} ->
         []
@@ -416,10 +555,11 @@ defmodule Juggernaut.Engine.Reuse do
   defp under?(file, dirs),
     do: Enum.any?(dirs, &(file == &1 or String.starts_with?(file, &1 <> "/")))
 
-  defp doc?(file),
-    do:
-      (Path.extname(file) == ".md" and not String.contains?(file, "/")) or
-        under?(file, ["docs", ".github"])
+  # A file some cached results are scoped to, so what it names is an input of those
+  # results only (`named_docs/2`): a test file (`*_test.exs`) under the test paths, which
+  # runs only in the jobs that ran its tests. Not a compiled source: code may run where no
+  # footprint sees it, as an application's `start/2` does at boot (review R2-2).
+  defp scoped?(file, tests), do: under?(file, tests) and String.ends_with?(file, "_test.exs")
 
   @doc "The pathspecs a run's results rest on: `paths`, the test paths, `config`, `priv`, `mix.lock`."
   @spec inputs([String.t()], [String.t()]) :: [String.t()]
@@ -468,8 +608,22 @@ defmodule Juggernaut.Engine.Reuse do
 
   def lookup(reuse, jobs, ctx) do
     priv = Cache.priv(ctx.root)
-    globals = Cache.globals_of(ctx.fingerprint, ctx.current.globals, priv, reuse.data)
-    inputs = Inputs.new(globals, ctx.fingerprint, ctx.current.globals, priv, reuse.data_hashes)
+    # Compiled by now: what each protocol dispatch reaches (review C-3).
+    protocols = Cache.protocols(Sandbox.dir(ctx.root))
+    data = with_protocols(reuse.data, protocols)
+    globals = Cache.globals_of(ctx.fingerprint, ctx.current.globals, priv, data)
+
+    inputs =
+      Inputs.new(
+        globals,
+        ctx.fingerprint,
+        ctx.current.globals,
+        priv,
+        reuse.data_hashes,
+        reuse.env_hashes,
+        protocols
+      )
+
     path = Layout.cache_file(ctx.store)
     files = Enum.map(jobs, & &1.mutant.file)
     cache = Cache.load(path, globals, files)
@@ -502,6 +656,13 @@ defmodule Juggernaut.Engine.Reuse do
 
     {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, reuse}
   end
+
+  # The data digest with the protocols the sandbox was compiled with: a protocol
+  # implementation added in a new file is in no footprint and no compile graph, since it is
+  # linked at consolidation, so a change to them drops the whole cache.
+  defp with_protocols(data, []), do: data
+  # juggernaut:ignore[string, tuple] the label only: the digest still changes with the protocols
+  defp with_protocols(data, protocols), do: Cache.digest([{"data", data} | protocols])
 
   # Why nothing was cached under these globals, or nil when something was.
   defp globals_miss(path, inputs) do
@@ -565,7 +726,9 @@ defmodule Juggernaut.Engine.Reuse do
   @doc """
   Writes the cache entries of the `jobs` that ran in `run` (their results, with the
   footprints by mutant id), when `recordable?/2` holds, and says what it wrote. `ctx`
-  is as for `lookup/3` plus `:config`.
+  is as for `lookup/3` plus `:config`, `:footprints` and `:compile_inputs` (a function
+  giving the compile-time inputs, `Juggernaut.Cache.CompileInputs`, called only when there
+  is a result to record).
   """
   @spec record(t(), Juggernaut.Run.t(), [map()], map()) :: {:ok, written()} | {:error, Error.t()}
   def record(reuse, run, jobs, ctx) do
@@ -581,30 +744,46 @@ defmodule Juggernaut.Engine.Reuse do
   """
   @spec write(t(), Juggernaut.Run.t(), [map()], map()) :: {:ok, written()} | {:error, Error.t()}
   def write(%{cache: %Cache{} = cache} = reuse, run, jobs, ctx) do
-    record_ctx = %{
-      root: ctx.root,
-      tests: reuse.tests,
-      run_id: run.id,
-      commit: reuse.commit,
-      paths: ctx.config.paths,
-      controlled?: run.lane != :inner
-    }
-
+    # A binding in `for` filters too: a job the run has no result for is left out.
     items =
       for %{mutant: mutant} <- jobs,
           result = run.results[mutant.id],
-          result != nil,
           do: {mutant, result, Map.get(ctx.footprints, mutant.id)}
 
-    entries = Cache.entries(items, record_ctx)
-    # Only the shards of the files that gained an entry are written again.
-    files = entries |> Map.values() |> Enum.map(& &1["file"]) |> Enum.uniq()
     path = Layout.cache_file(ctx.store)
 
-    with true <- entries != %{} || {:ok, not_written("no new result to record")},
+    with true <- items != [] || {:ok, not_written("no new result to record")},
+         {:ok, %CompileInputs{} = compile} <- compile_inputs(ctx),
+         record_ctx = %{
+           root: ctx.root,
+           tests: reuse.tests,
+           run_id: run.id,
+           commit: reuse.commit,
+           paths: ctx.config.paths,
+           controlled?: run.lane != :inner,
+           compile: compile,
+           docs: reuse.docs
+         },
+         entries = Cache.entries(items, record_ctx),
+         true <- entries != %{} || {:ok, not_written("no new result to record")},
+         # Only the shards of the files that gained an entry are written again.
+         # juggernaut:ignore[call_removal] a shard named twice is written twice, the same
+         files = entries |> Map.values() |> Enum.map(& &1["file"]) |> Enum.uniq(),
          :ok <- Cache.write(path, Cache.put(cache, entries), files),
          :ok <- write_inputs(path, reuse.inputs) do
       {:ok, %{written: true, entries: map_size(entries), reason: nil}}
+    end
+  end
+
+  # The compile-time inputs entries rest on (HOL-183), read once there is a result to
+  # record. Without them an entry would miss a change to one, so nothing is written.
+  defp compile_inputs(ctx) do
+    case ctx.compile_inputs.() do
+      {:ok, %CompileInputs{} = compile} ->
+        {:ok, compile}
+
+      {:error, reason} ->
+        {:ok, not_written("the compile-time inputs could not be read: " <> reason)}
     end
   end
 

@@ -10,6 +10,7 @@ defmodule Juggernaut.CacheHelpers do
   """
 
   alias Juggernaut.Cache
+  alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.Mutant
   alias Juggernaut.Result
@@ -182,10 +183,13 @@ defmodule Juggernaut.CacheHelpers do
     ]
   end
 
-  @doc "A cache holding both mutants' entries, recorded at `commit` against `root` as it is."
-  @spec recorded(Path.t(), String.t(), String.t()) :: Cache.t()
-  def recorded(root, globals \\ "g", commit \\ "c0ffee") do
-    ctx = record_ctx(root, commit)
+  @doc """
+  A cache holding both mutants' entries, recorded at `commit` against `root` as it is,
+  with the compile-time inputs `compile` (none by default).
+  """
+  @spec recorded(Path.t(), String.t(), String.t(), CompileInputs.t()) :: Cache.t()
+  def recorded(root, globals \\ "g", commit \\ "c0ffee", compile \\ CompileInputs.new(%{}, %{})) do
+    ctx = %{record_ctx(root, commit) | compile: compile}
     %{killed: killed, survived: survived} = mutants()
     results = results()
     {:ok, k} = Cache.entry(killed, results.killed, killed_footprint(), ctx)
@@ -202,7 +206,8 @@ defmodule Juggernaut.CacheHelpers do
       run_id: "20261124T100000Z-aaaa",
       commit: commit,
       paths: ["lib"],
-      controlled?: true
+      controlled?: true,
+      compile: CompileInputs.new(%{}, %{})
     }
   end
 

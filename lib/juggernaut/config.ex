@@ -56,6 +56,7 @@ defmodule Juggernaut.Config do
     :connections,
     :cache,
     :cache_inputs,
+    :cache_env,
     :refuse_env
   ]
 
@@ -113,6 +114,7 @@ defmodule Juggernaut.Config do
           connections: [budget: :none | pos_integer(), per_worker: :auto | pos_integer()],
           cache: boolean(),
           cache_inputs: :tracked | :all_tracked | [String.t()],
+          cache_env: [String.t()],
           refuse_env: :secrets | [String.t()]
         }
 

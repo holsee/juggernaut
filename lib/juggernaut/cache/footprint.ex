@@ -17,10 +17,26 @@ defmodule Juggernaut.Cache.Footprint do
   A footprint, as recorded in a cache entry, is `%{file => %{"sha" => content sha,
   "functions" => %{key => hash}}}`, keys as `key/3` makes them. It stands while every
   file's content is unchanged, or, where the content changed, every recorded function
-  hashes the same.
+  hashes the same. A file the footprint rests on whole (a compile-time input,
+  `Juggernaut.Cache.CompileInputs`, or a document a file names, `Juggernaut.Cache.Docs`)
+  is recorded under the key `*`, which names no function, so it stands only while the
+  file is unchanged. A file it rests on only through an `export` dependency is recorded
+  under `#exports`: the hash of each of its modules' contexts (where a struct and the
+  attributes are) and the names of its functions, which stands while those are unchanged,
+  whatever a function body becomes.
   """
 
   alias Juggernaut.Mutator.ModuleScan
+
+  # The key of a whole file in a footprint (`recorded/4`): it names no function or module,
+  # so it resolves to `"file:"` and the file's content hash, which stands only while the
+  # file is unchanged.
+  @whole "*"
+
+  # The key of a file's exports in a footprint (`recorded/4`): it names no function or
+  # module either, and resolves to the hash of every module's context and the names of
+  # every function (`resolve/2`), which an edit in a function body keeps.
+  @exports "#exports"
 
   @type hashes :: %{
           sha: String.t(),
@@ -70,9 +86,14 @@ defmodule Juggernaut.Cache.Footprint do
 
   @doc """
   The hash of `key` in a file's `hashes`: the function's own, else its module's context
-  hash, else `"file:"` and the file's content hash.
+  hash, else `"file:"` and the file's content hash. The key `#exports` hashes every
+  module's context and every function's name, or is the file's content hash when the file
+  defines no module.
   """
   @spec resolve(hashes(), String.t()) :: String.t()
+  def resolve(%{modules: modules} = hashes, @exports) when map_size(modules) > 0,
+    do: "exports:" <> digest({modules, hashes.functions |> Map.keys() |> Enum.sort()})
+
   def resolve(hashes, key) do
     module = key |> String.split("|", parts: 2) |> hd()
 
@@ -113,31 +134,35 @@ defmodule Juggernaut.Cache.Footprint do
   end
 
   @doc """
-  The footprint of `functions` from `scans` (`scan/2` of their files). As in `record/2`,
-  a file `scans` holds no hashes for (unreadable, or not scanned) is left out.
+  The footprint of `functions` from `scans` (`scan/2` of their files), of the files
+  `whole` names, each resting on its whole content, and of the files `exports` names,
+  each resting on its exports (`resolve/2`). As in `record/2`, a file `scans` holds no
+  hashes for (unreadable, or not scanned) is left out.
   """
-  @spec recorded(%{String.t() => hashes() | nil}, [function_ref()]) :: recorded()
-  def recorded(scans, functions) do
-    functions
-    |> Enum.group_by(&elem(&1, 0))
-    |> Enum.flat_map(fn {file, refs} ->
+  @spec recorded(
+          %{String.t() => hashes() | nil},
+          [function_ref()],
+          [String.t()],
+          [String.t()]
+        ) :: recorded()
+  def recorded(scans, functions, whole \\ [], exports \\ []) do
+    keys =
+      Enum.map(functions, fn {file, module, fun, arity} -> {file, key(module, fun, arity)} end)
+
+    # juggernaut:ignore[operand_swap] order only: each file's keys become a map
+    (keys ++ Enum.map(whole, &{&1, @whole}) ++ Enum.map(exports, &{&1, @exports}))
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.flat_map(fn {file, keys} ->
       case Map.get(scans, file) do
-        %{} = hashes -> [{file, recorded_file(hashes, refs)}]
+        %{} = hashes -> [{file, recorded_file(hashes, keys)}]
         nil -> []
       end
     end)
     |> Map.new()
   end
 
-  defp recorded_file(hashes, refs) do
-    functions =
-      Map.new(refs, fn {_file, module, fun, arity} ->
-        key = key(module, fun, arity)
-        {key, resolve(hashes, key)}
-      end)
-
-    %{"sha" => hashes.sha, "functions" => functions}
-  end
+  defp recorded_file(hashes, keys),
+    do: %{"sha" => hashes.sha, "functions" => Map.new(keys, &{&1, resolve(hashes, &1)})}
 
   @doc "Whether `recorded` names every file of `functions`."
   @spec complete?(recorded(), [function_ref()]) :: boolean()

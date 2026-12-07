@@ -454,6 +454,8 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
   lasting_servers: [],
   connections: [budget: :none, per_worker: :auto],
   cache: true,
+  cache_inputs: :tracked,
+  cache_env: [],
   refuse_env: :secrets
 ]
 ```
@@ -491,6 +493,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `connections` | keyword | `budget` (`:none` or pos int): database connections all workers may hold together; `per_worker` (`:auto` = 2 × `worker_schedulers`, or pos int). The pool is cut to `div(budget, per_worker)` workers; a budget below one worker is exit 2 (E4, I3). |
 | `cache` | boolean | Per-mutant result cache (§7.3). |
 | `cache_inputs` | `:tracked`, `:all_tracked` or list of globs | Files besides the code and the tests that cached results rest on (§7.3). `:tracked` (default) = every git-tracked file but the compiled Elixir sources under `paths` (`.ex`), the files under the test paths, the triage file and the documentation (root `*.md`, `docs/**`, `.github/**`); `:all_tracked` = the same with the documentation (the 0.4 default); a list of globs narrows it, for a project whose tests read only known data files. |
+| `cache_env` | list of variable names | Environment variables whose values join the cache's globals (§7.3); a hash of each value is kept, never the value. |
 | `refuse_env` | `:secrets`, list of regex strings, or `[]` | A run refuses (exit 2) when a set, non-empty env var name matches. Names only are printed. `:secrets` = notbot's pattern (`API_KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_`, `AWS_`). |
 
 Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary` of the
@@ -902,7 +905,8 @@ Keyed by canonical mutant key. Entry:
 - Whole file is invalid (rebuilt empty) when its `globals` differ: config fingerprint,
   SHA-256 of `mix.lock`, of every file under `priv/`, of `test_helper.exs` and test support
   (`elixirc_paths(:test)` outside `lib`), of `config/`, and of the data files
-  (`cache_inputs`).
+  (`cache_inputs`), and
+  (0.6.0, HOL-189) of the value of each variable named in `cache_env`.
 - `footprint`: the `{module, fun/arity}` set executed by the killing (or, for a survivor,
   every covering) run with the mutant active, each with its function AST hash (SHA-256 of
   the Sourceror AST of all clauses, metadata stripped). Recorded in the peer by the probe
@@ -918,7 +922,8 @@ Keyed by canonical mutant key. Entry:
   configures ExUnit inside a test module invalidates every entry.
 - Written only when the working tree is clean under `paths`, `test_paths`, `config/`,
   `priv/`, `mix.lock` and the data files (clean-HEAD rule; with `cache_inputs: :tracked`,
-  no tracked file of the project outside its documentation may be modified). The inner lane only reads. `--no-cache` and the
+  no tracked file of the project outside its documentation, nor a document the code or
+  the tests name, may be modified). The inner lane only reads. `--no-cache` and the
   release lane neither read nor write.
 - Why a run was cold (0.5.0, HOL-130). Each write also writes `cache/results/inputs.json`
   (`Juggernaut.Cache.Inputs`): the parts of the globals it was written under (the
@@ -952,7 +957,33 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   versions), the coverage index's globals (`mix.lock`, `config/`, every non-test file
   under the test paths: helper and support), every file under `priv/` and the digest of
   the data files (`Juggernaut.Engine.Reuse.data_files/2`: each file with its content SHA,
-  `"missing"` when unreadable).
+  `"missing"` when unreadable). `Juggernaut.cache_inputs/1` (0.6.0, HOL-201) lists them
+  for a project's own test, with the `cache_env` names and the path dependencies no key
+  covers; before, projects called the internal `data_files/2` to prove a file counted.
+- `cache_env` (0.6.0, HOL-189): the same commit run under another value of a variable
+  its tests read reused 100% where the truth was 83.3%. Each variable named in
+  `cache_env` joins the data digest with the SHA-256 of its value in the run's
+  environment, or `"unset"` (`Juggernaut.Cache.env_hashes/2`), and `inputs.json` keeps
+  16 hex of each, so a cold run names the variable (`environment variables changed:
+  NAME`), never its value. The environment is the request's, which for a run attached to
+  the server is the server's, the one its workers have. With no variable named, the digest
+  is the data files' alone, as before.
+- Build key (0.6.0, review C-1, C-6): Mix does not recompile for a file read in a module
+  body without `@external_resource`, an environment variable, or a config value read with
+  `Application.compile_env/3` (it checks those against the compiled `.app` and stops the
+  compile instead, exit 3). So after such a change the cache key moved but the sandbox
+  kept code compiled from the old value, and the run decided, and cached, its results on
+  it; `--no-cache` on the kept sandbox was stale too. The run's build key
+  (`Juggernaut.Engine.Reuse`, computed in every mode) digests the data files, the
+  documents the code or the tests name, the `cache_env` values and every file under
+  `config/`; the sandbox keeps the key it was last built under (`_build/juggernaut.key`),
+  and a run whose key differs compiles with `--force` before any mutant runs, keeping the
+  new key only once that compile succeeds. Review R2-1: the cache key's other global
+  inputs were left out, so lib code that read `test/fixtures/limit.txt` while compiling
+  dropped the cache ("the test support changed") but ran on the old build and wrote 4
+  wrong results. The build key now digests every input of the cache key that code can
+  read while it compiles: `mix.lock`, every file under `priv/` and every file under the
+  test paths but the tests (`*_test.exs`), which only the workers load.
 - Data files (R1 final review): a test can read a file at run time that is neither code
   nor a test, such as notbot's `personas/*.md`. The sandbox mirrors it, so a change
   reaches the tests, but no footprint hashes it; a cached verdict stood while the honest
@@ -965,9 +996,29 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   root (`*.md`, git's glob, which does not cross `/`), `docs/**` and `.github/**`. Every
   user-facing commit adds a CHANGELOG line, so under the 0.4 default reuse never carried
   across commits in the three projects. Markdown below the root stays in, so notbot's
-  `personas/*.md` still count. `:all_tracked` is the 0.4 default, for a project whose
-  tests read a root Markdown file or `docs/` (notcomputer's standards canary reads a copy
-  of `STANDARDS.md`); a list of globs narrows further.
+  `personas/*.md` still count. `:all_tracked` is the 0.4 default; a list of globs
+  narrows further. 0.6.0 (HOL-140): a document that a file under `paths` or the test
+  paths names as a string (`"STANDARDS.md"`, or a path ending in it, `".../docs/a.md"`)
+  counts under `:tracked` too, and an uncommitted change to one keeps a gate run from
+  writing. notcomputer's standards canary reads the root `STANDARDS.md` at run time, so
+  under 0.5.x a commit that changed only it reused the results that test decides; it
+  needed `:all_tracked`, and no longer does. Neither 0.5.2 nor HOL-183 covered it: the
+  compile-time inputs see a file read while compiling, not one a test opens as it runs.
+  Only a string literal counts: a mention in a comment or a doc (`see README.md`) keeps
+  docs-only commits reusing, and a path built from parts (`Path.join("docs", "a.md")`)
+  is not found. Review C-4: as a data file, such a document dropped the whole cache, so
+  any test that named `"CHANGELOG.md"` for a fixture of its own (Juggernaut's do) made every
+  changelog commit reuse nothing (0 of 1295 where 0.5.2 reused 1289). A document is now an
+  input of the entries whose jobs ran tests of a test file that names it
+  (`Juggernaut.Cache.Docs`). Review R2-2: it was first also scoped to the entries whose
+  footprint or compile-time inputs held a compiled source naming it, but code can run
+  where no footprint sees it: an application's `start/2` that read `STANDARDS.md` at boot
+  was in no entry, so a change to it reused 5 of 5 where a fresh run failed 4 of 5 (at
+  b8cf212 it dropped the cache). Only a test file scopes a document now, since it runs
+  only in the jobs that ran its tests; one named by the code, test support, a helper or a
+  data file under `paths` is a data file of every entry, as before C-4. Measured on the review's script, a README-only commit now reuses 1320 of
+  1320. Tracing file opens in the workers (the issue's follow-up) would find
+  those too, at the cost of a trace on every file call of every test.
 - Path dependencies (0.5.2, HOL-174): a path dependency is not in `mix.lock` and its
   sources are outside `paths`, so no footprint hashes them; a change to `Shared.limit/0`
   in a sibling app reused 4 results (PASS) where a fresh run failed (75.0). The mix task
@@ -1007,9 +1058,83 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   It is every function of the project's own modules (sources under the sandbox, kept
   only under `paths`) that ran in any run of the job with the mutant on, strike and rest,
   plus the mutated function. Controls are not measured. A module reloaded mid-job makes
-  it incomplete and no entry is written. Footprints do not cover macros expanded at
-  compile time (a changed macro does not change its callers' hashes) nor code outside
-  `paths`.
+  it incomplete and no entry is written. The functions' hashes do not cover code
+  expanded at compile time (a changed macro does not change its callers' hashes) nor
+  code outside `paths`: 0.6.0 adds the compile-time inputs (next).
+- Compile-time inputs (0.6.0, HOL-183): code another file compiles in is in no function
+  hash. A struct's defaults (`%B{}` expands to B's defaults where it is written), a
+  macro's body, an attribute computed by a call to another module (`@limit B.limit()`)
+  and a `use` all kept every cached result when they changed: F3 measured 100.0% PASS
+  cached where a fresh run gave 71.4% FAIL, and 4 variants alike. Each entry now also
+  rests, whole (the footprint key `*`, which resolves to the file's content hash), on
+  the compile-time inputs of its footprint's files and its test files
+  (`Juggernaut.Cache.CompileInputs`): through a `compile` dependency, every file the
+  target reaches (what Mix calls compile-connected); through an `export` dependency (a
+  struct, an import), the target and its own compile-time inputs; and the external
+  resources of all of them. The graph of the project's files is Mix's own, `mix xref
+  graph --format json` (documented since Elixir 1.19), read in a subprocess in the
+  sandbox at record time with the external resources of each beam (`@external_resource`
+  is a persisted attribute), so only a run that records pays it (about 1.2 s on a small
+  project). Test files are not compiled by Mix, and the reporter's struct case is in a
+  test (`refute A.big?(%B{})`), so each worker traces its test files as it loads them
+  (`Juggernaut.Peer.CompileTrace`, a compiler tracer): a macro, a function called in
+  the module body, and a module named in the body (`doctest Mod`) count as
+  `compile`/`export`, a struct expansion anywhere as `export`, a call inside a test as
+  nothing (the footprint has it). Not traced: a module alias kept in a test's module
+  attribute (`@subject Mod`), which the compiler reports inside `__info__/1`.
+  Considered and rejected: the md5 of each footprint module's beam (the spike the issue
+  proposed) changes with any edit to the module, line numbers included, so it would
+  drop function-level reuse; reading Mix's manifest directly is private API whose
+  record layout changes between versions. A run that cannot read the graph writes
+  nothing (`cache_written.reason`: `the compile-time inputs could not be read: ...`),
+  never entries that would miss a change. An unchanged or docs-only commit still reuses
+  every result (the F3 repro and a follow-up, run on the branch). An edit to one function
+  costs more than in 0.5.2: see the measurement below.
+  Review (hit rate): resting whole on every file an `export` dependency reaches made a
+  one-function edit to `error.ex` reuse 60% where 0.5.2 reused 82%, since every test that
+  builds `%Juggernaut.Error{}` rested on all of `error.ex`. Mix recompiles a file for an
+  export dependency only when the target's exports change, so such a file is recorded
+  under the key `#exports` (`Juggernaut.Cache.Footprint.resolve/2`): the hash of each of
+  its modules' contexts (attributes, `defstruct`, `use`, aliases) and of its sorted
+  function names, which an edit in a function body keeps. A file reached both ways, or
+  that is an external resource, is whole. Measured on the review's hit-rate script (6
+  files, 1320 cached results), the same edit reuses 1044 (79%) when the sandbox was
+  already built before the warm run, and 806 to 825 (61% to 62%) when the warm run built
+  it from nothing, the same with any seed; 0.5.2 reuses 1279 of 1289 (99%) on the
+  review's host. The gap to 0.5.2 is the reach of a `compile` edge: through one, every
+  file the target reaches by any edge, `runtime` included, is a whole input
+  (`Juggernaut.Cache.CompileInputs.of/2`), so a test that compiles against a module
+  whose run-time calls reach `Juggernaut.Error` rests on all of `error.ex`. Leaving the
+  `runtime` edges out would be unsound: a macro, or the code a `use` runs, may call any
+  function its module reaches while the caller compiles, and the compiler records that
+  call as a `runtime` edge of the macro's module (Mix recompiles across such edges for
+  the same reason). Narrowing it needs the functions that actually run while each file
+  compiles (traced at expansion time), not the files; that, and why a sandbox built from
+  nothing records more whole inputs than one already built, are open (0.6.x).
+- Protocol implementations (0.6.0, review C-3): a `defimpl` added in a new file changes
+  what a protocol call dispatches to, but it is linked at consolidation, so it is in no
+  footprint, no test file and no compile graph: a cached run reused 4 of 4 where a fresh
+  one failed 3 of 4 (0.5.2 alike). At lookup, each protocol the sandbox was compiled
+  with joins the globals, with the SHA-256 of the types its implementations are for (the
+  `__impl__` attribute of each implementation beam), with or without consolidation. Not
+  the consolidated beam: its bytes change with every full compile, implementations
+  changed or not (measured: a README commit, which forces a compile since `install_test`
+  reads the README, dropped every result as "protocol implementations changed:
+  Enumerable, Inspect, Jason.Encoder"). A change drops every result and is named in
+  `miss.globals` (`protocol implementations changed: Lim`). Keying only the results that
+  call the protocol would need its call sites, which no footprint records.
+- Timeout kills (0.6.0, HOL-188): a kill past the job deadline was never cached (its
+  footprint is incomplete), but a kill by ExUnit's per-test timeout was, so a stall the
+  mutant did not cause (a 1.5 s pause on a loaded host, in the report) became a cached
+  kill that every later run reused. In a run that writes the cache, such a kill's killing
+  run is made once more after its control, mutant on, with twice the per-test timeout and
+  deadline. Timing out again (or killed another way), the kill stands, and only a timeout
+  again is recorded. Passing, the evidence disagrees with itself: a host stall (truly a
+  survivor) or a mutant that slows its tests 1 to 2 times (truly a kill) cannot be told
+  apart, so the mutant is `unproven` with `kill_kind: :timeout` and a reason naming the
+  test, not cached, and counted as a survivor by the `incomplete` rule, as the 0.5.2
+  signal-death rule does (review C-2; C-8: a confirmation that cannot run says so the same
+  way). A run that writes no cache runs no confirmation, so its timeout kills stand.
 - Lookup happens after the probe (in `:probe`), not at mutate: "no new covering test" needs
   this run's coverage. So a run whose results are all reused still compiles, boots the
   pool and probes (incrementally); only jobs, controls and reconfirmations are saved.
@@ -1983,9 +2108,10 @@ Baseline and probe:
   mutant is off (a control) is a failed control (§10.8).
 - Statuses: `killed`, `survived`, `no_coverage`, `ignored`, `equivalent`,
   `compile_error`, `unproven` (not decided, with the reason why: the compile budget ran out,
-  or the worker died by a signal twice; counted, not scored; under `unproven: :fail`, the
-  default from 0.6.0, one the build left in a core file fails the rule `unproven`, and one
-  left by deaths by signal can make the run `incomplete`), `harness_error`,
+  the worker died by a signal twice, or a timeout kill did not repeat when confirmed
+  (0.6.0, HOL-188); counted, not scored; under `unproven: :fail`, the default from 0.6.0,
+  one the build left in a core file fails the rule `unproven`, and one left by deaths by
+  signal or by a timeout kill can make the run `incomplete`), `harness_error`,
   `pending`. Score = killed / (killed + survived +
   no_coverage) × 100, where `timeouts: :survived` moves timeout kills to survived and
   `no_coverage: :fail` additionally fails the gate on any NoCoverage. Scores are shown
@@ -1999,7 +2125,7 @@ Baseline and probe:
   (`--fail-fast`, the inner lane) leaves this rule out, as it knows its mutants before any
   runs, so those runs still run every mutant (review D-1); any
   `pending` → rule `incomplete`, as is each rule that only mutants left `unproven` by
-  deaths by signal would fail (above). Verdict: any `harness_error` → `error` (exit 3;
+  deaths by signal or by a timeout kill would fail (above). Verdict: any `harness_error` → `error` (exit 3;
   survivors still reported); else any `incomplete` failure → `incomplete` (1); else any
   failure → `fail` (1); else `pass` (0). The inner lane sets `advisory: true` with the same exit codes.
 
@@ -3027,8 +3153,8 @@ host, one run each; capture in `docs/captures/e7-cache-plain_lib.txt`):
   boots the pool (pool_boot ~1.5 s here) and compiles; skipping the pool when every
   result is reusable needs the coverage index to decide survivors before boot (a later
   optimisation); entries of mutants that no longer exist are never pruned; boot-lane
-  results are not cached; footprints miss macros expanded at compile time and code
-  outside `paths`; `juggernaut.triage` does not check that the named mutant's key still
+  results are not cached; footprints miss code outside `paths` (compile-time inputs
+  are keyed since 0.6.0, HOL-183); `juggernaut.triage` does not check that the named mutant's key still
   exists in the source (a claim on a mutant whose code moved lapses at the next run);
   `new_ignores` stays empty (not this slice); no run on notbot (N1).
 

@@ -140,8 +140,8 @@ defmodule Juggernaut.View.Live do
   named so, and the first line of one of its reasons (`View.unproven/1`), so a run says
   that no test was shown to catch that code whether or not they fail it (a core file with
   one fails the `unproven` rule unless `unproven: :warn`; those left by deaths by signal
-  can make the run incomplete). Nothing for any other run, nor for one recorded before
-  the status.
+  or by timeout kills that did not repeat can make the run incomplete). Nothing for any
+  other run, nor for one recorded before the status.
   """
   @spec unproven(Run.t()) :: output()
   def unproven(%Run{summary: %Summary{counts: %{unproven: n}}} = run) when n > 0 do

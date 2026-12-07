@@ -123,7 +123,7 @@ defmodule Juggernaut.View.HumanTest do
 
     assert output =~
              "  - incomplete: lib/a.ex would score 50.0% if its mutants left unproven by " <>
-               "deaths by signal had survived, threshold 100
+               "deaths by signal or unrepeated timeout kills had survived, threshold 100
 "
 
     assert output =~ "  - incomplete: the run would score 75.0% if its mutants left unproven"

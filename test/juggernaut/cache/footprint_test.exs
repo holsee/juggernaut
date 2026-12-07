@@ -93,6 +93,48 @@ defmodule Juggernaut.Cache.FootprintTest do
     assert fun(hashes, "Elixir.Broken|f/0") == "file:" <> hashes.sha
   end
 
+  test "a file's exports hash its modules' contexts and its functions' names, not their bodies" do
+    exports = fun(hashes(@source), "#exports")
+    assert "exports:" <> _hash = exports
+
+    # A function body changes: the exports stand.
+    assert fun(hashes(String.replace(@source, "do: false", "do: nil")), "#exports") == exports
+
+    for edited <- [
+          # A module's context (where a struct and the attributes are).
+          String.replace(@source, "@limit 10", "@limit 11"),
+          String.replace(
+            @source,
+            "defmodule Line do\n",
+            "defmodule Line do\n    defstruct [:qty]\n"
+          ),
+          # A function added, removed or renamed.
+          String.replace(
+            @source,
+            "def full?(_items), do: false",
+            "def full?(_items), do: false\n  def empty?(items), do: items == []"
+          ),
+          String.replace(@source, "def total(items)", "def sum(items)")
+        ] do
+      refute fun(hashes(edited), "#exports") == exports
+    end
+
+    # A file with no module rests on its content.
+    script = hashes("IO.puts(:hi)\n")
+    assert fun(script, "#exports") == "file:" <> script.sha
+
+    # The names are sorted, so the hash does not hang on a map's order: more functions
+    # than a small map holds, which keeps its keys in order.
+    many =
+      hashes(
+        "defmodule Many do\n" <> Enum.map_join(1..40, &"  def f#{&1}, do: #{&1}\n") <> "end\n"
+      )
+
+    names = many.functions |> Map.keys() |> Enum.sort()
+    digest = :erlang.term_to_binary({many.modules, names}, [:deterministic])
+    assert fun(many, "#exports") == "exports:" <> Footprint.sha(digest)
+  end
+
   describe "record/2 and stands?/2" do
     setup do
       root = Juggernaut.TestPaths.unique_tmp("jg-footprint")
@@ -125,6 +167,35 @@ defmodule Juggernaut.Cache.FootprintTest do
 
       # One of its functions changes: it falls.
       File.write!(Path.join(root, "lib/cart.ex"), String.replace(@source, "do: false", "do: nil"))
+      refute Footprint.stands?(recorded, current(root, recorded))
+    end
+
+    test "recorded/4 rests a file on its whole content, or on its exports", %{root: root} do
+      File.write!(
+        Path.join(root, "lib/item.ex"),
+        "defmodule Shop.Item do\n  def price(i), do: i\nend\n"
+      )
+
+      scans = Footprint.scan(root, ["lib/cart.ex", "lib/item.ex", "lib/gone.ex"])
+
+      recorded =
+        Footprint.recorded(scans, [], ["lib/item.ex", "lib/gone.ex"], ["lib/cart.ex"])
+
+      assert %{"lib/item.ex" => %{"functions" => %{"*" => "file:" <> _sha}}} = recorded
+      assert %{"lib/cart.ex" => %{"functions" => %{"#exports" => "exports:" <> _hash}}} = recorded
+      refute Map.has_key?(recorded, "lib/gone.ex")
+      assert Footprint.stands?(recorded, current(root, recorded))
+
+      # A function body of the exports file changes: it stands.
+      File.write!(Path.join(root, "lib/cart.ex"), String.replace(@source, "do: false", "do: nil"))
+      assert Footprint.stands?(recorded, current(root, recorded))
+
+      # Any change to the whole file brings it down.
+      File.write!(
+        Path.join(root, "lib/item.ex"),
+        "defmodule Shop.Item do\n  def price(i), do: i * 1\nend\n"
+      )
+
       refute Footprint.stands?(recorded, current(root, recorded))
     end
 

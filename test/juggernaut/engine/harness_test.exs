@@ -21,7 +21,7 @@ defmodule Juggernaut.Engine.HarnessTest do
 
   test "is a complete harness: every callback is implemented" do
     callbacks = Harness.behaviour_info(:callbacks)
-    assert length(callbacks) == 13
+    assert length(callbacks) == 14
     for {name, arity} <- callbacks, do: assert(function_exported?(Harness, name, arity))
   end
 end
