@@ -680,6 +680,32 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert run.scope.unmatched_core == ["lib/biling/**"]
     end
 
+    # HOL-299: a changed test the index does not know is followed by name, which the run
+    # says, even under strict_ignores (it is no ignore warning).
+    test "a changed test followed by name is warned of, and in the run's scope",
+         %{tmp_dir: dir} do
+      config = project(dir, "[core: [Demo], strict_ignores: true]")
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "test/demo_test.exs"), @test_file <> "\n# weakened\n")
+      git!(dir, ["commit", "-qam", "weaken"])
+      FakeHarness.script()
+
+      scope = %{kind: :changed, ref: "main", files: []}
+      extra = %{scope: scope, plan_opts: [index: nil]}
+      assert {:ok, run} = Engine.run(request(dir, config, extra))
+
+      assert [{:warning, %{code: :test_followed_by_name, file: "test/demo_test.exs"} = w}] =
+               for({:warning, _} = e <- events(), do: e)
+
+      assert w.message =~ "followed by name: lib/demo.ex, whole"
+
+      assert run.scope.followed_by_name == [
+               %{test: "test/demo_test.exs", sources: ["lib/demo.ex"]}
+             ]
+
+      assert run.mutants != []
+    end
+
     test "a full-scope run warns of a route that matched no call", %{tmp_dir: dir} do
       config = project(dir, ~S|[core: [Demo], raw_calls: [{Nope, :never}]]|)
       FakeHarness.script()

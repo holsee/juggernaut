@@ -98,7 +98,7 @@ defmodule Juggernaut.Engine do
   # The inventory's warnings a run tells (HOL-176): a route that matched no call in a full
   # scan, and core patterns that name nothing. Its ignore warnings stop it only under
   # strict_ignores (`check_ignores/2`).
-  @plan_warnings [:unused_route, :unmatched_core]
+  @plan_warnings [:unused_route, :unmatched_core, :test_followed_by_name]
 
   @typedoc """
   What to run. Required: `:root`, `:config`, `:lane`, `:scope`. Optional: `:env`

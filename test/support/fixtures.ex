@@ -319,7 +319,11 @@ defmodule Juggernaut.Fixtures do
             kind: :since,
             ref: "v0.5.2",
             files: ["lib/demo/grant.ex", "lib/demo/client.ex"],
-            core: true
+            core: true,
+            followed_by_name: [
+              %{test: "test/demo/grant_test.exs", sources: ["lib/demo/grant.ex"]},
+              %{test: "test/demo/gone_test.exs", sources: []}
+            ]
           },
           phases:
             Phase.names()

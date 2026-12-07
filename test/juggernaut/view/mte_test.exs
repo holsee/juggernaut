@@ -47,7 +47,8 @@ defmodule Juggernaut.View.MTETest do
                "retry" => false,
                "message" => "2 mutants hit a harness error"
              },
-             "unmatched_core" => []
+             "unmatched_core" => [],
+             "followed_by_name" => []
            }
 
     assert %{"status" => "RuntimeError", "juggernaut" => %{"category" => "control"} = ext} =
@@ -71,6 +72,20 @@ defmodule Juggernaut.View.MTETest do
     scope = %{kind: :files, ref: nil, files: [], unmatched_core: ["lib/biling/**", "Demo.Nope"]}
     report = report(run(scope: scope))
     assert report["juggernaut"]["unmatched_core"] == ["lib/biling/**", "Demo.Nope"]
+    assert SchemaCheck.errors(@schema, report) == []
+  end
+
+  # HOL-299: as the agent document does, it lists the changed tests followed by name.
+  test "the top-level object lists the changed tests followed by name" do
+    followed = [%{test: "test/a_test.exs", sources: ["lib/a.ex"]}]
+    scope = %{kind: :changed, ref: "main", files: [], followed_by_name: followed}
+    report = report(run(scope: scope))
+
+    assert report["juggernaut"]["followed_by_name"] == [
+             %{"test" => "test/a_test.exs", "sources" => ["lib/a.ex"]}
+           ]
+
+    assert report(run())["juggernaut"]["followed_by_name"] == []
     assert SchemaCheck.errors(@schema, report) == []
   end
 

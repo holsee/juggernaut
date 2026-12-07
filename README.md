@@ -252,8 +252,12 @@ mix juggernaut --dry-run --full         # list the mutants and estimate the time
 The default scope also takes the functions that each test file changed since the base
 covered when it was last probed (from the coverage index), so a commit that weakens a
 test without touching the code still runs the code it guarded. A test file the index does
-not know, as in a fresh clone, gives its conventional source file (`test/a/b_test.exs`
-gives `lib/a/b.ex`).
+not know, as in a fresh clone, is followed by name: it gives its conventional source file
+(`test/a/b_test.exs` gives `lib/a/b.ex`), whole, or nothing when no source file has its
+name. That is a guess, so the run warns of each such test (`test_followed_by_name`) and
+lists it, with what it was followed by, in every summary; `--require-index` (or
+`require_index: true` in `.juggernaut.exs`) refuses it instead, with exit 2. `--since`
+follows no tests, so it is unaffected.
 
 `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
 core glob names, whole, and the core modules' functions (the whole file when every module
@@ -286,8 +290,8 @@ make the run incomplete (exit 1) when the run would fail with them counted as su
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache` (neither reads nor writes
 the cache; the release lane never does, so there it changes nothing), `--seed N`, `--page N`
-and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`. `mix help
-juggernaut` lists them all; every task takes `--help`.
+and `--per-page N`, `--output PATH`, `--strict-ignores`, `--require-index`, `--no-server`,
+`--size-ok`. `mix help juggernaut` lists them all; every task takes `--help`.
 
 Output formats (`--format`, or `JUGGERNAUT_FORMAT`):
 

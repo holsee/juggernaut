@@ -4,8 +4,9 @@ defmodule Juggernaut.Examples.RootsTest do
   tests mirroring each under `test/` (HOL-193). A commit that changes only
   `test/gates/config_test.exs` plans `gates/config.ex` under the default `--changed`
   scope (base `main`), even on a fresh clone with no coverage index, and its run kills
-  the mutant the new assertion catches. (`--since` plans changed clauses only, so it
-  plans nothing for such a commit.)
+  the mutant the new assertion catches. Without an index the test is followed by name,
+  which the run warns of, and `--require-index` refuses (HOL-299). (`--since` plans
+  changed clauses only, so it plans nothing for such a commit.)
   """
   use Juggernaut.IntegrationCase, async: false
 
@@ -36,6 +37,7 @@ defmodule Juggernaut.Examples.RootsTest do
 
     %{
       plan: Example.run(ctx, ~w(--changed --dry-run)),
+      refused: Example.run(ctx, ~w(--changed --dry-run --require-index)),
       run: Example.run(ctx, ~w(--changed --workers 2 --seed 7))
     }
   end
@@ -43,7 +45,28 @@ defmodule Juggernaut.Examples.RootsTest do
   test "a test-only commit plans the source it tests, outside lib/ (HOL-193)", %{plan: plan} do
     assert plan.code == 0
     assert Enum.map(plan.document["by_file"], & &1["file"]) == ["gates/config.ex"]
-    assert plan.document["warnings"] == []
+    # With no coverage index the test is followed by name, a guess the plan warns of
+    # (HOL-299).
+    assert plan.document["warnings"] == [
+             %{
+               "code" => "test_followed_by_name",
+               "message" =>
+                 "the coverage index does not know the changed test " <>
+                   "test/gates/config_test.exs, so it is followed by name: " <>
+                   "gates/config.ex, whole",
+               "file" => "test/gates/config_test.exs",
+               "line" => nil
+             }
+           ]
+  end
+
+  test "--require-index refuses a test the index does not know (HOL-299)", %{refused: refused} do
+    assert refused.code == 2
+
+    assert %{"kind" => "error", "error" => %{"type" => "usage", "message" => message}} =
+             refused.document
+
+    assert message =~ "does not know the changed test files test/gates/config_test.exs, so"
   end
 
   test "its run kills every mutant of it, the core at 100 (exit 0)", %{run: run} do
@@ -58,5 +81,9 @@ defmodule Juggernaut.Examples.RootsTest do
 
     assert summary["counts"]["mutants"] == summary["counts"]["killed"]
     assert summary["counts"]["mutants"] == 4
+
+    assert summary["scope"]["followed_by_name"] == [
+             %{"test" => "test/gates/config_test.exs", "sources" => ["gates/config.ex"]}
+           ]
   end
 end

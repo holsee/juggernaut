@@ -87,7 +87,8 @@ defmodule Juggernaut.View.MTE do
       {"verdict", summary.verdict},
       {"exit_code", summary.exit_code},
       {"error", Agent.error(View.harness_error(run.mutants, run.results))},
-      {"unmatched_core", View.unmatched_core(run)}
+      {"unmatched_core", View.unmatched_core(run)},
+      {"followed_by_name", View.followed_by_name_document(run)}
     ])
   end
 

@@ -11,7 +11,9 @@ defmodule Juggernaut.Plan.Tested do
   whole (`hit_sources`). A test file the index does not know (a fresh clone has no index)
   gives its conventional source file whole, when there is one (`test/a/b_test.exs` gives
   `lib/a/b.ex` under each of `paths`; `test/gates/x_test.exs` also gives `gates/x.ex` for
-  a `gates` path, a test dir that mirrors the path by its name), and nothing otherwise.
+  a `gates` path, a test dir that mirrors the path by its name), and nothing otherwise:
+  it is followed by name, not by what it ran, which `followed_by_name/5` lists so the run
+  can say so (HOL-299).
   """
 
   alias Juggernaut.Cache.Footprint
@@ -42,6 +44,23 @@ defmodule Juggernaut.Plan.Tested do
     |> Enum.filter(fn {source, _functions} -> keep?.(source) end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Enum.flat_map(fn {source, functions} -> plan(config.root, source, functions) end)
+  end
+
+  @doc """
+  The test files among `tests` that the coverage `index` (nil when there is none) does not
+  know, each with the conventional source files it is followed by (`files/5` plans them
+  whole): those `keep?` keeps, in the order of `paths`, or none, when it is followed by
+  nothing (HOL-299). Such a test is followed by its name, not by what it ran.
+  """
+  @spec followed_by_name([String.t()], Config.t(), [String.t()], Index.t() | nil, (String.t() ->
+                                                                                     boolean())) ::
+          [%{test: String.t(), sources: [String.t()]}]
+  def followed_by_name(tests, config, test_paths, index, keep?) do
+    records = if index, do: index.files, else: %{}
+
+    for test <- tests, not Map.has_key?(records, test) do
+      %{test: test, sources: Enum.filter(conventional(test, config.paths, test_paths), keep?)}
+    end
   end
 
   # `{source, functions}` pairs: `:all`, or a list of function keys.

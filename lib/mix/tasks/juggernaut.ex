@@ -93,6 +93,12 @@ defmodule Mix.Tasks.Juggernaut do
         doc: "Also write the document to PATH (the error, when the run ends in one)."
       ],
       strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
+      require_index: [
+        type: :boolean,
+        doc:
+          "A changed test file the coverage index does not know is exit 2, not followed " <>
+            "by name (`require_index` in `.juggernaut.exs`)."
+      ],
       watch: [
         type: :boolean,
         doc: "Start or attach to the server and run the inner lane on every saved change."
@@ -276,11 +282,17 @@ defmodule Mix.Tasks.Juggernaut do
          {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env) do
       scope = lane_scope(scope, opts, config)
+      config = require_index(config, opts)
 
       if opts[:dry_run],
         do: dry_run(opts, scope, config, ctx),
         else: run(opts, scope, config, ctx)
     end
+  end
+
+  # `--require-index` turns `require_index` on; without it, the config decides.
+  defp require_index(config, opts) do
+    if opts[:require_index], do: %{config | require_index: true}, else: config
   end
 
   @doc false

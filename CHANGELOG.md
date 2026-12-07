@@ -19,6 +19,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `advise`).
 - The agent output guide has a table of what each status means in every document: its
   mutation-testing-elements status in `--format json`, and whether it is scored.
+- A changed test file the coverage index does not know, as in a fresh clone, is followed
+  by name (its conventional source file, whole, or nothing when no source file has its
+  name), and the run now says so: a `test_followed_by_name` warning for each such test on
+  stderr, in the stream and in the `--dry-run` plan, and the tests with what they were
+  followed by in `scope.followed_by_name` of the agent document, the `--format json`
+  report's `juggernaut` object and a `Warning` line of the human, markdown and GitHub
+  summaries. It was silent, so a gate that followed a weakened test by a guess, or not at
+  all, looked the same as one that followed what the test ran.
+- `mix juggernaut --require-index`, and `require_index: true` in `.juggernaut.exs`, refuse
+  such a test instead: the run is a usage error (exit 2) naming the test files, and never
+  falls back to the name. `--since` follows no tests, so it is unaffected. The option is
+  off by default and leaves the result cache's key alone.
 
 ### Fixed
 

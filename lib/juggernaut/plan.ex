@@ -11,7 +11,9 @@ defmodule Juggernaut.Plan do
     * `:changed` - every `.ex` file under `paths` changed since the merge base of `base`
       (or the given ref) and `HEAD`, committed or not, plus untracked files, whole; and
       the functions that the test files changed since then covered when last probed
-      (`Juggernaut.Plan.Tested`), so a weakened test is caught;
+      (`Juggernaut.Plan.Tested`), so a weakened test is caught; a changed test the
+      coverage index does not know is followed by name and kept in the scope's
+      `followed_by_name`, or, under `require_index`, a usage error;
     * `:since` - only the function clauses whose lines changed since the merge base of
       the ref and `HEAD` (`git diff -U0`, `Juggernaut.Plan.Hunks`), plus untracked files
       whole; with `files` named too, only those files (`--since REF --files PATH`:
@@ -232,28 +234,56 @@ defmodule Juggernaut.Plan do
 
     with {:ok, base} <- Git.merge_base(git, config.root, ref),
          {:ok, changed} <- Git.changed_files(git, config.root, base),
-         {:ok, untracked} <- Git.untracked(git, config.root) do
+         {:ok, untracked} <- Git.untracked(git, config.root),
+         {:ok, tested, followed} <- tested(changed, config, opts) do
       # `union/2` groups by path, so a file both changed and untracked is planned once.
       # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       paths = Enum.filter(changed ++ untracked, &in_scope?(&1, config))
-      {:ok, union(whole(paths), tested(changed, config, opts)), %{scope | ref: ref}}
+      {:ok, union(whole(paths), tested), followed_by_name(%{scope | ref: ref}, followed)}
     end
   end
 
-  # The code the changed (edited or deleted) test files cover (`Juggernaut.Plan.Tested`).
-  # The coverage index is read only when a test file changed.
+  # The code the changed (edited or deleted) test files cover (`Juggernaut.Plan.Tested`),
+  # and those the index does not know, followed by name (HOL-299), which `require_index`
+  # refuses. The coverage index is read only when a test file changed.
   defp tested(changed, config, opts) do
     test_paths = test_paths(config)
+    keep? = &in_scope?(&1, config)
 
     case Tested.test_files(changed, test_paths) do
       [] ->
-        []
+        {:ok, [], []}
 
       tests ->
         index = Keyword.get_lazy(opts, :index, fn -> read_index(config.root) end)
-        Tested.files(tests, config, test_paths, index, &in_scope?(&1, config))
+        followed = Tested.followed_by_name(tests, config, test_paths, index, keep?)
+
+        with :ok <- require_index(config, followed),
+             do: {:ok, Tested.files(tests, config, test_paths, index, keep?), followed}
     end
   end
+
+  defp require_index(%Config{require_index: true}, [_ | _] = followed) do
+    tests = Enum.map(followed, & &1.test)
+
+    {:error,
+     Error.usage(
+       "require_index: the coverage index does not know the changed test files " <>
+         Enum.join(tests, ", ") <>
+         ", so they would be followed by name, not by what they ran; a run without " <>
+         "require_index probes them into the index, or keep _build/juggernaut/coverage " <>
+         "between runs",
+       %{option: "require_index", tests: tests}
+     )}
+  end
+
+  defp require_index(_config, _followed), do: :ok
+
+  # The changed tests followed by name go in the scope, so the run warns of them and its
+  # documents list them; a scope with none has no such key.
+  defp followed_by_name(scope, []), do: scope
+  # juggernaut:ignore[map_keyword] a resolved scope has no followed_by_name yet
+  defp followed_by_name(scope, followed), do: Map.put(scope, :followed_by_name, followed)
 
   defp read_index(root), do: root |> Store.root() |> Layout.coverage_index_file() |> Index.read()
 
@@ -445,9 +475,37 @@ defmodule Juggernaut.Plan do
       mutants: results |> Enum.flat_map(& &1.mutants) |> Mutator.assign_ids(),
       files: Enum.map(results, &%{path: &1.file, compile_time: &1.compile_time}),
       errors: Enum.flat_map(results, & &1.errors),
-      warnings: Enum.flat_map(results, & &1.warnings) ++ unused ++ unmatched_core_warning(config)
+      warnings:
+        Enum.flat_map(results, & &1.warnings) ++
+          unused ++ unmatched_core_warning(config) ++ followed_warnings(plan.scope)
     }
   end
+
+  # One warning per changed test the index does not know (HOL-299).
+  defp followed_warnings(scope) do
+    for %{test: test, sources: sources} <- Map.get(scope, :followed_by_name, []) do
+      %{
+        code: :test_followed_by_name,
+        message: followed_message(test, sources),
+        file: test,
+        line: nil,
+        sources: sources
+      }
+    end
+  end
+
+  # What a changed test file the coverage index does not know was followed by (HOL-299):
+  # `sources`, its conventional source files, whole, or nothing when there are none.
+  defp followed_message(test, []),
+    do:
+      "the coverage index does not know the changed test #{test}, and no source file " <>
+        "under paths has its name, so it is followed by nothing: the code it covers is " <>
+        "not mutated"
+
+  defp followed_message(test, sources),
+    do:
+      "the coverage index does not know the changed test #{test}, so it is followed by " <>
+        "name: #{Enum.join(sources, ", ")}, whole"
 
   defp unmatched_core_warning(config) do
     case unmatched_patterns(config) do

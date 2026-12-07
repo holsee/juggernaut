@@ -56,6 +56,13 @@ defmodule Juggernaut.Config.Schema do
               default: "main",
               doc: "Git ref the changed scope is measured against. `JUGGERNAUT_BASE` overrides."
             ],
+            require_index: [
+              type: :boolean,
+              default: false,
+              doc:
+                "A changed test file the coverage index does not know is a usage error, " <>
+                  "not followed by name, in the changed scope."
+            ],
             workers: [
               type: {:or, [{:in, [:auto]}, :pos_integer]},
               default: :auto,

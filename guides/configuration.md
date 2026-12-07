@@ -35,6 +35,7 @@ defaults, so you only write the keys you change.
   no_coverage: :count,
   timeouts: :killed,
   base: "main",
+  require_index: false,
   workers: :auto,
   worker_schedulers: 2,
   spares: true,
@@ -85,6 +86,7 @@ defaults, so you only write the keys you change.
 | `no_coverage` | `:count` | A mutant no test reaches: `:count` scores it as not killed; `:fail` also fails the gate. |
 | `timeouts` | `:killed` | How a kill only by timeout is scored: `:killed`, or `:survived` to count it as a survivor. A kill only by timeout can differ between runs: a mutant that slows its tests to near their deadline (see `timeout`) lands on either side of it with the host's load, so the same commit can pass once and fail the next time. `:survived` keeps such a mutant from flipping the verdict, at the price of counting every timeout as a survivor. |
 | `base` | `"main"` | The git ref that the default "changed" scope is measured against. The `JUGGERNAUT_BASE` environment variable overrides it. A ref that does not resolve is an error, never a silent fallback. |
+| `require_index` | `false` | How the default "changed" scope follows a changed test file the coverage index does not know (as in a fresh clone, or a test file added since the last run). With `false`, it is followed by name: its conventional source file, whole (`test/a/b_test.exs` gives `lib/a/b.ex` under each of `paths`), or nothing when no source file has its name; each such test is a `test_followed_by_name` warning (on stderr and in the stream; the agent summary lists it in `scope.followed_by_name`, the `--format json` report in its top-level `juggernaut` object, the `--dry-run` plan in its `warnings`, and the human, markdown and GitHub summaries in a `Warning` line). With `true`, such a test is a usage error (exit 2) naming the files, and the run never falls back to the name; `mix juggernaut --require-index` turns it on for one run. A run's probe adds the test files it runs to the index, so keep `_build/juggernaut/coverage` between CI runs to use it there. `--since` follows no tests, so neither applies to it. Changing it keeps cached results. |
 
 ## Workers and the test environment
 

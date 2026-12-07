@@ -6,6 +6,7 @@ defmodule Juggernaut.View do
   alias Juggernaut.View.Agent
   alias Juggernaut.View.Github
   alias Juggernaut.View.Human
+  alias Juggernaut.View.JSON
   alias Juggernaut.View.Markdown
   alias Juggernaut.View.MTE
 
@@ -253,6 +254,51 @@ defmodule Juggernaut.View do
           "threshold, not the core one"
     end
   end
+
+  @doc """
+  The changed test files of `run` the coverage index did not know, each with the source
+  files it was followed by name (none: by nothing) (HOL-299): `[]` when there were none,
+  or for a run recorded before they were kept.
+  """
+  @spec followed_by_name(Run.t()) :: [%{test: String.t(), sources: [String.t()]}]
+  def followed_by_name(%Run{scope: scope}), do: Map.get(scope, :followed_by_name, [])
+
+  @doc """
+  The line that warns of the changed tests of `run` followed by name
+  (`followed_by_name/1`), each file written by `name`; `nil` when there are none. The
+  human, markdown and GitHub documents show it.
+  """
+  @spec followed_by_name_line(Run.t(), (String.t() -> String.t())) :: String.t() | nil
+  def followed_by_name_line(%Run{} = run, name \\ & &1) do
+    case followed_by_name(run) do
+      [] ->
+        nil
+
+      [one] ->
+        "a changed test the coverage index does not know was followed by name, not by " <>
+          "what it ran: #{followed(one, name)} (--require-index refuses it)"
+
+      tests ->
+        "#{length(tests)} changed tests the coverage index does not know were followed by " <>
+          "name, not by what they ran: #{Enum.map_join(tests, "; ", &followed(&1, name))} " <>
+          "(--require-index refuses them)"
+    end
+  end
+
+  @doc """
+  `followed_by_name/1` as the agent and `--format json` documents list it: each `test`
+  and its `sources`.
+  """
+  @spec followed_by_name_document(Run.t()) :: [Jason.OrderedObject.t()]
+  def followed_by_name_document(%Run{} = run) do
+    for %{test: test, sources: sources} <- followed_by_name(run),
+        do: JSON.object([{"test", test}, {"sources", sources}])
+  end
+
+  defp followed(%{test: test, sources: []}, name), do: "#{name.(test)} by nothing"
+
+  defp followed(%{test: test, sources: sources}, name),
+    do: "#{name.(test)} by #{Enum.map_join(sources, ", ", name)}"
 
   @doc "One page of `items` and where it sits. A page past the end is empty."
   @spec page([term()], pos_integer(), pos_integer()) :: {[term()], page()}

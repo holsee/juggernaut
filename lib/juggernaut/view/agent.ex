@@ -177,7 +177,8 @@ defmodule Juggernaut.View.Agent do
       {"base", scope.ref},
       {"files", mutated_files(run)},
       {"core", Map.get(scope, :core, false)},
-      {"unmatched_core", View.unmatched_core(run)}
+      {"unmatched_core", View.unmatched_core(run)},
+      {"followed_by_name", View.followed_by_name_document(run)}
     ])
   end
 

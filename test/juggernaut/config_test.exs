@@ -38,6 +38,7 @@ defmodule Juggernaut.ConfigTest do
       assert config.operators == :default
       assert config.ignore_prefixes == ["juggernaut:ignore", "mutare:ignore"]
       assert config.strict_ignores == false
+      assert config.require_index == false
       assert config.raw_calls == []
       assert config.skip_calls == []
       assert config.arid_calls == []
@@ -296,6 +297,15 @@ defmodule Juggernaut.ConfigTest do
       assert a.plan_limit == 5_000 and b.plan_limit == 10 and c.plan_limit == :none
       assert a.fingerprint == b.fingerprint and b.fingerprint == c.fingerprint
       assert error_message(dir, "[plan_limit: 0]") =~ "plan_limit"
+    end
+
+    test "is not changed by require_index, which only decides whether a run starts",
+         %{tmp_dir: dir} do
+      {:ok, a} = load(project(dir, "[]"))
+      {:ok, b} = load(project(dir, "[require_index: true]"))
+      assert a.require_index == false and b.require_index == true
+      assert a.fingerprint == b.fingerprint
+      assert error_message(dir, "[require_index: :yes]") =~ "require_index"
     end
 
     test "is not changed by bisect, which only decides which mutants are proven",

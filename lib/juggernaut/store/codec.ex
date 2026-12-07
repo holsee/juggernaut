@@ -512,17 +512,30 @@ defmodule Juggernaut.Store.Codec do
       core: get(m, "core", false, :boolean)
     }
 
+    scope =
+      case m do
+        %{"unmatched_core" => _patterns} ->
+          # juggernaut:ignore[map_keyword] the decoded scope has no unmatched_core key yet
+          Map.put(scope, :unmatched_core, get(m, "unmatched_core", [], :strings))
+
+        _none ->
+          scope
+      end
+
     case m do
-      %{"unmatched_core" => _patterns} ->
-        # juggernaut:ignore[map_keyword] the decoded scope has no unmatched_core key yet
-        Map.put(scope, :unmatched_core, get(m, "unmatched_core", [], :strings))
+      %{"followed_by_name" => _followed} ->
+        # juggernaut:ignore[map_keyword] the decoded scope has no followed_by_name key yet
+        Map.put(scope, :followed_by_name, Enum.map(list(m, "followed_by_name"), &followed!/1))
 
       _none ->
         scope
     end
   end
 
-  # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176).
+  defp followed!(m), do: %{test: req(m, "test", :string), sources: req(m, "sources", :strings)}
+
+  # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176), and
+  # `followed_by_name` only when it followed changed tests by name (HOL-299).
   defp scope(scope) do
     encoded = %{
       "kind" => str(scope.kind),
@@ -531,12 +544,24 @@ defmodule Juggernaut.Store.Codec do
       "core" => Map.get(scope, :core, false)
     }
 
+    encoded =
+      case scope do
+        # juggernaut:ignore[map_keyword] the encoded map has no unmatched_core key yet
+        %{unmatched_core: patterns} -> Map.put(encoded, "unmatched_core", patterns)
+        _none -> encoded
+      end
+
     case scope do
-      # juggernaut:ignore[map_keyword] the encoded map has no unmatched_core key yet
-      %{unmatched_core: patterns} -> Map.put(encoded, "unmatched_core", patterns)
-      _none -> encoded
+      %{followed_by_name: followed} ->
+        # juggernaut:ignore[map_keyword] the encoded map has no followed_by_name key yet
+        Map.put(encoded, "followed_by_name", Enum.map(followed, &followed/1))
+
+      _none ->
+        encoded
     end
   end
+
+  defp followed(f), do: %{"test" => f.test, "sources" => f.sources}
 
   defp failure(f) do
     %{

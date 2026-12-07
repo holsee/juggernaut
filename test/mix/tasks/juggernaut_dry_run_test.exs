@@ -212,6 +212,44 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
       assert_received {:git, ["diff", "-U0" | _rest]}
     end
 
+    # HOL-299: a changed test the index does not know is followed by name and warned of;
+    # --require-index refuses it, and leaves --since (which follows no tests) alone.
+    test "--require-index refuses a changed test the index does not know", %{tmp_dir: dir} do
+      git = fn args -> {_out, 0} = System.cmd("git", args, cd: dir, stderr_to_stdout: true) end
+      id = ["-c", "user.email=t@t", "-c", "user.name=t"]
+      File.mkdir_p!(Path.join(dir, "lib"))
+      File.mkdir_p!(Path.join(dir, "test"))
+      File.write!(Path.join(dir, "lib/a.ex"), "defmodule A do\n  def f(x), do: x + 1\nend\n")
+      File.write!(Path.join(dir, "test/a_test.exs"), "a")
+      git.(["init", "-q", "-b", "main"])
+      git.(["add", "."])
+      git.(id ++ ["commit", "-qm", "init"])
+      git.(["checkout", "-qb", "work"])
+      File.write!(Path.join(dir, "test/a_test.exs"), "weakened")
+      git.(id ++ ["commit", "-qam", "weaken"])
+      unindexed = %{plan_opts: [index: nil]}
+
+      assert {0, [output], []} = run(~w(--dry-run), dir, unindexed)
+
+      assert output =~
+               "test/a_test.exs: the coverage index does not know the changed test " <>
+                 "test/a_test.exs, so it is followed by name: lib/a.ex, whole"
+
+      assert {0, [json], []} = run(~w(--dry-run --format agent), dir, unindexed)
+
+      assert [%{"code" => "test_followed_by_name", "file" => "test/a_test.exs"}] =
+               Jason.decode!(json)["warnings"]
+
+      assert {2, [], [message]} = run(~w(--dry-run --require-index), dir, unindexed)
+      assert message =~ "require_index: the coverage index does not know the changed test"
+      assert message =~ "files test/a_test.exs, so"
+
+      assert {0, [_output], []} = run(~w(--dry-run --since main --require-index), dir, unindexed)
+
+      File.write!(Path.join(dir, ".juggernaut.exs"), "[require_index: true]")
+      assert {2, [], [_message]} = run(~w(--dry-run), dir, unindexed)
+    end
+
     test "--since with files diffs only those files", %{tmp_dir: dir} do
       File.mkdir_p!(Path.join(dir, "lib"))
       File.write!(Path.join(dir, "lib/a.ex"), "defmodule A do\n  def f(x), do: x + 1\nend\n")

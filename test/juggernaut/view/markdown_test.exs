@@ -26,6 +26,16 @@ defmodule Juggernaut.View.MarkdownTest do
     refute text(run()) =~ "**Warning:**"
   end
 
+  test "a run that followed changed tests by name says so under the verdict line" do
+    followed = [%{test: "test/a_test.exs", sources: ["lib/a.ex"]}]
+    scope = %{kind: :changed, ref: "main", files: [], followed_by_name: followed}
+
+    assert text(run(scope: scope)) =~
+             "\n\n**Warning:** a changed test the coverage index does not know was followed " <>
+               "by name, not by what it ran: `test/a_test.exs` by `lib/a.ex` (--require-index " <>
+               "refuses it)\n\n"
+  end
+
   test "a run with harness errors says so under the verdict line" do
     output = text(Fixtures.harness_run(1, version: "0.0.0-test"))
 

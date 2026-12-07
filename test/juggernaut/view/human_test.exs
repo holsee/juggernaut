@@ -47,6 +47,17 @@ defmodule Juggernaut.View.HumanTest do
     refute text(Human.summary(run(), @opts)) =~ "\nWarning"
   end
 
+  test "the summary names the changed tests followed by name on a warning row" do
+    followed = [%{test: "test/a_test.exs", sources: []}]
+    scope = %{kind: :changed, ref: "main", files: [], followed_by_name: followed}
+    output = text(Human.summary(run(scope: scope), @opts))
+
+    assert output =~
+             "\nWarning   a changed test the coverage index does not know was followed by name"
+
+    assert output =~ "test/a_test.exs by nothing"
+  end
+
   test "the summary names a harness error on its own row" do
     output = text(Human.summary(Fixtures.harness_run(1, version: "0.0.0-test"), @opts))
     assert output =~ "\nError     1 mutant hit a harness error, so the run exits 3"
