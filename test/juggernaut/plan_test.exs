@@ -768,6 +768,30 @@ defmodule Juggernaut.PlanTest do
                  "code it covers is not mutated"
     end
 
+    test "names every source a test is followed by, after the core warnings", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"src/a.ex", @a},
+          {"test/a_test.exs", "a"},
+          {".juggernaut.exs", ~S|[paths: ["lib", "src"], core: ["Gone.*"]]|}
+        ])
+
+      weaken!(dir, ["test/a_test.exs"])
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :changed, ref: nil, files: []}, index: nil)
+
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+
+      assert [%{code: :unmatched_core}, %{code: :test_followed_by_name} = followed] =
+               inventory.warnings
+
+      assert followed.message ==
+               "the coverage index does not know the changed test test/a_test.exs, so it " <>
+                 "is followed by name: lib/a.ex, src/a.ex, whole"
+    end
+
     test "records nothing when the index knows every changed test", %{tmp_dir: dir} do
       config = repo(dir, [{"lib/a.ex", @a}, {"test/a_test.exs", "a"}])
       weaken!(dir, ["test/a_test.exs"])
