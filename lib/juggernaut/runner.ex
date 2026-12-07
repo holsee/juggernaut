@@ -27,7 +27,9 @@ defmodule Juggernaut.Runner do
        run reported (`control_runs/1`). It passes: `control: :passed`. It fails: the
        worker is recycled and
        the control runs first on the fresh worker, before anything the mutant could
-       write. Failing there: `harness_error` "test fails without the mutant",
+       write. Failing there by ExUnit's per-test timeout, it runs once more on that
+       worker, now warm (a fresh worker loads the project's modules as its first run
+       calls them). Failing there: `harness_error` "test fails without the mutant",
        `control: :failed`. Passing: the worker is recycled again, the mutant runs on it
        and that verdict stands (`:recovered`).
     5. with `footprint?` (a run that writes the cache), a kill by ExUnit's per-test
@@ -829,7 +831,7 @@ defmodule Juggernaut.Runner do
       {:failed, _test, _result} ->
         recycle!(pid, "the control failed: the job's tests fail without the mutant", opts)
 
-        case control_run(runs, job, pid, opts) do
+        case runs |> control_run(job, pid, opts) |> warm_again(runs, job, pid, opts) do
           :passed ->
             recycle!(
               pid,
@@ -845,6 +847,19 @@ defmodule Juggernaut.Runner do
         end
     end
   end
+
+  # A fresh worker loads the project's modules as its first run calls them, so a test
+  # timed by warm runs can pass its per-test timeout there once (HOL-272). A control that
+  # fails there by that timeout runs once more on the same worker, now warm; only a
+  # second failure fails the control. A failure of any other kind stands.
+  defp warm_again({:failed, _test, result} = failed, runs, job, pid, opts) do
+    if timed_out?(result), do: control_run(runs, job, pid, opts), else: failed
+  end
+
+  defp warm_again(passed, _runs, _job, _pid, _opts), do: passed
+
+  defp timed_out?(%{status: :ok} = result), do: Classify.job(result).kill_kind == :timeout
+  defp timed_out?(_result), do: false
 
   # The control's failure, recorded with the result: why the run failed without the
   # mutant (its failing tests and their failures, what it ran past its deadline, how its

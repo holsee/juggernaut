@@ -300,6 +300,74 @@ defmodule Juggernaut.RunnerTest do
     assert [_one] = requests()
   end
 
+  # HOL-272: a fresh worker loads the project's modules as its first run calls them, so a
+  # test timed by warm runs can pass its per-test timeout there once (the release lane's
+  # pipeline_test.exs:364: 103 ms warm, about 320 ms in a fresh VM).
+  test "a control that times out cold on the fresh worker runs once more there, now warm" do
+    timed_out = fn id ->
+      %{
+        outcome(id, :failed)
+        | failure: %{kind: :error, exception: ExUnit.TimeoutError, message: "timed out"}
+      }
+    end
+
+    # The mutant kills; the first control fails; the fresh worker's control times out on
+    # its cold first run, then passes; the mutant then runs on a fresh worker of its own.
+    fun =
+      counted(fn request, n ->
+        case n do
+          2 -> ran([outcome(@a, :failed)])
+          3 -> ran([timed_out.(@a)])
+          _ -> answer(request, @a)
+        end
+      end)
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, _}, {:w1, 0, _}, {:w1, 0, _}, {:w1, 0, _}, {:w1, 4, _}] = requests()
+
+    assert [{:w1, "the control failed: " <> _}, {:w1, "the control passed on a fresh" <> _}] =
+             recycles()
+
+    assert result.status == :killed and result.control == :recovered
+  end
+
+  test "a control that times out on the fresh worker twice is a harness error" do
+    timed_out = fn id ->
+      %{
+        outcome(id, :failed)
+        | failure: %{kind: :error, exception: ExUnit.TimeoutError, message: "timed out"}
+      }
+    end
+
+    fun = fn
+      %{switch: 0} -> ran([timed_out.(@a)])
+      request -> answer(request, @a)
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    # The kill, the control, the fresh worker's control and its one warm rerun: no more.
+    assert [{:w1, 4, _}, {:w1, 0, _}, {:w1, 0, _}, {:w1, 0, _}] = requests()
+    assert result.status == :harness_error and result.control == :failed
+    assert result.reason =~ "test fails without the mutant: test/t_test.exs:3"
+  end
+
+  test "a control that fails on the fresh worker by an assertion is not run again" do
+    fun = fn
+      %{switch: 0} -> ran([outcome(@a, :failed)])
+      request -> answer(request, @a)
+    end
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, _}, {:w1, 0, _}, {:w1, 0, _}] = requests()
+    assert result.status == :harness_error and result.control == :failed
+  end
+
   test "a control that fails on the fresh worker too is a harness error" do
     fun = fn request ->
       ran(for id <- Enum.sort(request.only_test_ids), do: outcome(id, :failed))

@@ -224,6 +224,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   got no coverage of its changed tests under `--changed` (they were not seen as tests),
   and a change to its test support did not widen the plan. A test path written `./test`
   is now the same as `test`.
+- A kill's control that timed out on the fresh worker it moves to no longer makes a
+  harness error at once. A fresh worker loads the project's modules as its first run
+  calls them, so a test whose per-test timeout comes from warm runs can pass it there
+  once (one of Juggernaut's own tests: 103 ms warm, about 320 ms in a fresh VM, and the
+  release lane exited 3). Such a control now runs once more on that worker, warm; only a
+  second failure is a harness error. Mutants' own verdicts are unchanged.
 
 ## [0.5.2] - 2026-12-05
 
