@@ -256,8 +256,8 @@ not know, as in a fresh clone, is followed by name: it gives its conventional so
 (`test/a/b_test.exs` gives `lib/a/b.ex`), whole, or nothing when no source file has its
 name. That is a guess, so the run warns of each such test (`test_followed_by_name`) and
 lists it, with what it was followed by, in every summary; `--require-index` (or
-`require_index: true` in `.juggernaut.exs`) refuses it instead, with exit 2. `--since`
-follows no tests, so it is unaffected.
+`require_index: true` in `.juggernaut.exs`; `--no-require-index` turns it off for one run)
+refuses it instead, with exit 2. `--since` follows no tests, so it is unaffected.
 
 `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
 core glob names, whole, and the core modules' functions (the whole file when every module

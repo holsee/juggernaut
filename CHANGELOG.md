@@ -29,8 +29,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   all, looked the same as one that followed what the test ran.
 - `mix juggernaut --require-index`, and `require_index: true` in `.juggernaut.exs`, refuse
   such a test instead: the run is a usage error (exit 2) naming the test files, and never
-  falls back to the name. `--since` follows no tests, so it is unaffected. The option is
-  off by default and leaves the result cache's key alone.
+  falls back to the name. `--no-require-index` turns the option off for one run.
+  `--since` follows no tests, so it is unaffected. The option is off by default and leaves
+  the result cache's key alone.
 
 ### Fixed
 

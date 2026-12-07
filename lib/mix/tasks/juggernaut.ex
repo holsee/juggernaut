@@ -97,7 +97,8 @@ defmodule Mix.Tasks.Juggernaut do
         type: :boolean,
         doc:
           "A changed test file the coverage index does not know is exit 2, not followed " <>
-            "by name (`require_index` in `.juggernaut.exs`)."
+            "by name; `--no-require-index` turns `require_index` in `.juggernaut.exs` off " <>
+            "for one run."
       ],
       watch: [
         type: :boolean,
@@ -290,9 +291,13 @@ defmodule Mix.Tasks.Juggernaut do
     end
   end
 
-  # `--require-index` turns `require_index` on; without it, the config decides.
+  # `--require-index` turns `require_index` on and `--no-require-index` off, whatever the
+  # config says; with neither, the config decides.
   defp require_index(config, opts) do
-    if opts[:require_index], do: %{config | require_index: true}, else: config
+    case opts[:require_index] do
+      nil -> config
+      given -> %{config | require_index: given}
+    end
   end
 
   @doc false

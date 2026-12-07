@@ -248,6 +248,11 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
 
       File.write!(Path.join(dir, ".juggernaut.exs"), "[require_index: true]")
       assert {2, [], [_message]} = run(~w(--dry-run), dir, unindexed)
+
+      # The flag wins over the config either way (HOL-299 review H2).
+      assert {0, [_output], []} = run(~w(--dry-run --no-require-index), dir, unindexed)
+      File.write!(Path.join(dir, ".juggernaut.exs"), "[require_index: false]")
+      assert {2, [], [_message]} = run(~w(--dry-run --require-index), dir, unindexed)
     end
 
     test "--since with files diffs only those files", %{tmp_dir: dir} do
