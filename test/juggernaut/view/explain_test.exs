@@ -104,7 +104,7 @@ defmodule Juggernaut.View.ExplainTest do
       assert mutant["kill_kind"] == "assertion"
       assert mutant["killed_by"]["id"] == "test/demo/grant_test.exs:12"
       assert mutant["verify"] == "mix juggernaut.check 4be1c09 --format agent"
-      assert Map.fetch!(mutant, "origin") == nil
+      assert mutant["origin"] == nil
     end
 
     # Review-0.6.0-d R2-1: an agent asks explain why one mutant is unproven.

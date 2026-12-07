@@ -102,7 +102,7 @@ defmodule Juggernaut.View.MTETest do
       |> field("juggernaut")
 
     assert Enum.map(ext.values, &elem(&1, 0)) ==
-             ~w(key kill_kind test_lane selection reused_from worker category retry)
+             ~w(key kill_kind test_lane selection reused_from worker origin category retry)
   end
 
   test "the schema check catches what it should" do
