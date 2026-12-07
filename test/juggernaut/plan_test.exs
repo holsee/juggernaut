@@ -271,6 +271,35 @@ defmodule Juggernaut.PlanTest do
           do: assert({:ok, %{base_is_head: false}} = Plan.resolve(config, scope))
     end
 
+    # Review-0.6.0-e R2-N1: only an untracked file the scope looks at is something found
+    # in the working tree; a stray one elsewhere does not hide a base at HEAD.
+    test "base_is_head: an untracked file the scope does not look at is not found",
+         %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}, {"test/test_helper.exs", "ExUnit.start()"}])
+      changed = %{kind: :changed, ref: "main", files: []}
+      since = %{kind: :since, ref: "HEAD", files: []}
+      File.write!(Path.join(dir, "notes.txt"), "scratch")
+      File.write!(Path.join(dir, "lib/notes.md"), "scratch")
+
+      for scope <- [changed, since],
+          do: assert({:ok, %{files: [], base_is_head: true}} = Plan.resolve(config, scope))
+
+      # Under --since only the files it names count.
+      File.write!(Path.join(dir, "lib/b.ex"), @a)
+      named = %{since | files: ["lib/a.ex"]}
+      assert {:ok, %{files: [], base_is_head: true}} = Plan.resolve(config, named)
+
+      for scope <- [changed, since],
+          do: assert({:ok, %{base_is_head: false}} = Plan.resolve(config, scope))
+
+      # An untracked file that widens --changed (test support) is looked at too.
+      File.rm!(Path.join(dir, "lib/b.ex"))
+      File.mkdir_p!(Path.join(dir, "test/support"))
+      File.write!(Path.join(dir, "test/support/fake.ex"), "fake")
+      assert {:ok, %{base_is_head: false, warnings: [_widened]}} = Plan.resolve(config, changed)
+      assert {:ok, %{base_is_head: true}} = Plan.resolve(config, since)
+    end
+
     test "base_is_head: not when the diff found nothing but its base is not HEAD",
          %{tmp_dir: dir} do
       config = repo(dir, [{"lib/a.ex", @a}, {"notes.txt", "a"}])

@@ -322,8 +322,10 @@ defmodule Juggernaut.Plan do
       widening = Enum.filter(changed ++ untracked, &widens?(&1, config, configs))
       {files, warnings} = widen(files, widening, config)
 
+      # Only an untracked file the scope looks at is something found (review-0.6.0-e R2-N1).
+      looked_at = Enum.filter(untracked, &(in_scope?(&1, config) or widens?(&1, config, configs)))
       # juggernaut:ignore[operand_swap] head_only?/4 asks only whether the two found anything
-      base_is_head = head_only?(git, config.root, base, changed ++ untracked)
+      base_is_head = head_only?(git, config.root, base, changed ++ looked_at)
       {:ok, files, %{scope | ref: ref}, base_is_head, warnings}
     end
   end
@@ -466,8 +468,9 @@ defmodule Juggernaut.Plan do
             path not in untracked,
             do: %{path: path, lines: lines}
 
+      found = found(diff, Enum.map(new, & &1.path))
       # juggernaut:ignore[operand_swap] order only: the two share no path, resolve/3 sorts
-      {:ok, new ++ changed, scope, head_only?(git, config.root, base, found(diff, untracked))}
+      {:ok, new ++ changed, scope, head_only?(git, config.root, base, found)}
     end
   end
 
@@ -482,7 +485,8 @@ defmodule Juggernaut.Plan do
 
   defp head_only?(_git, _root, _base, _found), do: false
 
-  # What a since diff found in the working tree: its hunks, if any, and the untracked files.
+  # What a since diff found in the working tree: its hunks, if any, and the untracked files
+  # it keeps (review-0.6.0-e R2-N1).
   defp found("", untracked), do: untracked
   defp found(diff, untracked), do: [diff | untracked]
 

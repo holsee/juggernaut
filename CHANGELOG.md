@@ -13,7 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scored no mutant (rule `empty`), each core file planned whole that scored no mutant
   (rule `empty` with the file), and a `--changed` or `--since` run that compared HEAD with
   itself: its base is HEAD and nothing is changed or untracked in the working tree (rule
-  `base`). Uncommitted work on the base branch is measured, so it is not `base`. Use it
+  `base`); an untracked file counts only when the scope looks at it (one it plans, or for
+  `--changed` one that widens it), so a stray scratch file does not hide `base`.
+  Uncommitted work on the base branch is measured, so it is not `base`. Use it
   where a gate must test something, such as a release run: add it to the release command
   (`mix juggernaut --lane release --core --fail-on-empty`). It is off by default in every
   lane, the release lane included, because on by default it would fail a release run that
