@@ -230,11 +230,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once (one of Juggernaut's own tests: 103 ms warm, about 320 ms in a fresh VM, and the
   release lane exited 3). Such a control now runs once more on that worker, warm; only a
   second failure is a harness error. Mutants' own verdicts are unchanged.
-- A condition whose match binds a variable used later is no longer replaced whole. `for
-  e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c}` with the filter made `true` or
-  `false` left `c` undefined, a mutant that does not compile; the same held for `if`,
-  `unless`, `cond` and `with` conditions and for a connective's operand. Mutants that
-  keep the match, such as `<` → `<=`, are still made.
+- A condition whose match binds a variable a later read needs is no longer replaced
+  whole. `for e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c}` with the filter made
+  `true` or `false` left `c` undefined, a mutant that does not compile; the same held
+  for `if`, `unless`, `cond` and `with` conditions and for a connective's operand.
+  Mutants that keep the match, such as `<` → `<=`, are still made, and so is a node
+  whose bindings no later read needs: one that never leaves its `fn`, clause or `for`,
+  or that is shadowed or rebound first.
 - A `for` written with a `do` block no longer has its option keys renamed: `for x <-
   xs, reduce: 0 do` became `juggernaut: 0`, and likewise `uniq:` and `into:`, which
   does not compile ("unsupported option :juggernaut given to for"), even when written

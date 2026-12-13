@@ -29,6 +29,7 @@ defmodule Juggernaut.Mutator do
   alias Juggernaut.Mutator.AST
   alias Juggernaut.Mutator.Context
   alias Juggernaut.Mutator.ModuleScan
+  alias Juggernaut.Mutator.Scope
   alias Juggernaut.Mutator.Tails
   alias Juggernaut.Mutator.Walk
   alias Juggernaut.Operators.Catalog
@@ -242,46 +243,50 @@ defmodule Juggernaut.Mutator do
 
   # Candidates ---------------------------------------------------------------------------
 
-  # A variable's node (`{name, meta, context}`), not a call (whose third element is its
-  # arguments).
-  defguardp var?(name, context) when is_atom(name) and is_atom(context)
-
   # The first site of a clause is the clause node itself (`Walk.clause/3`).
   defp candidates([{clause, _rev, _ctx} | _] = sites, operators, lines) do
-    uses = variables(clause)
-
     for {node, rev, ctx} <- sites,
         op <- operators,
         ctx.position in op.positions(),
         not ctx.key? or op.name() == :atom,
         {variant, replacement} <- op.mutate(node, ctx),
-        binding_safe?(node, replacement, uses),
+        binding_safe?(clause, rev, node, replacement),
         candidate = candidate(node, rev, ctx, op.name(), variant, replacement, lines),
         candidate != nil,
         do: candidate
   end
 
-  # A replacement that drops a match binding a variable the clause uses outside the
-  # replaced node does not compile: `for e <- es, (c = f(e)) < 3, do: {e, c}` with the
-  # filter made `true` leaves `c` undefined (HOL-382). Such a mutant is not made; the
-  # mutants that keep the match (`<` → `<=`) still are.
-  defp binding_safe?(node, replacement, uses) do
-    case MapSet.difference(bound(node), bound(replacement)) |> MapSet.to_list() do
-      [] ->
-        true
+  # A replacement that drops a match binding a variable that a later read needs does not
+  # compile: `for e <- es, (c = f(e)) < 3, do: {e, c}` with the filter made `true` leaves
+  # `c` undefined (HOL-382). Such a mutant is not made; the mutants that keep the match
+  # (`<` → `<=`) still are. A binding no later read needs (one that never leaves its `fn`,
+  # clause or `for`, or is shadowed or rebound first) does not stop it (`Scope`), nor
+  # does replacing a whole clause, which nothing outside it reads.
+  defp binding_safe?(clause, rev, node, replacement) do
+    dropped = MapSet.difference(bound(node), bound(replacement))
 
-      dropped ->
-        inside = variables(node)
-        Enum.all?(dropped, &(Map.fetch!(uses, &1) == Map.get(inside, &1)))
-    end
+    # juggernaut:ignore[conditional] a shortcut: with nothing dropped, Scope finds no read
+    Enum.empty?(dropped) or
+      not (Scope.reads_unbound?(clause, dropped) or
+             clause
+             |> Scope.replace(Enum.reverse(rev), replacement)
+             |> Scope.reads_unbound?(dropped))
   end
 
-  # The variables a match (`=`) inside `node` binds: not a pinned one, nor `_`.
+  # The variables `node` may bind for what follows it: those of its matches, not a pinned
+  # one nor `_`. A `->` clause (of a `fn`, `case`, ...) and a `quote` keep their bindings,
+  # so they are not looked into.
   defp bound(node) do
     node
     |> Macro.prewalk(MapSet.new(), fn
-      {:=, _meta, [left, _right]} = match, acc -> {match, MapSet.union(acc, pattern_vars(left))}
-      other, acc -> {other, acc}
+      {form, _meta, _args}, acc when form in [:->, :quote] ->
+        {nil, acc}
+
+      {:=, _meta, [left, _right]} = match, acc ->
+        {match, MapSet.union(acc, pattern_vars(left))}
+
+      other, acc ->
+        {other, acc}
     end)
     |> elem(1)
   end
@@ -292,24 +297,13 @@ defmodule Juggernaut.Mutator do
       {:^, _meta, _pinned}, acc ->
         {nil, acc}
 
-      {name, _meta, context} = var, acc when var?(name, context) and name != :_ ->
+      {name, _meta, context} = var, acc when is_atom(name) and is_atom(context) and name != :_ ->
         {var, MapSet.put(acc, name)}
 
       other, acc ->
         {other, acc}
     end)
     |> elem(1)
-  end
-
-  # How many times each variable name occurs in `node`.
-  defp variables(node) do
-    node
-    |> Macro.prewalk([], fn
-      {name, _meta, context} = var, acc when var?(name, context) -> {var, [name | acc]}
-      other, acc -> {other, acc}
-    end)
-    |> elem(1)
-    |> Enum.frequencies()
   end
 
   defp candidate(node, rev, ctx, operator, variant, replacement, lines) do

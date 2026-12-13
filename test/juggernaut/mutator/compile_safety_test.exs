@@ -86,6 +86,195 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
     end
   end
 
+  describe "bindings that never leave their scope" do
+    test "a match inside a fn never reaches the clause: the call is still replaced" do
+      code = """
+      def spanned(state) do
+        meta = %{id: 1}
+
+        span(meta, fn ->
+          state = %{state | id: 2}
+          {state, meta}
+        end)
+      end
+
+      def lift(pending, kind) do
+        _ = kind
+
+        Enum.map(pending, fn {m, kind} = item ->
+          if kind == :inline, do: {m, :lift}, else: item
+        end)
+      end
+
+      def total(xs, acc) do
+        Enum.reduce(xs, acc, fn x, acc ->
+          acc = acc + x
+          acc
+        end)
+      end
+
+      defp span(_meta, fun), do: fun.()
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+
+      for start <- ["span(meta, fn ->", "Enum.map(pending, fn", "Enum.reduce(xs, acc, fn"] do
+        assert Enum.any?(mutants, &match?({:return_value, ^start <> _, "nil"}, &1)), start
+      end
+    end
+
+    test "a match inside a fn or a quote is not counted among a node's bindings" do
+      # `binary` here is a segment type, which Scope reads as a name to err toward unbound:
+      # counting the match inside would drop the call's mutants for a read that is none.
+      code = """
+      def mapped(s, xs) do
+        _ = <<s::binary>>
+
+        Enum.map(xs, fn x ->
+          binary = x
+          binary
+        end)
+      end
+
+      def quoted(s) do
+        _ = <<s::binary>>
+        Macro.to_string(quote(do: binary = 1))
+      end
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+
+      for start <- ["Enum.map(xs, fn", "Macro.to_string(quote"] do
+        assert Enum.any?(mutants, &match?({:return_value, ^start <> _, "nil"}, &1)), start
+      end
+    end
+
+    test "a match inside a clause never reaches the clause around it" do
+      # A call whose block is clauses, as Jason's `bytecase`: the call is a return value.
+      code = """
+      defmacrop dispatch(value, do: clauses),
+        do: quote(do: case(unquote(value), do: unquote(clauses)))
+
+      def pop(data, stack) do
+        dispatch data do
+          :close ->
+            [acc | stack] = stack
+            {acc, stack}
+
+          _other ->
+            stack
+        end
+      end
+      """
+
+      assert failures(code) == []
+
+      assert Enum.any?(
+               offered(code),
+               &match?({:return_value, "dispatch data do" <> _, "nil"}, &1)
+             )
+    end
+
+    test "a condition is replaced whole when no later read needs its binding" do
+      code = """
+      def shadow_fn(xs, m) do
+        a = for x <- xs, (c = Map.get(m, x, 0)) < 3, do: x
+        b = Enum.map(xs, fn c -> c * 2 end)
+        {a, b}
+      end
+
+      def shadow_param(c, x) do
+        if (c = x + 1) > 2, do: :big, else: c
+      end
+
+      def rebind(x) do
+        r = if (c = x * 2) > 4, do: :a, else: :b
+        c = 0
+        {r, c}
+      end
+
+      def case_rebind(x, y) do
+        r = if (v = x + 1) > 2, do: :a, else: :b
+
+        case y do
+          v -> {r, v}
+        end
+      end
+
+      def nested_for(xs, m) do
+        a = for x <- xs, (c = Map.get(m, x, 0)) < 3, do: x
+        b = for c <- xs, do: c
+        {a, b}
+      end
+
+      def cond_shadow(x) do
+        cond do
+          (w = x - 1) > 0 -> :pos
+          true -> (fn w -> w end).(x)
+        end
+      end
+
+      def fn_scope(xs, y) do
+        if Enum.any?(xs, fn x -> (y = x * 2) > 1 end), do: y, else: 0
+      end
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+
+      for condition <- [
+            "(c = Map.get(m, x, 0)) < 3",
+            "(c = x + 1) > 2",
+            "(c = x * 2) > 4",
+            "(v = x + 1) > 2",
+            "(w = x - 1) > 0",
+            "(y = x * 2) > 1"
+          ],
+          replacement <- ["true", "false"] do
+        assert {:conditional, condition, replacement} in mutants, "#{condition} -> #{replacement}"
+      end
+
+      any = "Enum.any?(xs, fn x -> (y = x * 2) > 1 end)"
+      assert {:if_condition, any, "true"} in mutants
+      assert {:if_condition, any, "false"} in mutants
+    end
+
+    test "a later read that needs the binding still keeps the condition whole" do
+      code = """
+      def later_pin(x, y) do
+        r = if (c = x + 1) > 2, do: :a, else: :b
+        match?(^c, y) and r == :a
+      end
+
+      def later_guard(x, y) do
+        _ = if (c = x + 1) > 2, do: :a, else: :b
+
+        case y do
+          z when z > c -> z
+          z -> -z
+        end
+      end
+
+      def underscored(x), do: if((_y = x) > 1, do: _y, else: 0)
+
+      def with_bind(a) do
+        with {:ok, b} <- a, (c = b * 2) > 1 do
+          c
+        end
+      end
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+
+      for condition <- ["(c = x + 1) > 2", "(_y = x) > 1", "(c = b * 2) > 1"] do
+        refute Enum.any?(mutants, &match?({:conditional, ^condition, _}, &1)), condition
+      end
+    end
+  end
+
   describe "conditions that bind" do
     test "a filter whose match binds a variable used later is not replaced whole" do
       code = "def c(es, m), do: for(e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c})"
