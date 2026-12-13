@@ -68,6 +68,22 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       code = "def l(xs) do\n  for x <- xs, [x] do\n    x\n  end\nend"
       assert {:list, "[x]", "[]"} in offered(code)
     end
+
+    test "options written as a list in brackets are options too" do
+      code = "def b(xs) do\n  for x <- xs, [uniq: true] do\n    x\n  end\nend"
+
+      assert failures(code) == []
+      refute Enum.any?(offered(code), &match?({_operator, "uniq:", _replacement}, &1))
+      assert {:boolean, "true", "false"} in offered(code)
+    end
+
+    test "a list of a value and a keyword pair is a filter: its key is still a site" do
+      code = "def m(xs) do\n  for x <- xs, [x, a: 1] do\n    x\n  end\nend"
+      mutants = offered(code)
+
+      assert {:atom, "a:", "juggernaut:"} in mutants
+      assert {:list, "[x, a: 1]", "[]"} in mutants
+    end
   end
 
   describe "conditions that bind" do

@@ -537,7 +537,7 @@ defmodule Juggernaut.Mutator.Walk do
   # `with` keeps the tail through its `do` and `else`; a `for` is never a return path.
   defp generator_form(form, args, rev, ctx, env, acc) do
     {clauses, [opts]} = Enum.split(args, -1)
-    acc = generators(form, clauses, rev, Context.child(ctx), env, acc)
+    acc = generators(clauses, rev, Context.child(ctx), env, acc)
 
     if form == :with,
       do: arrow_branches(opts, [length(clauses) | rev], ctx, env, acc, %{else: :pattern}),
@@ -582,7 +582,7 @@ defmodule Juggernaut.Mutator.Walk do
     end)
   end
 
-  defp generators(form, clauses, rev, ctx, env, acc) do
+  defp generators(clauses, rev, ctx, env, acc) do
     clauses
     |> Enum.with_index()
     |> Enum.reduce(acc, fn
@@ -593,20 +593,26 @@ defmodule Juggernaut.Mutator.Walk do
       {{:<<>>, _meta, _parts}, _i}, acc ->
         acc
 
-      {[_ | _] = list, i}, acc when form == :for ->
-        if keyword?(list),
-          do: options(list, [i | rev], ctx, env, acc),
-          else: walk(list, [i | rev], ctx, env, acc)
-
       {expr, i}, acc ->
-        walk(expr, [i | rev], ctx, env, acc)
+        case options(expr, [i | rev]) do
+          {:ok, opts, orev} -> option_values(opts, orev, ctx, env, acc)
+          :error -> walk(expr, [i | rev], ctx, env, acc)
+        end
     end)
   end
 
-  # A `for`'s options written before its `do` block (`for x <- xs, reduce: 0 do`): the
-  # keys are the form's syntax, and any other key does not compile (HOL-382), so only the
-  # values are walked. Written with `do:`, they are among the form's branches instead.
-  defp options(opts, rev, ctx, env, acc) do
+  # A keyword list among the clauses is a `for`'s options written before its `do` block
+  # (`for x <- xs, reduce: 0 do`, or `[reduce: 0]`): the keys are the form's syntax, and
+  # any other key does not compile (HOL-382), so only the values are walked. Written with
+  # `do:`, they are among the form's branches instead; `with` takes none.
+  defp options(expr, rev) do
+    with {:ok, [_ | _] = list, rev} <- keywords(expr, rev),
+         true <- Enum.all?(list, &keyword_pair?/1),
+         do: {:ok, list, rev},
+         else: (_not_options -> :error)
+  end
+
+  defp option_values(opts, rev, ctx, env, acc) do
     opts
     |> Enum.with_index()
     |> Enum.reduce(acc, fn {{_key, value}, j}, acc ->
@@ -774,9 +780,8 @@ defmodule Juggernaut.Mutator.Walk do
 
   defp keyword_key?(_node), do: false
 
-  # A list of keyword pairs only (`[reduce: 0]`), as a `for` takes its options.
-  defp keyword?(list),
-    do: Enum.all?(list, &(match?({_key, _value}, &1) and keyword_key?(elem(&1, 0))))
+  defp keyword_pair?({key, _value}), do: keyword_key?(key)
+  defp keyword_pair?(_item), do: false
 
   @doc "Variable names bound more than once across `patterns` (pins and `_` names excluded)."
   @spec repeated([Macro.t()]) :: MapSet.t(atom())

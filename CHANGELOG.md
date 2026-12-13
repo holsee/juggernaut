@@ -237,8 +237,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   keep the match, such as `<` → `<=`, are still made.
 - A `for` written with a `do` block no longer has its option keys renamed: `for x <-
   xs, reduce: 0 do` became `juggernaut: 0`, and likewise `uniq:` and `into:`, which
-  does not compile ("unsupported option :juggernaut given to for"). The options'
-  values are still mutated.
+  does not compile ("unsupported option :juggernaut given to for"), even when written
+  in brackets (`[reduce: 0]`). The options' values are still mutated.
 - A `rescue` clause's `e in ArgumentError` is no longer mutated as a comparison: `e not
   in ArgumentError` is not a valid rescue clause, and `true` or `false` leaves `e`
   undefined, so neither compiled. `rescue_type` still narrows and drops the clause.
