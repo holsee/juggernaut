@@ -16,7 +16,7 @@ defmodule Juggernaut.View.MTE do
   | killed (`boot`) | `Killed`, `static: true`, `statusReason` the start failure |
   | `survived`, `no_coverage` | `Survived`, `NoCoverage` |
   | `ignored`, `equivalent` | `Ignored`, `statusReason` the reason |
-  | `compile_error` | `CompileError` |
+  | `compile_error` | left out: an invalid mutant, listed in `juggernaut.invalid_mutants` |
   | `harness_error` | `RuntimeError`, `statusReason` the diagnostic |
   | `unproven` | `Pending`, `statusReason` why it was not decided |
   | `pending`, or no result | `Pending` |
@@ -30,7 +30,9 @@ defmodule Juggernaut.View.MTE do
   kept with `--output` says what kind of exit 3 it was, and `unmatched_core` (the agent
   summary's scope's: the core patterns that named no source file, `[]` when none), and
   `unscored_core` (as in that scope: the core files planned whole that scored no mutant,
-  `[]` when none). It is not put in `statusReason`, which on a kill
+  `[]` when none), and `invalid_mutants` (as the agent document lists them: the mutants that
+  do not compile, HOL-382, left out of `files` so that no reader counts one as undecided).
+  It is not put in `statusReason`, which on a kill
   reads as a doubt (`Juggernaut.Import.MTE`). `thresholds` are `high` and `low`, both the
   configured `changed` threshold (as Mutare writes a single minimum score); `performance`
   comes from the recorded phase clocks; optional fields without a value are left out.
@@ -92,23 +94,31 @@ defmodule Juggernaut.View.MTE do
       {"error", Agent.error(View.harness_error(run.mutants, run.results))},
       {"unmatched_core", View.unmatched_core(run)},
       {"unscored_core", View.unscored_core(run)},
-      {"widened", View.widened(run)}
+      {"widened", View.widened(run)},
+      {"invalid_mutants", Agent.invalid_mutants(run)}
     ])
   end
 
-  @doc "The schema status of a result (`nil`: not run, `Pending`)."
+  @doc """
+  The schema status of a result (`nil`: not run, `Pending`). An invalid mutant
+  (`compile_error`) has none: the report leaves it out of `files`.
+  """
   @spec status(Result.t() | nil) :: String.t()
   def status(%Result{status: :killed, kill_kind: :timeout}), do: "Timeout"
   def status(%Result{status: :killed}), do: "Killed"
   def status(%Result{status: :survived}), do: "Survived"
   def status(%Result{status: :no_coverage}), do: "NoCoverage"
   def status(%Result{status: status}) when status in [:ignored, :equivalent], do: "Ignored"
-  def status(%Result{status: :compile_error}), do: "CompileError"
   def status(%Result{status: :harness_error}), do: "RuntimeError"
   def status(_pending), do: "Pending"
 
+  # An invalid mutant is left out: it was dropped, and the schema has no status that says
+  # so (`CompileError` reads as undecided to some readers).
   defp files(run, sources) do
+    invalid = run |> View.invalid_mutants() |> MapSet.new(fn {mutant, _result} -> mutant.id end)
+
     run.mutants
+    |> Enum.reject(&MapSet.member?(invalid, &1.id))
     |> Enum.group_by(& &1.file)
     |> Enum.sort()
     |> Enum.map(fn {file, mutants} ->

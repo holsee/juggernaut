@@ -11,7 +11,9 @@ defmodule Juggernaut.View.Agent do
   never hides survivors silently: `page.more` counts the rest and `page.next` is the
   command that shows them.
 
-  After `not_scored`, `integration_only` lists every mutant killed only by integration
+  After `not_scored`, `invalid_mutants` lists every mutant that does not compile (HOL-382):
+  it was dropped, so it is in no other list and in no score, and each one is a mutator bug.
+  Then `integration_only` lists every mutant killed only by integration
   tests (`Juggernaut.View.integration_only/2`), never paged: each `id`, `core`, `file`,
   `line`, `function`, `operator`, `variant` and `killed_by` (the killing test's
   `file:line`). They count as killed (`summary.counts.integration_only`); each is a place
@@ -49,6 +51,7 @@ defmodule Juggernaut.View.Agent do
       {"summary", summary(run, opts)},
       {"survivors", Enum.map(shown, fn {m, r, status} -> survivor(m, r, status, opts) end)},
       {"not_scored", not_scored(run)},
+      {"invalid_mutants", invalid_mutants(run)},
       {"integration_only", integration_only(run, opts)},
       {"page", page(run, page)}
     ])
@@ -188,11 +191,12 @@ defmodule Juggernaut.View.Agent do
     do: mutants |> Enum.map(& &1.file) |> Enum.uniq() |> length()
 
   # Every mutant that ran into trouble or did not run, with its reason, so an agent that
-  # gets exit 3 (or an incomplete run) sees which mutants and why. Never paged or cut.
+  # gets exit 3 (or an incomplete run) sees which mutants and why. Never paged or cut. An
+  # invalid mutant is not among them: it was dropped (`invalid_mutants/1`).
   defp not_scored(%Run{mutants: mutants, results: results}) do
     for mutant <- mutants,
         %Result{status: status} = result <- [results[mutant.id]],
-        status in [:harness_error, :compile_error, :unproven, :pending] do
+        status in [:harness_error, :unproven, :pending] do
       JSON.object([
         {"id", mutant.id},
         {"status", status},
@@ -203,6 +207,28 @@ defmodule Juggernaut.View.Agent do
         {"reason", result.reason},
         {"origin", result.origin}
         | kind(result) ++ [{"control_failure", result.control_failure}]
+      ])
+    end
+  end
+
+  @doc """
+  The invalid mutants of `run` (`View.invalid_mutants/1`, HOL-382) as the agent and JSON
+  documents list them: `id`, `file`, `line`, `function`, `operator`, `variant`,
+  `original`, `replacement` and `reason` (the compiler's error). Never paged or cut.
+  """
+  @spec invalid_mutants(Run.t()) :: [Jason.OrderedObject.t()]
+  def invalid_mutants(%Run{} = run) do
+    for {mutant, result} <- View.invalid_mutants(run) do
+      JSON.object([
+        {"id", mutant.id},
+        {"file", mutant.file},
+        {"line", Mutant.line(mutant)},
+        {"function", Mutant.mfa(mutant)},
+        {"operator", mutant.operator},
+        {"variant", mutant.variant},
+        {"original", mutant.original},
+        {"replacement", mutant.replacement},
+        {"reason", result.reason}
       ])
     end
   end

@@ -627,6 +627,21 @@ defmodule Juggernaut.ContractTest do
         assert Result.scored?(status) == scored?, "#{status}"
 
         case Regex.scan(~r/`(\w+)`/, mte, capture: :all_but_first) do
+          # An invalid mutant (HOL-382) is left out of `files`, and listed apart.
+          _left_out when binary_part(mte, 0, 5) == "none:" ->
+            run = Fixtures.run()
+            [mutant | _] = run.mutants
+            result = %Result{mutant_id: mutant.id, status: status}
+
+            report =
+              decode(
+                MTE.render(%{run | mutants: [mutant], results: %{mutant.id => result}}, @opts)
+              )
+
+            assert report["files"] == %{}, "#{status}"
+            assert [%{"id" => id}] = report["juggernaut"]["invalid_mutants"]
+            assert id == mutant.id
+
           [[plain]] ->
             assert MTE.status(%Result{mutant_id: "x", status: status}) == plain, "#{status}"
 

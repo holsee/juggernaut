@@ -292,6 +292,59 @@ defmodule Juggernaut.View do
   end
 
   @doc """
+  The invalid mutants of `run` (HOL-382): those whose file does not compile with them in
+  place (`compile_error`), each with its result, in the run's order. They are dropped: not
+  killed, not survived, not scored and not listed as undecided, and each is a bug in a
+  mutator, so every view names them.
+  """
+  @spec invalid_mutants(Run.t()) :: [{Mutant.t(), Result.t()}]
+  def invalid_mutants(%Run{mutants: mutants, results: results}) do
+    for mutant <- mutants,
+        %Result{status: :compile_error} = result <- [results[mutant.id]],
+        do: {mutant, result}
+  end
+
+  @doc """
+  The line that warns of the invalid mutants of `run` (`invalid_mutants/1`): how many,
+  then the first five as `file:line operator`, each written by `name`; `nil` when there
+  are none. The human and markdown views show it.
+  """
+  @spec invalid_line(Run.t(), (String.t() -> String.t())) :: String.t() | nil
+  def invalid_line(%Run{} = run, name \\ & &1) do
+    case invalid_mutants(run) do
+      [] ->
+        nil
+
+      invalid ->
+        {listed, rest} = Enum.split(invalid, 5)
+        sites = Enum.map(listed, fn {m, _result} -> name.(invalid_site(m)) end)
+        more = if rest == [], do: [], else: ["#{length(rest)} more"]
+
+        invalid_count(length(invalid)) <> ": " <> Enum.join(sites ++ more, ", ")
+    end
+  end
+
+  @doc """
+  How many mutants were dropped as invalid, and why that matters: `1 invalid mutant was
+  dropped: it does not compile, so it is not scored; it is a mutator bug to report`.
+  """
+  @spec invalid_count(pos_integer()) :: String.t()
+  def invalid_count(1),
+    do:
+      "1 invalid mutant was dropped: it does not compile, so it is not scored; " <>
+        "it is a mutator bug to report"
+
+  def invalid_count(n),
+    do:
+      "#{n} invalid mutants were dropped: they do not compile, so they are not scored; " <>
+        "each is a mutator bug to report"
+
+  @doc "Where an invalid mutant is and which operator made it: `lib/a.ex:12 atom`."
+  @spec invalid_site(Mutant.t()) :: String.t()
+  def invalid_site(%Mutant{} = mutant),
+    do: "#{mutant.file}:#{Mutant.line(mutant)} #{mutant.operator}"
+
+  @doc """
   What widened the `--changed` scope of `run` (HOL-212): `%{"by" => files, "core" =>
   boolean}`, or nil when nothing did, for the agent and JSON documents.
   """

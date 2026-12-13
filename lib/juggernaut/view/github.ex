@@ -9,7 +9,8 @@ defmodule Juggernaut.View.Github do
   as a whole failed `per: :run`), is an `::error`; others are `::warning`. The summary is an
   `::error` unless the gate passed (`::notice`). After it, each mutant killed only by
   integration tests (it counts as killed) is a `::notice` at its line, so a reviewer sees
-  where no unit test catches the change. Values are escaped as the Actions toolkit
+  where no unit test catches the change, and each invalid mutant (it does not compile, so it
+  was dropped, HOL-382) is a `::warning` at its line. Values are escaped as the Actions toolkit
   does: `%`, CR and LF in messages, and also `:` and `,` in properties. Every survivor is
   printed; GitHub itself shows only a limited number of annotations per step, so the
   summary repeats the counts.
@@ -33,7 +34,8 @@ defmodule Juggernaut.View.Github do
     [
       Enum.map(View.survivors(run, opts), &annotation(&1, failing)),
       verdict(run, summary, opts),
-      Enum.map(View.integration_only(run, opts), &integration_notice/1)
+      Enum.map(View.integration_only(run, opts), &integration_notice/1),
+      Enum.map(View.invalid_mutants(run), &invalid_warning/1)
     ]
   end
 
@@ -79,6 +81,23 @@ defmodule Juggernaut.View.Github do
         col: column,
         title: "Killed only by integration #{mutant.id}"
       ],
+      message
+    )
+  end
+
+  # A mutant that does not compile (HOL-382): dropped, not scored, and a mutator bug.
+  defp invalid_warning({%Mutant{} = mutant, result}) do
+    {line, column} = mutant.location.start
+
+    message =
+      "#{family(mutant)}: #{String.trim_trailing(mutant.diff)}
+" <>
+        "this mutant does not compile, so it was dropped and not scored; " <>
+        "it is a mutator bug to report: #{result.reason}"
+
+    command(
+      "warning",
+      [file: mutant.file, line: line, col: column, title: "Invalid mutant #{mutant.id}"],
       message
     )
   end

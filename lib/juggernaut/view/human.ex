@@ -161,6 +161,7 @@ defmodule Juggernaut.View.Human do
         row("Error", View.harness_error_line(run)),
         row("Warning", View.unmatched_core_line(run)),
         row("Warning", View.unscored_core_line(run)),
+        row("Warning", View.invalid_line(run)),
         widened_row(View.widened_line(run)),
         verdict(summary)
       ],

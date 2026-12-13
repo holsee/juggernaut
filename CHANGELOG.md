@@ -242,6 +242,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A `rescue` clause's `e in ArgumentError` is no longer mutated as a comparison: `e not
   in ArgumentError` is not a valid rescue clause, and `true` or `false` leaves `e`
   undefined, so neither compiled. `rescue_type` still narrows and drops the clause.
+- A mutant that does not compile is now an invalid mutant: dropped, and named in every
+  format, never listed as undecided. The build already isolated such mutants
+  (`compile_error`) and left them out of every score, but `--format json` gave each the
+  status `CompileError`, which some gates count as inconclusive, and the agent document
+  listed them in `not_scored`. Now the JSON report leaves them out of `files` and lists
+  them at `juggernaut.invalid_mutants`; the agent document lists them in a new
+  `invalid_mutants` (`id`, `file`, `line`, `function`, `operator`, `variant`, `original`,
+  `replacement`, `reason`), no longer in `not_scored`; the human and markdown summaries
+  have a `Warning` naming each `file:line operator`; `--format github` puts a
+  `::warning` at each; and every format says so on stderr. `summary.counts.compile_error`
+  still counts them. Each one is a mutator bug: please report it.
 
 ## [0.5.2] - 2026-12-05
 

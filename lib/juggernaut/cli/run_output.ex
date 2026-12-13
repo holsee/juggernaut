@@ -74,10 +74,10 @@ defmodule Juggernaut.CLI.RunOutput do
     end
   end
 
-  # The stream is the whole of stdout; a run that ends with harness errors or unproven
-  # mutants still says so on stderr, as in every other format.
+  # The stream is the whole of stdout; a run that ends with harness errors, unproven or
+  # invalid mutants still says so on stderr, as in every other format.
   defp stream_stderr({:run_finished, %Run{} = run}),
-    do: Live.harness_errors(run) ++ Live.unproven(run)
+    do: Live.harness_errors(run) ++ Live.unproven(run) ++ Live.invalid(run)
 
   defp stream_stderr(_event), do: []
 

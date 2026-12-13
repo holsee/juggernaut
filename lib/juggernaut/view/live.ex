@@ -96,8 +96,10 @@ defmodule Juggernaut.View.Live do
 
   defp step({:run_finished, %Run{} = run}, live),
     do:
-      {[{:stdout, Human.summary(run, live.opts)} | harness_errors(run) ++ unproven(run)],
-       %{live | finished?: true}}
+      {[
+         {:stdout, Human.summary(run, live.opts)}
+         | harness_errors(run) ++ unproven(run) ++ invalid(run)
+       ], %{live | finished?: true}}
 
   defp step(event, live), do: {notice(event, live.tty?), track(event, live)}
 
@@ -156,6 +158,38 @@ defmodule Juggernaut.View.Live do
   end
 
   def unproven(%Run{}), do: []
+
+  @doc """
+  The stderr lines that end a run with invalid mutants (HOL-382), in every format: how
+  many, then each one (the first ten) with its operator and the first line of the
+  compiler's error. They were dropped, not scored; each is a mutator bug to report.
+  Nothing for any other run.
+  """
+  @spec invalid(Run.t()) :: output()
+  def invalid(%Run{} = run) do
+    case View.invalid_mutants(run) do
+      [] ->
+        []
+
+      invalid ->
+        {listed, rest} = Enum.split(invalid, @listed)
+
+        lines =
+          [
+            "warning: " <> View.invalid_count(length(invalid)) <> ":"
+            | Enum.map(listed, fn {m, _result} ->
+                "  #{m.id} at #{View.invalid_site(m)}: #{reason(run, m)}"
+              end)
+          ] ++ invalid_more(length(rest))
+
+        [{:stderr, Enum.map(lines, &[&1, ?\n])}]
+    end
+  end
+
+  defp invalid_more(0), do: []
+
+  defp invalid_more(n),
+    do: ["  ... and #{n} more: invalid_mutants in the agent document lists every one"]
 
   defp unproven_file(file) do
     core = if file.core?, do: " (core)", else: ""

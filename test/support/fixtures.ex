@@ -89,6 +89,40 @@ defmodule Juggernaut.Fixtures do
   end
 
   @doc """
+  `run/1` with `n` invalid mutants (HOL-382): its pending mutant, and `n - 1` more like it,
+  do not compile (`compile_error`), each with a one-line compiler error. They are dropped:
+  counted, not scored. With no mutant left pending the run fails, by its `changed` rule
+  alone.
+  """
+  @spec invalid_run(pos_integer(), keyword()) :: Run.t()
+  def invalid_run(n \\ 1, opts \\ []) do
+    run = run(opts)
+    [_, _, _, _, _, pending] = run.mutants
+
+    extra =
+      for k <- 2..n//1,
+          do: %{pending | id: "Client.retry/2:integer:#{k}0000c#{k}", key: "invalid-#{k}"}
+
+    reason = "compile error: lib/demo/client.ex:119: unsupported option :juggernaut given to for"
+
+    results =
+      Map.new([pending | extra], fn mutant ->
+        {mutant.id, %Result{mutant_id: mutant.id, status: :compile_error, reason: reason}}
+      end)
+
+    counts = %{run.summary.counts | pending: 0, compile_error: n, mutants: 5 + n}
+    failures = Enum.reject(run.summary.failures, &(&1.rule == :incomplete))
+    summary = %{run.summary | verdict: :fail, counts: counts, failures: failures}
+
+    %{
+      run
+      | mutants: run.mutants ++ extra,
+        results: Map.merge(run.results, results),
+        summary: summary
+    }
+  end
+
+  @doc """
   `run/0` with three mutants left unproven instead of pending: the pending one in
   `lib/demo/client.ex` and two more in the core file `lib/demo/grant.ex` (copies of its
   relational mutant), each with a compile-budget reason naming its function. The core

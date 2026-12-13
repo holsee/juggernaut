@@ -228,6 +228,7 @@
       "control_failure": null
     }
   ],
+  "invalid_mutants": [],
   "integration_only": [
     {
       "id": "Grant.check/2:relational:4be1c09",

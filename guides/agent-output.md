@@ -90,6 +90,7 @@ survivors' counts and whether the thresholds fail on them too.
     }
   ],
   "not_scored": [],
+  "invalid_mutants": [],
   "integration_only": [],
   "page": {"page": 1, "per_page": 20, "total": 10, "more": 0, "next": null}
 }
@@ -197,10 +198,10 @@ tells the two versions apart. Then run `verify`: exit 0 means the mutant is now 
 mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
 `reconfirm` or `none`. `selection_reason` explains a selection other than `tests`.
 
-### `not_scored`, `integration_only` and `page`
+### `not_scored`, `invalid_mutants`, `integration_only` and `page`
 
 - `not_scored` lists every mutant that could not be judged (`harness_error`,
-  `compile_error`, `unproven`: not decided, with the reason why, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
+  `unproven`: not decided, with the reason why, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
   `function`, `operator`, `reason`, `origin`, `category` and `retry` (see
   [Errors](#errors); `null` but for a harness error), and `control_failure`. It is never
   paged.
@@ -219,6 +220,14 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
   the test wrote itself), and `running`, the tests it was running at its deadline. The
   reason carries the same message. `mix juggernaut.check` and `mix juggernaut.explain`
   give each mutant's `control_failure` too.
+- `invalid_mutants` lists every mutant that does not compile (`id`, `file`, `line`,
+  `function`, `operator`, `variant`, `original`, `replacement`, and `reason`: the
+  compiler's error). Such a mutant was dropped: it is not killed, not survived, not
+  scored and not in `not_scored` (`summary.counts.compile_error` counts it), and each
+  one is a bug in the operator named, worth reporting. Every other format names them too:
+  `--format json` lists them at `juggernaut.invalid_mutants` and leaves them out of
+  `files`, the human and markdown summaries have a `Warning`, `--format github` a
+  `::warning` each, and every format says so on stderr. It is never paged.
 - `integration_only` lists every mutant that only an integration test killed (`id`,
   `core`, `file`, `line`, `function`, `operator`, `variant`, `killed_by`): a change no
   unit test catches. It is never paged.
@@ -292,7 +301,7 @@ when it is for each of them. `mix juggernaut.check` puts the same object at `err
 document. Every other format carries it too, so a document kept with `--output` says what
 the exit 3 was: `--format json` (the mutation-testing-elements report) has a top-level
 `juggernaut` object with `run_id`, `verdict`, `exit_code`, the same `error` (`null` for
-any other run), `unmatched_core`, `unscored_core` and `widened` (as in `scope`), and each `RuntimeError` mutant's `juggernaut` object has its `category`
+any other run), `unmatched_core`, `unscored_core` and `widened` (as in `scope`), `invalid_mutants` (as in a run document), and each `RuntimeError` mutant's `juggernaut` object has its `category`
 and `retry`; the human summary has an `Error` row, the markdown document an `**Error:**`
 line and the GitHub summary annotation the same row, each with the count and the
 `category: ...` line; the stream's `run_finished` event has `error`.
@@ -397,7 +406,7 @@ The status values have one meaning each, the same in every document:
 | `no_coverage` | `NoCoverage` | yes |
 | `ignored` | `Ignored` | no |
 | `equivalent` | `Ignored` | no |
-| `compile_error` | `CompileError` | no |
+| `compile_error` | none: an invalid mutant, left out of `files` and listed at `juggernaut.invalid_mutants` | no |
 | `unproven` | `Pending` | no |
 | `harness_error` | `RuntimeError` | no |
 | `pending` | `Pending` | no |
@@ -419,7 +428,7 @@ The status values have one meaning each, the same in every document:
     "phase": {"enum": ["prepare", "config", "plan", "mutate", "sync", "compile", "pool_boot", "probe", "mutants", "boot_lane", "cache", "report"]},
     "status": {"enum": ["killed", "survived", "no_coverage", "ignored", "equivalent", "compile_error", "unproven", "harness_error", "pending"]},
     "survivor_status": {"enum": ["survived", "no_coverage", "timeout"]},
-    "not_scored_status": {"enum": ["harness_error", "compile_error", "unproven", "pending"]},
+    "not_scored_status": {"enum": ["harness_error", "unproven", "pending"]},
     "kill_kind": {"enum": ["assertion", "exception", "timeout", "crash", "boot", null]},
     "test_lane": {"enum": ["unit", "integration", null]},
     "selection": {"enum": ["tests", "file", "suite", "warm_first", "boot", "reconfirm", "none"]},
@@ -453,7 +462,7 @@ The status values have one meaning each, the same in every document:
 
     "run": {
       "type": "object",
-      "required": ["format", "kind", "summary", "survivors", "not_scored", "integration_only", "page"],
+      "required": ["format", "kind", "summary", "survivors", "not_scored", "invalid_mutants", "integration_only", "page"],
       "additionalProperties": false,
       "properties": {
         "format": {"const": 1},
@@ -461,6 +470,7 @@ The status values have one meaning each, the same in every document:
         "summary": {"$ref": "#/definitions/summary"},
         "survivors": {"type": "array", "items": {"$ref": "#/definitions/survivor"}},
         "not_scored": {"type": "array", "items": {"$ref": "#/definitions/not_scored"}},
+        "invalid_mutants": {"type": "array", "items": {"$ref": "#/definitions/invalid_mutant"}},
         "integration_only": {"type": "array", "items": {"$ref": "#/definitions/integration_only"}},
         "page": {"$ref": "#/definitions/page"}
       }
@@ -785,6 +795,22 @@ The status values have one meaning each, the same in every document:
         "category": {"anyOf": [{"$ref": "#/definitions/harness_category"}, {"type": "null"}]},
         "retry": {"type": ["boolean", "null"]},
         "control_failure": {"$ref": "#/definitions/control_failure"}
+      }
+    },
+    "invalid_mutant": {
+      "type": "object",
+      "required": ["id", "file", "line", "function", "operator", "variant", "original", "replacement", "reason"],
+      "additionalProperties": false,
+      "properties": {
+        "id": {"type": "string"},
+        "file": {"type": "string"},
+        "line": {"$ref": "#/definitions/line"},
+        "function": {"type": ["string", "null"]},
+        "operator": {"type": "string"},
+        "variant": {"type": ["string", "null"]},
+        "original": {"type": "string"},
+        "replacement": {"type": "string"},
+        "reason": {"type": ["string", "null"]}
       }
     },
     "integration_only": {
@@ -1309,7 +1335,7 @@ The status values have one meaning each, the same in every document:
 
     "mte_run": {
       "type": "object",
-      "required": ["run_id", "verdict", "exit_code", "error", "unmatched_core", "unscored_core", "widened"],
+      "required": ["run_id", "verdict", "exit_code", "error", "unmatched_core", "unscored_core", "widened", "invalid_mutants"],
       "additionalProperties": false,
       "properties": {
         "run_id": {"type": ["string", "null"]},
@@ -1318,7 +1344,8 @@ The status values have one meaning each, the same in every document:
         "error": {"$ref": "#/definitions/run_error"},
         "unmatched_core": {"type": "array", "items": {"type": "string"}},
         "unscored_core": {"type": "array", "items": {"type": "string"}},
-        "widened": {"$ref": "#/definitions/widened"}
+        "widened": {"$ref": "#/definitions/widened"},
+        "invalid_mutants": {"type": "array", "items": {"$ref": "#/definitions/invalid_mutant"}}
       }
     },
     "mte_mutant": {
