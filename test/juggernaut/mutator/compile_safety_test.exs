@@ -30,6 +30,44 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
         assert failures(code) == [], code
       end
     end
+
+    test "a do block's option keys are never renamed; their values stay mutable" do
+      code = """
+      def r(xs) do
+        for x <- xs, reduce: 0 do
+          acc -> acc + x
+        end
+      end
+
+      def u(xs) do
+        for x <- xs, uniq: true do
+          x
+        end
+      end
+
+      def i(xs) do
+        for x <- xs, into: %{} do
+          {x, x}
+        end
+      end
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+      refute Enum.any?(mutants, fn {_op, original, _r} -> original in ~w(reduce: uniq: into:) end)
+      assert {:integer, "0", "1"} in mutants
+      assert {:boolean, "true", "false"} in mutants
+    end
+
+    test "a keyword list that is not a for's options keeps its keys as sites" do
+      code = "def k(xs), do: for(x <- xs, do: Keyword.get(x, :a, b: 1))"
+      assert {:atom, "b:", "juggernaut:"} in offered(code)
+    end
+
+    test "a list that is a filter, not options, is walked as a list" do
+      code = "def l(xs) do\n  for x <- xs, [x] do\n    x\n  end\nend"
+      assert {:list, "[x]", "[]"} in offered(code)
+    end
   end
 
   describe "conditions that bind" do

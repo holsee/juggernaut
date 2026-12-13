@@ -235,6 +235,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `false` left `c` undefined, a mutant that does not compile; the same held for `if`,
   `unless`, `cond` and `with` conditions and for a connective's operand. Mutants that
   keep the match, such as `<` → `<=`, are still made.
+- A `for` written with a `do` block no longer has its option keys renamed: `for x <-
+  xs, reduce: 0 do` became `juggernaut: 0`, and likewise `uniq:` and `into:`, which
+  does not compile ("unsupported option :juggernaut given to for"). The options'
+  values are still mutated.
 
 ## [0.5.2] - 2026-12-05
 

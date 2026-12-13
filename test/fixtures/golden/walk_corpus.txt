@@ -186,7 +186,6 @@ compile-time sites: 13
 56:50-56:55 comprehensions/2#0 runtime arithmetic:- 1.0.1.1.1.2.1.1.0 "c + 1" -> "c - 1"
 56:54-56:55 comprehensions/2#0 runtime integer:succ 1.0.1.1.1.2.1.1.0.1 "1" -> "2"
 56:54-56:55 comprehensions/2#0 runtime integer:zero 1.0.1.1.1.2.1.1.0.1 "1" -> "0"
-57:22-57:29 comprehensions/2#0 runtime atom: 1.0.1.2.1.1.0.0 "reduce:" -> "juggernaut:"
 57:30-57:31 comprehensions/2#0 runtime integer:succ 1.0.1.2.1.1.0.1 "0" -> "1"
 57:30-57:31 comprehensions/2#0 runtime integer:pred 1.0.1.2.1.1.0.1 "0" -> "-1"
 58:16-58:25 comprehensions/2#0 guard relational:>= 1.0.1.2.1.2.0.1.0.0.0.1 "acc > 100" -> "acc >= 100"
