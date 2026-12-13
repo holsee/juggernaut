@@ -1,0 +1,65 @@
+defmodule Juggernaut.Mutator.CompileSafetyTest do
+  @moduledoc """
+  Mutants that once did not compile (HOL-382), reported from `for` comprehensions: a
+  `for` option key renamed, a filter that binds a variable replaced whole, and a `rescue`
+  clause turned into a comparison. Each repro is compiled with every mutant in place.
+  """
+
+  # Compiling switches the compiler's module-conflict option, which is global.
+  use Juggernaut.UnitCase, async: false
+
+  import Juggernaut.MutatorHelpers
+
+  defp failures(code) do
+    for {m, errors} <- code |> module() |> compile_failures(),
+        do: {m.operator, m.original, m.replacement, errors}
+  end
+
+  defp offered(code) do
+    for m <- (code |> module() |> mutate()).mutants, do: {m.operator, m.original, m.replacement}
+  end
+
+  describe "for options" do
+    test "the reporters' repros compile with every mutant in place" do
+      for code <- [
+            "def sum(xs), do: for(x <- xs, reduce: 0, do: (acc -> acc + x))",
+            "def u(xs), do: for(x <- xs, uniq: true, do: x)",
+            "def i(xs), do: for(x <- xs, into: %{}, do: {x, x})",
+            "def c(es, m), do: for(e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c})"
+          ] do
+        assert failures(code) == [], code
+      end
+    end
+  end
+
+  describe "conditions that bind" do
+    test "a filter whose match binds a variable used later is not replaced whole" do
+      code = "def c(es, m), do: for(e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c})"
+      mutants = offered(code)
+
+      refute Enum.any?(mutants, &match?({:conditional, "(c = Map.get(m, e, 0)) < 3", _}, &1))
+      # The comparison itself is still mutated, keeping the match.
+      assert {:relational, "(c = Map.get(m, e, 0)) < 3", "(c = Map.get(m, e, 0)) <= 3"} in mutants
+    end
+
+    test "nor is any condition: if, unless, cond, with, and a connective's operand" do
+      code = """
+      def a(x, y), do: if((z = x + 1) > 2 and y, do: z, else: 0)
+      def b(x), do: unless((w = x * 2) < 1, do: w, else: 1)
+      def c(x), do: cond(do: ((v = x - 1) > 0 -> v; true -> 0))
+      def d(a), do: with({:ok, b} <- a, (c = b * 2) > 1, do: c)
+      def e(xs), do: for(x <- xs, (y = x * 2) > 1 and y < 10, do: y)
+      """
+
+      assert failures(code) == []
+    end
+
+    test "a condition whose binding is used nowhere else is still replaced" do
+      code = "def f(x), do: if((y = x + 1) > 2 and y < 9, do: 1, else: 0)"
+      mutants = offered(code)
+
+      assert {:conditional, "(y = x + 1) > 2 and y < 9", "true"} in mutants
+      refute {:conditional, "(y = x + 1) > 2", "true"} in mutants
+    end
+  end
+end

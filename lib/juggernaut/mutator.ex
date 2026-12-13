@@ -242,16 +242,77 @@ defmodule Juggernaut.Mutator do
 
   # Candidates ---------------------------------------------------------------------------
 
-  defp candidates(sites, operators, lines) do
+  # The first site of a clause is the clause node itself (`Walk.clause/3`).
+  defp candidates([], _operators, _lines), do: []
+
+  defp candidates([{clause, _rev, _ctx} | _] = sites, operators, lines) do
+    uses = variables(clause)
+
     for {node, rev, ctx} <- sites,
         op <- operators,
         ctx.position in op.positions(),
         not ctx.key? or op.name() == :atom,
         {variant, replacement} <- op.mutate(node, ctx),
+        binding_safe?(node, replacement, uses),
         candidate = candidate(node, rev, ctx, op.name(), variant, replacement, lines),
         candidate != nil,
         do: candidate
   end
+
+  # A replacement that drops a match binding a variable the clause uses outside the
+  # replaced node does not compile: `for e <- es, (c = f(e)) < 3, do: {e, c}` with the
+  # filter made `true` leaves `c` undefined (HOL-382). Such a mutant is not made; the
+  # mutants that keep the match (`<` → `<=`) still are.
+  defp binding_safe?(node, replacement, uses) do
+    case MapSet.difference(bound(node), bound(replacement)) |> MapSet.to_list() do
+      [] ->
+        true
+
+      dropped ->
+        inside = variables(node)
+        Enum.all?(dropped, &(Map.fetch!(uses, &1) == Map.get(inside, &1)))
+    end
+  end
+
+  # The variables a match (`=`) inside `node` binds, pins and `_` names left out.
+  defp bound(node) do
+    node
+    |> Macro.prewalk(MapSet.new(), fn
+      {:=, _meta, [left, _right]} = match, acc -> {match, MapSet.union(acc, pattern_vars(left))}
+      other, acc -> {other, acc}
+    end)
+    |> elem(1)
+  end
+
+  defp pattern_vars(pattern) do
+    pattern
+    |> Macro.prewalk(MapSet.new(), fn
+      {:^, _meta, _pinned}, acc ->
+        {nil, acc}
+
+      {name, _meta, context} = var, acc when is_atom(name) and is_atom(context) ->
+        {var, if(named?(name), do: MapSet.put(acc, name), else: acc)}
+
+      other, acc ->
+        {other, acc}
+    end)
+    |> elem(1)
+  end
+
+  # How many times each variable name occurs in `node`.
+  defp variables(node) do
+    node
+    |> Macro.prewalk(%{}, fn
+      {name, _meta, context} = var, acc when is_atom(name) and is_atom(context) ->
+        {var, if(named?(name), do: Map.update(acc, name, 1, &(&1 + 1)), else: acc)}
+
+      other, acc ->
+        {other, acc}
+    end)
+    |> elem(1)
+  end
+
+  defp named?(name), do: not String.starts_with?(Atom.to_string(name), "_")
 
   defp candidate(node, rev, ctx, operator, variant, replacement, lines) do
     with true <- capture_safe?(node, replacement, ctx),

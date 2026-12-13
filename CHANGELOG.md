@@ -230,6 +230,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once (one of Juggernaut's own tests: 103 ms warm, about 320 ms in a fresh VM, and the
   release lane exited 3). Such a control now runs once more on that worker, warm; only a
   second failure is a harness error. Mutants' own verdicts are unchanged.
+- A condition whose match binds a variable used later is no longer replaced whole. `for
+  e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c}` with the filter made `true` or
+  `false` left `c` undefined, a mutant that does not compile; the same held for `if`,
+  `unless`, `cond` and `with` conditions and for a connective's operand. Mutants that
+  keep the match, such as `<` → `<=`, are still made.
 
 ## [0.5.2] - 2026-12-05
 
