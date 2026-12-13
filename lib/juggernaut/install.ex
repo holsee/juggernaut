@@ -306,6 +306,9 @@ defmodule Juggernaut.Install do
       person asks.
     - Read `summary` first. Each survivor has a diff, the function's source, the tests that
       ran and a `verify` command; `not_scored` lists what could not be judged, with why.
+      `invalid_mutants` lists the mutants the build could not include: report one whose
+      `cause` is `rejected` as a Juggernaut bug; `limit` is a known limit. Neither is a
+      survivor to kill, nor changes the exit code.
     - Kill a survivor with a test that tells the two versions apart, then run its `verify`
       command (`mix juggernaut.check ID --format agent`; exit 0 is killed).
     - Exit codes: 0 passed, 1 gate failed or incomplete (a capped run is not a pass), 2
