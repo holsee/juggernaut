@@ -84,6 +84,41 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       assert {:atom, "a:", "juggernaut:"} in mutants
       assert {:list, "[x, a: 1]", "[]"} in mutants
     end
+
+    test "only the last clause before the do block is options; an earlier one is a filter" do
+      code = """
+      def f(xs), do: for(x <- xs, [a: 1], y <- [x], do: y)
+
+      def g(xs) do
+        for x <- xs, [uniq: true], y <- [x] do
+          y
+        end
+      end
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+      assert {:atom, "a:", "juggernaut:"} in mutants
+      assert {:list, "[a: 1]", "[]"} in mutants
+      assert {:atom, "uniq:", "juggernaut:"} in mutants
+      assert {:list, "[uniq: true]", "[]"} in mutants
+    end
+
+    test "options written as tuples are options: their keys and pairs stay whole" do
+      code = """
+      def t(xs) do
+        for x <- xs, [{:uniq, true}] do
+          x
+        end
+      end
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+      refute Enum.any?(mutants, &match?({_operator, ":uniq", _replacement}, &1))
+      refute Enum.any?(mutants, &match?({_operator, "{:uniq, true}", _replacement}, &1))
+      assert {:boolean, "true", "false"} in mutants
+    end
   end
 
   describe "bindings that never leave their scope" do

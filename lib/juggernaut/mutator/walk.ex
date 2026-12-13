@@ -537,7 +537,7 @@ defmodule Juggernaut.Mutator.Walk do
   # `with` keeps the tail through its `do` and `else`; a `for` is never a return path.
   defp generator_form(form, args, rev, ctx, env, acc) do
     {clauses, [opts]} = Enum.split(args, -1)
-    acc = generators(clauses, rev, Context.child(ctx), env, acc)
+    acc = generators(form, clauses, rev, Context.child(ctx), env, acc)
 
     if form == :with,
       do: arrow_branches(opts, [length(clauses) | rev], ctx, env, acc, %{else: :pattern}),
@@ -582,7 +582,9 @@ defmodule Juggernaut.Mutator.Walk do
     end)
   end
 
-  defp generators(clauses, rev, ctx, env, acc) do
+  defp generators(form, clauses, rev, ctx, env, acc) do
+    last = length(clauses) - 1
+
     clauses
     |> Enum.with_index()
     |> Enum.reduce(acc, fn
@@ -594,32 +596,42 @@ defmodule Juggernaut.Mutator.Walk do
         acc
 
       {expr, i}, acc ->
-        case options(expr, [i | rev]) do
-          {:ok, opts, orev} -> option_values(opts, orev, ctx, env, acc)
-          :error -> walk(expr, [i | rev], ctx, env, acc)
-        end
+        filter_or_options(form == :for and i == last, expr, [i | rev], ctx, env, acc)
     end)
   end
 
-  # A keyword list among the clauses is a `for`'s options written before its `do` block
-  # (`for x <- xs, reduce: 0 do`, or `[reduce: 0]`): the keys are the form's syntax, and
-  # any other key does not compile (HOL-382), so only the values are walked. Written with
-  # `do:`, they are among the form's branches instead; `with` takes none. A list of pairs
-  # alone is options, as `for` reads it: Sourceror wraps every other two-element tuple.
+  defp filter_or_options(last_of_for?, expr, rev, ctx, env, acc) do
+    case last_of_for? and options(expr, rev) do
+      {:ok, values} ->
+        Enum.reduce(values, acc, fn {value, vrev}, acc ->
+          walk(value, vrev, Context.child(ctx), env, acc)
+        end)
+
+      _filter ->
+        walk(expr, rev, ctx, env, acc)
+    end
+  end
+
+  # The last clause of a `for` before its `do` block, when it is a keyword list, is its
+  # options (`for x <- xs, reduce: 0 do`, `[reduce: 0]` or `[{:reduce, 0}]`), as `for`
+  # reads them: the keys are the form's syntax, and any other key does not compile
+  # (HOL-382), so only the values are walked. An earlier keyword list is a filter.
+  # Written with `do:`, the options are among the form's branches instead; `with` takes
+  # none. Sourceror wraps every two-element tuple but a keyword pair, so a pair is an
+  # option, and so is a wrapped tuple whose first element is an atom.
   defp options(expr, rev) do
-    with {:ok, [_ | _] = list, rev} <- keywords(expr, rev),
-         true <- Enum.all?(list, &match?({_key, _value}, &1)),
-         do: {:ok, list, rev},
-         else: (_not_options -> :error)
+    with {:ok, [_ | _] = list, rev} <- keywords(expr, rev) do
+      values = list |> Enum.with_index() |> Enum.map(fn {item, j} -> option(item, [j | rev]) end)
+      if Enum.all?(values), do: {:ok, values}, else: :error
+    end
   end
 
-  defp option_values(opts, rev, ctx, env, acc) do
-    opts
-    |> Enum.with_index()
-    |> Enum.reduce(acc, fn {{_key, value}, j}, acc ->
-      walk(value, [1, j | rev], Context.child(ctx), env, acc)
-    end)
-  end
+  defp option({_key, value}, rev), do: {value, [1 | rev]}
+
+  defp option({:__block__, _meta, [{{:__block__, _m, [key]}, value}]}, rev) when is_atom(key),
+    do: {value, [1, 0 | rev]}
+
+  defp option(_item, _rev), do: nil
 
   defp generator_left({:when, _meta, [left, guard]} = node, rev, ctx, env, acc) do
     acc = offer(node, rev, %{ctx | position: :guard}, acc)
