@@ -90,8 +90,7 @@ defmodule Juggernaut.View.Github do
     {line, column} = mutant.location.start
 
     message =
-      "#{family(mutant)}: #{String.trim_trailing(mutant.diff)}
-" <>
+      "#{family(mutant)}: #{String.trim_trailing(mutant.diff)}\n" <>
         "the build could not include this mutant, so it was dropped and not scored; " <>
         "it is a mutator bug to report: #{result.reason}"
 

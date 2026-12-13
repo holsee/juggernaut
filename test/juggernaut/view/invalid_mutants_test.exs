@@ -116,9 +116,14 @@ defmodule Juggernaut.View.InvalidMutantsTest do
     assert output =~
              ~r"::warning file=lib/demo/client.ex,line=122,col=\d+,title=Invalid mutant Client.retry/2%3Ainteger%3A77ab012::integer:zero: "
 
+    [mutant] = for m <- run().mutants, m.id == @id, do: m
+
     assert output =~
-             "the build could not include this mutant, so it was dropped and not scored; " <>
-               "it is a mutator bug to report: #{@reason}"
+             Github.escape_data(
+               "integer:zero: #{String.trim_trailing(mutant.diff)}\n" <>
+                 "the build could not include this mutant, so it was dropped and not scored; " <>
+                 "it is a mutator bug to report: #{@reason}"
+             )
 
     refute text(Github.render(Fixtures.run(), [])) =~ "Invalid mutant"
   end

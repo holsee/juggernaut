@@ -170,6 +170,33 @@ defmodule Juggernaut.Fixtures do
   end
 
   @doc """
+  `unproven_run/1` with one more mutant, a copy of its unproven one in
+  `lib/demo/client.ex`, that the build could not include: a run that ends with unproven
+  and invalid mutants both.
+  """
+  @spec unproven_and_invalid_run(keyword()) :: Run.t()
+  def unproven_and_invalid_run(opts \\ []) do
+    run = unproven_run(opts)
+    [_, _, _, _, _, pending | _] = run.mutants
+    invalid = %{pending | id: "Client.retry/2:integer:90000c9", key: "invalid-9"}
+
+    result = %Result{
+      mutant_id: invalid.id,
+      status: :compile_error,
+      reason: "compile error: lib/demo/client.ex:119: unsupported option :juggernaut given to for"
+    }
+
+    counts = %{run.summary.counts | compile_error: 1, mutants: run.summary.counts.mutants + 1}
+
+    %{
+      run
+      | mutants: run.mutants ++ [invalid],
+        results: Map.put(run.results, invalid.id, result),
+        summary: %{run.summary | counts: counts}
+    }
+  end
+
+  @doc """
   `unproven_run/1` with one of its unproven mutants (in `lib/demo/client.ex`) a harness
   error instead: a run that ends with both.
   """

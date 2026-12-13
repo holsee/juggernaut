@@ -76,4 +76,16 @@ defmodule Juggernaut.CLI.RunOutputTest do
     assert stderr(writes) =~
              ~r/\Aerror: 1 mutant hit a harness error.*\nwarning: 2 mutants are unproven/s
   end
+
+  test "every format, --stream too, names invalid mutants on stderr after unproven ones" do
+    run = Fixtures.unproven_and_invalid_run()
+
+    for output <- [
+          RunOutput.new(:agent, stream: true)
+          | Enum.map([:human, :agent, :json, :markdown, :github], &RunOutput.new/1)
+        ] do
+      assert stderr(finished(output, run)) =~
+               ~r"\Awarning: 3 mutants are unproven.*\nwarning: 1 invalid mutant was dropped: .*:\n  Client.retry/2:integer:90000c9 at lib/demo/client.ex:122 integer: compile error: "s
+    end
+  end
 end
