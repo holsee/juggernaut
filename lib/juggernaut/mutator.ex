@@ -242,9 +242,11 @@ defmodule Juggernaut.Mutator do
 
   # Candidates ---------------------------------------------------------------------------
 
-  # The first site of a clause is the clause node itself (`Walk.clause/3`).
-  defp candidates([], _operators, _lines), do: []
+  # A variable's node (`{name, meta, context}`), not a call (whose third element is its
+  # arguments).
+  defguardp var?(name, context) when is_atom(name) and is_atom(context)
 
+  # The first site of a clause is the clause node itself (`Walk.clause/3`).
   defp candidates([{clause, _rev, _ctx} | _] = sites, operators, lines) do
     uses = variables(clause)
 
@@ -274,7 +276,7 @@ defmodule Juggernaut.Mutator do
     end
   end
 
-  # The variables a match (`=`) inside `node` binds, pins and `_` names left out.
+  # The variables a match (`=`) inside `node` binds: not a pinned one, nor `_`.
   defp bound(node) do
     node
     |> Macro.prewalk(MapSet.new(), fn
@@ -290,8 +292,8 @@ defmodule Juggernaut.Mutator do
       {:^, _meta, _pinned}, acc ->
         {nil, acc}
 
-      {name, _meta, context} = var, acc when is_atom(name) and is_atom(context) ->
-        {var, if(named?(name), do: MapSet.put(acc, name), else: acc)}
+      {name, _meta, context} = var, acc when var?(name, context) and name != :_ ->
+        {var, MapSet.put(acc, name)}
 
       other, acc ->
         {other, acc}
@@ -302,17 +304,13 @@ defmodule Juggernaut.Mutator do
   # How many times each variable name occurs in `node`.
   defp variables(node) do
     node
-    |> Macro.prewalk(%{}, fn
-      {name, _meta, context} = var, acc when is_atom(name) and is_atom(context) ->
-        {var, if(named?(name), do: Map.update(acc, name, 1, &(&1 + 1)), else: acc)}
-
-      other, acc ->
-        {other, acc}
+    |> Macro.prewalk([], fn
+      {name, _meta, context} = var, acc when var?(name, context) -> {var, [name | acc]}
+      other, acc -> {other, acc}
     end)
     |> elem(1)
+    |> Enum.frequencies()
   end
-
-  defp named?(name), do: not String.starts_with?(Atom.to_string(name), "_")
 
   defp candidate(node, rev, ctx, operator, variant, replacement, lines) do
     with true <- capture_safe?(node, replacement, ctx),

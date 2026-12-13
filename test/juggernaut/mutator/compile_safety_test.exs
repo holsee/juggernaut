@@ -115,6 +115,28 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       assert {:conditional, "(y = x + 1) > 2 and y < 9", "true"} in mutants
       refute {:conditional, "(y = x + 1) > 2", "true"} in mutants
     end
+
+    test "one binding used later is enough to keep a condition whole" do
+      code = "def f(x, y), do: if((a = x) > (b = y), do: a, else: 0)"
+
+      assert failures(code) == []
+      refute Enum.any?(offered(code), &match?({:conditional, "(a = x) > (b = y)", _}, &1))
+    end
+
+    test "a pinned variable, `_` and a call of the same name are not bindings used later" do
+      code = """
+      def p(k, x), do: if((^k = x) == k, do: 1, else: 0)
+      def u({_, x}), do: if((_ = x) > 0, do: 1, else: 0)
+      def c(x), do: {if((c = x + 1) > 2 and c < 9, do: 1, else: 0), c()}
+      def c, do: 0
+      """
+
+      mutants = offered(code)
+      assert failures(code) == []
+      assert {:conditional, "(^k = x) == k", "true"} in mutants
+      assert {:conditional, "(_ = x) > 0", "true"} in mutants
+      assert {:conditional, "(c = x + 1) > 2 and c < 9", "true"} in mutants
+    end
   end
 
   describe "rescue clauses" do
