@@ -220,10 +220,11 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
   the test wrote itself), and `running`, the tests it was running at its deadline. The
   reason carries the same message. `mix juggernaut.check` and `mix juggernaut.explain`
   give each mutant's `control_failure` too.
-- `invalid_mutants` lists every mutant that does not compile (`id`, `file`, `line`,
-  `function`, `operator`, `variant`, `original`, `replacement`, and `reason`: the
-  compiler's error). Such a mutant was dropped: it is not killed, not survived, not
-  scored and not in `not_scored` (`summary.counts.compile_error` counts it), and each
+- `invalid_mutants` lists every mutant the build could not include (`id`, `file`,
+  `line`, `function`, `operator`, `variant`, `original`, `replacement`, and `reason`:
+  the compiler's error, or why it could never be switched on, as in a macro body).
+  Such a mutant was dropped: it is not killed, not survived, not scored and not in
+  `not_scored` (`summary.counts.compile_error` counts it), and each
   one is a bug in the operator named, worth reporting. Every other format names them too:
   `--format json` lists them at `juggernaut.invalid_mutants` and leaves them out of
   `files`, the human and markdown summaries have a `Warning`, `--format github` a

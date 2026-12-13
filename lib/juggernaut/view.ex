@@ -292,10 +292,11 @@ defmodule Juggernaut.View do
   end
 
   @doc """
-  The invalid mutants of `run` (HOL-382): those whose file does not compile with them in
-  place (`compile_error`), each with its result, in the run's order. They are dropped: not
-  killed, not survived, not scored and not listed as undecided, and each is a bug in a
-  mutator, so every view names them.
+  The invalid mutants of `run` (HOL-382): those the build could not include
+  (`compile_error`), each with its result, in the run's order: their file does not compile
+  with them in place, or they could never be switched on (in a macro body, say); the
+  reason says which. They are dropped: not killed, not survived, not scored and not listed
+  as undecided, and each is a bug in a mutator, so every view names them.
   """
   @spec invalid_mutants(Run.t()) :: [{Mutant.t(), Result.t()}]
   def invalid_mutants(%Run{mutants: mutants, results: results}) do
@@ -326,17 +327,17 @@ defmodule Juggernaut.View do
 
   @doc """
   How many mutants were dropped as invalid, and why that matters: `1 invalid mutant was
-  dropped: it does not compile, so it is not scored; it is a mutator bug to report`.
+  dropped: the build could not include it, so it is not scored; it is a mutator bug to report`.
   """
   @spec invalid_count(pos_integer()) :: String.t()
   def invalid_count(1),
     do:
-      "1 invalid mutant was dropped: it does not compile, so it is not scored; " <>
+      "1 invalid mutant was dropped: the build could not include it, so it is not scored; " <>
         "it is a mutator bug to report"
 
   def invalid_count(n),
     do:
-      "#{n} invalid mutants were dropped: they do not compile, so they are not scored; " <>
+      "#{n} invalid mutants were dropped: the build could not include them, so they are not scored; " <>
         "each is a mutator bug to report"
 
   @doc "Where an invalid mutant is and which operator made it: `lib/a.ex:12 atom`."

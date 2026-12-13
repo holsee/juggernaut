@@ -127,7 +127,7 @@ defmodule Juggernaut.Engine.InvalidMutantsTest do
     refute id in for({_f, %{"mutants" => ms}} <- report["files"], m <- ms, do: m["id"])
 
     assert IO.iodata_to_binary(Human.render(run, [])) =~
-             "1 invalid mutant was dropped: it does not compile, so it is not scored; " <>
+             "1 invalid mutant was dropped: the build could not include it, so it is not scored; " <>
                "it is a mutator bug to report: lib/invalid_demo.ex:2 relational"
 
     assert [{:stderr, lines}] = Live.invalid(run)

@@ -24,7 +24,7 @@ defmodule Juggernaut.View.InvalidMutantsTest do
   defp text(iodata), do: IO.iodata_to_binary(iodata)
   defp decode(iodata), do: iodata |> text() |> Jason.decode!()
 
-  @line "1 invalid mutant was dropped: it does not compile, so it is not scored; " <>
+  @line "1 invalid mutant was dropped: the build could not include it, so it is not scored; " <>
           "it is a mutator bug to report: lib/demo/client.ex:122 integer"
 
   test "are the compile errors of a run, in its order" do
@@ -49,8 +49,8 @@ defmodule Juggernaut.View.InvalidMutantsTest do
     refute text(Human.render(Fixtures.run(), @opts)) =~ "invalid mutant"
 
     assert text(Markdown.render(run(), [])) =~
-             "**Warning:** 1 invalid mutant was dropped: it does not compile, so it is not " <>
-               "scored; it is a mutator bug to report: `lib/demo/client.ex:122 integer`\n\n"
+             "**Warning:** 1 invalid mutant was dropped: the build could not include it, so it is " <>
+               "not scored; it is a mutator bug to report: `lib/demo/client.ex:122 integer`\n\n"
   end
 
   test "the agent document lists them apart, never in not_scored" do
@@ -96,8 +96,8 @@ defmodule Juggernaut.View.InvalidMutantsTest do
     assert [{:stderr, lines}] = Live.invalid(run())
 
     assert text(lines) ==
-             "warning: 1 invalid mutant was dropped: it does not compile, so it is not " <>
-               "scored; it is a mutator bug to report:\n" <>
+             "warning: 1 invalid mutant was dropped: the build could not include it, so it is " <>
+               "not scored; it is a mutator bug to report:\n" <>
                "  #{@id} at lib/demo/client.ex:122 integer: #{@reason}\n"
 
     assert [{:stderr, lines}] = Live.invalid(run(12))
@@ -117,7 +117,7 @@ defmodule Juggernaut.View.InvalidMutantsTest do
              ~r"::warning file=lib/demo/client.ex,line=122,col=\d+,title=Invalid mutant Client.retry/2%3Ainteger%3A77ab012::integer:zero: "
 
     assert output =~
-             "this mutant does not compile, so it was dropped and not scored; " <>
+             "the build could not include this mutant, so it was dropped and not scored; " <>
                "it is a mutator bug to report: #{@reason}"
 
     refute text(Github.render(Fixtures.run(), [])) =~ "Invalid mutant"
