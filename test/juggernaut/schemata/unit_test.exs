@@ -192,7 +192,7 @@ defmodule Juggernaut.Schemata.UnitTest do
       def r(f) do
         f.()
       rescue
-        _error in [ArgumentError] -> :rescued
+        _error in [ArgumentError, KeyError] -> :rescued
       end
 
       def c(x) do
@@ -207,16 +207,20 @@ defmodule Juggernaut.Schemata.UnitTest do
     unit = unit(source)
     kinds = Enum.map(unit.live, &{&1.mutant.original, &1.mutant.function, &1.kind})
 
-    assert Enum.any?(kinds, &match?({"_error in [ArgumentError]", {:r, 1}, {:lift, _}}, &1))
+    assert Enum.any?(
+             kinds,
+             &match?({"_error in [ArgumentError, KeyError]", {:r, 1}, {:lift, _}}, &1)
+           )
+
     assert Enum.any?(kinds, &match?({"x > 1", {:c, 1}, :inline}, &1))
     assert unit.excluded == %{}
 
-    # The walk offers `not in`, `true` and `false` for the spec, which never compile (the
-    # sandbox build isolates them); the rest of the unit compiles and runs.
-    spec = for %{mutant: m, kind: {:lift, _}} <- unit.live, do: m.key
-    unit = unit |> Unit.exclude(spec, "does not compile") |> Unit.render()
+    # The spec's mutants narrow it (`rescue_type`), and every one compiles: `not in`,
+    # `true` and `false` were never valid rescue clauses (HOL-382).
+    unit = Unit.render(unit)
     module = load(unit, T.Heads)
     assert module.r(fn -> raise ArgumentError end) == :rescued
+    assert module.r(fn -> raise KeyError, "k" end) == :rescued
     assert module.c(2) == :big
   end
 end
