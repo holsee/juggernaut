@@ -160,31 +160,33 @@ defmodule Juggernaut.View.Live do
   def unproven(%Run{}), do: []
 
   @doc """
-  The stderr lines that end a run with invalid mutants (HOL-382), in every format: how
-  many, then each one (the first ten) with its operator and the first line of the
-  compiler's error. They were dropped, not scored; each is a mutator bug to report.
-  Nothing for any other run.
+  The stderr lines that end a run with invalid mutants (HOL-382), in every format. Those
+  the compiler rejected: how many, then each one (the first ten) with its operator and the
+  first line of the compiler's error; they were dropped, not scored, and each is a mutator
+  bug to report. Those the build cannot include by design: one note
+  (`View.limit_line/1`). Nothing for any other run.
   """
   @spec invalid(Run.t()) :: output()
   def invalid(%Run{} = run) do
-    case View.invalid_mutants(run) do
-      [] ->
-        []
-
-      invalid ->
-        {listed, rest} = Enum.split(invalid, @listed)
-
-        lines =
-          [
-            "warning: " <> View.invalid_count(length(invalid)) <> ":"
-            | Enum.map(listed, fn {m, _result} ->
-                "  #{m.id} at #{View.invalid_site(m)}: #{reason(run, m)}"
-              end)
-          ] ++ invalid_more(length(rest))
-
-        [{:stderr, Enum.map(lines, &[&1, ?\n])}]
-    end
+    lines = rejected(run, View.rejected_mutants(run)) ++ limit(View.limit_line(run))
+    if lines == [], do: [], else: [{:stderr, Enum.map(lines, &[&1, ?\n])}]
   end
+
+  defp rejected(_run, []), do: []
+
+  defp rejected(run, rejected) do
+    {listed, rest} = Enum.split(rejected, @listed)
+
+    [
+      "warning: " <> View.invalid_count(length(rejected)) <> ":"
+      | Enum.map(listed, fn {m, _result} ->
+          "  #{m.id} at #{View.invalid_site(m)}: #{reason(run, m)}"
+        end)
+    ] ++ invalid_more(length(rest))
+  end
+
+  defp limit(nil), do: []
+  defp limit(line), do: ["note: " <> line]
 
   defp invalid_more(0), do: []
 

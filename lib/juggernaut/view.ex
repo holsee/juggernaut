@@ -3,6 +3,7 @@ defmodule Juggernaut.View do
   alias Juggernaut.Mutant
   alias Juggernaut.Result
   alias Juggernaut.Run
+  alias Juggernaut.Schemata.Unit
   alias Juggernaut.View.Agent
   alias Juggernaut.View.Github
   alias Juggernaut.View.Human
@@ -293,10 +294,9 @@ defmodule Juggernaut.View do
 
   @doc """
   The invalid mutants of `run` (HOL-382): those the build could not include
-  (`compile_error`), each with its result, in the run's order: their file does not compile
-  with them in place, or they could never be switched on (in a macro body, say); the
-  reason says which. They are dropped: not killed, not survived, not scored and not listed
-  as undecided, and each is a bug in a mutator, so every view names them.
+  (`compile_error`), each with its result, in the run's order. They are not scored. Each
+  has a cause (`invalid_cause/1`): the compiler rejected it, a mutator bug to report, or
+  the build cannot include it by design, a known limit (in a macro body, say).
   """
   @spec invalid_mutants(Run.t()) :: [{Mutant.t(), Result.t()}]
   def invalid_mutants(%Run{mutants: mutants, results: results}) do
@@ -306,13 +306,31 @@ defmodule Juggernaut.View do
   end
 
   @doc """
-  The line that warns of the invalid mutants of `run` (`invalid_mutants/1`): how many,
+  Why the build could not include an invalid mutant: `"rejected"`, the compiler rejected
+  it (a mutator bug), or `"limit"`, it cannot include it by design
+  (`Juggernaut.Schemata.Unit.limit?/1`).
+  """
+  @spec invalid_cause(Result.t()) :: String.t()
+  def invalid_cause(%Result{reason: reason}),
+    do: if(Unit.limit?(reason), do: "limit", else: "rejected")
+
+  @doc """
+  The invalid mutants of `run` that the compiler rejected (`invalid_cause/1`): each is a
+  mutator bug, so every view names it.
+  """
+  @spec rejected_mutants(Run.t()) :: [{Mutant.t(), Result.t()}]
+  def rejected_mutants(%Run{} = run),
+    do:
+      Enum.filter(invalid_mutants(run), fn {_m, result} -> invalid_cause(result) == "rejected" end)
+
+  @doc """
+  The line that warns of the rejected mutants of `run` (`rejected_mutants/1`): how many,
   then the first five as `file:line operator`, each written by `name`; `nil` when there
   are none. The human and markdown views show it.
   """
   @spec invalid_line(Run.t(), (String.t() -> String.t())) :: String.t() | nil
   def invalid_line(%Run{} = run, name \\ & &1) do
-    case invalid_mutants(run) do
+    case rejected_mutants(run) do
       [] ->
         nil
 
@@ -326,19 +344,39 @@ defmodule Juggernaut.View do
   end
 
   @doc """
-  How many mutants were dropped as invalid, and why that matters: `1 invalid mutant was
-  dropped: the build could not include it, so it is not scored; it is a mutator bug to report`.
+  How many mutants the compiler rejected, and why that matters: `1 invalid mutant was
+  dropped: the compiler rejected it, so it is not scored; it is a mutator bug to report`.
   """
   @spec invalid_count(pos_integer()) :: String.t()
   def invalid_count(1),
     do:
-      "1 invalid mutant was dropped: the build could not include it, so it is not scored; " <>
+      "1 invalid mutant was dropped: the compiler rejected it, so it is not scored; " <>
         "it is a mutator bug to report"
 
   def invalid_count(n),
     do:
-      "#{n} invalid mutants were dropped: the build could not include them, so they are not scored; " <>
+      "#{n} invalid mutants were dropped: the compiler rejected them, so they are not scored; " <>
         "each is a mutator bug to report"
+
+  @doc """
+  The one line that tells of the invalid mutants of `run` that the build cannot include
+  by design (`invalid_cause/1` `"limit"`): how many, that it is a known limit, and where
+  each is listed; `nil` when there are none. Every view but the agent and JSON documents
+  (which list each one) shows it.
+  """
+  @spec limit_line(Run.t()) :: String.t() | nil
+  def limit_line(%Run{} = run) do
+    case Enum.count(invalid_mutants(run), fn {_m, r} -> invalid_cause(r) == "limit" end) do
+      0 ->
+        nil
+
+      n ->
+        "#{count(n, "mutant was", "mutants were")} left out, not scored: the build cannot " <>
+          "include #{if n == 1, do: "it", else: "them"} by design (a macro body, a default " <>
+          "argument of a lifted function, or code it cannot place), a known limit; " <>
+          "invalid_mutants in the agent document lists each with its reason"
+    end
+  end
 
   @doc "Where an invalid mutant is and which operator made it: `lib/a.ex:12 atom`."
   @spec invalid_site(Mutant.t()) :: String.t()

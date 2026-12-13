@@ -11,6 +11,7 @@ defmodule Juggernaut.Engine.InvalidMutantsTest do
   alias Juggernaut.Config
   alias Juggernaut.Engine
   alias Juggernaut.FakeHarness
+  alias Juggernaut.Fixtures
   alias Juggernaut.Result
   alias Juggernaut.Schemata
   alias Juggernaut.SchemataHelpers
@@ -27,6 +28,9 @@ defmodule Juggernaut.Engine.InvalidMutantsTest do
   @demo """
   defmodule InvalidDemo do
     def counted(es, m), do: for(e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c})
+
+    # Logic in a macro body: the build cannot include its mutants, by design.
+    defmacro doubled(x), do: if(is_integer(x) and x > 0, do: x * 2, else: 0)
   end
   """
 
@@ -103,10 +107,11 @@ defmodule Juggernaut.Engine.InvalidMutantsTest do
 
     assert %Result{status: :compile_error, reason: reason} = run.results[id]
     assert reason =~ ~s(undefined variable "c")
-    assert run.summary.counts.compile_error == 1
-    # Every other mutant compiled.
-    others = Map.delete(run.results, id)
-    refute Enum.any?(Map.values(others), &(&1.status == :compile_error))
+    # Every other mutant compiled, but for the macro's: the build cannot include those.
+    limits = for {other, r} <- run.results, other != id, r.status == :compile_error, do: r
+    assert limits != []
+    assert Enum.all?(limits, &(&1.reason == Fixtures.limit_reason()))
+    assert run.summary.counts.compile_error == 1 + length(limits)
 
     document = run |> Agent.render([]) |> IO.iodata_to_binary() |> Jason.decode!()
 
@@ -115,22 +120,40 @@ defmodule Juggernaut.Engine.InvalidMutantsTest do
                "id" => ^id,
                "file" => "lib/invalid_demo.ex",
                "line" => 2,
-               "operator" => "relational"
+               "operator" => "relational",
+               "cause" => "rejected"
              }
-           ] =
-             document["invalid_mutants"]
+             | listed
+           ] = document["invalid_mutants"]
 
-    refute Enum.any?(document["not_scored"], &(&1["id"] == id))
+    assert length(listed) == length(limits)
+    assert Enum.all?(listed, &(&1["cause"] == "limit" and &1["line"] == 5))
+    # As on 0.5.2, each is also in not_scored, and in the JSON report as CompileError.
+    assert %{"status" => "compile_error"} = Enum.find(document["not_scored"], &(&1["id"] == id))
 
     report = run |> MTE.render([]) |> IO.iodata_to_binary() |> Jason.decode!()
-    assert [%{"id" => ^id}] = report["juggernaut"]["invalid_mutants"]
-    refute id in for({_f, %{"mutants" => ms}} <- report["files"], m <- ms, do: m["id"])
+    assert [%{"id" => ^id} | _limits] = report["juggernaut"]["invalid_mutants"]
 
-    assert IO.iodata_to_binary(Human.render(run, [])) =~
-             "1 invalid mutant was dropped: the build could not include it, so it is not scored; " <>
+    statuses =
+      for {_f, %{"mutants" => ms}} <- report["files"],
+          m <- ms,
+          into: %{},
+          do: {m["id"], m["status"]}
+
+    assert statuses[id] == "CompileError"
+
+    human = IO.iodata_to_binary(Human.render(run, []))
+
+    assert human =~
+             "1 invalid mutant was dropped: the compiler rejected it, so it is not scored; " <>
                "it is a mutator bug to report: lib/invalid_demo.ex:2 relational"
 
+    assert human =~ "Note      #{length(limits)} mutants were left out, not scored"
+
     assert [{:stderr, lines}] = Live.invalid(run)
-    assert IO.iodata_to_binary(lines) =~ "#{id} at lib/invalid_demo.ex:2 relational: "
+    stderr = IO.iodata_to_binary(lines)
+    assert stderr =~ "#{id} at lib/invalid_demo.ex:2 relational: "
+    assert stderr =~ "note: #{length(limits)} mutants were left out, not scored"
+    refute stderr =~ "lib/invalid_demo.ex:5"
   end
 end

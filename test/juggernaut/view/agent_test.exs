@@ -259,16 +259,18 @@ defmodule Juggernaut.View.AgentTest do
              doc["not_scored"]
   end
 
-  test "an unproven mutant goes in not_scored with its reason; a compile error does not" do
+  test "an unproven mutant goes in not_scored with its reason, as a compile error does" do
     run = Fixtures.unproven_run()
     [first | _] = run.mutants
     compile_error = %Result{mutant_id: first.id, status: :compile_error, reason: "nope"}
     run = %{run | results: Map.put(run.results, first.id, compile_error)}
     doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run, [])))
 
-    # An invalid mutant was dropped, not left undecided (HOL-382).
-    refute Enum.find(doc["not_scored"], &(&1["id"] == first.id))
-    assert [%{"id" => id, "reason" => "nope"}] = doc["invalid_mutants"]
+    assert %{"status" => "compile_error", "reason" => "nope", "origin" => nil} =
+             Enum.find(doc["not_scored"], &(&1["id"] == first.id))
+
+    # It is also an invalid mutant (HOL-382), listed with its cause.
+    assert [%{"id" => id, "cause" => "rejected", "reason" => "nope"}] = doc["invalid_mutants"]
     assert id == first.id
 
     unproven = Enum.filter(doc["not_scored"], &(&1["status"] == "unproven"))

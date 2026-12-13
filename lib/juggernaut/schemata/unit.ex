@@ -26,6 +26,8 @@ defmodule Juggernaut.Schemata.Unit do
   @dialyzer {:no_opaque, demote_crossing: 1, crossing: 3}
 
   @in_default "a mutant in a default argument of a lifted function is never reached"
+  @no_parse "the file does not parse"
+  @not_in_file "its location is not in the file"
 
   @enforce_keys [:file, :text, :base, :size]
   defstruct [
@@ -93,7 +95,7 @@ defmodule Juggernaut.Schemata.Unit do
         classify(unit, mutants, ast)
 
       {:error, _reason} ->
-        verbatim(%{unit | live: entries_unclassified(mutants)}, "the file does not parse")
+        verbatim(%{unit | live: entries_unclassified(mutants)}, @no_parse)
     end
   end
 
@@ -118,7 +120,7 @@ defmodule Juggernaut.Schemata.Unit do
         clause = Map.get(clauses, {mutant.module, name, arity, mutant.clause})
 
         case {Text.range_offsets(unit.text, mutant.location), Site.classify(mutant, clause)} do
-          {:error, _kind} -> {exclude_one(unit, mutant, "its location is not in the file"), acc}
+          {:error, _kind} -> {exclude_one(unit, mutant, @not_in_file), acc}
           {_offsets, {:excluded, reason}} -> {exclude_one(unit, mutant, reason), acc}
           {{:ok, {from, to}}, kind} -> {unit, [{mutant, from, to, kind} | acc]}
         end
@@ -196,6 +198,21 @@ defmodule Juggernaut.Schemata.Unit do
         end
     end
   end
+
+  @doc """
+  Whether `reason`, an excluded mutant's, is a known limit of the build (HOL-382): a
+  mutant it cannot include by design (in a macro body, in a default argument of a lifted
+  function, in a clause or at a location not in the file, or in a file that does not
+  parse), not one the compiler rejected, which is a mutator bug.
+  """
+  @spec limit?(String.t() | nil) :: boolean()
+  def limit?(reason), do: reason in [@in_default, @no_parse, @not_in_file | site_limits()]
+
+  # Every mutant `Site.classify/2` excludes is a limit: one with no clause in the file, or
+  # one in a macro body. Its reasons are asked of it, so they are written once.
+  defp site_limits,
+    do:
+      for(clause <- [nil, %{kind: :defmacro}], do: elem(Site.classify(struct(Mutant), clause), 1))
 
   defp exclude_one(unit, mutant, reason, status \\ :compile_error) do
     excluded = %{mutant: mutant, status: status, reason: reason}

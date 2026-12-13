@@ -90,12 +90,14 @@ defmodule Juggernaut.Fixtures do
 
   @doc """
   `run/1` with `n` invalid mutants (HOL-382): its pending mutant, and `n - 1` more like it,
-  do not compile (`compile_error`), each with a one-line compiler error. They are dropped:
-  counted, not scored. With no mutant left pending the run fails, by its `changed` rule
-  alone.
+  that the build could not include (`compile_error`). The compiler rejected each, with a
+  one-line error, but for the last `limits` (an option, default 0): a mutant in a macro
+  body, which the build cannot include by design (`limit_reason/0`). They are counted,
+  not scored. With no mutant left pending the run fails, by its `changed` rule alone.
   """
   @spec invalid_run(pos_integer(), keyword()) :: Run.t()
   def invalid_run(n \\ 1, opts \\ []) do
+    {limits, opts} = Keyword.pop(opts, :limits, 0)
     run = run(opts)
     [_, _, _, _, _, pending] = run.mutants
 
@@ -104,9 +106,11 @@ defmodule Juggernaut.Fixtures do
           do: %{pending | id: "Client.retry/2:integer:#{k}0000c#{k}", key: "invalid-#{k}"}
 
     reason = "compile error: lib/demo/client.ex:119: unsupported option :juggernaut given to for"
+    {rejected, limited} = Enum.split([pending | extra], n - limits)
+    reasons = Enum.map(rejected, &{&1, reason}) ++ Enum.map(limited, &{&1, limit_reason()})
 
     results =
-      Map.new([pending | extra], fn mutant ->
+      Map.new(reasons, fn {mutant, reason} ->
         {mutant.id, %Result{mutant_id: mutant.id, status: :compile_error, reason: reason}}
       end)
 
@@ -121,6 +125,11 @@ defmodule Juggernaut.Fixtures do
         summary: summary
     }
   end
+
+  @doc "The reason the build gives a mutant in a macro body: a known limit, not a bug."
+  @spec limit_reason() :: String.t()
+  def limit_reason,
+    do: "a mutant in a macro body runs at compile time, so no run-time switch can turn it on"
 
   @doc """
   `run/0` with three mutants left unproven instead of pending: the pending one in

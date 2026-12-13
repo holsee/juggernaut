@@ -24,6 +24,9 @@ format, and with `--stream`, such a run ends with lines on stderr that name each
 that hit a harness error (the first ten; `not_scored` lists all) with its reason, then the
 survivors' counts and whether the thresholds fail on them too.
 
+Invalid mutants (`invalid_mutants`) never change the exit code: a run exits as it would
+without them.
+
 ## A run (`mix juggernaut`)
 
 <!-- contract: run -->
@@ -201,7 +204,7 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
 ### `not_scored`, `invalid_mutants`, `integration_only` and `page`
 
 - `not_scored` lists every mutant that could not be judged (`harness_error`,
-  `unproven`: not decided, with the reason why, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
+  `compile_error`, `unproven`: not decided, with the reason why, or `pending`: left unrun), each with `id`, `status`, `file`, `line`,
   `function`, `operator`, `reason`, `origin`, `category` and `retry` (see
   [Errors](#errors); `null` but for a harness error), and `control_failure`. It is never
   paged.
@@ -221,14 +224,19 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
   reason carries the same message. `mix juggernaut.check` and `mix juggernaut.explain`
   give each mutant's `control_failure` too.
 - `invalid_mutants` lists every mutant the build could not include (`id`, `file`,
-  `line`, `function`, `operator`, `variant`, `original`, `replacement`, and `reason`:
-  the compiler's error, or why it could never be switched on, as in a macro body).
-  Such a mutant was dropped: it is not killed, not survived, not scored and not in
-  `not_scored` (`summary.counts.compile_error` counts it), and each
-  one is a bug in the operator named, worth reporting. Every other format names them too:
-  `--format json` lists them at `juggernaut.invalid_mutants` and leaves them out of
-  `files`, the human and markdown summaries have a `Warning`, `--format github` a
-  `::warning` each, and every format says so on stderr. It is never paged.
+  `line`, `function`, `operator`, `variant`, `original`, `replacement`, `cause` and
+  `reason`). Each one also appears in `not_scored` with the status `compile_error`, as
+  before; this list adds why. It is not killed, not survived and not scored
+  (`summary.counts.compile_error` counts it). Its `cause` is `rejected` when the
+  compiler rejected it: a bug in the operator named, worth reporting, and `reason` is the
+  compiler's error. It is `limit` when the build cannot include it by design: a mutant
+  in a macro body or in a default argument of a lifted function, in a clause or at a
+  location not in the file, or in a file that does not parse, and `reason` says which.
+  Every other format names them too: `--format json` keeps each in `files` as
+  `CompileError` and lists them at `juggernaut.invalid_mutants`; the human and markdown
+  summaries have a `Warning` naming each rejected one and a `Note` counting the others,
+  `--format github` a `::warning` for each rejected one and the `Note` in its summary,
+  and every format says so on stderr. It is never paged.
 - `integration_only` lists every mutant that only an integration test killed (`id`,
   `core`, `file`, `line`, `function`, `operator`, `variant`, `killed_by`): a change no
   unit test catches. It is never paged.
@@ -407,7 +415,7 @@ The status values have one meaning each, the same in every document:
 | `no_coverage` | `NoCoverage` | yes |
 | `ignored` | `Ignored` | no |
 | `equivalent` | `Ignored` | no |
-| `compile_error` | none: an invalid mutant, left out of `files` and listed at `juggernaut.invalid_mutants` | no |
+| `compile_error` | `CompileError` | no |
 | `unproven` | `Pending` | no |
 | `harness_error` | `RuntimeError` | no |
 | `pending` | `Pending` | no |
@@ -429,7 +437,7 @@ The status values have one meaning each, the same in every document:
     "phase": {"enum": ["prepare", "config", "plan", "mutate", "sync", "compile", "pool_boot", "probe", "mutants", "boot_lane", "cache", "report"]},
     "status": {"enum": ["killed", "survived", "no_coverage", "ignored", "equivalent", "compile_error", "unproven", "harness_error", "pending"]},
     "survivor_status": {"enum": ["survived", "no_coverage", "timeout"]},
-    "not_scored_status": {"enum": ["harness_error", "unproven", "pending"]},
+    "not_scored_status": {"enum": ["harness_error", "compile_error", "unproven", "pending"]},
     "kill_kind": {"enum": ["assertion", "exception", "timeout", "crash", "boot", null]},
     "test_lane": {"enum": ["unit", "integration", null]},
     "selection": {"enum": ["tests", "file", "suite", "warm_first", "boot", "reconfirm", "none"]},
@@ -800,7 +808,7 @@ The status values have one meaning each, the same in every document:
     },
     "invalid_mutant": {
       "type": "object",
-      "required": ["id", "file", "line", "function", "operator", "variant", "original", "replacement", "reason"],
+      "required": ["id", "file", "line", "function", "operator", "variant", "original", "replacement", "cause", "reason"],
       "additionalProperties": false,
       "properties": {
         "id": {"type": "string"},
@@ -811,6 +819,7 @@ The status values have one meaning each, the same in every document:
         "variant": {"type": ["string", "null"]},
         "original": {"type": "string"},
         "replacement": {"type": "string"},
+        "cause": {"enum": ["rejected", "limit"]},
         "reason": {"type": ["string", "null"]}
       }
     },

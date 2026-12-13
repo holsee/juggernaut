@@ -9,11 +9,12 @@ defmodule Juggernaut.View.Github do
   as a whole failed `per: :run`), is an `::error`; others are `::warning`. The summary is an
   `::error` unless the gate passed (`::notice`). After it, each mutant killed only by
   integration tests (it counts as killed) is a `::notice` at its line, so a reviewer sees
-  where no unit test catches the change, and each invalid mutant (the build could not include it,
-  so it was dropped, HOL-382) is a `::warning` at its line. Values are escaped as the Actions toolkit
-  does: `%`, CR and LF in messages, and also `:` and `,` in properties. Every survivor is
-  printed; GitHub itself shows only a limited number of annotations per step, so the
-  summary repeats the counts.
+  where no unit test catches the change, and each mutant the compiler rejected (an invalid
+  mutant, HOL-382: not scored, a mutator bug) is a `::warning` at its line; those the build
+  cannot include by design are one `Note` line of the summary. Values are escaped as the
+  Actions toolkit does: `%`, CR and LF in messages, and also `:` and `,` in properties.
+  Every survivor is printed; GitHub itself shows only a limited number of annotations per
+  step, so the summary repeats the counts.
 
   Options: see `Juggernaut.View`.
   """
@@ -35,7 +36,7 @@ defmodule Juggernaut.View.Github do
       Enum.map(View.survivors(run, opts), &annotation(&1, failing)),
       verdict(run, summary, opts),
       Enum.map(View.integration_only(run, opts), &integration_notice/1),
-      Enum.map(View.invalid_mutants(run), &invalid_warning/1)
+      Enum.map(View.rejected_mutants(run), &invalid_warning/1)
     ]
   end
 
@@ -85,13 +86,13 @@ defmodule Juggernaut.View.Github do
     )
   end
 
-  # A mutant that does not compile (HOL-382): dropped, not scored, and a mutator bug.
+  # A mutant the compiler rejected (HOL-382): not scored, and a mutator bug.
   defp invalid_warning({%Mutant{} = mutant, result}) do
     {line, column} = mutant.location.start
 
     message =
       "#{family(mutant)}: #{String.trim_trailing(mutant.diff)}\n" <>
-        "the build could not include this mutant, so it was dropped and not scored; " <>
+        "the compiler rejected this mutant, so it was dropped and not scored; " <>
         "it is a mutator bug to report: #{result.reason}"
 
     command(

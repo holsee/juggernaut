@@ -11,9 +11,11 @@ defmodule Juggernaut.View.Agent do
   never hides survivors silently: `page.more` counts the rest and `page.next` is the
   command that shows them.
 
-  After `not_scored`, `invalid_mutants` lists every mutant that does not compile (HOL-382):
-  it was dropped, so it is in no other list and in no score, and each one is a mutator bug.
-  Then `integration_only` lists every mutant killed only by integration
+  After `not_scored`, `invalid_mutants` lists every mutant the build could not include
+  (HOL-382), each also in `not_scored` with the status `compile_error`, and in no score:
+  its `cause` is `rejected` when the compiler rejected it (a mutator bug to report) or
+  `limit` when the build cannot include it by design (a macro body, say). Then
+  `integration_only` lists every mutant killed only by integration
   tests (`Juggernaut.View.integration_only/2`), never paged: each `id`, `core`, `file`,
   `line`, `function`, `operator`, `variant` and `killed_by` (the killing test's
   `file:line`). They count as killed (`summary.counts.integration_only`); each is a place
@@ -192,11 +194,11 @@ defmodule Juggernaut.View.Agent do
 
   # Every mutant that ran into trouble or did not run, with its reason, so an agent that
   # gets exit 3 (or an incomplete run) sees which mutants and why. Never paged or cut. An
-  # invalid mutant is not among them: it was dropped (`invalid_mutants/1`).
+  # invalid mutant (`compile_error`) is also listed in `invalid_mutants/1`.
   defp not_scored(%Run{mutants: mutants, results: results}) do
     for mutant <- mutants,
         %Result{status: status} = result <- [results[mutant.id]],
-        status in [:harness_error, :unproven, :pending] do
+        status in [:harness_error, :compile_error, :unproven, :pending] do
       JSON.object([
         {"id", mutant.id},
         {"status", status},
@@ -214,7 +216,9 @@ defmodule Juggernaut.View.Agent do
   @doc """
   The invalid mutants of `run` (`View.invalid_mutants/1`, HOL-382) as the agent and JSON
   documents list them: `id`, `file`, `line`, `function`, `operator`, `variant`,
-  `original`, `replacement` and `reason` (the compiler's error). Never paged or cut.
+  `original`, `replacement`, `cause` (`rejected`: the compiler rejected it, a mutator bug;
+  `limit`: the build cannot include it by design, `View.invalid_cause/1`) and `reason`
+  (the compiler's error, or the limit). Never paged or cut.
   """
   @spec invalid_mutants(Run.t()) :: [Jason.OrderedObject.t()]
   def invalid_mutants(%Run{} = run) do
@@ -228,6 +232,7 @@ defmodule Juggernaut.View.Agent do
         {"variant", mutant.variant},
         {"original", mutant.original},
         {"replacement", mutant.replacement},
+        {"cause", View.invalid_cause(result)},
         {"reason", result.reason}
       ])
     end

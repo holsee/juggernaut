@@ -141,12 +141,14 @@ defmodule Juggernaut.View.MTETest do
     refute Map.has_key?(pending, "duration")
   end
 
-  test "crash, boot, unproven, harness, equivalent and kill results" do
+  test "crash, boot, compile, unproven, harness, equivalent and kill results" do
     statuses = [
       {%{status: :killed, kill_kind: :crash}, "Killed",
        "the worker crashed with the mutant active"},
       {%{status: :killed, kill_kind: :boot}, "Killed",
        "the application did not start with the mutant active"},
+      {%{status: :compile_error, reason: "undefined function"}, "CompileError",
+       "undefined function"},
       {%{status: :harness_error, reason: "worker died"}, "RuntimeError", "worker died"},
       {%{status: :unproven, reason: "poison isolation stopped"}, "Pending",
        "poison isolation stopped"},
