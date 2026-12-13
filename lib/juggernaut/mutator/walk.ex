@@ -604,10 +604,11 @@ defmodule Juggernaut.Mutator.Walk do
   # A keyword list among the clauses is a `for`'s options written before its `do` block
   # (`for x <- xs, reduce: 0 do`, or `[reduce: 0]`): the keys are the form's syntax, and
   # any other key does not compile (HOL-382), so only the values are walked. Written with
-  # `do:`, they are among the form's branches instead; `with` takes none.
+  # `do:`, they are among the form's branches instead; `with` takes none. A list of pairs
+  # alone is options, as `for` reads it: Sourceror wraps every other two-element tuple.
   defp options(expr, rev) do
     with {:ok, [_ | _] = list, rev} <- keywords(expr, rev),
-         true <- Enum.all?(list, &keyword_pair?/1),
+         true <- Enum.all?(list, &match?({_key, _value}, &1)),
          do: {:ok, list, rev},
          else: (_not_options -> :error)
   end
@@ -779,9 +780,6 @@ defmodule Juggernaut.Mutator.Walk do
     do: meta[:format] == :keyword or key in @block_keys
 
   defp keyword_key?(_node), do: false
-
-  defp keyword_pair?({key, _value}), do: keyword_key?(key)
-  defp keyword_pair?(_item), do: false
 
   @doc "Variable names bound more than once across `patterns` (pins and `_` names excluded)."
   @spec repeated([Macro.t()]) :: MapSet.t(atom())
