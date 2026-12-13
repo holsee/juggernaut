@@ -239,6 +239,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   xs, reduce: 0 do` became `juggernaut: 0`, and likewise `uniq:` and `into:`, which
   does not compile ("unsupported option :juggernaut given to for"). The options'
   values are still mutated.
+- A `rescue` clause's `e in ArgumentError` is no longer mutated as a comparison: `e not
+  in ArgumentError` is not a valid rescue clause, and `true` or `false` leaves `e`
+  undefined, so neither compiled. `rescue_type` still narrows and drops the clause.
 
 ## [0.5.2] - 2026-12-05
 

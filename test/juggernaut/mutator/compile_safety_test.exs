@@ -100,4 +100,22 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       refute {:conditional, "(y = x + 1) > 2", "true"} in mutants
     end
   end
+
+  describe "rescue clauses" do
+    test "a rescue clause's `var in Alias` is not a comparison" do
+      code = """
+      def t(f) do
+        f.()
+      rescue
+        e in [ArgumentError, KeyError] -> e
+        e in RuntimeError -> e
+      end
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+      refute Enum.any?(mutants, &match?({op, "e in " <> _, _} when op != :rescue_type, &1))
+      assert {:rescue_type, "e in [ArgumentError, KeyError]", "e in ArgumentError"} in mutants
+    end
+  end
 end

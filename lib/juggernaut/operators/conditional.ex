@@ -1,7 +1,8 @@
 defmodule Juggernaut.Operators.Conditional do
   @moduledoc """
   A boolean-valued comparison, membership or connective expression → `true` and `false`
-  (Mutare `conditional`).
+  (Mutare `conditional`). Not a `rescue` clause's `e in Alias`, a pattern (HOL-382); a
+  condition whose match binds a variable used later is left whole by `Juggernaut.Mutator`.
   """
 
   use Juggernaut.Operator,
@@ -16,6 +17,8 @@ defmodule Juggernaut.Operators.Conditional do
   @boolean_ops [:>, :>=, :<, :<=, :==, :!=, :===, :!==, :in, :and, :or, :&&, :||, :not, :!]
 
   @impl Juggernaut.Operator
+  def mutate(_node, %{rescue?: true}), do: []
+
   def mutate(node, ctx) do
     if boolean?(node, ctx),
       do: [{"true", AST.literal(true)}, {"false", AST.literal(false)}],
