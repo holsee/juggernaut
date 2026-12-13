@@ -76,6 +76,17 @@ defmodule Juggernaut.OperatorsTest do
       assert changes("def f(a), do: a in [1]", :relational) == [{"a in [1]", "a not in [1]", nil}]
     end
 
+    test "relational leaves a module's own in/2 alone" do
+      code = """
+      import Kernel, except: [in: 2]
+      def a in b, do: {a, b}
+      def f(a), do: a in [1]
+      """
+
+      assert Juggernaut.MutatorHelpers.compile(Juggernaut.MutatorHelpers.module(code)) == :ok
+      assert changes(code, :relational) == []
+    end
+
     test "strict_equality is one way" do
       assert changes("def f(a), do: {a === 1, a !== 2, a == 3}", :strict_equality) == [
                {"a === 1", "a == 1", "=="},
