@@ -285,6 +285,18 @@ defmodule Juggernaut.Server.ClientTest do
       assert ["error: the run crashed on the server: :crashed", "category: " <> _] = shell(:error)
     end
 
+    @tag :capture_log
+    test "a crash of many lines is told by its first", %{ctx: ctx} do
+      fake_server(ctx.root)
+      ctx = %{ctx | env: FakeServerTask.env(self())}
+      assert CLI.run(RunTask, ["crash", "call"], ctx) == 3
+      assert [error, "category: " <> _] = shell(:error)
+
+      assert error ==
+               "error: the run crashed on the server: " <>
+                 "exited in: GenServer.call(:pool, :checkout, 5000)"
+    end
+
     test "a run the server refuses before it is queued writes --output too", %{ctx: ctx} do
       File.mkdir_p!(Path.join(ctx.root, "lib"))
       File.write!(Path.join(ctx.root, ".juggernaut.exs"), ~s([refuse_env: ["JG_SECRET"]]))

@@ -9,10 +9,14 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
   use Juggernaut.UnitCase, async: false
 
   alias Juggernaut.CLI
+  alias Juggernaut.Error
   alias Juggernaut.Server
   alias Juggernaut.Server.Client
   alias Juggernaut.Server.Protocol
   alias Juggernaut.Server.Queue
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Lock
   alias Juggernaut.TestPaths
   alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Server, as: ServerTask
@@ -146,7 +150,17 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     refute mix_edited == edited
 
     File.write!(Path.join(ctx.root, "test/a_test.exs"), "# a, edited\n")
-    refute key.() == mix_edited
+    test_edited = key.()
+    refute test_edited == mix_edited
+
+    File.mkdir_p!(Path.join(ctx.root, "test/deep/er"))
+    File.write!(Path.join(ctx.root, "test/deep/er/b_test.exs"), "# b\n")
+    deep_test = key.()
+    refute deep_test == test_edited
+
+    File.mkdir_p!(Path.join(ctx.root, "config/deep"))
+    File.write!(Path.join(ctx.root, "config/deep/.hidden"), "a secret's name\n")
+    refute key.() == deep_test
     refute Server.pool_key(%{root: ctx.root, config: config, workers: 3}) == key.()
   end
 
@@ -213,6 +227,45 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     Server.stop(server)
   end
 
+  test "a server listens on this machine alone, with a token of 24 random bytes", %{ctx: ctx} do
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    %{listen: listen, port: port} = :sys.get_state(server)
+    assert :inet.sockname(listen) == {:ok, {{127, 0, 0, 1}, port}}
+    {_address, token} = Server.files(ctx.root)
+    assert {:ok, bytes} = token |> File.read!() |> Base.url_decode64()
+    assert byte_size(bytes) == 24
+    Server.stop(server)
+  end
+
+  test "a server holds the checkout lock as one, and takes it only by force", %{ctx: ctx} do
+    store = Store.root(ctx.root)
+    {:ok, _layout} = Layout.ensure(store)
+    {:ok, _lock} = Lock.acquire(store, "another-run")
+    opts = ServerTask.server_opts([idle_timeout: 0], ctx)
+    assert {:error, %Error{category: "lock"}} = Server.start(opts)
+
+    {:ok, server} = Server.start([force_unlock: true] ++ opts)
+    record = store |> Layout.lock_file() |> File.read!() |> Jason.decode!()
+    assert "server-" <> ms = record["run_id"]
+    assert_in_delta String.to_integer(ms), System.os_time(:millisecond), 60_000
+    Server.stop(server)
+  end
+
+  test "a server linked to who starts it stops after half an hour without a job", %{ctx: ctx} do
+    {:ok, server} = Server.start_link(root: ctx.root, env: %{})
+    assert {:links, links} = Process.info(self(), :links)
+    assert server in links
+    assert Process.read_timer(:sys.get_state(server).idle) in 1_700_000..1_800_000
+    Server.stop(server)
+  end
+
+  test "the status names the whole command line that runs", %{ctx: ctx} do
+    {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
+    busy(server, ["--lane", "inner"])
+    assert %{"running" => "--lane inner"} = Server.status(server)
+    Server.stop(server)
+  end
+
   test "a client that hangs up while waiting leaves the queue, and those behind move up",
        %{ctx: ctx} do
     {:ok, server} = Server.start(ServerTask.server_opts([idle_timeout: 0], ctx))
@@ -243,9 +296,9 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
   end
 
   # Makes the server believe a job runs, so the next requests wait behind it.
-  defp busy(server) do
+  defp busy(server, argv \\ ["busy"]) do
     :sys.replace_state(server, fn state ->
-      job = %{client: self(), request: %{argv: ["busy"]}, ref: make_ref(), pid: self()}
+      job = %{client: self(), request: %{argv: argv}, ref: make_ref(), pid: self()}
       {_position, queue} = Queue.push(state.queue, job)
       {^job, queue} = Queue.next(queue)
       %{state | job: job, queue: queue}

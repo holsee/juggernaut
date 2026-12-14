@@ -8,7 +8,7 @@ defmodule Juggernaut.FakeServerTask do
     * `say OUT ERR` - prints `OUT` through the Mix shell and `ERR` as progress;
     * `exit N` - ends with exit code `N`;
     * `wait` - waits for `:go`;
-    * `crash` - exits the job's process abnormally;
+    * `crash` - exits the job's process abnormally; `crash call` as a call that timed out;
     * `pool` - asks the server for its pool with a request over the project's config
       and the job's `worker_opts`, and sends the test `{:pool, answer}`;
     * `ctx` - sends the test `{:ctx, ctx}`, without its functions.
@@ -60,6 +60,9 @@ defmodule Juggernaut.FakeServerTask do
   end
 
   defp act(["crash"], _ctx, _test), do: exit(:crashed)
+
+  defp act(["crash", "call"], _ctx, _test),
+    do: exit({:timeout, {GenServer, :call, [:pool, :checkout, 5_000]}})
 
   defp act(["pool"], ctx, test) do
     {:ok, config} = Config.load(ctx.root, ctx.env)
