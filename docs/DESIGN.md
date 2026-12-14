@@ -642,7 +642,7 @@ removed within format 1; new keys may be added.
   files that ran with it, so a 57-test job is never read as one file); `null` for a
   `tests` selection.
 - `nearest_miss`: the covering test that executed the mutated site most times and passed;
-  `null` when nothing covered it.
+  `null` when nothing covered it. Nothing records it yet, so it is always `null` today.
 - `suggested_test_file`: the test file of the nearest miss, else the conventional path
   (`lib/a/b.ex` → `test/a/b_test.exs`) when it exists, else `null`.
 - `excerpt` (V1): the source lines from the nearest `def`/`defp`/`defmacro(p)` head at most
@@ -2103,8 +2103,9 @@ Baseline and probe:
   HOL-610) the jobs counted are those a `--no-cache` run would schedule: every mutant of
   the build, the reused survivors' included, not the misses and held kills alone
   (§10.10). The inner lane counts its own jobs only.
-- Sharded across workers (`Pool.Baseline`), longest first by recorded duration (I14),
-  each test to the least loaded shard. Every worker runs at least one shard (partition
+- Sharded across workers (`Pool.Baseline`), longest first by duration (I14), each
+  test to the least loaded shard; the run passes no durations yet, so each worker gets the
+  same number of tests. Every worker runs at least one shard (partition
   check, I19): with fewer tests than workers, tests are repeated. `max_failures:
   :infinity`. E5 decision: the probe is a pass of its own (`Coverage.Probe`), not a
   flag on the baseline, because file attribution needs one test file per job while the
@@ -2120,8 +2121,8 @@ Baseline and probe:
   the re-run happens on the same VM. Drift again is exit 3 "the baseline drifts on a
   fresh worker".
 - Probe (`Juggernaut.Coverage.Probe`, E5): one job per test file (its runnable tests,
-  switch `-1`, `max_failures: :infinity`), files packed longest first by recorded
-  durations onto the workers, each worker running its files one after another. A failing
+  switch `-1`, `max_failures: :infinity`), files packed longest first by duration
+  onto the workers (the run passes none yet, so by number of files), each worker running its files one after another. A failing
   test, a job that does not complete or a worker error is exit 3: coverage from a broken
   job would be wrong. A job that drifted has recycled its worker; its hits stand.
   D4: a probe job also reports what it leaves (`left`, the residue check after the job);

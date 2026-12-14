@@ -5,9 +5,12 @@ defmodule Juggernaut.Coverage.Probe do
 
   Each test file is one job, so a hit the recorder owes to the job itself (`:job`: a
   `setup_all` process, an `on_exit` runner, a process either started) is owed to that
-  file: the job ran nothing else. Files are packed longest first by the tests' recorded
-  durations (`plan/3`), each to the least loaded worker; a worker runs its files one
-  after another, and the workers run at once.
+  file: the job ran nothing else. A worker runs its files one after another, and the
+  workers run at once.
+
+  `plan/3` can pack files longest first by their tests' durations, but a run passes none:
+  every file costs the same, so each worker gets the same number of files, dealt out by
+  name, however long they take.
 
   A probe job must pass: a test that fails, a job that cannot complete (harness error,
   deadline passed, dead peer) or a worker error stops the probe with an infrastructure

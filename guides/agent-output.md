@@ -118,7 +118,7 @@ it with 0.
       "selection_reason": null,
       "tests_ran": [{"id": "test/my_app/client_test.exs:88",
                      "name": "test backoff caps at a minute", "ms": 14, "passed": true}],
-      "nearest_miss": {"test": "test/my_app/client_test.exs:88", "site_hits": 3},
+      "nearest_miss": null,
       "suggested_test_file": "test/my_app/client_test.exs",
       "verify": "mix juggernaut.check 0a91c3e --format agent"
     }
@@ -275,9 +275,12 @@ timeout (`"status": "timeout"`). Core mutants come first, then by file and line.
 report (`--format json`) as `Timeout`.
 
 To kill one: read `diff` and `excerpt` (the function's source), look at `tests_ran` (the
-tests that ran with the mutant on and still passed) and `nearest_miss` (the test that
-executed the mutated code most often), and write a test in `suggested_test_file` that
-tells the two versions apart. Then run `verify`: exit 0 means the mutant is now killed.
+tests that ran with the mutant on and still passed), and write a test in
+`suggested_test_file` that tells the two versions apart. Then run `verify`: exit 0 means
+the mutant is now killed.
+
+`nearest_miss` is always `null` today. It is there for the test that executed the mutated
+code most often, which Juggernaut does not record yet.
 
 `selection` says how the job's tests were chosen: `tests` (the tests that reach the
 mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),

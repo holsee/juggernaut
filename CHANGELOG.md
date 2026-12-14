@@ -33,6 +33,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mix juggernaut.triage --list` shows a claim whose mutant no longer exists as
   `unmatched`. It showed `applies`. To tell, it now reads `.juggernaut.exs`, so a config
   error ends it with exit 2.
+- The agent output guide, the README and the skill say that a survivor's `nearest_miss` is
+  always `null` today. They told the reader to use it.
 
 ## [0.6.0] - 2026-12-16
 

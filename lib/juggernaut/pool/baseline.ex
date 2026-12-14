@@ -5,8 +5,9 @@ defmodule Juggernaut.Pool.Baseline do
   each worker (its partition, its database, its loaded tests) before any mutant runs on
   it, and records each test's duration for scheduling.
 
-  Shards are packed longest first (`shards/3`) by the durations given (an unknown
-  duration counts as 0). When there are fewer tests than workers, tests are repeated so
+  `shards/3` can pack shards longest first by the durations given (an unknown duration
+  counts as 0), but a run passes none: each worker gets the same number of tests, dealt
+  out by name, however long they take. When there are fewer tests than workers, tests are repeated so
   that no worker is left unproven. Each shard runs with `max_failures: :infinity`.
 
   A test that fails is run once more on the same worker. Still failing: the baseline
