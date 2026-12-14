@@ -9,6 +9,7 @@ defmodule Juggernaut.Engine.PipelineTest do
 
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.Config
+  alias Juggernaut.Coverage.Index
   alias Juggernaut.Engine
   alias Juggernaut.Error
   alias Juggernaut.FakeHarness
@@ -1038,6 +1039,94 @@ end
              ]
 
       assert run.mutants != []
+    end
+
+    # HOL-461: each run writes the index, so a run of any scope must leave in it all the
+    # test was ever seen to cover.
+    test "the index keeps what a changed test covered, whatever runs", %{tmp_dir: dir} do
+      config = project(dir)
+      test = "test/demo_test.exs"
+      covered = %{"lib/demo.ex" => ["Elixir.Demo|sign/1"]}
+
+      run = fn scope, hits ->
+        FakeHarness.script(hits: hits)
+        assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope, cache: false}))
+        run
+      end
+
+      none = fn _mutant -> [] end
+      full = %{kind: :full, ref: nil, files: []}
+      changed = %{kind: :changed, ref: "main", files: []}
+
+      run.(full, fn _mutant -> [{:file, test}] end)
+      whole = %{Index.content_hash(@test_file) => :every_test}
+      assert seen(dir)[test] == %{covered: covered, whole: whole}
+
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, test), @test_file <> "\n# weakened\n")
+      git!(dir, ["commit", "-qam", "weaken"])
+
+      run.(%{kind: :files, ref: nil, files: ["lib/demo.ex"]}, none)
+      run.(%{kind: :since, ref: "HEAD", files: []}, none)
+      first = run.(changed, none)
+      assert first.mutants != []
+      refute Map.has_key?(first.scope, :followed_by_name)
+      assert length(run.(changed, none).mutants) == length(first.mutants)
+
+      # Nor once the base holds the change.
+      git!(dir, ["branch", "-f", "main", "work"])
+      File.write!(Path.join(dir, "lib/demo.ex"), String.replace(@demo, ":other", ":negative"))
+      run.(changed, none)
+      assert seen(dir)[test] == %{covered: covered, whole: whole}
+    end
+
+    defp seen(dir), do: (dir |> Store.root() |> Layout.coverage_index_file() |> Index.read()).seen
+
+    test "only a full run outside the inner lane knows a test whole, if it ran every test",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      hash = Index.content_hash(@test_file)
+      test = "test/demo_test.exs"
+      full = %{kind: :full, ref: nil, files: []}
+
+      run = fn extra, script ->
+        FakeHarness.script(script)
+        assert {:ok, _run} = Engine.run(request(dir, config, Map.put(extra, :cache, false)))
+        seen(dir)[test].whole
+      end
+
+      assert run.(%{}, []) == %{}
+      assert run.(%{scope: full, lane: :inner}, []) == %{}
+
+      one = %{file: test, excluded?: false, tags: []}
+
+      tests = %{
+        {DemoTest, :"test sign"} => one,
+        {DemoTest, :"test b"} => %{one | excluded?: true}
+      }
+
+      assert run.(%{scope: full}, tests: tests) == %{hash => :some_tests}
+      assert run.(%{scope: full, max_mutants: 1}, []) == %{hash => :every_test}
+    end
+
+    # A run the cache answers boots no pool, so it would never make the index whole.
+    test "a full run probes for a whole index even when the cache has every result",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      request = request(dir, config)
+      full = %{request | scope: %{kind: :full, ref: nil, files: []}}
+
+      pooled? = fn request ->
+        FakeHarness.script()
+        assert {:ok, _run} = Engine.run(request)
+        :start_pool in FakeHarness.call_names()
+      end
+
+      assert pooled?.(request)
+      refute pooled?.(request)
+      assert pooled?.(full)
+      assert Map.values(seen(dir)["test/demo_test.exs"].whole) == [:every_test]
+      refute pooled?.(full)
     end
 
     test "a full-scope run warns of a route that matched no call", %{tmp_dir: dir} do

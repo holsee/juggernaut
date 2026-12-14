@@ -55,14 +55,18 @@ defmodule Juggernaut.Plan.TestedTest do
 
   defp keep_all(_source), do: true
 
-  describe "files/5 without an index" do
+  # Tests the index says nothing of, and tests it knows, which covered `covered`.
+  defp unknown(tests), do: Map.new(tests, &{&1, %{how: :unknown, covered: %{}}})
+  defp known(test, covered), do: %{test => %{how: :known, covered: covered}}
+
+  describe "files/5 for a test the index does not know" do
     test "a test file gives its conventional source under each path, whole", %{tmp_dir: dir} do
       plans =
         Tested.files(
           ["test/a/b_test.exs"],
           config(dir, ["lib/", "src"]),
           ["test/"],
-          nil,
+          unknown(["test/a/b_test.exs"]),
           &keep_all/1
         )
 
@@ -75,14 +79,14 @@ defmodule Juggernaut.Plan.TestedTest do
       config = config(dir, ["lib", "credo", "gates/"])
       exists? = &(&1 in ["gates/config.ex", "credo/check.ex", "lib/a/b.ex"])
 
-      assert Tested.files(["test/gates/config_test.exs"], config, ["test"], nil, exists?) ==
-               [%{path: "gates/config.ex", lines: :all}]
-
-      assert Tested.files(["test/credo/check_test.exs"], config, ["test"], nil, exists?) ==
-               [%{path: "credo/check.ex", lines: :all}]
-
-      assert Tested.files(["test/a/b_test.exs"], config, ["test"], nil, exists?) ==
-               [%{path: "lib/a/b.ex", lines: :all}]
+      for {test, source} <- [
+            {"test/gates/config_test.exs", "gates/config.ex"},
+            {"test/credo/check_test.exs", "credo/check.ex"},
+            {"test/a/b_test.exs", "lib/a/b.ex"}
+          ] do
+        assert Tested.files([test], config, ["test"], unknown([test]), exists?) ==
+                 [%{path: source, lines: :all}]
+      end
     end
 
     test "the mirror by name comes with the candidates under each path", %{tmp_dir: dir} do
@@ -91,7 +95,7 @@ defmodule Juggernaut.Plan.TestedTest do
           ["test/gates/config_test.exs"],
           config(dir, ["lib", "gates"]),
           ["test"],
-          nil,
+          unknown(["test/gates/config_test.exs"]),
           &keep_all/1
         )
 
@@ -103,28 +107,26 @@ defmodule Juggernaut.Plan.TestedTest do
     end
 
     test "a test file outside the test paths gives nothing", %{tmp_dir: dir} do
-      assert Tested.files(["other/b_test.exs"], config(dir, ["lib"]), ["test"], nil, &keep_all/1) ==
-               []
+      tests = ["other/b_test.exs"]
+      config = config(dir, ["lib"])
+      assert Tested.files(tests, config, ["test"], unknown(tests), &keep_all/1) == []
     end
 
     test "a source keep? refuses is left out", %{tmp_dir: dir} do
       keep? = &(&1 == "src/a.ex")
 
-      assert Tested.files(["test/a_test.exs"], config(dir, ["lib", "src"]), ["test"], nil, keep?) ==
+      tests = ["test/a_test.exs"]
+
+      assert Tested.files(tests, config(dir, ["lib", "src"]), ["test"], unknown(tests), keep?) ==
                [%{path: "src/a.ex", lines: :all}]
     end
   end
 
-  describe "files/5 with an index" do
-    defp index(records), do: struct(Index, files: records, globals: "g", key_sets: %{})
-
+  describe "files/5 for a test the index knows" do
     test "the functions a test ran, as the lines of their clauses now", %{tmp_dir: dir} do
       write!(dir, "lib/a.ex", @source)
 
-      index =
-        index(%{
-          "test/a_test.exs" => %{hit_functions: %{"lib/a.ex" => [Footprint.key(A, :g, 1)]}}
-        })
+      index = known("test/a_test.exs", %{"lib/a.ex" => [Footprint.key(A, :g, 1)]})
 
       assert Tested.files(["test/a_test.exs"], config(dir, ["lib"]), ["test"], index, &keep_all/1) ==
                [%{path: "lib/a.ex", lines: MapSet.new(4..6)}]
@@ -133,10 +135,7 @@ defmodule Juggernaut.Plan.TestedTest do
     test "a function no longer in the source plans nothing", %{tmp_dir: dir} do
       write!(dir, "lib/a.ex", @source)
 
-      index =
-        index(%{
-          "test/a_test.exs" => %{hit_functions: %{"lib/a.ex" => [Footprint.key(A, :gone, 0)]}}
-        })
+      index = known("test/a_test.exs", %{"lib/a.ex" => [Footprint.key(A, :gone, 0)]})
 
       assert Tested.files(["test/a_test.exs"], config(dir, ["lib"]), ["test"], index, &keep_all/1) ==
                []
@@ -146,13 +145,9 @@ defmodule Juggernaut.Plan.TestedTest do
       write!(dir, "lib/bad.ex", "defmodule Bad do\n  def f(, do: 1\nend\n")
 
       index =
-        index(%{
-          "test/a_test.exs" => %{
-            hit_functions: %{
-              "lib/bad.ex" => [Footprint.key(Bad, :f, 1)],
-              "lib/gone.ex" => [Footprint.key(Gone, :f, 0)]
-            }
-          }
+        known("test/a_test.exs", %{
+          "lib/bad.ex" => [Footprint.key(Bad, :f, 1)],
+          "lib/gone.ex" => [Footprint.key(Gone, :f, 0)]
         })
 
       plans =
@@ -164,11 +159,106 @@ defmodule Juggernaut.Plan.TestedTest do
              ]
     end
 
-    test "an older record without functions gives its sources whole", %{tmp_dir: dir} do
-      index = index(%{"test/a_test.exs" => %{hit_sources: ["lib/a.ex"]}})
+    test "a content known only by its sources gives them whole", %{tmp_dir: dir} do
+      index = known("test/a_test.exs", %{"lib/a.ex" => :all})
 
       assert Tested.files(["test/a_test.exs"], config(dir, ["lib"]), ["test"], index, &keep_all/1) ==
                [%{path: "lib/a.ex", lines: :all}]
+    end
+
+    test "a test whose content at the base is not known is followed by name too",
+         %{tmp_dir: dir} do
+      write!(dir, "lib/a.ex", @source)
+      covered = %{"lib/a.ex" => [Footprint.key(A, :f, 1)]}
+
+      for how <- [:excluded, :older, :unknown] do
+        knowledge = %{"test/b_test.exs" => %{how: how, covered: covered}}
+
+        plans =
+          Tested.files(
+            ["test/b_test.exs"],
+            config(dir, ["lib"]),
+            ["test"],
+            knowledge,
+            fn _source ->
+              true
+            end
+          )
+
+        assert Enum.sort_by(plans, & &1.path) == [
+                 %{path: "lib/a.ex", lines: MapSet.new([2])},
+                 %{path: "lib/b.ex", lines: :all}
+               ]
+      end
+    end
+  end
+
+  # HOL-461: what the index says of a changed test, by the contents of it that a whole run
+  # probed.
+  describe "knowledge/4" do
+    @covered %{"lib/a.ex" => ["A|f/1"]}
+    @test_file "test/a_test.exs"
+
+    # An index whose whole runs probed `whole` (each content with every test, or some).
+    defp seen(whole), do: %Index{seen: %{@test_file => %{covered: @covered, whole: whole}}}
+
+    defp how(index, now, base, renamed \\ %{}) do
+      hashes = %{now: fn @test_file -> now end, base: fn @test_file -> base end}
+      Tested.knowledge([@test_file], index, renamed, hashes)[@test_file]
+    end
+
+    test "a test is known when a whole run probed the content at the base" do
+      for whole <- [%{"old" => :every_test}, %{"old" => :every_test, "new" => :every_test}] do
+        assert how(seen(whole), "new", "old") == %{how: :known, covered: @covered}
+      end
+
+      # Only its mode changed, say.
+      assert how(seen(%{"old" => :every_test}), "old", "old").how == :known
+    end
+
+    test "with some tests of it excluded, it says so" do
+      whole = %{"old" => :some_tests, "new" => :every_test}
+      assert how(seen(whole), "new", "old") == %{how: :excluded, covered: @covered}
+    end
+
+    test "it is not known when one probed only the current content, or none" do
+      assert how(seen(%{"new" => :every_test}), "new", "old") ==
+               %{how: :unknown, covered: @covered}
+
+      assert how(seen(%{"new" => :some_tests}), "new", nil).how == :unknown
+    end
+
+    test "another content than the current one and the base's is an older one" do
+      assert how(seen(%{"mid" => :every_test}), "new", "old") ==
+               %{how: :older, covered: @covered}
+
+      assert how(seen(%{"mid" => :some_tests, "new" => :every_test}), "new", nil).how == :older
+    end
+
+    test "a test no whole run probed is unknown, and its base is not read" do
+      hashes = %{now: fn _test -> "new" end, base: fn _test -> flunk("read the base") end}
+      knowledge = &Tested.knowledge([@test_file], &1, %{}, hashes)
+
+      for index <- [nil, %Index{}],
+          do: assert(knowledge.(index) == %{@test_file => %{how: :unknown, covered: %{}}})
+
+      # An index 0.5.2 wrote: its records are what it has seen, none of it whole.
+      record = %{hash: "old", hit_functions: @covered}
+
+      for index <- [seen(%{}), %Index{files: %{@test_file => record}}],
+          do: assert(knowledge.(index) == %{@test_file => %{how: :unknown, covered: @covered}})
+    end
+
+    # HOL-299 review H1: a rename's old path, a deleted test, is followed by what it covered.
+    test "a renamed test is known when the index has seen its old path" do
+      old = %Index{seen: %{"test/old_test.exs" => %{covered: @covered, whole: %{}}}}
+      renamed = %{@test_file => "test/old_test.exs"}
+      assert how(old, "new", nil, renamed) == %{how: :known, covered: %{}}
+
+      both = put_in(old.seen[@test_file], %{covered: @covered, whole: %{"new" => :every_test}})
+      assert how(both, "new", nil, renamed) == %{how: :known, covered: @covered}
+
+      assert how(old, "new", nil, %{@test_file => "test/other_test.exs"}).how == :unknown
     end
   end
 
@@ -179,74 +269,45 @@ defmodule Juggernaut.Plan.TestedTest do
          %{tmp_dir: dir} do
       keep? = &(&1 in ["lib/a/b.ex", "src/a/b.ex"])
       config = config(dir, ["lib", "src", "other"])
+      tests = ["test/a/b_test.exs"]
 
-      assert Tested.followed_by_name(["test/a/b_test.exs"], config, ["test"], nil, keep?) ==
+      assert Tested.followed_by_name(tests, config, ["test"], unknown(tests), keep?) ==
                [%{test: "test/a/b_test.exs", sources: ["lib/a/b.ex", "src/a/b.ex"]}]
     end
 
-    test "with no conventional source kept, a test is followed by nothing", %{tmp_dir: dir} do
+    test "with no conventional source kept, a test is listed with none", %{tmp_dir: dir} do
       config = config(dir, ["lib"])
+      unknown = unknown(["test/x_test.exs", "other/x_test.exs"])
 
-      assert Tested.followed_by_name(["test/x_test.exs"], config, ["test"], nil, &(&1 == "")) ==
+      assert Tested.followed_by_name(["test/x_test.exs"], config, ["test"], unknown, &(&1 == "")) ==
                [%{test: "test/x_test.exs", sources: []}]
 
-      assert Tested.followed_by_name(["other/x_test.exs"], config, ["test"], nil, &keep_all/1) ==
+      assert Tested.followed_by_name(["other/x_test.exs"], config, ["test"], unknown, &keep_all/1) ==
                [%{test: "other/x_test.exs", sources: []}]
     end
 
-    test "a test the index knows is followed by its coverage, not by name", %{tmp_dir: dir} do
-      index =
-        struct(Index,
-          files: %{
-            "test/a_test.exs" => %{hit_sources: ["lib/a.ex"]},
-            "test/b_test.exs" => %{hit_functions: %{}}
-          },
-          globals: "g",
-          key_sets: %{}
-        )
-
-      tests = ["test/a_test.exs", "test/b_test.exs", "test/c_test.exs"]
-
-      assert Tested.followed_by_name(tests, config(dir, ["lib"]), ["test"], index, &keep_all/1) ==
-               [%{test: "test/c_test.exs", sources: ["lib/c.ex"]}]
-    end
-
-    # HOL-299 review H1: a rename's new path is followed by its old path's record, when the
-    # index knows the old path.
-    test "a renamed test whose old path the index knows is not followed by name",
+    test "the tests the index knows are left out, the others in the order given",
          %{tmp_dir: dir} do
-      index =
-        struct(Index,
-          files: %{"test/old_test.exs" => %{hit_sources: ["lib/a.ex"]}},
-          globals: "g",
-          key_sets: %{}
-        )
-
-      renamed = %{
-        "test/moved_test.exs" => "test/old_test.exs",
-        "test/other_test.exs" => "test/unknown_test.exs"
+      knowledge = %{
+        "test/a_test.exs" => %{how: :known, covered: %{"lib/a.ex" => :all}},
+        "test/b_test.exs" => %{how: :unknown, covered: %{}},
+        "test/c_test.exs" => %{how: :older, covered: %{"lib/a.ex" => :all}},
+        "test/d_test.exs" => %{how: :excluded, covered: %{}}
       }
 
-      tests = ["test/moved_test.exs", "test/other_test.exs"]
-      config = config(dir, ["lib"])
+      tests = ["test/c_test.exs", "test/a_test.exs", "test/d_test.exs", "test/b_test.exs"]
 
-      assert Tested.followed_by_name(tests, config, ["test"], index, &keep_all/1, renamed) ==
-               [%{test: "test/other_test.exs", sources: ["lib/other.ex"]}]
-
-      assert Tested.followed_by_name(tests, config, ["test"], nil, &keep_all/1, renamed) ==
+      assert Tested.followed_by_name(
+               tests,
+               config(dir, ["lib"]),
+               ["test"],
+               knowledge,
+               &keep_all/1
+             ) ==
                [
-                 %{test: "test/moved_test.exs", sources: ["lib/moved.ex"]},
-                 %{test: "test/other_test.exs", sources: ["lib/other.ex"]}
-               ]
-    end
-
-    test "each test is listed in the order given", %{tmp_dir: dir} do
-      tests = ["test/b_test.exs", "test/a_test.exs"]
-
-      assert Tested.followed_by_name(tests, config(dir, ["lib"]), ["test"], nil, &keep_all/1) ==
-               [
-                 %{test: "test/b_test.exs", sources: ["lib/b.ex"]},
-                 %{test: "test/a_test.exs", sources: ["lib/a.ex"]}
+                 %{test: "test/c_test.exs", sources: ["lib/c.ex"]},
+                 %{test: "test/d_test.exs", sources: ["lib/d.ex"], excluded: true},
+                 %{test: "test/b_test.exs", sources: ["lib/b.ex"]}
                ]
     end
   end

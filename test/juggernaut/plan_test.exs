@@ -6,6 +6,7 @@ defmodule Juggernaut.PlanTest do
   alias Juggernaut.Coverage.Index
   alias Juggernaut.Error
   alias Juggernaut.Plan
+  alias Juggernaut.Plan.Git
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
 
@@ -130,14 +131,28 @@ defmodule Juggernaut.PlanTest do
         files: %{
           # g/1 of lib/a.ex, and f/1 of an excluded file, which stays out.
           "test/a_test.exs" => %{
+            hash: Index.content_hash("a"),
             hit_functions: %{"lib/a.ex" => ["Elixir.A|g/1"], "lib/skip.ex" => ["Elixir.A|f/1"]}
           },
-          "test/gone_test.exs" => %{hit_functions: %{"lib/c.ex" => ["Elixir.A|f/1"]}},
+          "test/gone_test.exs" => %{
+            hash: Index.content_hash("gone"),
+            hit_functions: %{"lib/c.ex" => ["Elixir.A|f/1"]}
+          },
           # A record from before functions were kept: its sources whole.
-          "test/old_test.exs" => %{hit_sources: ["lib/whole.ex"]},
-          "test/same_test.exs" => %{hit_functions: %{"lib/a.ex" => ["Elixir.A|f/1"]}}
+          "test/old_test.exs" => %{
+            hash: Index.content_hash("old"),
+            hit_sources: ["lib/whole.ex"]
+          },
+          "test/same_test.exs" => %{
+            hash: Index.content_hash("same"),
+            hit_functions: %{"lib/a.ex" => ["Elixir.A|f/1"]}
+          }
         }
       }
+
+      # A whole run probed each, with every test.
+      whole = fn record -> %{covered: %{}, whole: %{record.hash => :every_test}} end
+      index = %{index | seen: Map.new(index.files, fn {test, r} -> {test, whole.(r)} end)}
 
       git!(dir, ["checkout", "-q", "-b", "work"])
       File.write!(Path.join(dir, "test/a_test.exs"), "weakened")
@@ -1059,10 +1074,15 @@ defmodule Juggernaut.PlanTest do
         key_sets: %{},
         files: %{
           "test/a_test.exs" => %{
+            hash: Index.content_hash("test"),
             hit_functions: %{"lib/a.ex" => [Footprint.key(A, :g, 1)]}
           }
         }
       }
+
+      # A whole run probed each, with every test.
+      whole = fn record -> %{covered: %{}, whole: %{record.hash => :every_test}} end
+      index = %{index | seen: Map.new(index.files, fn {test, r} -> {test, whole.(r)} end)}
 
       path = dir |> Store.root() |> Layout.coverage_index_file()
       :ok = Index.write(path, index)
@@ -1079,9 +1099,15 @@ defmodule Juggernaut.PlanTest do
       git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "weaken"])
     end
 
-    defp known(tests) do
-      records = Map.new(tests, &{&1, %{hit_functions: %{"lib/a.ex" => ["Elixir.A|f/1"]}}})
-      %Index{globals: "g", key_sets: %{}, files: records}
+    # The index a whole run over the tests `dir` has on main left.
+    defp known(dir, tests) do
+      seen =
+        Map.new(tests, fn test ->
+          hash = Index.content_hash(git!(dir, ["show", "main:" <> test]))
+          {test, %{covered: %{"lib/a.ex" => ["Elixir.A|f/1"]}, whole: %{hash => :every_test}}}
+        end)
+
+      %Index{globals: "g", seen: seen}
     end
 
     test "records each changed test the index does not know and what it was followed by",
@@ -1098,7 +1124,7 @@ defmodule Juggernaut.PlanTest do
       weaken!(dir, ["test/a_test.exs", "test/b_test.exs", "test/x_test.exs"])
       scope = %{kind: :changed, ref: nil, files: []}
 
-      assert {:ok, plan} = Plan.resolve(config, scope, index: known(["test/a_test.exs"]))
+      assert {:ok, plan} = Plan.resolve(config, scope, index: known(dir, ["test/a_test.exs"]))
 
       assert plan.scope.followed_by_name == [
                %{test: "test/b_test.exs", sources: ["lib/b.ex"]},
@@ -1121,7 +1147,7 @@ defmodule Juggernaut.PlanTest do
 
       assert x.message ==
                "the coverage index does not know the changed test test/x_test.exs, and no " <>
-                 "source file has its name, so it is followed by nothing"
+                 "source file has its name, so code it covered at the base may not be followed"
     end
 
     test "names every source a test is followed by, after the core warnings", %{tmp_dir: dir} do
@@ -1154,7 +1180,7 @@ defmodule Juggernaut.PlanTest do
       weaken!(dir, ["test/a_test.exs"])
       scope = %{kind: :changed, ref: nil, files: []}
 
-      assert {:ok, plan} = Plan.resolve(config, scope, index: known(["test/a_test.exs"]))
+      assert {:ok, plan} = Plan.resolve(config, scope, index: known(dir, ["test/a_test.exs"]))
       refute Map.has_key?(plan.scope, :followed_by_name)
       assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
       assert inventory.warnings == []
@@ -1177,13 +1203,15 @@ defmodule Juggernaut.PlanTest do
       scope = %{kind: :changed, ref: nil, files: []}
 
       assert {:error, %Error{type: :usage} = error} =
-               Plan.resolve(config, scope, index: known(["test/a_test.exs"]))
+               Plan.resolve(config, scope, index: known(dir, ["test/a_test.exs"]))
 
       assert error.message ==
                "require_index: the coverage index does not know the changed test files " <>
                  "test/b_test.exs, test/x_test.exs, which existed at the base, so they would " <>
-                 "be followed by name, not by what they ran; in CI, build and save the index " <>
-                 "(_build/juggernaut/coverage) at each release tag, keyed by the tag, and " <>
+                 "be followed by name, not by what they ran; only a --full run learns all a " <>
+                 "test covers: on the base, run mix juggernaut --full --max-mutants 1 (it " <>
+                 "stops after one mutant, so it exits 1); in CI, run it at each release " <>
+                 "tag, save the index (_build/juggernaut/coverage) keyed by the tag, and " <>
                  "have every other run restore the newest one and never save it"
 
       assert error.details == %{
@@ -1193,7 +1221,7 @@ defmodule Juggernaut.PlanTest do
 
       assert {:error, %Error{type: :usage}} = Plan.resolve(config, scope, index: nil)
 
-      known = known(["test/a_test.exs", "test/b_test.exs", "test/x_test.exs"])
+      known = known(dir, ["test/a_test.exs", "test/b_test.exs", "test/x_test.exs"])
       assert {:ok, plan} = Plan.resolve(config, scope, index: known)
       refute Map.has_key?(plan.scope, :followed_by_name)
     end
@@ -1219,7 +1247,7 @@ defmodule Juggernaut.PlanTest do
       git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "add"])
       scope = %{kind: :changed, ref: nil, files: []}
 
-      for index <- [known(["test/a_test.exs"]), nil] do
+      for index <- [known(dir, ["test/a_test.exs"]), nil] do
         assert {:ok, plan} = Plan.resolve(config, scope, index: index)
 
         assert plan.scope.followed_by_name == [
@@ -1247,7 +1275,7 @@ defmodule Juggernaut.PlanTest do
       git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "mv"])
       scope = %{kind: :changed, ref: nil, files: []}
 
-      assert {:ok, plan} = Plan.resolve(config, scope, index: known(["test/a_test.exs"]))
+      assert {:ok, plan} = Plan.resolve(config, scope, index: known(dir, ["test/a_test.exs"]))
       refute Map.has_key?(plan.scope, :followed_by_name)
       assert plan.files == [%{path: "lib/a.ex", lines: MapSet.new([2])}]
       assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
@@ -1265,6 +1293,91 @@ defmodule Juggernaut.PlanTest do
                %{test: "test/a_test.exs", sources: ["lib/a.ex"]},
                %{test: "test/arith_test.exs", sources: []}
              ]
+    end
+
+    # HOL-461: what the index has seen test/a_test.exs cover, and which of its contents
+    # (by their text) a whole run probed.
+    defp seen(whole, functions) do
+      whole = Map.new(whole, fn {text, tests} -> {Index.content_hash(text), tests} end)
+      covered = %{"lib/a.ex" => Enum.map(functions, &Footprint.key(A, &1, 1))}
+      %Index{globals: "g", seen: %{"test/a_test.exs" => %{covered: covered, whole: whole}}}
+    end
+
+    test "a changed test is followed by all it was seen to cover, and refused when that is lost",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"test/a_test.exs", "a"},
+          {".juggernaut.exs", "[require_index: true]"}
+        ])
+
+      weaken!(dir, ["test/a_test.exs"])
+      resolve = &Plan.resolve(&1, %{kind: :changed, ref: nil, files: []}, index: &2)
+
+      # A whole run probed the base's content: nothing is guessed.
+      known = seen([{"a", :every_test}, {"weakened", :every_test}], [:f, :g])
+      assert {:ok, plan} = resolve.(config, known)
+      assert plan.files == [%{path: "lib/a.ex", lines: MapSet.new([2, 4, 5, 6])}]
+      refute Map.has_key?(plan.scope, :followed_by_name)
+
+      # One probed another content, or the base's without some tests: followed by name too
+      # and said, not refused.
+      for whole <- [[{"mid", :every_test}, {"weakened", :every_test}], [{"a", :some_tests}]] do
+        assert {:ok, plan} = resolve.(config, seen(whole, [:g]))
+        assert plan.files == [%{path: "lib/a.ex", lines: :all}]
+        assert [%{test: "test/a_test.exs"}] = plan.scope.followed_by_name
+      end
+
+      # None did, or only of the changed content: as good as no index.
+      relaxed = %{config | require_index: false}
+
+      for whole <- [[], [{"weakened", :every_test}]] do
+        assert {:error, %Error{details: %{tests: ["test/a_test.exs"]}}} =
+                 resolve.(config, seen(whole, [:g]))
+
+        assert {:ok, plan} = resolve.(relaxed, seen(whole, [:g]))
+        assert [%{test: "test/a_test.exs"}] = plan.scope.followed_by_name
+      end
+    end
+
+    test "the warning says when tests were excluded from the index", %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}, {"test/a_test.exs", "a"}])
+      weaken!(dir, ["test/a_test.exs"])
+      scope = %{kind: :changed, ref: nil, files: []}
+      index = seen([{"a", :some_tests}], [:g])
+
+      message = fn ->
+        assert {:ok, plan} = Plan.resolve(config, scope, index: index)
+        assert {:ok, %{warnings: warnings}} = Plan.inventory(plan, config, :gate)
+        assert [%{message: message}] = for(%{code: :test_followed_by_name} = w <- warnings, do: w)
+        message
+      end
+
+      assert message.() ==
+               "some tests of the changed test test/a_test.exs were excluded when the " <>
+                 "coverage index was built, so it is followed by name too: lib/a.ex, whole"
+
+      git!(dir, ["mv", "lib/a.ex", "lib/z.ex"])
+
+      assert message.() ==
+               "some tests of the changed test test/a_test.exs were excluded when the " <>
+                 "coverage index was built, and no source file has its name, so code only " <>
+                 "they covered is not followed"
+    end
+
+    test "a base content git cannot read is not taken for a probed one", %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}, {"test/a_test.exs", "a"}])
+      weaken!(dir, ["test/a_test.exs"])
+
+      git = fn
+        ["cat-file" | _rest], _root -> {:error, "a filter failed"}
+        args, root -> Git.run(args, root)
+      end
+
+      opts = [git: git, index: seen([{"a", :every_test}], [:g])]
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :changed, ref: nil, files: []}, opts)
+      assert [%{test: "test/a_test.exs"}] = plan.scope.followed_by_name
     end
 
     test "require_index leaves --since alone: it follows no tests", %{tmp_dir: dir} do

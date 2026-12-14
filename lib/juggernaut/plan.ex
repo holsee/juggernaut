@@ -10,10 +10,11 @@ defmodule Juggernaut.Plan do
       named on purpose); a name that matches nothing is a usage error;
     * `:changed` - every `.ex` file under `paths` changed since the merge base of `base`
       (or the given ref) and `HEAD`, committed or not, plus untracked files, whole; and
-      the functions that the test files changed since then covered when last probed
-      (`Juggernaut.Plan.Tested`), so a weakened test is caught; a changed test the
-      coverage index does not know is followed by name and kept in the scope's
-      `followed_by_name`, or, under `require_index`, a usage error; and the core's files
+      the functions that the test files changed since then were ever seen to cover
+      (`Juggernaut.Plan.Tested`), so a weakened test is caught however often the gate
+      runs; a changed test whose content at the base no `--full` run probed is followed by
+      name too and kept in the scope's `followed_by_name`, or, under `require_index`, when
+      none probed any content of it but the current one, a usage error; and the core's files
       (`core_files/1`; under `unmatched_core: :warn`, less any pattern that names nothing,
       which otherwise stops the run first) when a file that can weaken
       every test changed (`widens?/3`: test support, the config, `mix.exs`,
@@ -315,7 +316,7 @@ defmodule Juggernaut.Plan do
          {:ok, changed} <- Git.changed_files(git, config.root, base),
          {:ok, untracked} <- Git.untracked(git, config.root),
          {:ok, tested, followed} <-
-           tested(changed, config, fn -> Git.changes(git, config.root, base) end, opts) do
+           tested(changed, config, {git, base}, opts) do
       # `union/2` groups by path, so a file both changed and untracked is planned once.
       # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       paths = Enum.filter(changed ++ untracked, &in_scope?(&1, config))
@@ -442,45 +443,60 @@ defmodule Juggernaut.Plan do
 
   # The code the changed (edited, deleted or added) test files cover
   # (`Juggernaut.Plan.Tested`), and those the index does not know, followed by name
-  # (HOL-299). `require_index` refuses those of them that existed at the base: a test
-  # added since had no coverage to lose, and a rename's new path is followed by its old
-  # path's record when the index knows that. The coverage index, and what was added or
-  # renamed since the base (`changes`), are read only when a test file changed.
-  defp tested(changed, config, changes, opts) do
-    test_paths = Config.test_paths(config)
-    keep? = &in_scope?(&1, config)
-
-    case Tested.test_files(changed, test_paths) do
-      [] ->
-        {:ok, [], []}
-
-      tests ->
-        index = Keyword.get_lazy(opts, :index, fn -> read_index(config.root) end)
-
-        with {:ok, %{added: added, renamed: renamed}} <- changes.(),
-             followed = Tested.followed_by_name(tests, config, test_paths, index, keep?, renamed),
-             :ok <- require_index(config, Enum.reject(followed, &(&1.test in added))) do
-          {:ok, Tested.files(tests, config, test_paths, index, keep?, renamed), followed}
-        end
+  # (HOL-299). `require_index` refuses those a whole run probed no other content of
+  # (`:unknown`) that existed at the base: a test added since had no coverage to lose, and
+  # a rename's old path is followed when the index knows that. The coverage index, and
+  # what was added or renamed since the base, are read only when a test file changed.
+  defp tested(changed, config, compared, opts) do
+    case Tested.test_files(changed, Config.test_paths(config)) do
+      [] -> {:ok, [], []}
+      tests -> follow(tests, config, compared, opts)
     end
   end
 
-  defp require_index(%Config{require_index: true}, [_ | _] = refused) do
-    tests = Enum.map(refused, & &1.test)
+  defp follow(tests, config, {git, base}, opts) do
+    index = Keyword.get_lazy(opts, :index, fn -> read_index(config.root) end)
 
+    with {:ok, %{added: added, renamed: renamed}} <- Git.changes(git, config.root, base),
+         hashes = %{
+           now: &Index.file_hash(config.root, &1),
+           base: &if(&1 not in added, do: base_hash(git, config.root, base, &1))
+         },
+         knowledge = Tested.knowledge(tests, index, renamed, hashes),
+         lost = Enum.filter(tests, &(knowledge[&1].how == :unknown and &1 not in added)),
+         :ok <- require_index(config, lost) do
+      test_paths = Config.test_paths(config)
+      keep? = &in_scope?(&1, config)
+
+      {:ok, Tested.files(tests, config, test_paths, knowledge, keep?),
+       Tested.followed_by_name(tests, config, test_paths, knowledge, keep?)}
+    end
+  end
+
+  # The hash of `test`'s content at `base`, nil when git cannot read it: no content a whole
+  # run probed is then taken for the base's, and the run says so.
+  defp base_hash(git, root, base, test) do
+    case Git.content(git, root, base, test) do
+      {:ok, content} -> Index.content_hash(content)
+      {:error, _unreadable} -> nil
+    end
+  end
+
+  defp require_index(%Config{require_index: true}, [_ | _] = tests) do
     {:error,
      Error.usage(
        "require_index: the coverage index does not know the changed test files " <>
          Enum.join(tests, ", ") <>
          ", which existed at the base, so they would be followed by name, not by what " <>
-         "they ran; in CI, build and save the index (_build/juggernaut/coverage) at each " <>
-         "release tag, keyed by the tag, and have every other run restore the newest one " <>
-         "and never save it",
+         "they ran; only a --full run learns all a test covers: on the base, run mix " <>
+         "juggernaut --full --max-mutants 1 (it stops after one mutant, so it exits 1); in " <>
+         "CI, run it at each release tag, save the index (_build/juggernaut/coverage) " <>
+         "keyed by the tag, and have every other run restore the newest one and never save it",
        %{option: "require_index", tests: tests}
      )}
   end
 
-  defp require_index(_config, _followed), do: :ok
+  defp require_index(_config, _tests), do: :ok
 
   # The changed tests followed by name go in the scope, so the run warns of them and its
   # documents list them; a scope with none has no such key.
@@ -791,12 +807,18 @@ defmodule Juggernaut.Plan do
     end
   end
 
-  # One warning per changed test the index does not know (HOL-299).
+  # One warning per changed test the index does not know (HOL-299), or whose excluded tests
+  # it does not (HOL-461).
   defp followed_warnings(scope) do
-    for %{test: test, sources: sources} <- Map.get(scope, :followed_by_name, []) do
+    for %{test: test, sources: sources} = followed <- Map.get(scope, :followed_by_name, []) do
+      message =
+        if followed[:excluded],
+          do: excluded_message(test, sources),
+          else: followed_message(test, sources)
+
       %{
         code: :test_followed_by_name,
-        message: followed_message(test, sources),
+        message: message,
         file: test,
         line: nil,
         sources: sources
@@ -804,12 +826,24 @@ defmodule Juggernaut.Plan do
     end
   end
 
+  # A test ExUnit excludes is never probed, so the index cannot say what only it covered.
+  defp excluded_message(test, []),
+    do:
+      "some tests of the changed test #{test} were excluded when the coverage index was " <>
+        "built, and no source file has its name, so code only they covered is not followed"
+
+  defp excluded_message(test, sources),
+    do:
+      "some tests of the changed test #{test} were excluded when the coverage index was " <>
+        "built, so it is followed by name too: #{Enum.join(sources, ", ")}, whole"
+
   # What a changed test file the coverage index does not know was followed by (HOL-299):
-  # `sources`, its conventional source files, whole, or nothing when there are none.
+  # `sources`, its conventional source files, whole, beside anything the index has seen it
+  # cover (HOL-461).
   defp followed_message(test, []),
     do:
       "the coverage index does not know the changed test #{test}, and no source file " <>
-        "has its name, so it is followed by nothing"
+        "has its name, so code it covered at the base may not be followed"
 
   defp followed_message(test, sources),
     do:

@@ -83,11 +83,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   summaries. It was silent, so a gate that followed a weakened test by a guess, or not at
   all, looked the same as one that followed what the test ran.
 - `mix juggernaut --require-index`, and `require_index: true` in `.juggernaut.exs`, refuse
-  such a test when it existed at the base (the index has lost its coverage, as when it is
-  stale): the run is a usage error (exit 2) naming the test files, and never falls back to
-  the name. A test added since the base had no coverage to lose, so it is still followed
-  by name and warned of, never refused, and a pull request that adds tests passes. A
-  renamed test whose old path the index knows is followed by that record, with no warning.
+  such a test when it existed at the base and no `--full` run probed any content of it but
+  the current one (what it covered is lost): the run is a usage error (exit 2) naming the
+  test files and the command that builds a whole index, and never falls back to the name.
+  A test added since the base had no coverage to lose, so it is still followed by name and
+  warned of, never refused, and a pull request that adds tests passes. A renamed test
+  whose old path the index has seen is followed by that path, with no warning.
   `--no-require-index` turns the option off for one run. `--since` follows no tests, so it
   is unaffected. The option is off by default. The flag leaves the result cache alone;
   setting the key edits `.juggernaut.exs`, which drops it, as any edit to that file does.
@@ -247,6 +248,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once (one of Juggernaut's own tests: 103 ms warm, about 320 ms in a fresh VM, and the
   release lane exited 3). Such a control now runs once more on that worker, warm; only a
   second failure is a harness error. Mutants' own verdicts are unchanged.
+- A failed `--changed` gate no longer passes when it is run again. A run records what the
+  changed test covers in the coverage index, in place of what the test covered before, so
+  the next run followed a weakened test only to the code it still ran: a gate that had
+  failed with exit 1 passed on the same commit. 0.5.2 has the bug too. It let through, with
+  no warning:
+  - a test weakened, deleted, or renamed and weakened, from the second gate on;
+  - a weakened test on the first gate, when an `inner` run, a `mix juggernaut.check` of a
+    mutant it no longer covers, or a run stopped by a failing test came before it;
+  - a weakened test on the first gate, when an earlier gate had planned only another file
+    the test covers: the index then knew the test for that file alone.
+
+  The index now keeps every function a test was ever seen to cover, and the scope follows a
+  changed test to all of them that still exist. A gate can newly fail on a commit it passed
+  on a rerun, and a changed test can be followed to code it covered long ago; deleting
+  `_build/juggernaut/coverage` starts again.
+- An index that a run over some files built (`--core`, `--since`, `--files` or the default
+  scope) no longer passes for one that knows what a test covers. A weakened test was
+  followed to nothing in the other files, and the gate passed on zero mutants, even under
+  `--require-index`. Only a `--full` run (outside the inner lane) knows a test whole now. A
+  changed test whose content at the base none probed is warned of on every run
+  (`test_followed_by_name`) and followed by name too, as is one some of whose tests ExUnit
+  excluded. `mix juggernaut --full --max-mutants 1` on the base builds a whole index (it
+  exits 1, as incomplete). An index 0.5.2 wrote still reads, as one that is not whole.
 
 ## [0.5.2] - 2026-12-05
 

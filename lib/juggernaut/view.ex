@@ -324,7 +324,7 @@ defmodule Juggernaut.View do
   files it was followed by name (none: by nothing) (HOL-299): `[]` when there were none,
   or for a run recorded before they were kept.
   """
-  @spec followed_by_name(Run.t()) :: [%{test: String.t(), sources: [String.t()]}]
+  @spec followed_by_name(Run.t()) :: [Run.followed()]
   def followed_by_name(%Run{scope: scope}), do: Map.get(scope, :followed_by_name, [])
 
   @doc """
@@ -339,14 +339,15 @@ defmodule Juggernaut.View do
         nil
 
       [one] ->
-        "a changed test the coverage index does not know was followed by name, not by " <>
-          "what it ran: #{followed(one, name)} (--require-index refuses it if it existed at " <>
-          "the base)"
+        "a changed test the coverage index does not know was followed by name, not only by " <>
+          "what it ran: #{followed(one, name)} (--require-index refuses one whose coverage " <>
+          "at the base is lost)"
 
       tests ->
         "#{length(tests)} changed tests the coverage index does not know were followed by " <>
-          "name, not by what they ran: #{Enum.map_join(tests, "; ", &followed(&1, name))} " <>
-          "(--require-index refuses those that existed at the base)"
+          "name, not only by what they ran: " <>
+          "#{Enum.map_join(tests, "; ", &followed(&1, name))} " <>
+          "(--require-index refuses those whose coverage at the base is lost)"
     end
   end
 

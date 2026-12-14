@@ -5,22 +5,40 @@ defmodule Juggernaut.Plan.Tested do
   never runs again the code it guarded, and the gate passes.
 
   For each test file changed since the base (a `*_test.exs` file under the test paths,
-  edited or deleted), the functions it ran sites of when it was last probed
-  (`hit_functions` in the coverage index, `Juggernaut.Coverage.Index`), each with the
-  clauses it has now. A record from before functions were kept gives its source files
-  whole (`hit_sources`). A test file the index does not know (a fresh clone has no index)
-  gives its conventional source file whole, when there is one (`test/a/b_test.exs` gives
-  `lib/a/b.ex` under each of `paths`; `test/gates/x_test.exs` also gives `gates/x.ex` for
-  a `gates` path, a test dir that mirrors the path by its name), and nothing otherwise:
-  it is followed by name, not by what it ran, which `followed_by_name/6` lists so the run
-  can say so (HOL-299). A renamed test whose old path the index knows is followed by that
-  record, not by name.
+  edited or deleted), every function it was ever seen to run sites of (`seen` in the
+  coverage index, `Juggernaut.Coverage.Index`), each with the clauses it has now; one that
+  no longer exists gives nothing. The index's record of the test is not enough: a run
+  probes the changed test and records what the weakened test covers, so the next run of the
+  same gate would follow only that, and pass (HOL-461). A record from before functions
+  were kept gives its source files whole.
+
+  What was seen is only as good as the runs that saw it: one over some files (`--changed`,
+  `--core`, `--files`) says nothing of what the test covered in the others, and one after
+  the change nothing of what it covered before. So a content of the test counts only when
+  a whole run (`--full`) probed it (`knowledge/4`):
+
+    * `:known` - a whole run probed the content the base has, with every test of it. So is a
+      rename whose old path
+      the index has seen (the old path, deleted, is a changed test too, and is judged by
+      its own contents).
+    * `:excluded` - one probed the content the base has, but ExUnit excluded some of its
+      tests, so what only they covered was never seen.
+    * `:older` - one probed another content than the current one, but not the base's.
+    * `:unknown` - none probed any content but the current one, as in an index first built
+      on the branch, or built only by runs over some files.
+
+  A test that is not `:known` is followed by name too: it gives its conventional source
+  file whole, when there is one (`test/a/b_test.exs` gives `lib/a/b.ex` under each of
+  `paths`; `test/gates/x_test.exs` also gives `gates/x.ex` for a `gates` path, a test dir
+  that mirrors the path by its name). That is a guess, which `followed_by_name/5` lists so
+  the run can say so (HOL-299).
   """
 
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.Config
   alias Juggernaut.Coverage.Index
   alias Juggernaut.Mutator.ModuleScan
+  alias Juggernaut.Run
 
   @doc "The test files among `changed`: `*_test.exs` files under `test_paths`."
   @spec test_files([String.t()], [String.t()]) :: [String.t()]
@@ -29,80 +47,92 @@ defmodule Juggernaut.Plan.Tested do
     Enum.filter(changed, &(String.ends_with?(&1, "_test.exs") and under?(&1, dirs)))
   end
 
+  @typedoc """
+  What the coverage index says of a changed test: whether it knows what the test covered
+  at the base (see the module doc), and all it was ever seen to cover.
+  """
+  @type knowledge :: %{
+          how: :known | :excluded | :older | :unknown,
+          covered: %{String.t() => :all | [String.t()]}
+        }
+
+  @doc """
+  What the coverage `index` (nil when there is none) says of each of the changed `tests`.
+  `renamed` maps a renamed test's new path to its old one. `hashes` gives a test's content
+  hashes (`Juggernaut.Coverage.Index.content_hash/1`): `now`, and `base`, which is nil when
+  the test was not at the base or its content there cannot be read, and is asked only of
+  a test that a whole run probed.
+  """
+  @spec knowledge([String.t()], Index.t() | nil, %{String.t() => String.t()}, %{
+          now: (String.t() -> String.t()),
+          base: (String.t() -> String.t() | nil)
+        }) :: %{String.t() => knowledge()}
+  def knowledge(tests, index, renamed, hashes) do
+    seen = Index.seen(index)
+
+    Map.new(tests, fn test ->
+      %{covered: covered, whole: whole} = Map.get(seen, test, %{covered: %{}, whole: %{}})
+      moved? = Map.has_key?(seen, Map.get(renamed, test))
+      {test, %{how: if(moved?, do: :known, else: how(test, whole, hashes)), covered: covered}}
+    end)
+  end
+
+  defp how(_test, whole, _hashes) when whole == %{}, do: :unknown
+
+  defp how(test, whole, hashes) do
+    case Map.fetch(whole, hashes.base.(test)) do
+      {:ok, :every_test} -> :known
+      {:ok, :some_tests} -> :excluded
+      :error -> if Map.keys(whole) == [hashes.now.(test)], do: :unknown, else: :older
+    end
+  end
+
   @doc """
   The file plans (`t:Juggernaut.Plan.file_plan/0`) of the code the test files `tests`
-  cover, by the coverage `index` (nil when there is none). `keep?` says whether a source
-  file can be mutated (under `paths`, not excluded, present). `renamed` maps a renamed
-  test's new path to its old one: a new path whose old path the index knows gives nothing
-  of its own, as the old path, a changed (deleted) test too, gives what it covered.
+  cover, by the `knowledge` the index has of them (`knowledge/4`). `keep?` says whether a
+  source file can be mutated (under `paths`, not excluded, present).
   """
   @spec files(
           [String.t()],
           Config.t(),
           [String.t()],
-          Index.t() | nil,
-          (String.t() -> boolean()),
-          %{String.t() => String.t()}
+          %{String.t() => knowledge()},
+          (String.t() -> boolean())
         ) :: [%{path: String.t(), lines: :all | MapSet.t(pos_integer())}]
-  def files(tests, config, test_paths, index, keep?, renamed \\ %{}) do
-    records = records(index)
-
+  def files(tests, config, test_paths, knowledge, keep?) do
     tests
-    |> Enum.flat_map(&covered(&1, record(records, renamed, &1), config, test_paths))
+    |> Enum.flat_map(&covered(&1, Map.fetch!(knowledge, &1), config, test_paths))
     |> Enum.filter(fn {source, _functions} -> keep?.(source) end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Enum.flat_map(fn {source, functions} -> plan(config.root, source, functions) end)
   end
 
   @doc """
-  The test files among `tests` that the coverage `index` (nil when there is none) does not
-  know, each with the conventional source files it is followed by (`files/6` plans them
-  whole): those `keep?` keeps, in the order of `paths`, or none, when it is followed by
-  nothing (HOL-299). Such a test is followed by its name, not by what it ran. A renamed
-  test whose old path the index knows (`renamed`, as for `files/6`) is not among them.
+  The test files among `tests` that are not `:known` (`knowledge/4`), each with the
+  conventional source files it is followed by (`files/5` plans them whole): those `keep?`
+  keeps, in the order of `paths`, or none (HOL-299); one that is `:excluded` says so.
   """
   @spec followed_by_name(
           [String.t()],
           Config.t(),
           [String.t()],
-          Index.t() | nil,
-          (String.t() -> boolean()),
-          %{String.t() => String.t()}
-        ) :: [%{test: String.t(), sources: [String.t()]}]
-  def followed_by_name(tests, config, test_paths, index, keep?, renamed \\ %{}) do
-    records = records(index)
-
-    for test <- tests, record(records, renamed, test) == nil do
-      %{test: test, sources: Enum.filter(conventional(test, config.paths, test_paths), keep?)}
-    end
-  end
-
-  defp records(nil), do: %{}
-  defp records(index), do: index.files
-
-  # The index's record of `test`; `:renamed` for a rename's new path whose old path it
-  # knows; nil when it knows neither.
-  defp record(records, renamed, test) do
-    case Map.fetch(records, test) do
-      {:ok, record} ->
-        record
-
-      :error ->
-        if Map.has_key?(records, Map.get(renamed, test)), do: :renamed
+          %{String.t() => knowledge()},
+          (String.t() -> boolean())
+        ) :: [Run.followed()]
+  def followed_by_name(tests, config, test_paths, knowledge, keep?) do
+    for test <- tests, how = Map.fetch!(knowledge, test).how, how != :known do
+      sources = Enum.filter(conventional(test, config.paths, test_paths), keep?)
+      followed = %{test: test, sources: sources}
+      if how == :excluded, do: Map.put(followed, :excluded, true), else: followed
     end
   end
 
   # `{source, functions}` pairs: `:all`, or a list of function keys.
-  defp covered(_test, :renamed, _config, _test_paths), do: []
-
-  defp covered(_test, %{hit_functions: by_source}, _config, _test_paths),
-    do: Map.to_list(by_source)
-
-  defp covered(_test, %{hit_sources: sources}, _config, _test_paths),
-    do: Enum.map(sources, &{&1, :all})
-
-  defp covered(test, nil, config, test_paths),
-    do: test |> conventional(config.paths, test_paths) |> Enum.map(&{&1, :all})
+  defp covered(test, %{how: how, covered: covered}, config, test_paths) do
+    by_name = if how == :known, do: [], else: conventional(test, config.paths, test_paths)
+    # juggernaut:ignore[operand_swap] order only: files/5 groups the pairs by path
+    Map.to_list(covered) ++ Enum.map(by_name, &{&1, :all})
+  end
 
   # `test/a/b_test.exs` → `<path>/a/b.ex` for each of `paths`, and, when the test dir
   # mirrors a path by its name (`test/gates/x_test.exs` for the `gates` path), that file

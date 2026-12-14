@@ -52,6 +52,7 @@ defmodule Mix.Tasks.Gates.Test do
     "test/mix/tasks/juggernaut_boot_lane_run_test.exs" => 164,
     "test/mix/tasks/juggernaut_cache_run_test.exs" => 215,
     "test/mix/tasks/juggernaut_memo_run_test.exs" => 132,
+    "test/mix/tasks/juggernaut_rerun_run_test.exs" => 200,
     "test/mix/tasks/juggernaut_run_test.exs" => 123
   }
   @default 60
