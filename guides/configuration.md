@@ -124,10 +124,10 @@ to the code it guarded:
   the branch itself moved is in its changed files, and a test is only warned of, never
   refused, on a branch that changes `.juggernaut.exs`, `mix.exs` or `mix.lock`, when the
   index knew its content at the base.
-- **A function with no proven mutant hides its tests.** When the build leaves every mutant
-  of some function `unproven`, no probe sees which tests run it, so that `--full` run marks
-  no test whole. It warns (`index_not_whole`) and names the function. Fix the cause, which
-  `not_scored` gives (usually a macro to list in `raw_calls`), and run it again.
+- **An unproven mutant hides its tests.** When the build leaves a mutant `unproven`, no
+  probe sees which tests run its code, so that `--full` run marks no test whole. It warns
+  (`index_not_whole`) and names the function. Fix the cause, which `not_scored` gives
+  (usually a macro to list in `raw_calls`), or ignore the mutant, and run it again.
 - **Excluded tests are not probed.** When ExUnit excludes some tests of a file, what only
   they cover is not known, so a change to the file is warned of and it is followed by name
   too. `require_index` does not refuse it.

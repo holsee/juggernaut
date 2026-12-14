@@ -485,7 +485,7 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
     commit!(root, "weaken")
     run = gate_thrice(ctx, ["--require-index"])
     assert run.code == 1
-    assert run.files == [@moved]
+    assert Enum.any?(run.failures, &(&1["rule"] == "core" and &1["file"] == @moved))
     assert run.scope["followed_by_name"] == []
   end
 
@@ -537,9 +537,10 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
     assert run.scope["followed_by_name"] == []
   end
 
-  # Review 0.6.0-461 N2: no probe can see which tests run a function the build left without
-  # a mutant, so a whole run that has one knows no test whole, and says so.
-  test "a whole run whose build left a function unproven makes no index whole",
+  # Review 0.6.0-461 N2: no probe sees which tests run the code of a mutant the build left
+  # unproven (here a guard that refuses, before a body the probe can see), so a whole run
+  # that has one knows no test whole, and says so.
+  test "a whole run whose build left a mutant unproven makes no index whole",
        %{ctx: ctx, root: root} do
     write!(root, @op, """
     defmodule PlainLib.Op do
@@ -553,7 +554,7 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
       use ExUnit.Case, async: true
       import PlainLib.Op
 
-      test "op", do: assert((11 <~> 1) == {11, 1})
+      test "op", do: assert_raise(FunctionClauseError, fn -> 1 <~> 1 end)
       test "double", do: assert(double(3) == 6)
     end
     """)
@@ -563,16 +564,24 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
     parent = self()
     told = Map.put(ctx, :progress, &send(parent, {:progress, &1}))
     assert gate(told, ["--full", "--max-mutants", "1"]).code == 1
-    assert_received {:progress, "warning: this --full run adds no whole test" <> why}
-    assert why =~ "PlainLib.Op.<~>/2 in #{@op}"
 
     ctx = %{ctx | env: %{"JUGGERNAUT_BASE" => "op"}}
-    edit!(root, "test/operators_test.exs", "(11 <~> 1) == {11, 1}", "1 + 1 == 2")
+
+    edit!(
+      root,
+      "test/operators_test.exs",
+      "assert_raise(FunctionClauseError, fn -> 1 <~> 1 end)",
+      "assert(1 + 1 == 2)"
+    )
+
     commit!(root, "weaken")
     assert gate_thrice(ctx, ["--require-index"]).code == 2
     run = gate_thrice(ctx)
     test = "test/operators_test.exs"
     assert run.scope["followed_by_name"] == [%{"test" => test, "sources" => []}]
+
+    assert_received {:progress, "warning: this --full run adds no whole test" <> why}
+    assert why =~ "PlainLib.Op.<~>/2 in #{@op}"
   end
 
   test "gates answered by a warm server say the same", %{ctx: ctx, root: root} do

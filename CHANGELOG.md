@@ -280,10 +280,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls` or `ignore_prefixes`, and for
   another version of Juggernaut: build the whole index again on the base after one. A
   branch that moves or deletes a source file itself, or changes those keys, is not refused.
-- A `--full` run whose build left every mutant of some function `unproven` no longer makes
-  the coverage index whole: no probe sees which tests run such a function, so a test of it
-  weakened later passed with no warning. The run says so and names the function (warning
-  `index_not_whole`). List the macro that stops it in `raw_calls`, and run it again.
+- A `--full` run whose build left a mutant `unproven` no longer makes the coverage index
+  whole: no probe sees which tests run such a mutant's code, so a test of it weakened later
+  passed with no warning. The run says so and names the function (warning
+  `index_not_whole`). List the macro that stops it in `raw_calls`, or ignore the mutant, and
+  run it again.
 - `mix juggernaut.check` exits 1 for a mutant it could not decide (`unproven` or
   `pending`), and its line says so and why. It exited 0, which reads as killed. A mutant
   that does not compile (`compile_error`) still exits 0, as the gate does not score it,

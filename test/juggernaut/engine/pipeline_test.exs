@@ -1113,8 +1113,8 @@ end
       assert run.(%{scope: full, max_mutants: 1}, []) == %{hash => :every_test}
     end
 
-    # Review 0.6.0-461 N2: no probe sees which tests run a function without a site.
-    test "a full run whose build left a function no proven mutant knows no test whole",
+    # Review 0.6.0-461 N2: no probe sees which tests run the code of an unproven mutant.
+    test "a full run whose build left a mutant unproven knows no test whole",
          %{tmp_dir: dir} do
       config = project(dir)
       full = %{scope: %{kind: :full, ref: nil, files: []}, cache: false}
@@ -1140,7 +1140,7 @@ end
 
       assert [warning] = run.(%{}, :unproven, op?)
       assert whole.() == %{}
-      assert warning.message =~ "the build left every mutant of Op.f/1 in lib/op.ex unproven"
+      assert warning.message =~ "the build left mutants of Op.f/1 in lib/op.ex unproven"
 
       # Not told of by a run that could not know one whole anyway.
       assert run.(%{lane: :inner}, :unproven, op?) == []
@@ -1152,11 +1152,11 @@ end
       assert run.(%{}, :compile_error, op?) == []
       assert map_size(whole.()) == 1
 
-      # A function with a proven mutant has a site, so the probe sees it.
+      # Nor when its function has a proven mutant: a test may run the one and not the other.
       File.rm_rf!(Path.join(dir, "_build/juggernaut/coverage"))
       [[_root, [%{mutants: [first | _]} | _], _opts] | _] = calls(:build)
-      assert run.(%{}, :unproven, &(&1.key == first.key)) == []
-      assert map_size(whole.()) == 1
+      assert [_warning] = run.(%{}, :unproven, &(&1.key == first.key))
+      assert whole.() == %{}
     end
 
     # A run the cache answers boots no pool, so it would never make the index whole.

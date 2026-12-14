@@ -854,7 +854,7 @@ defmodule Juggernaut.Engine do
 
   # The rules that chose the mutants of a run that has those of every file that can be
   # mutated, so that a test it probes is known whole under them (HOL-461), else nil: also
-  # when the build left a function without any, as any test may run it unseen.
+  # when the build left one unproven, as any test may run its code unseen.
   defp whole(build, request) do
     if whole?(request) and unseen(build) == [], do: Config.mutant_rules(request.config)
   end
@@ -863,16 +863,13 @@ defmodule Juggernaut.Engine do
   defp whole?(%{scope: %{kind: :full}, lane: lane}), do: lane != :inner
   defp whole?(_request), do: false
 
-  # The functions the build left `unproven` mutants of and no proven one, each with its
-  # file: no site of them is in the build, so no probe sees which tests run them.
+  # The functions the build left `unproven` mutants of, each with its file: no site of those
+  # is in the build, so no probe sees which tests run them. One of the same function that is
+  # proven does not show it, as a test may run its guard and not its body.
   defp unseen(build) do
-    proven = MapSet.new(build.mutants, &{&1.file, &1.module, &1.function})
-
     for %{mutant: mutant, status: :unproven} <- build.excluded,
-        function = {mutant.file, mutant.module, mutant.function},
-        function not in proven,
         uniq: true,
-        do: function
+        do: {mutant.file, mutant.module, mutant.function}
   end
 
   defp index_warnings(build, request) do
@@ -895,11 +892,12 @@ defmodule Juggernaut.Engine do
     %{
       code: :index_not_whole,
       message:
-        "this --full run adds no whole test to the coverage index: the build left every " <>
-          "mutant of #{named}#{more} unproven, so no probe sees which tests run it. A " <>
+        "this --full run adds no whole test to the coverage index: the build left mutants " <>
+          "of #{named}#{more} unproven, so no probe sees which tests run them. A " <>
           "changed test the index does not know whole is still followed by name, or " <>
           "refused under --require-index. Fix the cause (not_scored gives it; " <>
-          "usually a macro to list in raw_calls), then run --full again",
+          "usually a macro to list in raw_calls) or ignore those mutants, then run " <>
+          "--full again",
       file: nil,
       line: nil
     }
