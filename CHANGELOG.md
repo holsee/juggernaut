@@ -244,17 +244,18 @@ two have a setting that keeps 0.5.2's behaviour. The
 - A cached result no longer outlives an edit to a function whose name is computed
   (`def unquote(name)(x)`), or to the struct of a nested module with no plain name
   (`defmodule __MODULE__.State`). The hashes it rests on left such code out, so a kill could
-  be reused after the edit that undid it; 0.5.2 has this fault too. The results that rest on
-  such a module are measured once more after the upgrade, and a triage or warm-safe claim on
-  a function of a module with such code lapses once and must be made again.
+  be reused after the edit that undid it; 0.5.2 has this fault too. A triage or warm-safe
+  claim on a function of a module with such code lapses once and must be made again. Every
+  cached result is measured once more after the upgrade, as after any upgrade.
 - A cached result no longer outlives a change that one part of a file compiles into
-  another: the defaults of a nested struct (`%State{}`), a macro of the same file, an
-  attribute worked out by another module of the file (`@limit Limits.max()`), or a doc the
-  code reads (`def help, do: @moduledoc`). Mix's graph, which has no edge from a file to
-  itself, does not show these. A result now also rests on the code around the functions of
-  each file it ran code of. A file that defines a macro, or whose module bodies name another
-  module of the file, counts whole. An edit to a function body, a doc or a typespec
-  elsewhere keeps the results as before.
+  another: the defaults of a nested struct (`%State{}`), a macro of the same file, a value
+  another module of the file works out (`@limit Limits.max()`, `unquote(Limits.max())`), or
+  a doc the code reads (`def help, do: @moduledoc`). Mix's graph, which has no edge from a
+  file to itself, does not show these. Two kinds of edit drop more cached results than
+  before. In a file that defines more than one module (`defimpl` and `defprotocol` count) or
+  any macro, every edit to its code drops the results of the tests that ran code of it. In a
+  module with a `use` (a schema, a LiveView, a GenServer) or a compile hook, so does an edit
+  to a doc, a spec or a type. A comment or the layout never does.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

@@ -89,6 +89,19 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
        end
        """
      }, "lib/a.ex", "do: 5", "do: 10"},
+    {:unquoted_call,
+     %{
+       "lib/a.ex" => """
+       defmodule A.Limits do
+         def limit, do: 5
+       end
+
+       defmodule A do
+         require A.Limits, as: L
+         def big?(n), do: n > unquote(L.limit())
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"},
     {:nested_struct,
      %{
        "lib/a.ex" => """

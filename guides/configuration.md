@@ -273,8 +273,10 @@ result rests on.
 Within one file, a result rests on the functions its tests ran and on the code around the
 file's functions: the attributes, the structs and `@derive` of every module in it. A doc or
 a typespec counts only in a module that can read it (`def help, do: @moduledoc`, a `use`, a
-compile hook). A file that defines a macro, or where a module body names another module of
-the same file (`@limit Limits.max()`), counts whole, comments included.
+compile hook, `Module.get_attribute`). So in a schema, a LiveView or a GenServer an edit to a
+doc, a spec or a type drops the results of the tests that ran code of that file. A file that
+defines more than one module (nested ones, `defimpl` and `defprotocol` count) or any macro
+counts whole: any edit to its code drops them. Comments and layout never count.
 
 When a data file, a named document, a `cache_env` value, `mix.lock`, or a file under
 `config/`, under `priv/` or under the test paths (but a test file) changes, the sandbox
@@ -291,6 +293,11 @@ code would not give, and pass where a run without the cache fails:
   not recompile when the file changes): declare it with `@external_resource`.
 - **The docs of a compiled module** (`Code.fetch_docs/1`): an edit to a `@doc` keeps the
   results, also of a test that reads the docs at run time.
+- **A doc, a spec or a type that a macro or a function of another file reads while the module
+  compiles** (an imported macro that calls `Module.get_attribute(__MODULE__, :moduledoc)`),
+  when the module has no `use` and no compile hook.
+- **A file that a module body reaches only through another module of its own file**
+  (`@limit Limits.max()`, where `Limits` in the same file calls `Other.max()` of another).
 - **A module a test keeps in a module attribute** (`@subject Limit`, then
   `%@subject{}`): the compiler does not report it to the tracer as a module the test
   uses. Name the module where it is used instead.

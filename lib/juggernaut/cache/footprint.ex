@@ -75,17 +75,11 @@ defmodule Juggernaut.Cache.Footprint do
     case Sourceror.parse_string(source) do
       {:ok, ast} ->
         infos = ModuleScan.modules(ast)
-        Enum.reduce(infos, %{base | around: around(ast, infos) || base.around}, &add_module/2)
+        around = ast |> Surroundings.of(infos) |> strip() |> digest()
+        Enum.reduce(infos, %{base | around: around}, &add_module/2)
 
       {:error, _reason} ->
         base
-    end
-  end
-
-  defp around(ast, infos) do
-    case Surroundings.of(ast, infos) do
-      {:ok, code} -> digest(strip(code))
-      :whole -> nil
     end
   end
 

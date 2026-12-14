@@ -5,23 +5,26 @@ defmodule Juggernaut.Cache.Surroundings do
 
   A footprint hashes the functions a job ran. Part of what they do is compiled in from
   elsewhere in their file and runs in no function of it: the default of a nested struct
-  (`%State{}`), the body of a macro, an attribute worked out by another module of
-  the file. Neither the function's own hash nor the graph of files
+  (`%State{}`), the body of a macro, a value another module of the file works out
+  (`unquote(Limits.max())`). Neither the function's own hash nor the graph of files
   (`Juggernaut.Cache.CompileInputs`, which has no edge from a file to itself) sees such an
   edit, so each file of a footprint rests on its surroundings too.
 
-  They are all the code of the file but its function clauses: the context of every module
-  (`Juggernaut.Mutator.ModuleScan`), its documentation attributes as below, and the code
-  outside any module read as such. Two kinds of file rest on their whole content instead
-  (`:whole`), since code in their function clauses runs while they compile: a file that
-  defines a macro, and one where code outside the functions names another module of the
-  file (`@limit Limits.max()`).
+  A file that defines more than one module, or any macro, rests on all its code, function
+  clauses included, as one module's functions can run while another compiles, in more ways
+  than names show. `defimpl`, `defprotocol` and `Module.create` count as modules, also inside
+  other code, and so does a module whose name cannot be read.
 
-  Of the documentation attributes, `@derive`, `@behaviour` and the callbacks always count,
-  as they generate code. The others (`@doc`, `@spec`, `@type`, ...) count only where code of
-  the module can read them: it reads the attribute itself (`def help, do: @moduledoc`), or
-  it has a `use` or a compile hook. So an edit to a doc mostly keeps the cached results. A
-  test that reads the docs of a compiled module (`Code.fetch_docs/1`) is not seen.
+  In a file of one module and no macro, no function of the file runs while it compiles. It
+  rests on its code but the function clauses: the module's context
+  (`Juggernaut.Mutator.ModuleScan`), the code outside it, and its documentation attributes.
+  Of these, `@derive`, `@behaviour` and the callbacks always count, as they generate code.
+  The others (`@doc`, `@spec`, `@type`, ...) count only where code of the module can read
+  them: it reads the attribute itself (`def help, do: @moduledoc`), it has a `use` or a
+  compile hook, or it reads its own definitions through `Module`. So an edit to a doc mostly
+  keeps the cached results. A macro or function of another file that reads them without a
+  `use` is not seen, nor is a test that reads the docs of a compiled module
+  (`Code.fetch_docs/1`).
   """
 
   alias Juggernaut.Mutator.ModuleScan
@@ -29,79 +32,80 @@ defmodule Juggernaut.Cache.Surroundings do
   # Documentation attributes that change nothing in the compiled functions unless read.
   @prose [:doc, :moduledoc, :typedoc, :spec, :type, :typep, :opaque, :impl]
   @hooks [:before_compile, :after_compile, :after_verify, :on_definition, :on_load]
+  @modules [:defmodule, :defimpl, :defprotocol]
+  @macros [:defmacro, :defmacrop]
+  # Functions of `Module` that read no definition of the module being compiled.
+  @names [:concat, :safe_concat, :split]
 
   @doc """
   The code around the functions of `ast`, whose modules are `infos`
-  (`Juggernaut.Mutator.ModuleScan.modules/1`), or `:whole` when the file's functions run
+  (`Juggernaut.Mutator.ModuleScan.modules/1`): all of it when one of its functions may run
   while it compiles.
   """
-  @spec of(Macro.t(), [ModuleScan.info()]) :: {:ok, [term()]} | :whole
+  @spec of(Macro.t(), [ModuleScan.info()]) :: [Macro.t()]
   def of(ast, infos) do
-    if Enum.any?(infos, &macro?/1) or names_sibling?(infos),
-      do: :whole,
-      else: {:ok, [ModuleScan.outside(ast) | Enum.map(infos, &around/1)]}
+    code =
+      case {infos, found(ast, &defined/1)} do
+        {[info], [_its_defmodule]} ->
+          ModuleScan.outside(ast) ++ info.context ++ documentation(info)
+
+        _any_other ->
+          [ast]
+      end
+
+    Macro.prewalk(code, &unwrap/1)
   end
 
-  # A macro among the clauses, or in the context: one with a computed name.
-  defp macro?(info) do
-    [info.context, Enum.map(info.clauses, & &1.node)]
-    |> nodes(fn
-      {form, _meta, _args} when form in [:defmacro, :defmacrop] -> [form]
-      _other -> []
-    end)
-    |> Enum.any?()
-  end
+  # A comment after the last expression of a body can put a block around it.
+  defp unwrap({:__block__, _meta, [{_form, _m, _args} = one]}), do: unwrap(one)
+  defp unwrap(node), do: node
 
-  # Lists, not a triple, which is a node of the AST, with metadata, to whoever walks it.
-  defp around(info), do: [info.module, info.context, documentation(info)]
+  # What `node` defines: a module or a macro, in any form that could.
+  defp defined({:., _meta, [_target, name]}) when name in @modules or name in @macros, do: [name]
+
+  defp defined({:., _meta, [target, :create]}),
+    do: if(elixir_module?(target), do: [:create], else: [])
+
+  defp defined({name, _meta, [_ | _]}) when name in @modules or name in @macros, do: [name]
+  defp defined(node), do: if(module_renamed?(node), do: [:create], else: [])
 
   defp documentation(info) do
-    read = if hooked?(info), do: @prose, else: read(info)
-    Enum.reject(info.documentation, &(name(&1) in @prose and name(&1) not in read))
+    code = [info.context, info.documentation, Enum.map(info.clauses, & &1.node)]
+    read = found(code, &read/1)
+
+    if :all in read,
+      do: info.documentation,
+      else: Enum.reject(info.documentation, &(name(&1) in @prose and name(&1) not in read))
   end
 
-  defp hooked?(info) do
-    Enum.any?(info.context, fn
-      {:use, _meta, _args} -> true
-      {:@, _meta, [{name, _m, _args}]} -> name in @hooks
-      _other -> false
-    end)
-  end
+  # The attributes `node` can read: `@doc` with no value reads one, and a `use`, a compile
+  # hook and the functions of `Module` may read `:all`.
+  defp read({:use, _meta, [_ | _]}), do: [:all]
+  defp read({:@, _meta, [{name, _m, context}]}) when is_atom(context), do: [name]
+  defp read({:@, _meta, [{name, _m, _value}]}) when name in @hooks, do: [:all]
 
-  # The attributes the module's code reads: `@doc`, with no value.
-  defp read(info) do
-    nodes([info.context, info.documentation, Enum.map(info.clauses, & &1.node)], fn
-      {:@, _meta, [{name, _m, context}]} when is_atom(context) -> [name]
-      _other -> []
-    end)
-  end
+  defp read({:., _meta, [target, name]}) when name not in @names,
+    do: if(elixir_module?(target), do: [:all], else: [])
+
+  defp read(node), do: if(module_renamed?(node), do: [:all], else: [])
+
+  # `alias Module, as: M`, `import Module`: its functions may be called by any name.
+  defp module_renamed?({form, _meta, [target | _opts]}) when form in [:alias, :import, :require],
+    do: elixir_module?(target)
+
+  defp module_renamed?(_node), do: false
+
+  defp elixir_module?({:__aliases__, _meta, parts}),
+    do: parts in [[:Module], [:"Elixir", :Module]]
+
+  defp elixir_module?({:__block__, _meta, [Module]}), do: true
+  defp elixir_module?(_node), do: false
 
   defp name({:@, _meta, [{name, _m, _args}]}), do: name
 
-  # Whether code outside the functions of a module names another module of the file. Only
-  # the last part of the name is compared, as an `alias`, a nested module's short name or
-  # `__MODULE__.Foo` may all stand for it: a name that only looks alike costs a cached
-  # result, never a stale one.
-  defp names_sibling?(infos) do
-    Enum.any?(infos, fn info ->
-      siblings = for other <- infos, other.module != info.module, do: last(other.module)
-      renamed = for {[name], module} <- info.aliases, last(module) in siblings, do: name
-
-      info.context
-      |> Enum.reject(&match?({form, _meta, _args} when form in [:alias, :require], &1))
-      |> nodes(fn
-        {:__aliases__, _meta, parts} -> [List.last(parts)]
-        _other -> []
-      end)
-      |> Enum.any?(&(&1 in siblings or &1 in renamed))
-    end)
-  end
-
-  defp last(module), do: module |> Module.split() |> List.last() |> String.to_existing_atom()
-
-  defp nodes(code, found) do
+  defp found(code, names) do
     # juggernaut:ignore[operand_swap] order only: every caller asks what is among the names
-    {_code, names} = Macro.prewalk(code, [], fn node, acc -> {node, found.(node) ++ acc} end)
-    names
+    {_code, found} = Macro.prewalk(code, [], fn node, acc -> {node, names.(node) ++ acc} end)
+    found
   end
 end

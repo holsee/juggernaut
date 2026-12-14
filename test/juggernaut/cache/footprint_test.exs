@@ -165,10 +165,17 @@ defmodule Juggernaut.Cache.FootprintTest do
   end
 
   describe "record/2 and stands?/2" do
+    # One module: with the nested one, an edit to any function would bring the file down.
+    @cart String.replace(
+            @source,
+            ~r/\n  defmodule Line do.*?\n  end\n/s,
+            "\n  def size(items), do: length(items)\n"
+          )
+
     setup do
       root = Juggernaut.TestPaths.unique_tmp("jg-footprint")
       File.mkdir_p!(Path.join(root, "lib"))
-      File.write!(Path.join(root, "lib/cart.ex"), @source)
+      File.write!(Path.join(root, "lib/cart.ex"), @cart)
       on_exit(fn -> File.rm_rf!(root) end)
       %{root: root}
     end
@@ -192,13 +199,13 @@ defmodule Juggernaut.Cache.FootprintTest do
       # Another function of the file changes: the footprint still stands.
       File.write!(
         Path.join(root, "lib/cart.ex"),
-        String.replace(@source, "qty), do: qty", "qty), do: qty + 0")
+        String.replace(@cart, "do: length(items)", "do: Enum.count(items)")
       )
 
       assert Footprint.stands?(recorded, current(root, recorded))
 
       # One of its functions changes: it falls.
-      File.write!(Path.join(root, "lib/cart.ex"), String.replace(@source, "do: false", "do: nil"))
+      File.write!(Path.join(root, "lib/cart.ex"), String.replace(@cart, "do: false", "do: nil"))
       refute Footprint.stands?(recorded, current(root, recorded))
     end
 
@@ -235,7 +242,7 @@ defmodule Juggernaut.Cache.FootprintTest do
       assert Footprint.stands?(recorded, current(root, recorded))
 
       # A function body of the exports file changes: it stands.
-      File.write!(Path.join(root, "lib/cart.ex"), String.replace(@source, "do: false", "do: nil"))
+      File.write!(Path.join(root, "lib/cart.ex"), String.replace(@cart, "do: false", "do: nil"))
       assert Footprint.stands?(recorded, current(root, recorded))
 
       # Any change to the whole file brings it down.
@@ -244,6 +251,16 @@ defmodule Juggernaut.Cache.FootprintTest do
         "defmodule Shop.Item do\n  def price(i), do: i * 1\nend\n"
       )
 
+      refute Footprint.stands?(recorded, current(root, recorded))
+    end
+
+    test "a file of two modules falls with any function of it", %{root: root} do
+      File.write!(Path.join(root, "lib/cart.ex"), @source)
+      recorded = Footprint.record(root, [{"lib/cart.ex", Shop.Cart, :total, 1}])
+      File.write!(Path.join(root, "lib/cart.ex"), @source <> "\n# trailing\n")
+      assert Footprint.stands?(recorded, current(root, recorded))
+
+      File.write!(Path.join(root, "lib/cart.ex"), String.replace(@source, "do: false", "do: nil"))
       refute Footprint.stands?(recorded, current(root, recorded))
     end
 
@@ -257,7 +274,7 @@ defmodule Juggernaut.Cache.FootprintTest do
       recorded = Footprint.record(root, [{"lib/cart.ex", Shop.Cart, :total, 1}])
       assert %{"lib/cart.ex" => %{hashes: nil}} = current(root, recorded)
 
-      File.write!(Path.join(root, "lib/cart.ex"), @source <> "\n# trailing\n")
+      File.write!(Path.join(root, "lib/cart.ex"), @cart <> "\n# trailing\n")
       assert %{"lib/cart.ex" => %{hashes: %{functions: _}}} = current(root, recorded)
       assert Footprint.stands?(recorded, current(root, recorded))
     end
