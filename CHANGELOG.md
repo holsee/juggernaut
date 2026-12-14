@@ -214,8 +214,8 @@ two have a setting that keeps 0.5.2's behaviour. The
   on stderr that it was stopped, and releases the checkout lock, so a run in another
   container need not wait for it to go stale. This holds until the VM has ended, so a signal
   that comes just after a failed gate is not 0 either. The client of a server says whether
-  it still waited for its run to start, or the server may still finish the run. On Windows, where signals
-  cannot be trapped, nothing changes.
+  it still waited for its run to start, or the server may still finish the run. On Windows,
+  where signals cannot be trapped, nothing changes.
 - The agent output guide's example run document lacked `scope.unmatched_core`, which
   every run document has.
 - The configuration guide said that changing `plan_limit`, `bisect` or `unproven` keeps

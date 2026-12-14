@@ -77,6 +77,12 @@
     `pending`). A script that took exit 0 for a kill was wrong on those; read `reason`,
     and check the mutant again when its worker died by a signal, or when its reason starts
     "the timeout kill".
+  - A task stopped by SIGTERM (`docker stop`, a cancelled job, a service manager) exits 143,
+    and by SIGQUIT 131; both were 0. Whatever stops `mix juggernaut.server` that way and
+    reads its status now sees a failure: a systemd unit needs `SuccessExitStatus=143`.
+  - `--output PATH` is emptied before the run, unless git tracks the file, so a script that
+    reads it after a run that was killed finds an empty file and no longer the last result.
+    Take that for a failure, never for a pass.
 
   **Do once, after the upgrade:**
 
