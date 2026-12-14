@@ -122,8 +122,10 @@ defmodule Juggernaut.Plan.Tested do
   def followed_by_name(tests, config, test_paths, knowledge, keep?) do
     for test <- tests, how = Map.fetch!(knowledge, test).how, how != :known do
       sources = Enum.filter(conventional(test, config.paths, test_paths), keep?)
-      followed = %{test: test, sources: sources}
-      if how == :excluded, do: Map.put(followed, :excluded, true), else: followed
+
+      if how == :excluded,
+        do: %{test: test, sources: sources, excluded: true},
+        else: %{test: test, sources: sources}
     end
   end
 

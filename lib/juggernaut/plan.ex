@@ -460,7 +460,7 @@ defmodule Juggernaut.Plan do
     with {:ok, %{added: added, renamed: renamed}} <- Git.changes(git, config.root, base),
          hashes = %{
            now: &Index.file_hash(config.root, &1),
-           base: &if(&1 not in added, do: base_hash(git, config.root, base, &1))
+           base: &base_hash(git, config.root, base, &1)
          },
          knowledge = Tested.knowledge(tests, index, renamed, hashes),
          lost = Enum.filter(tests, &(knowledge[&1].how == :unknown and &1 not in added)),
@@ -473,8 +473,8 @@ defmodule Juggernaut.Plan do
     end
   end
 
-  # The hash of `test`'s content at `base`, nil when git cannot read it: no content a whole
-  # run probed is then taken for the base's, and the run says so.
+  # The hash of `test`'s content at `base`, nil when git cannot read it, as for a test added
+  # since: no content a whole run probed is then taken for the base's, and the run says so.
   defp base_hash(git, root, base, test) do
     case Git.content(git, root, base, test) do
       {:ok, content} -> Index.content_hash(content)

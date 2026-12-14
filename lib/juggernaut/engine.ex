@@ -841,12 +841,11 @@ defmodule Juggernaut.Engine do
   defp current_hashes(build, info, request) do
     tests = info.tests |> Map.values() |> Enum.map(& &1.file)
     sources = Enum.map(build.mutants, & &1.file)
-    excluded = for {_id, %{file: file, excluded?: true}} <- info.tests, uniq: true, do: file
+    excluded = for {_id, %{file: file, excluded?: true}} <- info.tests, do: file
 
     request.root
     |> Index.current(test_paths(request.config), tests, sources)
-    |> Map.put(:whole, whole?(request))
-    |> Map.put(:excluded, excluded)
+    |> Map.merge(%{whole: whole?(request), excluded: excluded})
   end
 
   # Whether the run has the mutants of every file that can be mutated, so that a test it
