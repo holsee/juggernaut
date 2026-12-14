@@ -621,7 +621,7 @@ defmodule Juggernaut.PlanTest do
       assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
 
       assert Enum.all?(inventory.mutants, &(&1.id =~ ~r/\AA\.[fg]\/1:\w+:[0-9a-f]{7,}\z/))
-      assert inventory.files == [%{path: "lib/a.ex", compile_time: 0}]
+      assert inventory.files == [%{path: "lib/a.ex", compile_time: 0, directives: []}]
       assert [%{code: :unused_route, message: message}] = inventory.warnings
       assert message =~ "Nope"
     end

@@ -31,9 +31,10 @@ defmodule Juggernaut.View.MTE do
   summary's scope's: the core patterns that named no source file, `[]` when none), and
   `unscored_core` (as in that scope: the core files planned whole that scored no mutant,
   `[]` when none), and `invalid_mutants` (as the agent document lists them: the mutants
-  the build could not include, HOL-382, each also in `files` as `CompileError`). In the report
-  of a check it also holds `unfinished_run` when a run left no record
-  (`Juggernaut.View.Unfinished`). The `error` is not put in `statusReason`, which on a kill
+  the build could not include, HOL-382, each also in `files` as `CompileError`), and `new_ignores`
+  and `new_ignores_since` (as in the agent summary). In the report of a check it also holds
+  `unfinished_run` when a run left no record (`Juggernaut.View.Unfinished`). The `error` is
+  not put in `statusReason`, which on a kill
   reads as a doubt (`Juggernaut.Import.MTE`). `thresholds` are `high` and `low`, both the
   configured `changed` threshold (as Mutare writes a single minimum score); `performance`
   comes from the recorded phase clocks; optional fields without a value are left out.
@@ -100,7 +101,9 @@ defmodule Juggernaut.View.MTE do
         {"widened", View.widened(run)},
         {"followed_by_name", View.followed_by_name_document(run)},
         {"invalid_mutants", Agent.invalid_mutants(run)}
-      ] ++ View.index_moved_aside_fields(run) ++ Unfinished.fields(opts.unfinished_run)
+      ] ++
+        View.index_moved_aside_fields(run) ++
+        Unfinished.fields(opts.unfinished_run) ++ Agent.new_ignores(summary)
     )
   end
 

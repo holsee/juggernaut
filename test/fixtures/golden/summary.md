@@ -11,6 +11,10 @@
 - changed: `lib/demo/client.ex` scored 0.0%, threshold 80
 - incomplete: 1 mutant not run
 
+### Ignore comments new since the base 1a2b3c4
+
+- `lib/demo/client.ex:130` `mutare:ignore[string]` log text
+
 ### Files
 
 | File | Score | Threshold |  |

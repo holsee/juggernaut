@@ -36,6 +36,7 @@ defmodule Juggernaut.View.Markdown do
       counts_table(summary),
       unproven(View.unproven(run)),
       failures(summary),
+      ignores(View.new_ignores(run), summary.new_ignores),
       files(run, summary.score, opts.thresholds),
       survivors(run, shown, page),
       integration_only(View.integration_only(run, opts)),
@@ -113,6 +114,23 @@ defmodule Juggernaut.View.Markdown do
 "
     ]
   end
+
+  # HOL-597: each comment a change added to stop testing something, for its reviewer.
+  defp ignores({:new, line}, ignores) do
+    items =
+      for ignore <- ignores do
+        {place, comment, reason} = View.new_ignore(ignore)
+        reason = if reason == "", do: "", else: [" ", escape(reason)]
+        ["- `", place, "` `", comment, "`", reason, ?\n]
+      end
+
+    ["### Ignore comments ", escape(line), "\n\n", items, ?\n]
+  end
+
+  defp ignores({_none_or_not_compared, line}, _ignores),
+    do: ["**Ignore comments:** ", escape(line), "\n\n"]
+
+  defp ignores(nil, _ignores), do: []
 
   defp failures(%Summary{failures: []}), do: []
 

@@ -1578,7 +1578,19 @@ carries the comment (deps:sourceror). Errors (unpaired or nested region, unknown
 a known family) are exit 2. Warnings (directive that suppresses nothing, unknown family,
 malformed filter, misspelt verb such as `mutare:ingore`) are reported and become exit 2
 under `strict_ignores`. Ignored mutants stay in results with their reason and are not
-compiled. New ignores (lines not present at the merge base) are listed in the summary.
+compiled. New ignores are listed in the summary.
+
+HOL-597 (0.6.1): `Juggernaut.Ignore.Added` finds them, in the `:mutate` phase. It compares
+the parsed comments of the planned files, not their mutants (a `--since` run makes none of an
+unchanged clause), with those at the base of a `--changed` or `--since` run, else at the
+commit of the latest scored `--full` run in the history (for `--files` also one of the same
+`argv`). The lines of the two versions are paired by `List.myers_difference/2` on their
+trimmed text; a comment is new when a code line it covers had no pair, or its pair was not
+covered for an operator it names. A `-file` comment is compared by its filter alone. What it
+compared with is `new_ignores_since`, nil when there was nothing. Not seen: a comment that a
+change to `ignore_prefixes` turned on, new `exclude`, `skip_calls` and `raw_calls` entries,
+and under `--since` a comment that came to cover code only because lines were deleted, as
+such a file is not planned.
 
 E2 decision: a `juggernaut:ignore` directive (line, `-start` or `-file`) without a reason
 after its filter is an error (exit 2), so every new ignore says why; `mutare:ignore` keeps
@@ -3101,7 +3113,7 @@ functions that only send a message (to `Store.Writer`, or any pid through
   verdict: :pass | :fail | :incomplete | :error, exit_code: 0..3, advisory?: boolean(),
   failures: [%{rule: :core | :changed | :no_coverage | :unproven | :incomplete, file: String.t() | nil,
                mutant_id: String.t() | nil, score: float() | nil, threshold: number() | nil}],
-  new_ignores: [map()], triage_claims: [map()],
+  new_ignores: [map()], new_ignores_since: map() | nil, triage_claims: [map()],
   reused: %{results: non_neg_integer(), recorded_ms: non_neg_integer()},
   wall_ms: non_neg_integer(), timeouts: :killed | :survived | nil
 }
@@ -3134,7 +3146,7 @@ Frozen in E1 (each module's `@type t` is the reference). Notes for builders:
   `Result.statuses/0`, `kill_kinds/0`, `selections/0`, `controls/0`, `Summary.verdicts/0`,
   `rules/0`, `count_keys/0`, `Run.lanes/0` and `scope_kinds/0` list the enumerations.
 - `Summary.counts` keys are `Summary.count_keys/0` (statuses plus `:mutants`, `:timeout`,
-  `:reused`, `:integration_only`). `Summary.new_ignores` and `triage_claims` hold string-keyed maps, exactly
+  `:reused`, `:integration_only`). `Summary.new_ignores`, `new_ignores_since` and `triage_claims` hold string-keyed maps, exactly
   as the agent JSON shows them (§5.2).
 - `Result.scored?/1` is true for `killed`, `survived`, `no_coverage`.
 - `Result.test_lane` (E1) is the test lane of the run that killed (§10.6): `:integration`
@@ -3599,7 +3611,7 @@ host, one run each; capture in `docs/captures/e7-cache-plain_lib.txt`):
   results are not cached; footprints miss code outside `paths` (compile-time inputs
   are keyed since 0.6.0, HOL-183); `juggernaut.triage` does not check that the named mutant's key still
   exists in the source (a claim on a mutant whose code moved lapses at the next run);
-  `new_ignores` stays empty (not this slice); no run on notbot (N1).
+  no run on notbot (N1).
 
 Order: E1 first; V1-V3 in parallel on a separate worktree once E1's structs land; E2-E7
 in order; S1 after E6; N1 last.

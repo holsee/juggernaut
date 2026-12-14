@@ -120,6 +120,7 @@ it with 0.
                   "score": 78.0, "threshold": 80}],
     "new_ignores": [{"file": "lib/x.ex", "filter": ["integer:zero"], "line": 12,
                      "prefix": "juggernaut:ignore", "reason": "retry count"}],
+    "new_ignores_since": {"commit": "1a2b3c4", "basis": "base", "run_id": null},
     "triage_claims": [{"id": "Grant.check/2:relational:4be1c09", "core": true,
                        "acked": false, "state": "unacked", "reason": "...", "by": "agent:x"}],
     "weakening": [],
@@ -243,9 +244,18 @@ it with 0.
   mutates, or every mutant in it was ignored, equivalent, not compiled or unproven);
   `base` means a `changed` or `since` scope compared HEAD with itself: its base is HEAD
   and the working tree held no change or untracked file it looked at.
-- `new_ignores` are ignore comments that are new in this run, and `triage_claims` the
-  equivalence claims that apply (`state` is `applies`, `unacked` or `lapsed`). Both are
-  shown to the people who review the run: say so when you add one.
+- `new_ignores` are the ignore comments that cover code, or operators, that no comment
+  covered at the commit in `new_ignores_since`: one written since, one moved to other code
+  or given a wider filter, and one whose code was edited. A `-file` comment is new once,
+  whatever is written in its file later. `new_ignores_since` says what they were compared
+  with: the `commit`, and its `basis`: `base` for a `--changed` or `--since` run, `run` for
+  any other, whose `run_id` is then the latest `--full` run (for `--files`, also the latest
+  run of the same command). It is `null` when there was nothing to compare with: no such
+  run, a commit git cannot read (a shallow clone), or a run recorded before 0.6.1. An empty
+  `new_ignores` means that none is new only when `new_ignores_since` is not `null`.
+- `triage_claims` are the equivalence claims that apply (`state` is `applies`, `unacked` or
+  `lapsed`). These and `new_ignores` are shown to the people who review the run: say so when
+  you add one.
 - `weakening` lists tests weakened since a cached result's commit (`kind`, `file`,
   `detail`, `commit`); any finding invalidates the cached results of that commit.
 - `durations_ms` are the run's measured phase clocks. `reused.recorded_ms` is what the
@@ -455,7 +465,7 @@ when it is for each of them. `mix juggernaut.check` puts the same object at `err
 document. Every other format carries it too, so a document kept with `--output` says what
 the exit 3 was: `--format json` (the mutation-testing-elements report) has a top-level
 `juggernaut` object with `run_id`, `verdict`, `exit_code`, the same `error` (`null` for
-any other run), `unmatched_core`, `unscored_core`, `widened` and `followed_by_name` (and `index_moved_aside` when it is there, as in `scope`), `invalid_mutants` (as in a run document), and each `RuntimeError` mutant's `juggernaut` object has its `category`
+any other run), `unmatched_core`, `unscored_core`, `widened` and `followed_by_name` (and `index_moved_aside` when it is there, as in `scope`), `invalid_mutants` (as in a run document), `new_ignores` and `new_ignores_since` (as in `summary`), and each `RuntimeError` mutant's `juggernaut` object has its `category`
 and `retry`; the human summary has an `Error` row, the markdown document an `**Error:**`
 line and the GitHub summary annotation the same row, each with the count and the
 `category: ...` line; the stream's `run_finished` event has `error`.
@@ -650,7 +660,7 @@ The status values have one meaning each, the same in every document:
     },
     "summary": {
       "type": "object",
-      "required": ["run_id", "verdict", "exit_code", "advisory", "error", "lane", "scope", "commit", "dirty", "seed", "counts", "kill_kinds", "signal_deaths", "score", "thresholds", "failures", "new_ignores", "triage_claims", "weakening", "durations_ms", "reused", "cache_written", "recycles"],
+      "required": ["run_id", "verdict", "exit_code", "advisory", "error", "lane", "scope", "commit", "dirty", "seed", "counts", "kill_kinds", "signal_deaths", "score", "thresholds", "failures", "new_ignores", "new_ignores_since", "triage_claims", "weakening", "durations_ms", "reused", "cache_written", "recycles"],
       "additionalProperties": false,
       "properties": {
         "run_id": {"$ref": "#/definitions/run_id"},
@@ -727,21 +737,8 @@ The status values have one meaning each, the same in every document:
             }
           }
         },
-        "new_ignores": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "required": ["file", "filter", "line", "prefix", "reason"],
-            "additionalProperties": false,
-            "properties": {
-              "file": {"type": "string"},
-              "filter": {"type": ["array", "null"], "items": {"type": "string"}},
-              "line": {"$ref": "#/definitions/line"},
-              "prefix": {"type": "string"},
-              "reason": {"type": ["string", "null"]}
-            }
-          }
-        },
+        "new_ignores": {"$ref": "#/definitions/new_ignores"},
+        "new_ignores_since": {"$ref": "#/definitions/new_ignores_since"},
         "triage_claims": {"type": "array", "items": {"$ref": "#/definitions/triage_claim"}},
         "weakening": {
           "type": "array",
@@ -889,6 +886,31 @@ The status values have one meaning each, the same in every document:
         "filter": {"type": ["array", "null"], "items": {"type": "string"}},
         "reason": {"type": ["string", "null"]},
         "line": {"type": ["integer", "null"]}
+      }
+    },
+    "new_ignores": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["file", "filter", "line", "prefix", "reason"],
+        "additionalProperties": false,
+        "properties": {
+          "file": {"type": "string"},
+          "filter": {"type": ["array", "null"], "items": {"type": "string"}},
+          "line": {"$ref": "#/definitions/line"},
+          "prefix": {"type": "string"},
+          "reason": {"type": ["string", "null"]}
+        }
+      }
+    },
+    "new_ignores_since": {
+      "type": ["object", "null"],
+      "required": ["commit", "basis", "run_id"],
+      "additionalProperties": false,
+      "properties": {
+        "commit": {"type": "string"},
+        "basis": {"enum": ["base", "run"]},
+        "run_id": {"type": ["string", "null"]}
       }
     },
     "phase_clocks": {
@@ -1537,7 +1559,7 @@ The status values have one meaning each, the same in every document:
 
     "mte_run": {
       "type": "object",
-      "required": ["run_id", "verdict", "exit_code", "error", "unmatched_core", "unscored_core", "widened", "followed_by_name", "invalid_mutants"],
+      "required": ["run_id", "verdict", "exit_code", "error", "unmatched_core", "unscored_core", "widened", "followed_by_name", "invalid_mutants", "new_ignores", "new_ignores_since"],
       "additionalProperties": false,
       "properties": {
         "run_id": {"type": ["string", "null"]},
@@ -1550,7 +1572,9 @@ The status values have one meaning each, the same in every document:
         "followed_by_name": {"$ref": "#/definitions/followed_by_name"},
         "invalid_mutants": {"type": "array", "items": {"$ref": "#/definitions/invalid_mutant"}},
         "index_moved_aside": {"type": "string"},
-        "unfinished_run": {"$ref": "#/definitions/unfinished_run"}
+        "unfinished_run": {"$ref": "#/definitions/unfinished_run"},
+        "new_ignores": {"$ref": "#/definitions/new_ignores"},
+        "new_ignores_since": {"$ref": "#/definitions/new_ignores_since"}
       }
     },
     "mte_mutant": {

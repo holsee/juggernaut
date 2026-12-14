@@ -66,32 +66,53 @@ defmodule Juggernaut.View.Agent do
     opts = View.options!(opts)
     summary = run.summary || %Summary{verdict: nil, exit_code: nil}
 
-    JSON.object([
-      {"run_id", run.id},
-      {"verdict", summary.verdict},
-      {"exit_code", summary.exit_code},
-      {"advisory", summary.advisory?},
-      {"error", error(View.harness_error(run.mutants, run.results))},
-      {"lane", run.lane},
-      {"scope", scope(run)},
-      {"commit", run.commit},
-      {"dirty", run.dirty?},
-      {"seed", run.seed},
-      {"counts", ordered(summary.counts, Summary.count_keys())},
-      {"kill_kinds", ordered(summary.kill_kinds, Result.kill_kinds())},
-      {"signal_deaths", signal_deaths(summary.signal_deaths)},
-      {"score", score(summary.score)},
-      {"thresholds", thresholds(opts.thresholds)},
-      {"failures", Enum.map(summary.failures, &failure/1)},
-      {"new_ignores", Enum.map(summary.new_ignores, &sorted/1)},
-      {"triage_claims", Enum.map(summary.triage_claims, &claim/1)},
-      {"weakening", Enum.map(summary.weakening, &weakening/1)},
-      {"durations_ms", durations(run, summary)},
-      {"reused", reused(summary.reused)},
-      {"cache_written", cache_written(summary.cache_written)},
-      {"recycles", length(run.recycles)}
-    ])
+    JSON.object(
+      [
+        {"run_id", run.id},
+        {"verdict", summary.verdict},
+        {"exit_code", summary.exit_code},
+        {"advisory", summary.advisory?},
+        {"error", error(View.harness_error(run.mutants, run.results))},
+        {"lane", run.lane},
+        {"scope", scope(run)},
+        {"commit", run.commit},
+        {"dirty", run.dirty?},
+        {"seed", run.seed},
+        {"counts", ordered(summary.counts, Summary.count_keys())},
+        {"kill_kinds", ordered(summary.kill_kinds, Result.kill_kinds())},
+        {"signal_deaths", signal_deaths(summary.signal_deaths)},
+        {"score", score(summary.score)},
+        {"thresholds", thresholds(opts.thresholds)},
+        {"failures", Enum.map(summary.failures, &failure/1)}
+      ] ++
+        new_ignores(summary) ++
+        [
+          {"triage_claims", Enum.map(summary.triage_claims, &claim/1)},
+          {"weakening", Enum.map(summary.weakening, &weakening/1)},
+          {"durations_ms", durations(run, summary)},
+          {"reused", reused(summary.reused)},
+          {"cache_written", cache_written(summary.cache_written)},
+          {"recycles", length(run.recycles)}
+        ]
+    )
   end
+
+  @doc """
+  The new ignore comments of `summary` and what they were compared with (HOL-597), as the
+  agent and JSON documents hold them.
+  """
+  @spec new_ignores(Summary.t()) :: [{String.t(), term()}]
+  def new_ignores(%Summary{} = summary) do
+    [
+      {"new_ignores", Enum.map(summary.new_ignores, &sorted/1)},
+      {"new_ignores_since", since(summary.new_ignores_since)}
+    ]
+  end
+
+  defp since(nil), do: nil
+
+  defp since(since),
+    do: JSON.object(for key <- ["commit", "basis", "run_id"], do: {key, since[key]})
 
   # Most deaths first, then by name, so the object reads in a stable order.
   defp signal_deaths(deaths) do

@@ -84,6 +84,11 @@
         "reason": "log text"
       }
     ],
+    "new_ignores_since": {
+      "commit": "1a2b3c4",
+      "basis": "base",
+      "run_id": null
+    },
     "triage_claims": [],
     "weakening": [],
     "durations_ms": {

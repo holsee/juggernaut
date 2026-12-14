@@ -59,6 +59,7 @@ defmodule Juggernaut.View.AgentTest do
              "thresholds",
              "failures",
              "new_ignores",
+             "new_ignores_since",
              "triage_claims",
              "weakening",
              "durations_ms",

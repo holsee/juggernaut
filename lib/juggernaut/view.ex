@@ -426,6 +426,46 @@ defmodule Juggernaut.View do
   end
 
   @doc """
+  What `run` says of its new ignore comments (`Juggernaut.Ignore.Added`, HOL-597), as the
+  human, markdown and GitHub documents show it: `{:new, line}`, the line to write before
+  their list; `{:none, line}`, when it compared and none is new; `{:not_compared, line}`,
+  when it had nothing to compare with; nil for a run without a summary.
+  """
+  @spec new_ignores(Run.t()) :: {:new | :none | :not_compared, String.t()} | nil
+  def new_ignores(%Run{summary: nil}), do: nil
+
+  def new_ignores(%Run{summary: %{new_ignores: [], new_ignores_since: nil}}),
+    do:
+      {:not_compared,
+       "not compared, so new ignore comments are not known (there is no base, no earlier " <>
+         "comparable run at a commit git can read, or the run is from before 0.6.1)"}
+
+  def new_ignores(%Run{summary: %{new_ignores: [], new_ignores_since: since}}),
+    do: {:none, "none new" <> ignores_since(since)}
+
+  def new_ignores(%Run{summary: %{new_ignores_since: since}}),
+    do: {:new, "new" <> ignores_since(since)}
+
+  defp ignores_since(nil), do: ""
+  defp ignores_since(%{"basis" => "base", "commit" => commit}), do: " since the base #{commit}"
+
+  defp ignores_since(%{"commit" => commit, "run_id" => run}),
+    do: " since #{commit} (run #{run})"
+
+  @doc """
+  An entry of `new_ignores` as `file:line`, its comment (the prefix and the filter) and its
+  reason (`""` without one).
+  """
+  @spec new_ignore(map()) :: {String.t(), String.t(), String.t()}
+  def new_ignore(ignore) do
+    filter = ignore["filter"] || []
+    filter = if filter == [], do: "", else: "[#{Enum.join(filter, ",")}]"
+
+    {"#{ignore["file"]}:#{ignore["line"]}", "#{ignore["prefix"]}#{filter}",
+     ignore["reason"] || ""}
+  end
+
+  @doc """
   The changed test files of `run` the coverage index did not know (less those added since
   the base), each with the source
   files it was followed by name (none: by nothing) (HOL-299): `[]` when there were none,

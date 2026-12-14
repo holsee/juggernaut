@@ -259,6 +259,22 @@
     "unscored_core": [],
     "widened": null,
     "followed_by_name": [],
-    "invalid_mutants": []
+    "invalid_mutants": [],
+    "new_ignores": [
+      {
+        "file": "lib/demo/client.ex",
+        "filter": [
+          "string"
+        ],
+        "line": 130,
+        "prefix": "mutare:ignore",
+        "reason": "log text"
+      }
+    ],
+    "new_ignores_since": {
+      "commit": "1a2b3c4",
+      "basis": "base",
+      "run_id": null
+    }
   }
 }

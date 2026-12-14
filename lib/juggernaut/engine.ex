@@ -14,7 +14,9 @@ defmodule Juggernaut.Engine do
        (`Juggernaut.Plan`); ignore errors (and, under `strict_ignores`, warnings) stop
        the run with exit 2; so does a plan of more mutants than `plan_limit` unless
        `--size-ok` (`Juggernaut.Plan.Size`); ignored mutants are results already, and so
-       are those whose triage claim applies (`equivalent`, `Juggernaut.Engine.Reuse`);
+       are those whose triage claim applies (`equivalent`, `Juggernaut.Engine.Reuse`); the
+       ignore comments that are new since the base, or the last comparable run, are found
+       for the summary (`Juggernaut.Ignore.Added`);
     2. `:compile` - the metamutants built and compiled in the sandbox
        (`Juggernaut.Schemata`); mutants that do not compile are `compile_error`, and those
        the compile budget gave up on before proving either way are `unproven`;
@@ -74,9 +76,11 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Engine.Reuse
   alias Juggernaut.Engine.Verify
   alias Juggernaut.Error
+  alias Juggernaut.Ignore
   alias Juggernaut.MutantId
   alias Juggernaut.Phase
   alias Juggernaut.Plan
+  alias Juggernaut.Plan.Git
   alias Juggernaut.Plan.Size
   alias Juggernaut.Pool
   alias Juggernaut.Pool.Env
@@ -181,6 +185,7 @@ defmodule Juggernaut.Engine do
         # A plan error is a usage or config error, never recorded with a summary, so:
         # juggernaut:ignore[boolean] a summary reads it only once the plan step has set it
         base_is_head: false,
+        new_ignores: {[], nil},
         reuse: reuse,
         t0: t0,
         warm_safe: warm_safe,
@@ -388,7 +393,7 @@ defmodule Juggernaut.Engine do
            phase(state, :plan, fn -> Plan.resolve(config, scope, request.plan_opts) end),
          :ok <- Enum.each(plan.warnings, &request.on_event.({:warning, &1})),
          {{:ok, inventory}, state} <-
-           phase(state, :mutate, fn -> inventory(plan, config, lane, request) end) do
+           phase(state, :mutate, fn -> inventoried(plan, config, lane, state) end) do
       warnings = Enum.filter(inventory.warnings -- plan.warnings, &(&1.code in @plan_warnings))
       Enum.each(warnings, &request.on_event.({:warning, &1}))
       Enum.each(claim_warnings(inventory, state), &request.on_event.({:warning, &1}))
@@ -405,6 +410,7 @@ defmodule Juggernaut.Engine do
          | run: %{state.run | scope: scope},
            mutants: inventory.mutants,
            planned: plan.files,
+           new_ignores: inventory.new_ignores,
            base_is_head: plan.base_is_head
        }}
     else
@@ -441,6 +447,30 @@ defmodule Juggernaut.Engine do
       # juggernaut:ignore[map_keyword] a resolved scope has no widened key yet
       [widened] -> Map.put(scope, :widened, widened)
     end
+  end
+
+  defp inventoried(plan, config, lane, state) do
+    with {:ok, inventory} <- inventory(plan, config, lane, state.request),
+         do: {:ok, Map.put(inventory, :new_ignores, new_ignores(inventory, plan, state))}
+  end
+
+  # HOL-597: the planned files' ignore comments that are new. A run that records nothing (a
+  # check) has no report to name them in.
+  defp new_ignores(_inventory, _plan, %{request: %{record?: false}}), do: {[], nil}
+
+  defp new_ignores(inventory, plan, %{request: request} = state) do
+    git = Keyword.get(request.plan_opts, :git, &Git.run/2)
+
+    Ignore.Added.find(inventory.files, %{
+      root: request.root,
+      prefixes: request.config.ignore_prefixes,
+      # Git would warn of every file whose line endings it may convert.
+      git: fn args, root -> git.(["-c", "core.safecrlf=false" | args], root) end,
+      scope: plan.scope,
+      base: request.config.base,
+      argv: request.argv,
+      records: History.read(state.store).records
+    })
   end
 
   defp inventory(plan, config, lane, request) do
@@ -1612,9 +1642,13 @@ defmodule Juggernaut.Engine do
         base_is_head: state.base_is_head
       )
 
+    {new_ignores, new_ignores_since} = state.new_ignores
+
     {%{
        summary
-       | triage_claims: state.reuse.claims,
+       | new_ignores: new_ignores,
+         new_ignores_since: new_ignores_since,
+         triage_claims: state.reuse.claims,
          weakening: state.reuse.weakening,
          # juggernaut:ignore[map_keyword] Verdict's reused has no :miss or :verify, so put and put_new are one
          reused:

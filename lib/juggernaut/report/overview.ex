@@ -52,6 +52,7 @@ defmodule Juggernaut.Report.Overview do
       score: %{run: nil, core: nil},
       failures: [],
       new_ignores: [],
+      new_ignores_since: nil,
       triage_claims: [],
       reused: %{results: 0, recorded_ms: 0},
       wall_ms: nil
@@ -68,6 +69,7 @@ defmodule Juggernaut.Report.Overview do
       score: Map.take(summary.score, [:run, :core]),
       failures: summary.failures,
       new_ignores: summary.new_ignores,
+      new_ignores_since: summary.new_ignores_since,
       triage_claims: summary.triage_claims,
       reused: summary.reused,
       wall_ms: summary.wall_ms

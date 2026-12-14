@@ -77,6 +77,9 @@ defmodule Juggernaut.Report.BrowserTest do
     # The run recorded the changed threshold; the core one comes from the configuration.
     assert overview =~ ~s(<div class="sub">configured now</div>)
     assert overview =~ "threshold 100 (configured now)"
+    # HOL-597: the new ignore comments, and what they were compared with.
+    assert overview =~ ~s(New ignores<span class="basis">since the base 1a2b3c4</span>)
+    assert overview =~ "lib/demo/client.ex:130"
     # A history record without a value leaves a gap, and the caption says why.
     assert overview =~ "a gap is a run that did not record the value"
 

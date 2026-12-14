@@ -149,6 +149,26 @@ defmodule Juggernaut.View.MarkdownTest do
     assert output =~ "Reused 1 result (recorded run time 3.0 s;"
   end
 
+  # HOL-597
+  test "lists the new ignore comments, or says that none is new or that it did not compare" do
+    summary = %{run().summary | verdict: :pass}
+    ignore = %{"file" => "lib/a.ex", "line" => 3, "prefix" => "mutare:ignore", "filter" => nil}
+    ignores = [Map.put(ignore, "reason", nil), Map.put(ignore, "reason", "a *star*")]
+
+    assert text(run(summary: %{summary | new_ignores: ignores})) =~ """
+           ### Ignore comments new since the base 1a2b3c4
+
+           - `lib/a.ex:3` `mutare:ignore`
+           - `lib/a.ex:3` `mutare:ignore` a \\*star\\*
+           """
+
+    assert text(run(summary: %{summary | new_ignores: []})) =~
+             "\n\n**Ignore comments:** none new since the base 1a2b3c4\n\n"
+
+    assert text(run(summary: %{summary | new_ignores: [], new_ignores_since: nil})) =~
+             "\n\n**Ignore comments:** not compared, so new ignore comments are not known "
+  end
+
   test "pages survivors and says how to see the rest" do
     output = text(run(), per_page: 1)
     assert output =~ "### Survivors (1-1 of 2)"
@@ -216,6 +236,7 @@ defmodule Juggernaut.View.MarkdownTest do
 
     none = text(run(summary: nil))
     assert none =~ "**No verdict** · gate lane"
+    refute none =~ "gnore comments"
     refute none =~ "### Failed rules"
   end
 

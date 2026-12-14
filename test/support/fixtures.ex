@@ -341,6 +341,11 @@ defmodule Juggernaut.Fixtures do
         score: %{run: 100.0, core: 100.0, files: %{"lib/demo/grant.ex" => 100.0}},
         failures: [],
         new_ignores: [],
+        new_ignores_since: %{
+          "commit" => "1a2b3c4",
+          "basis" => "run",
+          "run_id" => "20261122T090000Z-0b0b"
+        },
         cache_written: %{written: true, entries: 2, reason: nil}
     }
 
@@ -967,6 +972,7 @@ defmodule Juggernaut.Fixtures do
           "reason" => "log text"
         }
       ],
+      new_ignores_since: %{"commit" => "1a2b3c4", "basis" => "base", "run_id" => nil},
       triage_claims: [],
       reused: %{
         results: 1,

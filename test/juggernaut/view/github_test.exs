@@ -17,8 +17,8 @@ defmodule Juggernaut.View.GithubTest do
     assert_golden("github.txt", Github.render(run(), ansi: true))
   end
 
-  test "one annotation line per survivor, then the verdict, then each integration-only kill" do
-    [backoff, retry, verdict, integration] = lines(run())
+  test "one annotation line per survivor, then the verdict, then each integration-only kill and new ignore" do
+    [backoff, retry, verdict, integration, ignore] = lines(run())
 
     assert backoff ==
              "::error file=lib/demo/client.ex,line=106,col=5," <>
@@ -38,6 +38,12 @@ defmodule Juggernaut.View.GithubTest do
                "title=Killed only by integration Grant.check/2%3Arelational%3A4be1c09::"
 
     assert integration =~ "every unit test passed with this mutant on; killed by "
+
+    # HOL-597
+    assert ignore ==
+             "::notice file=lib/demo/client.ex,line=130,title=New ignore comment::" <>
+               "mutare:ignore[string] log text%0A" <>
+               "the mutants it covers are not tested: check the reason"
   end
 
   test "survivors outside core and failing files are warnings; a pass is a notice" do

@@ -64,7 +64,13 @@ defmodule Juggernaut.Plan do
 
   @type inventory :: %{
           mutants: [Juggernaut.Mutant.t()],
-          files: [%{path: String.t(), compile_time: non_neg_integer()}],
+          files: [
+            %{
+              path: String.t(),
+              compile_time: non_neg_integer(),
+              directives: [Juggernaut.Ignore.Directive.t()]
+            }
+          ],
           errors: [map()],
           warnings: [map()]
         }
@@ -684,7 +690,7 @@ defmodule Juggernaut.Plan do
 
   @doc """
   The mutants of `plan` under `config` in `lane`, with short ids, plus each file's
-  compile-time site count and the ignore errors and warnings. A file that does not
+  compile-time site count and ignore comments, and the ignore errors and warnings. A file that does not
   parse is a usage error. In a full scan, a raw or skip route that matched no call is a
   warning, and in any scan so are a core pattern that names nothing (HOL-176; a run gets
   here with one only under `unmatched_core: :warn`) and an exclude glob that excludes
@@ -789,7 +795,11 @@ defmodule Juggernaut.Plan do
 
     %{
       mutants: results |> Enum.flat_map(& &1.mutants) |> Mutator.assign_ids(),
-      files: Enum.map(results, &%{path: &1.file, compile_time: &1.compile_time}),
+      files:
+        Enum.map(
+          results,
+          &%{path: &1.file, compile_time: &1.compile_time, directives: &1.directives}
+        ),
       errors: Enum.flat_map(results, & &1.errors),
       warnings:
         plan.warnings ++

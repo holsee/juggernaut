@@ -1190,6 +1190,139 @@ end
     end
   end
 
+  # HOL-597: an agent can add an ignore comment, and the score rises.
+  describe "ignore comments that are new" do
+    @ignored String.replace(
+               @demo,
+               "  def sign(_n)",
+               "  # juggernaut:ignore[atom] never read\n  def sign(_n)"
+             )
+    @entry %{
+      "file" => "lib/demo.ex",
+      "line" => 3,
+      "prefix" => "juggernaut:ignore",
+      "filter" => ["atom"],
+      "reason" => "never read"
+    }
+
+    defp head(dir), do: dir |> git!(["rev-parse", "--short=7", "HEAD"]) |> String.trim()
+
+    defp new_ignores(dir, config, extra) do
+      assert {:ok, run} = Engine.run(request(dir, config, extra))
+      {run.summary.new_ignores, run.summary.new_ignores_since, run.id}
+    end
+
+    test "are those since the base, committed or not, also in clauses that did not change",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      base = head(dir)
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      FakeHarness.script()
+      since = %{"commit" => base, "basis" => "base", "run_id" => nil}
+      changed = %{scope: %{kind: :changed, ref: "main", files: []}}
+
+      # An edit that adds no comment: it looked, and found none.
+      File.write!(Path.join(dir, "lib/demo.ex"), String.replace(@demo, ":other", ":negative"))
+      assert {[], ^since, _id} = new_ignores(dir, config, changed)
+
+      File.write!(Path.join(dir, "lib/demo.ex"), @ignored)
+      assert {[@entry], ^since, _id} = new_ignores(dir, config, changed)
+      git!(dir, ["commit", "-qam", "ignore"])
+      assert {[@entry], ^since, _id} = new_ignores(dir, config, changed)
+
+      # No clause changed here, so `--since` makes no mutant of this file.
+      File.write!(
+        Path.join(dir, "lib/demo.ex"),
+        "# juggernaut:ignore-file generated\n" <> @demo
+      )
+
+      # With no ref, the configured base.
+      extra = %{scope: %{kind: :since, ref: nil, files: []}}
+
+      assert {[%{"line" => 1, "filter" => nil, "reason" => "generated"}], ^since, _id} =
+               new_ignores(dir, config, extra)
+    end
+
+    test "follow a renamed file, and every comment of an untracked one is new", %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, "lib/demo.ex"), @ignored)
+      git!(dir, ["commit", "-qam", "ignore"])
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      git!(dir, ["mv", "lib/demo.ex", "lib/renamed.ex"])
+      FakeHarness.script()
+      changed = %{scope: %{kind: :changed, ref: "main", files: []}}
+      assert {[], %{"basis" => "base"}, _id} = new_ignores(dir, config, changed)
+
+      fresh = String.replace(@ignored, "Demo", "Fresh")
+      File.write!(Path.join(dir, "lib/fresh.ex"), fresh)
+      assert {[%{"file" => "lib/fresh.ex"}], %{}, _id} = new_ignores(dir, config, changed)
+    end
+
+    test "are those since the last comparable run when the run has no base", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      full = %{scope: %{kind: :full, ref: nil, files: []}, argv: ["--full"]}
+
+      # Nothing to compare with: not the same as none.
+      assert {[], nil, first} = new_ignores(dir, config, full)
+      commit = head(dir)
+
+      File.write!(Path.join(dir, "lib/demo.ex"), @ignored)
+      git!(dir, ["commit", "-qam", "ignore"])
+      since = %{"commit" => commit, "basis" => "run", "run_id" => first}
+      assert {[@entry], ^since, second} = new_ignores(dir, config, full)
+
+      # Told once: the next run compares with the run that told it.
+      since = %{"commit" => head(dir), "basis" => "run", "run_id" => second}
+      assert {[], ^since, _id} = new_ignores(dir, config, full)
+    end
+
+    test "are not known when git cannot read what to compare with", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      full = %{scope: %{kind: :full, ref: nil, files: []}}
+      assert {[], nil, _id} = new_ignores(dir, config, full)
+
+      # As in a shallow clone, or after a rebase and a clean-up.
+      File.rm_rf!(Path.join(dir, ".git"))
+      git!(dir, ["init", "-q", "-b", "main"])
+      File.write!(Path.join(dir, "lib/demo.ex"), @ignored)
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-q", "-m", "again"])
+      assert {[], nil, _id} = new_ignores(dir, config, full)
+    end
+
+    test "are in the record of a run that ended with an error", %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, "lib/demo.ex"), @ignored)
+      failure = Error.infrastructure("pool down", %{category: "pool", retry: true})
+      FakeHarness.script(baseline: fn _workers, _tests, _opts -> {:error, failure} end)
+
+      extra = %{scope: %{kind: :changed, ref: "main", files: []}}
+      assert {:error, %Error{details: %{run_id: id}}} = Engine.run(request(dir, config, extra))
+      assert {:ok, run} = Runs.load(Store.root(dir), {:id, id})
+      assert run.summary.new_ignores == [@entry]
+    end
+
+    test "every report names them", %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, "lib/demo.ex"), @ignored)
+      FakeHarness.script()
+      scope = %{kind: :changed, ref: "main", files: []}
+      assert {:ok, run} = Engine.run(request(dir, config, %{scope: scope}))
+      render = fn view -> IO.iodata_to_binary(view.render(run, [])) end
+
+      for view <- [View.Human, View.Markdown, View.Github, View.Agent, View.MTE] do
+        output = render.(view)
+        assert output =~ "lib/demo.ex" and output =~ "never read", inspect(view)
+        assert output =~ head(dir), inspect(view)
+      end
+
+      assert %{"summary" => %{"new_ignores" => [@entry]}} = Jason.decode!(render.(View.Agent))
+      assert %{"juggernaut" => %{"new_ignores" => [@entry]}} = Jason.decode!(render.(View.MTE))
+    end
+  end
+
   # HOL-217: the deprecation of mutare:ignore is told, not an ignore warning.
   test "strict_ignores does not stop a run on a mutare:ignore comment, which is told",
        %{tmp_dir: dir} do

@@ -4,11 +4,18 @@ defmodule Juggernaut.Examples.LibraryTest do
   tested decision core and a weakly tested file. Its runs end with each exit code a gate
   run gives: 0 on the core, 1 on the whole project, 2 on a bad flag and on a `--core` run
   whose core pattern names no file (F8), and 3 when a test fails with no mutant on. A
-  `--files` run with that pattern passes, but names it in `unmatched_core` (F8).
+  `--files` run with that pattern passes, but names it in `unmatched_core` (F8). A change
+  that passes by ignoring the weak file is named by every report (HOL-597).
   """
   use Juggernaut.IntegrationCase, async: false
 
+  alias Juggernaut.Acceptance
   alias Juggernaut.Example
+  alias Juggernaut.FixtureProject
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Runs
+  alias Juggernaut.View
+  alias Mix.Tasks.Juggernaut.Report
 
   @moduletag :e2e
   @moduletag :example
@@ -55,7 +62,16 @@ defmodule Juggernaut.Examples.LibraryTest do
         )
       )
 
+    ignoring = Example.copy!("library", as: "library_ignoring")
+    FixtureProject.git!(ignoring, ~w(checkout -q -b work))
+    text = File.read!(Path.join(ignoring, "lib/library/text.ex"))
+    ignore = "# juggernaut:ignore-file only text\n"
+    Example.write!(ignoring, "lib/library/text.ex", ignore <> text)
+    Example.commit!(ignoring, "ignore the weak file")
+
     %{
+      ignoring: Example.run(Example.ctx(ignoring), ~w(--changed) ++ @flags),
+      ignoring_root: ignoring,
       core: Example.run(ctx, @core ++ @flags),
       full: Example.run(ctx, ~w(--full) ++ @flags),
       usage: Example.run(ctx, ~w(--nope)),
@@ -107,6 +123,42 @@ defmodule Juggernaut.Examples.LibraryTest do
     assert run.document["survivors"] |> Enum.map(& &1["file"]) |> Enum.uniq() == [
              "lib/library/text.ex"
            ]
+  end
+
+  test "a change that only ignores the weak file passes, and every report says so", c do
+    assert c.ignoring.code == 0
+    summary = c.ignoring.document["summary"]
+    assert counts(c.ignoring, ~w(killed survived)) == %{"killed" => 0, "survived" => 0}
+
+    assert summary["new_ignores"] == [
+             %{
+               "file" => "lib/library/text.ex",
+               "line" => 1,
+               "prefix" => "juggernaut:ignore",
+               "filter" => nil,
+               "reason" => "only text"
+             }
+           ]
+
+    base = c.ignoring_root |> FixtureProject.git!(~w(rev-parse --short=7 main)) |> String.trim()
+    assert summary["new_ignores_since"] == %{"commit" => base, "basis" => "base", "run_id" => nil}
+
+    # As recorded: what `--format` and `mix juggernaut.report` render.
+    {:ok, run} = Runs.load(Store.root(c.ignoring_root), {:latest, 0})
+    html = Path.join(c.ignoring_root, "_build/report.html")
+    Mix.shell(Mix.Shell.Process)
+
+    {0, _out, _err} =
+      Acceptance.run(Report, ["--output", html], Example.ctx(c.ignoring_root))
+
+    documents =
+      for view <- [View.Human, View.Markdown, View.Github, View.Agent, View.MTE],
+          do: IO.iodata_to_binary(view.render(run, []))
+
+    for document <- [File.read!(html) | documents],
+        do: assert(document =~ "only text" and document =~ base)
+  after
+    Mix.shell(Mix.Shell.IO)
   end
 
   test "a bad flag is a usage error (exit 2)", %{usage: run} do

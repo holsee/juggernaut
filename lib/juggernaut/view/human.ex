@@ -155,7 +155,7 @@ defmodule Juggernaut.View.Human do
         row("Timings", timings(run, summary)),
         row("Reused", reused(summary.reused)),
         row("Cache", cache(summary)),
-        row("Ignores", ignores(summary.new_ignores)),
+        row("Ignores", ignores(View.new_ignores(run), summary.new_ignores)),
         row("Triage", triage(summary.triage_claims)),
         row("Weakened", weakening(summary.weakening)),
         row("Error", View.harness_error_line(run)),
@@ -339,22 +339,17 @@ defmodule Juggernaut.View.Human do
       "each mutant was tried once more on a fresh worker"
   end
 
-  defp ignores([]), do: nil
-
-  defp ignores(ignores) do
-    "new: " <>
+  defp ignores({:new, line}, ignores) do
+    line <>
+      ": " <>
       Enum.map_join(ignores, "; ", fn ignore ->
-        "#{ignore["file"]}:#{ignore["line"]} #{ignore["prefix"]}" <>
-          filter(ignore["filter"]) <> reason(ignore["reason"])
+        {place, comment, reason} = View.new_ignore(ignore)
+        String.trim_trailing("#{place} #{comment} #{reason}")
       end)
   end
 
-  defp filter(nil), do: ""
-  defp filter([]), do: ""
-  defp filter(filter), do: "[#{Enum.join(filter, ",")}]"
-
-  defp reason(nil), do: ""
-  defp reason(reason), do: " " <> reason
+  defp ignores({_none_or_not_compared, line}, _ignores), do: line
+  defp ignores(nil, _ignores), do: nil
 
   defp triage([]), do: nil
 

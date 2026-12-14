@@ -54,7 +54,7 @@ defmodule Juggernaut.View.Survivors do
   end
 
   defp do_render(:github, run, opts, _listing),
-    do: [github_warning(opts.unfinished_run, run), Github.render(run, opts)]
+    do: [github_warning(opts.unfinished_run, run), Github.mutants(run, opts)]
 
   defp do_render(format, run, opts, {group_by, _core_only} = listing) do
     survivors = View.survivors(run, opts)

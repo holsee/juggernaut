@@ -58,6 +58,7 @@ defmodule Juggernaut.Mutator do
           ],
           compile_time: non_neg_integer(),
           routes: [Routing.entry()],
+          directives: [Ignore.Directive.t()],
           errors: [map()],
           warnings: [map()]
         }
@@ -108,7 +109,7 @@ defmodule Juggernaut.Mutator do
     {candidates, routes, unclear} = all_candidates(modules, modules_ops, lines, env)
     {compile_time, ct_routes} = compile_time(modules, modules_ops, env)
 
-    ignores = Ignore.parse(lines, comments(source), opts.prefixes)
+    ignores = ignores(source, opts.prefixes)
     {candidates, used} = apply_ignores(candidates, ignores.directives)
     used = used_without_arid(used, opts.routing, modules, modules_ops, lines, ignores)
 
@@ -124,6 +125,7 @@ defmodule Juggernaut.Mutator do
       clauses: clauses(modules),
       compile_time: compile_time,
       routes: Enum.uniq(routes ++ ct_routes),
+      directives: ignores.directives,
       errors: Enum.map(ignores.errors, &Map.put(&1, :file, file)),
       warnings:
         Enum.map(
@@ -182,6 +184,11 @@ defmodule Juggernaut.Mutator do
       used
     end
   end
+
+  @doc "The ignore comments of `source` under `prefixes` (`Juggernaut.Ignore.parse/3`)."
+  @spec ignores(String.t(), [String.t()]) :: Ignore.parsed()
+  def ignores(source, prefixes),
+    do: source |> String.split("\n") |> Ignore.parse(comments(source), prefixes)
 
   defp comments(source) do
     case Code.string_to_quoted_with_comments(source, columns: true, emit_warnings: false) do

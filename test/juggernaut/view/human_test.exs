@@ -114,11 +114,24 @@ Warning"
     assert output =~ ~r/lib\/demo\/grant.ex\s+100.0%  core/
     assert output =~ "Timings   wall 41.2 s (measured): config 12 ms · plan 210 ms"
     assert output =~ "Reused    1 result (recorded run time 3.0 s; from the recorded durations"
-    assert output =~ "Ignores   new: lib/demo/client.ex:130 mutare:ignore[string] log text"
+
+    assert output =~
+             "Ignores   new since the base 1a2b3c4: lib/demo/client.ex:130 mutare:ignore[string] log text"
+
     assert output =~ "Verdict   INCOMPLETE  exit 1"
     assert output =~ "  - changed: lib/demo/client.ex scored 0.0%, threshold 80"
     assert output =~ "  - incomplete: 1 mutant not run"
     refute output =~ "Triage"
+  end
+
+  # HOL-597: "none is new" and "nobody looked" must not read the same.
+  test "the ignores row says whether the run compared, and with what" do
+    passed = text(Human.summary(Fixtures.pass_run(), @opts))
+    assert passed =~ "Ignores   none new since 1a2b3c4 (run 20261122T090000Z-0b0b)\n"
+
+    alone = %{run().summary | new_ignores: [], new_ignores_since: nil}
+    output = text(Human.summary(run(summary: alone), @opts))
+    assert output =~ "Ignores   not compared, so new ignore comments are not known ("
   end
 
   test "the summary counts unproven mutants per file, core files first" do

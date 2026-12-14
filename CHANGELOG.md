@@ -76,6 +76,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   checkout lock left by another run on the same host is now refused with a message that
   names `--force-unlock`, instead of ending in an internal error. The exit code is 3 either
   way.
+- `new_ignores` names the ignore comments that are new. It was always empty, so an ignore
+  comment could raise a score and no report said so. A `--changed` or `--since` run compares
+  with its base, any other run with the latest `--full` run (a `--files` run also with the
+  last run of the same command). A comment is named when it covers code, or operators, that
+  no comment covered then: one written since, one moved or widened, and one whose code was
+  edited. The comments are compared, not the mutants, so a new `-file` comment is named by a
+  `--since` run too. A new `new_ignores_since` beside it says which commit they were compared
+  with, and is `null` when there was nothing to compare with: only then can an empty
+  `new_ignores` hide a new comment. Both are in the agent document and, new there, in the
+  `juggernaut` object of `--format json`. The human and markdown summaries and the HTML
+  report show them, and `--format github` puts a `::notice` at each new comment. No exit code
+  changes.
 
 ## [0.6.0] - 2026-12-16
 

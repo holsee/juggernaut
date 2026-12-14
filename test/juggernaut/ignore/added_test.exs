@@ -1,0 +1,198 @@
+defmodule Juggernaut.Ignore.AddedTest do
+  use Juggernaut.UnitCase, async: true
+
+  alias Juggernaut.Ignore
+  alias Juggernaut.Ignore.Added
+
+  @prefixes ["juggernaut:ignore", "mutare:ignore"]
+
+  defp parsed(source) do
+    {:ok, _quoted, comments} = Code.string_to_quoted_with_comments(source)
+    lines = String.split(source, "\n")
+    {lines, Ignore.parse(lines, comments, @prefixes).directives}
+  end
+
+  # The comment lines of `now` whose directives are new against `was`.
+  defp added(was, now),
+    do: now |> parsed() |> Added.added(parsed(was)) |> Enum.map(& &1.comment_line)
+
+  describe "added/2, a comment for one line" do
+    test "one that was there is not new, wherever the edits around it moved it" do
+      was = """
+      f(1)
+      # juggernaut:ignore same
+      g(2)
+      """
+
+      assert added(was, was) == []
+      assert added(was, "h(0)\nh(1)\n\n" <> was) == []
+      # Only its place on the line, its reason or its prefix changed.
+      assert added(was, "f(1)\n# juggernaut:ignore another reason\n  g(2)\n") == []
+      assert added(was, "f(1)\n# mutare:ignore\ng(2)\n") == []
+    end
+
+    test "one written since is new" do
+      assert added("f(1)\ng(2)\n", "f(1)\n# juggernaut:ignore why\ng(2)\n") == [2]
+      assert added("f(1)\ng(2)\n", "f(1) # juggernaut:ignore why\ng(2)\n") == [1]
+    end
+
+    test "one moved to another line is new, also when the lines read the same" do
+      was = "f(1) # juggernaut:ignore why\nx = 1\nf(1)\n"
+      assert added(was, "f(1)\nx = 1\n# juggernaut:ignore why\nf(1)\n") == [3]
+    end
+
+    test "in a file rewritten past the diff limit, only lines found once in each pair" do
+      body = fn tag -> Enum.map_join(1..700, "\n", &"v#{tag}_#{&1} = #{&1}") end
+
+      was =
+        "keep = 1 # juggernaut:ignore why\n" <>
+          "# juggernaut:ignore why\nsame = 2\nsame = 2\n" <> body.("a") <> "\nlast = 3\n"
+
+      now =
+        body.("b") <>
+          "\nsame = 2\n# juggernaut:ignore why\nsame = 2\nlast = 3 # juggernaut:ignore why\n" <>
+          "keep = 1 # juggernaut:ignore why\n"
+
+      # `keep` moved but is the one line of that text in each; `same` is two lines.
+      assert added(was, now) == [702, 704]
+    end
+
+    test "one whose line was edited covers code it did not cover" do
+      was = "# juggernaut:ignore why\nf(1)\n"
+      assert added(was, "# juggernaut:ignore why\nf(2)\n") == [1]
+    end
+
+    test "one that covers no code, or whose filter names nothing, ignores nothing" do
+      assert added("f(1)\n", "f(1)\n# juggernaut:ignore why\n\ng(2)\n") == []
+      assert added("f(1)\n", "# juggernaut:ignore[nonsense] why\nf(1)\n") == []
+    end
+  end
+
+  describe "added/2, filters" do
+    test "a wider filter is new, a narrower one is not" do
+      one = "# juggernaut:ignore[integer:zero] why\nf(1)\n"
+      family = "# juggernaut:ignore[integer] why\nf(1)\n"
+      two = "# juggernaut:ignore[integer, string] why\nf(1)\n"
+      every = "# juggernaut:ignore why\nf(1)\n"
+
+      assert added(one, family) == [1]
+      assert added(family, two) == [1]
+      assert added(two, every) == [1]
+      assert added(every, two) == []
+      assert added(two, family) == []
+      assert added(family, one) == []
+    end
+
+    test "what two comments covered, one comment may cover" do
+      was = """
+      # juggernaut:ignore[integer] why
+      # juggernaut:ignore[string] why
+      f(1)
+      """
+
+      assert added(was, "# juggernaut:ignore[string, integer] why\nf(1)\n") == []
+      assert added(was, "# juggernaut:ignore[string, atom] why\nf(1)\n") == [1]
+    end
+  end
+
+  describe "added/2, regions and whole files" do
+    @region """
+    # juggernaut:ignore-start why
+    f(1)
+    g(2)
+    # juggernaut:ignore-end
+    h(3)
+    """
+
+    test "a region that grew over other code is new, one that shrank is not" do
+      grown = "# juggernaut:ignore-start why\nf(1)\ng(2)\nh(3)\n# juggernaut:ignore-end\n"
+      shrunk = "# juggernaut:ignore-start why\nf(1)\n# juggernaut:ignore-end\ng(2)\nh(3)\n"
+      assert added(@region, @region) == []
+      assert added(@region, grown) == [1]
+      assert added(@region, shrunk) == []
+    end
+
+    test "code written inside a region is newly ignored; a blank line or a note is not" do
+      edited = String.replace(@region, "g(2)", "g(2)\nnew(4)")
+      noted = String.replace(@region, "g(2)", "\n# a note\ng(2)")
+      assert added(@region, edited) == [1]
+      assert added(@region, noted) == []
+    end
+
+    test "a comment for the whole file is new, whatever the file ignored line by line" do
+      file = "# juggernaut:ignore-file why\n"
+      assert added("f(1) # juggernaut:ignore why\n", file <> "f(1)\n") == [1]
+      assert added(file <> "f(1)\n", file <> "f(2)\ng(3)\n") == []
+      assert added("# juggernaut:ignore-file[integer] why\nf(1)\n", file <> "f(1)\n") == [1]
+    end
+
+    test "under one for the whole file, a comment for a line adds nothing" do
+      was = "# juggernaut:ignore-file why\nf(1)\n"
+      assert added(was, "g(2) # juggernaut:ignore why\n") == []
+      integers = "# juggernaut:ignore-file[integer] why\nf(1)\n"
+      assert added(integers, "g(2) # juggernaut:ignore why\n") == [1]
+    end
+  end
+
+  describe "entry/2" do
+    test "has the keys of the agent document; null for no filter and for no reason" do
+      {_lines, [plain, filtered]} =
+        parsed("# mutare:ignore\nf(1)\n# juggernaut:ignore[integer:zero,string] why\ng(2)\n")
+
+      assert Added.entry("lib/a.ex", plain) == %{
+               "file" => "lib/a.ex",
+               "line" => 1,
+               "prefix" => "mutare:ignore",
+               "filter" => nil,
+               "reason" => nil
+             }
+
+      assert Added.entry("lib/a.ex", filtered) == %{
+               "file" => "lib/a.ex",
+               "line" => 3,
+               "prefix" => "juggernaut:ignore",
+               "filter" => ["integer:zero", "string"],
+               "reason" => "why"
+             }
+    end
+  end
+
+  describe "comparable/3" do
+    defp record(overrides) do
+      Map.merge(
+        %{
+          "run_id" => "r",
+          "commit" => "1a2b3c4",
+          "scope" => "full",
+          "exit_code" => 0,
+          "argv" => ["--full"]
+        },
+        overrides
+      )
+    end
+
+    test "is the newest scored full run with a commit" do
+      records = [
+        record(%{"run_id" => "r1"}),
+        record(%{"run_id" => "r2", "exit_code" => 1}),
+        record(%{"run_id" => "r3", "exit_code" => 3}),
+        record(%{"run_id" => "r4", "commit" => nil}),
+        record(%{"run_id" => "r5", "scope" => "changed"}),
+        record(%{"run_id" => "r6", "scope" => "files"})
+      ]
+
+      assert Added.comparable(records, %{kind: :full}, ["--full"])["run_id"] == "r2"
+      assert Added.comparable([], %{kind: :full}, []) == nil
+    end
+
+    test "for named files, also a run of the same command" do
+      files = record(%{"run_id" => "r2", "scope" => "files", "argv" => ["--files", "lib/a.ex"]})
+      records = [record(%{"run_id" => "r1"}), files]
+
+      assert Added.comparable(records, %{kind: :files}, ["--files", "lib/a.ex"])["run_id"] == "r2"
+      assert Added.comparable(records, %{kind: :files}, ["--files", "lib/b.ex"])["run_id"] == "r1"
+      # The same command of another scope is no full run.
+      assert Added.comparable([files], %{kind: :full}, ["--files", "lib/a.ex"]) == nil
+    end
+  end
+end

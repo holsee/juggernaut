@@ -12,7 +12,8 @@ defmodule Juggernaut.View.Github do
   where no unit test catches the change, and each mutant the compiler rejected (an invalid
   mutant, HOL-382: not scored; a mutator bug, or a macro to list in `raw_calls`) is a
   `::warning` at its line; those the build cannot include by design are one `Note` line
-  of the summary. Values are escaped as the Actions toolkit does: `%`, CR and LF in
+  of the summary. Last, each new ignore comment (HOL-597) is a `::notice` at its line, so a
+  reviewer sees what a change stopped testing. Values are escaped as the Actions toolkit does: `%`, CR and LF in
   messages, and also `:` and `,` in properties.
   Every survivor is printed; GitHub itself shows only a limited number of annotations per
   step, so the summary repeats the counts.
@@ -29,6 +30,13 @@ defmodule Juggernaut.View.Github do
   @doc "The annotations of `run`, one per line."
   @spec render(Run.t(), keyword() | View.options()) :: iodata()
   def render(%Run{} = run, opts) do
+    ignores = if run.summary, do: run.summary.new_ignores, else: []
+    [mutants(run, opts), Enum.map(ignores, &ignore_notice/1)]
+  end
+
+  @doc "The annotations of `run`'s mutants and its summary, without its new ignore comments."
+  @spec mutants(Run.t(), keyword() | View.options()) :: iodata()
+  def mutants(%Run{} = run, opts) do
     opts = opts |> View.options!() |> Map.put(:ansi, false)
     summary = run.summary || %Summary{verdict: nil, exit_code: nil}
     failing = failing(summary)
@@ -102,6 +110,16 @@ defmodule Juggernaut.View.Github do
       "warning",
       [file: mutant.file, line: line, col: column, title: "Invalid mutant #{mutant.id}"],
       message
+    )
+  end
+
+  defp ignore_notice(ignore) do
+    {_place, comment, reason} = View.new_ignore(ignore)
+
+    command(
+      "notice",
+      [file: ignore["file"], line: ignore["line"], title: "New ignore comment"],
+      "#{comment} #{reason}\nthe mutants it covers are not tested: check the reason"
     )
   end
 

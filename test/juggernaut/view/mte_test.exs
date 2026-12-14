@@ -51,7 +51,17 @@ defmodule Juggernaut.View.MTETest do
              "unscored_core" => [],
              "widened" => nil,
              "followed_by_name" => [],
-             "invalid_mutants" => []
+             "invalid_mutants" => [],
+             "new_ignores" => [
+               %{
+                 "file" => "lib/demo/client.ex",
+                 "line" => 130,
+                 "prefix" => "mutare:ignore",
+                 "filter" => ["string"],
+                 "reason" => "log text"
+               }
+             ],
+             "new_ignores_since" => %{"commit" => "1a2b3c4", "basis" => "base", "run_id" => nil}
            }
 
     assert %{"status" => "RuntimeError", "juggernaut" => %{"category" => "control"} = ext} =
