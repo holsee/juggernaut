@@ -2,8 +2,8 @@
 
 - **0.5.2 to 0.6.0:** several changes can stop a run that passed on 0.5.2. Three are
   breaking. Two of those have an opt-out in `.juggernaut.exs`, `unmatched_core: :warn` and
-  `unproven: :warn`; the third, a timeout kill that does not repeat, has none (run again on
-  a quieter host, or raise `timeout`). The others fix a wrong PASS and have none either.
+  `unproven: :warn`; the third, a timeout kill that counts only when it repeats, has none.
+  The others fix a wrong PASS and have none either.
   In detail:
   - Breaking: a `core` pattern that names no `.ex` file under `paths` (less `exclude`) now stops
     every run with exit 2 (category `config`; the error's `patterns` lists them), in every
@@ -45,16 +45,30 @@
     not yet proven are `unproven`, never dropped.
   - Each unproven mutant in `not_scored` and in a recorded run says why in `origin`:
     `build`, `signal` or `timeout`. Only `build` fails the rule `unproven`.
-  - Breaking: a kill by ExUnit's per-test timeout that does not time out again when
-    confirmed is `unproven` (origin `timeout`), not killed (HOL-188), and no setting
-    keeps 0.5.2's verdict. Only runs that write the cache confirm (the gate
-    lane on a clean commit): the killing tests run once more, mutant on, with twice the
-    per-test timeout and deadline. A stall the mutant did not cause passes there, so a gate
-    that passed at 100% on such a kill can now end `incomplete` (exit 1), with the
-    `unproven` warning naming the file and the test that timed out. Run again on a quieter
-    host to decide it, or raise `timeout` if the mutant only slows the test. A script that
-    reads the agent document finds the mutant in `counts.unproven` and in `not_scored`,
-    with a reason that starts "the timeout kill did not repeat".
+  - Breaking: a kill that rests only on a timeout (ExUnit's per-test timeout, or the job's
+    deadline) counts only when it repeats, in every lane, the release lane included. No
+    setting keeps 0.5.2's verdict. The mutant's tests run once with no mutant, on the same
+    worker, and then the mutant runs again with the same limits. So a run that passed at
+    100% on such a kill can now exit 1, in one of two ways:
+    - The mutant passes the second time: it `survived`, and the gate fails on it as on any
+      survivor. 0.5.2 took something slow for the mutant, most often code that sets itself
+      up the first time a worker calls it. Running again does not help: write a test that
+      kills it.
+    - The mutant is `unproven` (origin `timeout`), and the run ends `incomplete` when the
+      gate would fail with it counted as survived. Its tests timed out twice with no
+      mutant, or nothing else could show that the mutant was the cause. Or, in a run that
+      writes the cache (the gate lane on a clean commit), which then confirms each kill by
+      the per-test timeout with twice the limits, it passed there or that run could not be
+      made. Run again on a quieter host, or raise `timeout` if the tests, or the mutant,
+      are only slow.
+
+    A mutant that needs a fresh boot is compared with one run with no mutant on a fresh
+    boot of its own: killed if its test passed there, `unproven` if that timed out too.
+    A script that reads the agent document finds an `unproven` mutant in `counts.unproven`
+    and in `not_scored`, with a reason that starts "the timeout kill". The cost for each
+    timeout kill is a run with no mutant, which the gate and release lanes already made as
+    its control, and a second run of the mutant, so a mutant that loops takes its timeout
+    twice; a run that writes the cache adds the confirmation.
   - A commit that changes a data file, a document the code or the tests name, `mix.lock`,
     a file under `config/` or `priv/`, or a file under the test paths other than a test
     file, or a run under another `cache_env` value, compiles the project in the sandbox

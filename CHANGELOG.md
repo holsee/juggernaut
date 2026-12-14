@@ -124,22 +124,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   The patterns are checked against the project's files, not the files the scope selects,
   so a run with an empty diff still passes. Set `unmatched_core: :warn` to keep the
   warning; see the [upgrading guide](guides/upgrading.md).
-- **Breaking:** a kill by ExUnit's per-test timeout that does not repeat is `unproven`,
-  not killed, so a gate that passed at 100% on 0.5.2 can now end `incomplete` (exit 1).
-  In a run that writes the cache, each timeout kill is confirmed before it counts: a stall
-  the mutant did not cause (a loaded host, a long GC pause) could pass the limit once,
-  the run passed at 100%, the kill was cached, and every later run reused it. Such a run
-  now makes the killing tests run once more, mutant on, with twice the per-test timeout
-  and deadline. A kill that times out again is cached. One that passes is `unproven`
-  (origin `timeout`): it is not cached, and, as a death by signal is since 0.5.2, it makes
-  the run `incomplete` when the gate would fail with it counted as survived, with a
-  reason naming the test ("the timeout kill did not repeat"). A confirmation that cannot
-  run (its worker fails, or its tests do not load) makes the kill `unproven` the same
-  way, with the cause, instead of passing silently. Before, the run passed at 100% and the
-  next run on the same commit failed. The extra run costs one test run per timeout kill,
-  only in runs that write the cache. There is no setting to keep 0.5.2's verdict: run
-  again on a quieter host to decide such a mutant, or raise `timeout` if the mutant only
-  slows the test; see the upgrading guide.
+- **Breaking:** a kill that rests only on a timeout (ExUnit's per-test timeout, or the
+  job's deadline) counts only when it repeats, so a run that passed on 0.5.2 can now fail,
+  and no setting keeps 0.5.2's verdict. In every lane, the mutant's tests run once with
+  no mutant, on the same worker, and then the mutant runs again with the same limits:
+  - It passes: it `survived`, and the gate fails if its score is then too low. Running
+    again does not help; write a test that kills it.
+  - A test fails another way: that kills it.
+  - It times out again, on a test that passed there with no mutant: it is killed.
+  - Nothing can show whether the mutant or the project is slow, usually because the tests
+    time out with no mutant too, twice: it is `unproven` (origin `timeout`).
+
+  A mutant that needs a fresh boot is compared with one run with no mutant on a fresh boot
+  of its own: it is killed if its test passed there, `unproven` if that timed out too.
+  A run that writes the cache then also confirms each kill by the per-test timeout, once,
+  with twice the limits: one that passes there, or cannot run, is `unproven` too, and is
+  not cached. A mutant left `unproven` this way makes the run `incomplete` (exit 1) when
+  the gate would fail with it counted as survived: run again on a quieter host, or raise
+  `timeout`. Each reason says which it was. The cost for each timeout kill is a run with
+  no mutant (the gate and release lanes already made one, as its control) and a second
+  run of the mutant, so a mutant that loops takes its timeout twice; a run that writes
+  the cache adds the confirmation. See the [upgrading guide](guides/upgrading.md).
 - A mutant whose function cannot be lifted, and the mutants of a file that does not
   compile with every mutant off ("compile error outside its mutants"), are `unproven`, no
   longer `compile_error`: nothing showed that they do not compile.
@@ -264,35 +269,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   error. Mutants' own verdicts are unchanged.
 - A mutant that changes nothing is no longer scored killed because a test timed out the
   first time it ran on a worker. This affects a project whose code, or a library it
-  uses, sets itself up the first time it is called, in steps that each finish within a
-  test's timeout but together take longer: on any worker where that set-up had not run
-  yet, the first test to call it timed out, so a surviving mutant was counted as killed
-  and the run could pass when it should fail. With several workers that is most of them,
-  since the probe and the baseline split the tests between workers and other mutants'
-  jobs run first. It could happen in every lane, with the cache on or off, including
-  when a core survivor is reconfirmed (where the kill read as "a selection miss"); a gate
-  run then cached the kill, and later runs reused it. Every kill that rests only on a
-  timeout now runs again where its tests have just passed with no mutant: those tests
-  run with no mutant on the same worker (in the gate and release lanes this is the kill's
-  control), then the mutant with the same limits, and that result stands. It survives,
-  is killed by what fails, or, if it loops, is still killed by the timeout, which counts
-  only on a test that passed with no mutant on that worker first; on another test the
-  whole job runs with no mutant and the mutant once more. When the tests time out with
-  no mutant too, that run is made once more, since the set-up may have outlasted the
-  limit on a fresh worker and be done by then; when they time out twice, the mutant is
-  `unproven` with origin `timeout`, never killed, even if it really loops; when they fail
-  otherwise, it is a control that failed, as before (exit 3). A job that drifts, so that
-  no worker stays warm, is compared like with like: the mutant and a run with no mutant,
-  each as the first job on a fresh worker. A boot-lane timeout kill is judged by a
-  control on a fresh boot, in every lane, except a boot that itself hangs: in the inner
-  lane that one still stands with no control. The cost is one more run with no mutant and
-  one more run of the mutant for each timeout kill, so a mutant that loops pays its
-  deadline twice; the `inner` lane, which controls no other kill, pays it too. Any mutant
-  of code that runs only once per VM, not only a loop, whose first run timed out can now
-  be scored survived, since the run with no mutant has already done that work: the error
-  is toward the safe side. Default timeouts are unchanged. No kill cached by an earlier
-  build is reused: the cache rests on Juggernaut's own code, so upgrading drops every
-  cached result.
+  uses, sets itself up the first time it is called, and takes longer over it than a test's
+  timeout: the first test to call it on each worker timed out, the surviving mutant was
+  counted as killed, and a run could pass when it should fail, in any lane. A run that
+  wrote the cache kept the kill, and later runs reused it. Such a mutant now survives, as a
+  timeout kill counts only when it repeats (see Changed). Known limits, both toward the
+  safe side: a mutant of code that runs only once per VM, whose first run timed out, can be
+  scored survived, since the run with no mutant has already done that work; and a mutant
+  that really loops is `unproven` when the set-up times out twice with no mutant. One gap
+  is left: a boot-lane mutant whose boot itself hangs is still killed with no control in the
+  `inner` lane. No kill cached by 0.5.2 is reused.
 - A condition whose match binds a variable a later read needs is no longer replaced
   whole. `for e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c}` with the filter made
   `true` or `false` left `c` undefined, a mutant that does not compile; the same held
