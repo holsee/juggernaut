@@ -227,8 +227,11 @@ defmodule Juggernaut.Peer.RecorderTest do
         owner =
           spawn(fn ->
             Process.set_label({__MODULE__, :"test owner"})
+            send(me, :labelled)
             receive(do: (:exit -> :ok))
           end)
+
+        assert_receive :labelled
 
         worker =
           spawn(fn ->
