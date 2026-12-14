@@ -107,8 +107,9 @@ defmodule Juggernaut.Engine do
   # scan, core patterns that name nothing (under `unmatched_core: :warn`), exclude globs
   # that exclude nothing (HOL-186), `mutare:ignore` comments honoured through the default
   # prefixes (HOL-217), the files that widened a `--changed` scope to the core
-  # (HOL-212), and the changed tests the coverage index does not know, followed by name
-  # (HOL-299). Its ignore warnings stop it only under strict_ignores (`check_ignores/2`).
+  # (HOL-212), the changed tests the coverage index does not know, followed by name
+  # (HOL-299), and the lines whose mutants have no clear place (HOL-601). Its ignore warnings
+  # stop it only under strict_ignores (`check_ignores/2`).
   @plan_warnings [
     :unused_route,
     :unmatched_core,
@@ -116,7 +117,8 @@ defmodule Juggernaut.Engine do
     :deprecated_ignore_prefix,
     :widened_to_core,
     :not_widened,
-    :test_followed_by_name
+    :test_followed_by_name,
+    :unclear_column
   ]
 
   @typedoc """

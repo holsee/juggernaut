@@ -23,6 +23,7 @@ defmodule Juggernaut.Diff do
   callee's parentheses) is not corrected: such sites keep Sourceror's range.
   """
 
+  alias Juggernaut.Columns
   alias Juggernaut.Mutator.AST
 
   @type position :: {pos_integer(), pos_integer()}
@@ -30,9 +31,15 @@ defmodule Juggernaut.Diff do
 
   @pairs %{"(" => ")", "[" => "]", "{" => "}", "<" => ">"}
 
-  @doc "The corrected range of `node` in `lines` (the file split on newlines), or `:error`."
-  @spec range(Macro.t(), [String.t()]) :: {:ok, range()} | :error
-  def range(node, lines) do
+  @doc """
+  The corrected range of `node` in `lines` (the file split on newlines), or `:error`.
+  `:unclear` when its line has characters of several codepoints and the place cannot be told
+  (`Juggernaut.Columns`).
+  """
+  @spec range(Macro.t(), [String.t()]) :: {:ok, range()} | :error | :unclear
+  def range(node, lines), do: Columns.range(node, lines, &parsed_range(node, &1))
+
+  defp parsed_range(node, lines) do
     case Sourceror.get_range(node) do
       %{start: start, end: stop} ->
         start = node |> infix_start({start[:line], start[:column]}) |> outer_start(node, lines)
@@ -142,7 +149,7 @@ defmodule Juggernaut.Diff do
   defp operator?(form), do: Macro.operator?(form, 2) or Macro.operator?(form, 1)
 
   defp edge(node, side, default, lines) do
-    case range(node, lines) do
+    case parsed_range(node, lines) do
       {:ok, range} -> Map.fetch!(range, side)
       :error -> default
     end
@@ -160,20 +167,7 @@ defmodule Juggernaut.Diff do
 
   @doc "The text of `lines` over `range`."
   @spec slice([String.t()], range()) :: String.t()
-  def slice(lines, %{start: {l1, c1}, end: {l2, c2}}) do
-    selected = Enum.slice(lines, (l1 - 1)..(l2 - 1)//1)
-
-    case selected do
-      [one] ->
-        one |> String.graphemes() |> Enum.slice((c1 - 1)..(c2 - 2)//1) |> Enum.join()
-
-      [first | rest] ->
-        {middle, [last]} = Enum.split(rest, -1)
-        head = first |> String.graphemes() |> Enum.drop(c1 - 1) |> Enum.join()
-        tail = last |> String.graphemes() |> Enum.take(c2 - 1) |> Enum.join()
-        Enum.join([head | middle] ++ [tail], "\n")
-    end
-  end
+  defdelegate slice(lines, range), to: Columns
 
   @doc """
   The replacement text for `node`'s range: `rendered`, wrapped in parentheses when the

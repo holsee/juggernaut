@@ -115,7 +115,7 @@ defmodule Juggernaut.Schemata.Lift do
   end
 
   defp clause_plan(text, %{node: node, kind: kind}) do
-    with {:ok, {from, to}} <- node_offsets(text, node),
+    with {:ok, {from, to}} <- Text.node_offsets(text, node),
          {^kind, meta, [head | rest]} <- node,
          {:ok, call} <- head_call(head),
          {:ok, args} <- all_ok(call_args(call), &arg_plan(text, &1)),
@@ -143,15 +143,15 @@ defmodule Juggernaut.Schemata.Lift do
   defp arg_plan(_text, arg) when is_list(arg), do: :error
 
   defp arg_plan(text, {:\\, _meta, [pattern, default]} = arg) do
-    with {:ok, {_from, pattern_to}} <- node_offsets(text, pattern),
-         {:ok, {_f, stop}} <- node_offsets(text, arg),
-         {:ok, offsets} <- node_offsets(text, default) do
+    with {:ok, {_from, pattern_to}} <- Text.node_offsets(text, pattern),
+         {:ok, {_f, stop}} <- Text.node_offsets(text, arg),
+         {:ok, offsets} <- Text.node_offsets(text, default) do
       {:ok, %{pattern_to: pattern_to, stop: stop, default: offsets}}
     end
   end
 
   defp arg_plan(text, pattern) do
-    with {:ok, {_from, to}} <- node_offsets(text, pattern),
+    with {:ok, {_from, to}} <- Text.node_offsets(text, pattern),
          do: {:ok, %{pattern_to: to, stop: to, default: nil}}
   end
 
@@ -166,8 +166,8 @@ defmodule Juggernaut.Schemata.Lift do
   defp body(_text, _meta, _rest, _to), do: :error
 
   defp block_body(text, meta, more) do
-    with {:ok, do_at} <- position(text, meta[:do]),
-         {:ok, end_at} <- position(text, meta[:end]),
+    with {:ok, do_at} <- Text.token_offset(text, meta[:do], "do"),
+         {:ok, end_at} <- Text.token_offset(text, meta[:end], "end"),
          do: {:ok, {if(more == [], do: :block, else: :try), do_at + 2, end_at}}
   end
 
@@ -175,17 +175,12 @@ defmodule Juggernaut.Schemata.Lift do
   # range of `a not in b` starts at `not`). `do:` with `rescue:` and the like is rare
   # enough to be left unlifted.
   defp keyword_body(text, do_meta, [], to) do
-    with {:ok, at} <- position(text, do_meta),
+    with {:ok, at} <- Text.token_offset(text, do_meta, "do:"),
          "do:" <- Text.slice(text, at, min(at + 3, to)),
          do: {:ok, {:keyword, at + 3, to}}
   end
 
   defp keyword_body(_text, _do_meta, _more, _to), do: :error
-
-  defp position(text, meta) when is_list(meta),
-    do: Text.offset(text, {meta[:line], meta[:column]})
-
-  defp position(_text, _meta), do: :error
 
   # Whether the clause matches any arguments: no guard, every argument a variable.
   defp total?({:when, _meta, _args}), do: false
@@ -200,23 +195,8 @@ defmodule Juggernaut.Schemata.Lift do
   defp variable?({name, _meta, context}), do: is_atom(name) and is_atom(context)
   defp variable?(_pattern), do: false
 
-  defp node_offsets(text, node) do
-    case Sourceror.get_range(node) do
-      %{start: start, end: stop} ->
-        Text.range_offsets(text, %{
-          start: {start[:line], start[:column]},
-          end: {stop[:line], stop[:column]}
-        })
-
-      nil ->
-        :error
-    end
-  end
-
   defp token(text, {_form, meta, _args}, expected) do
-    with line when is_integer(line) <- meta[:line],
-         column when is_integer(column) <- meta[:column],
-         {:ok, from} <- Text.offset(text, {line, column}),
+    with {:ok, from} <- Text.token_offset(text, meta, expected),
          to = from + byte_size(expected),
          true <- to <= byte_size(text.source),
          ^expected <- Text.slice(text, from, to) do
@@ -485,7 +465,7 @@ defmodule Juggernaut.Schemata.Lift do
     node
     |> attribute_reads()
     |> all_ok(fn {attribute, read} ->
-      with {:ok, {from, to}} <- node_offsets(text, read),
+      with {:ok, {from, to}} <- Text.node_offsets(text, read),
            do: {:ok, {attribute, {:replace, from, to, [{"@#{prefix}#{attribute}", nil}]}}}
     end)
     |> case do

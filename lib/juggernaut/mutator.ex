@@ -21,6 +21,7 @@ defmodule Juggernaut.Mutator do
   the run's short ids.
   """
 
+  alias Juggernaut.Columns
   alias Juggernaut.Diff
   alias Juggernaut.Error
   alias Juggernaut.Ignore
@@ -104,7 +105,7 @@ defmodule Juggernaut.Mutator do
     modules = ModuleScan.modules(ast)
     modules_ops = Registry.modules(opts.families)
     env = %{route: &Routing.route(opts.routing, &1, &2)}
-    {candidates, routes} = all_candidates(modules, modules_ops, lines, env)
+    {candidates, routes, unclear} = all_candidates(modules, modules_ops, lines, env)
     {compile_time, ct_routes} = compile_time(modules, modules_ops, env)
 
     ignores = Ignore.parse(lines, comments(source), opts.prefixes)
@@ -126,12 +127,27 @@ defmodule Juggernaut.Mutator do
       errors: Enum.map(ignores.errors, &Map.put(&1, :file, file)),
       warnings:
         Enum.map(
-          ignores.warnings ++ Ignore.unused(ignores.directives, used),
+          ignores.warnings ++
+            Ignore.unused(ignores.directives, used) ++ Enum.map(unclear, &unclear_warning/1),
           &Map.put(&1, :file, file)
         )
     }
   end
 
+  # A mutant whose place cannot be told is not made: in a wrong place it could compile, and
+  # give a wrong verdict (`Juggernaut.Columns`).
+  defp unclear_warning(line) do
+    %{
+      code: :unclear_column,
+      message:
+        "mutants on this line are left out: it has characters of several codepoints, after " <>
+          "which the parser's columns do not say where the code is; write what is mutated on " <>
+          "a line of its own to have it tested",
+      line: line
+    }
+  end
+
+  # The candidates, the routes hit, and the lines with a mutant whose place is unclear.
   # Walk order, then production order within a family, so that `seq` orders mutants that
   # start at the same place.
   defp all_candidates(modules, modules_ops, lines, env) do
@@ -142,6 +158,8 @@ defmodule Juggernaut.Mutator do
         {Enum.reverse(candidates(sites, modules_ops, lines), cands), hits ++ routes}
       end)
 
+    {unclear, candidates} = Enum.split_with(candidates, &is_integer/1)
+
     candidates =
       candidates
       |> Enum.reverse()
@@ -149,7 +167,7 @@ defmodule Juggernaut.Mutator do
       |> drop_duplicates()
       |> Enum.with_index(fn candidate, seq -> Map.put(candidate, :seq, seq) end)
 
-    {candidates, routes}
+    {candidates, routes, unclear |> Enum.uniq() |> Enum.sort()}
   end
 
   # A directive is used when it ignores a mutant the gate lane would make: arid routing
@@ -157,7 +175,7 @@ defmodule Juggernaut.Mutator do
   defp used_without_arid(used, routing, modules, modules_ops, lines, ignores) do
     if Routing.arid?(routing) and length(ignores.directives) > MapSet.size(used) do
       env = %{route: &Routing.route(Routing.without_arid(routing), &1, &2)}
-      {candidates, _routes} = all_candidates(modules, modules_ops, lines, env)
+      {candidates, _routes, _unclear} = all_candidates(modules, modules_ops, lines, env)
       {_candidates, gate_used} = apply_ignores(candidates, ignores.directives)
       MapSet.union(used, gate_used)
     else
@@ -345,6 +363,7 @@ defmodule Juggernaut.Mutator do
         }
       end
     else
+      {:unclear, line} -> line
       _unsafe_or_unranged -> nil
     end
   end
@@ -378,30 +397,44 @@ defmodule Juggernaut.Mutator do
   end
 
   defp site({:|>, meta, [left, right]}, left, lines) do
-    with {:line, line} when is_integer(line) <- {:line, meta[:line]},
-         {:ok, %{end: stop}} <- Diff.range(right, lines) do
-      range = %{start: {line, meta[:column]}, end: stop}
+    with line when is_integer(line) <- meta[:line],
+         {:ok, %{end: stop}} <- Diff.range(right, lines),
+         {:ok, start} <- Columns.token(lines, {line, meta[:column]}, "|>") do
+      range = %{start: start, end: stop}
       {:ok, %{range: range, original: Diff.slice(lines, range), text: "", path: []}}
     else
+      :unclear -> {:unclear, meta[:line]}
       _other -> :error
     end
   end
 
   defp site(node, replacement, lines) do
-    with {:ok, range} <- Diff.range(node, lines) do
-      original = Diff.slice(lines, range)
+    case Diff.range(node, lines) do
+      {:ok, range} ->
+        original = Diff.slice(lines, range)
 
-      {:ok,
-       %{
-         range: range,
-         original: original,
-         text:
-           node
-           |> Diff.replacement_text(original, render(replacement))
-           |> Diff.separate_sign(lines, range),
-         path: []
-       }}
+        {:ok,
+         %{
+           range: range,
+           original: original,
+           text:
+             node
+             |> Diff.replacement_text(original, render(replacement))
+             |> Diff.separate_sign(lines, range),
+           path: []
+         }}
+
+      :unclear ->
+        {:unclear, unclear_line(node)}
+
+      :error ->
+        :error
     end
+  end
+
+  defp unclear_line(node) do
+    %{start: start} = Sourceror.get_range(node)
+    start[:line]
   end
 
   defp render({:__block__, _meta, []}), do: ""
@@ -421,7 +454,7 @@ defmodule Juggernaut.Mutator do
   defp guard_range(:guard_drop, {:when, _meta, args}, lines) do
     case Diff.range(List.last(args), lines) do
       {:ok, range} -> range
-      :error -> nil
+      _unclear_or_unranged -> nil
     end
   end
 

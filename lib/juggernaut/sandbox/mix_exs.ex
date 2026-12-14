@@ -37,12 +37,7 @@ defmodule Juggernaut.Sandbox.MixExs do
 
   defp edit({path, value}, text, root) do
     with :relative <- Path.type(path),
-         %{start: start, end: stop} <- Sourceror.get_range(value),
-         {:ok, {from, to}} <-
-           Text.range_offsets(text, %{
-             start: {start[:line], start[:column]},
-             end: {stop[:line], stop[:column]}
-           }) do
+         {:ok, {from, to}} <- Text.node_offsets(text, value) do
       [{:replace, from, to, [{inspect(Path.expand(path, root)), nil}]}]
     else
       _other -> []

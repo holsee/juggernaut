@@ -463,7 +463,9 @@ scope, sent before any check can stop the run; `test_followed_by_name`, a change
 name; `unscored_core`, the core files planned whole that scored no mutant, after the last
 mutant; `index_not_whole`, the functions the build left `unproven` mutants of, for which a
 `--full` run marks no test whole; `unmatched_claim`, in a `--full` run outside the inner
-lane the triage claims whose mutant no longer exists; or
+lane the triage claims whose mutant no longer exists;
+`unclear_column`, a line whose mutants are left out because it has characters of several
+codepoints after which the parser does not say where the code is; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.

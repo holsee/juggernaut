@@ -728,7 +728,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `test_lane` (E1: `unit`, `integration`, or `null` but for a kill), `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
-| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1; `unmatched_core`: a core pattern that names no source file, every run under `unmatched_core: :warn`; `unused_route`: a `raw_calls` or `skip_calls` entry that matched no call, full scope only; both 0.5.2, HOL-176; `unused_exclude`: an `exclude` glob that excludes no source file, every run, 0.6.0, HOL-186; `deprecated_ignore_prefix`: `mutare:ignore` comments honoured through the default `ignore_prefixes`, every run, 0.6.0, HOL-217; `unscored_core`: the core files planned whole that scored no core mutant, every run, 0.6.0, HOL-185; `index_not_whole`: the functions the build left `unproven` mutants of, so a `--full` run marks no test whole in the coverage index, 0.6.0, HOL-461; `unmatched_claim`: the triage claims whose key no mutant has, full scope outside the inner lane only, HOL-601) |
+| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1; `unmatched_core`: a core pattern that names no source file, every run under `unmatched_core: :warn`; `unused_route`: a `raw_calls` or `skip_calls` entry that matched no call, full scope only; both 0.5.2, HOL-176; `unused_exclude`: an `exclude` glob that excludes no source file, every run, 0.6.0, HOL-186; `deprecated_ignore_prefix`: `mutare:ignore` comments honoured through the default `ignore_prefixes`, every run, 0.6.0, HOL-217; `unscored_core`: the core files planned whole that scored no core mutant, every run, 0.6.0, HOL-185; `index_not_whole`: the functions the build left `unproven` mutants of, so a `--full` run marks no test whole in the coverage index, 0.6.0, HOL-461; `unmatched_claim`: the triage claims whose key no mutant has, full scope outside the inner lane only, HOL-601; `unclear_column`: a line whose mutants are left out, as characters of several codepoints make their place unclear, §6, HOL-601) |
 | `run_finished` | `verdict`, `exit_code`, `error` (a harness error's kind, as `summary.error`; 0.5.2, HOL-195), `counts`, `durations_ms` |
 | `report` | with `--format agent`: the agent document as `document` (after `run_finished`) |
 
@@ -820,6 +820,14 @@ Elixir.Notbot.Approvals.Grant|check/2|c1|p2.0.1|relational:>=|r3fa9c1d2e4b5
   wrapped in the same parentheses). Not corrected: an anonymous call such as
   `(fn x -> x end).(1)`, ranged from inside the callee's parentheses.
 
+- Columns (HOL-601, `Juggernaut.Columns`): counted in characters, so an emoji of several
+  codepoints is one. The parser counts so in strings, sigils and quoted atoms, but by
+  codepoint in names (`नाम`) and in a string that starts with a combining mark. On a line
+  where the two counts differ, and only there, the text of a range is parsed and compared
+  with the node, read in characters first, then in codepoints. When neither fits (after both
+  a name and an emoji), or the same text stands twice between the two readings, the mutants
+  there are not made and the run warns (`unclear_column`). The diff, the metamutant and the
+  lifted functions all use this one place, so the edit made is the one shown.
 Short id (shown everywhere): `<Alias>.<fun>/<arity>:<operator>:<h7>`, where `Alias` is
 the module's last segment and `h7` the first 7 hex of SHA-256 of the canonical key.
 If two mutants of a run share `h7`, both get one more hex digit until unique

@@ -28,9 +28,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   return) no longer hangs the run. After 30 minutes the compile is stopped, its operating
   system process too, and the run ends with exit 3 (category `compile`, no retry).
 - A mutant after an emoji or a combined character in a string on the same line (`"❤️"`,
-  `"👨‍👩‍👧"`) is cut out of the right place. Its columns were counted in codepoints
-  where Elixir counts characters, so the mutant started too early, its diff was wrong, and
-  it mostly did not compile and was left out of the score.
+  `"👨‍👩‍👧"`) is cut out of the right place. It started too early, its diff was wrong, and
+  it mostly did not compile and was left out of the score. Such mutants are scored now, so a
+  score can change, and one that survives can fail a gate that passed. After a name whose
+  letters take several codepoints (Hindi, Thai), where mutants were mostly right, they still
+  are, and more of them compile. Two kinds of mutant on such lines are left out, with a
+  warning (code `unclear_column`) that names the line: one after both a name and an emoji of
+  this kind, and one whose text stands twice so close together that it may be the other.
 - `mix juggernaut.triage --list` shows a claim whose mutant no longer exists as
   `unmatched`. It showed `applies`. To tell, it now reads `.juggernaut.exs`, so a config
   error ends it with exit 2.

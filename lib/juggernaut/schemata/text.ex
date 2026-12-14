@@ -4,11 +4,10 @@ defmodule Juggernaut.Schemata.Text do
   (design notes §10.3, §10.4).
 
   Positions in mutants are `{line, column}`, 1-based, columns counted in characters
-  (graphemes), as Elixir's tokenizer counts them in strings, sigils and quoted atoms, and
-  as `Juggernaut.Diff` does: an emoji of several codepoints is one column (HOL-601).
-  `offset/2` turns a position into a byte offset. The tokenizer counts codepoints in an
-  identifier, so a position after one whose characters take several (a name in Devanagari,
-  say) comes out too far right on that line.
+  (graphemes): an emoji of several codepoints is one column (HOL-601). `offset/2` turns one
+  into a byte offset. The columns of parsed code are mostly the same, but not on every
+  line, so `node_offsets/2` and `token_offset/3` place a node and a token of it
+  (`Juggernaut.Columns`).
 
   An edit covers the bytes `from..to` (end exclusive) of the source:
 
@@ -25,6 +24,8 @@ defmodule Juggernaut.Schemata.Text do
   switches}` (one mutant's code). `spans/1` places the chunks in the output by line and
   column, and `blame/2` names the switches responsible for a compile diagnostic there.
   """
+
+  alias Juggernaut.Columns
 
   @enforce_keys [:source, :lines, :starts]
   defstruct [:source, :lines, :starts]
@@ -81,6 +82,38 @@ defmodule Juggernaut.Schemata.Text do
       {:ok, {from, to}}
     else
       _other -> :error
+    end
+  end
+
+  @doc "The bytes of `node`, parsed from the text, or `:error`."
+  @spec node_offsets(t(), Macro.t()) ::
+          {:ok, {non_neg_integer(), non_neg_integer()}} | :error
+  def node_offsets(%__MODULE__{lines: lines} = text, node) do
+    case Columns.range(node, Tuple.to_list(lines), fn _lines -> parsed(node) end) do
+      {:ok, range} -> range_offsets(text, range)
+      _unclear_or_unranged -> :error
+    end
+  end
+
+  defp parsed(node) do
+    case Sourceror.get_range(node) do
+      %{start: start, end: stop} ->
+        {:ok, %{start: {start[:line], start[:column]}, end: {stop[:line], stop[:column]}}}
+
+      nil ->
+        :error
+    end
+  end
+
+  @doc "The byte offset of `token`, which the parser puts at `meta`'s line and column."
+  @spec token_offset(t(), keyword(), String.t()) :: {:ok, non_neg_integer()} | :error
+  def token_offset(%__MODULE__{lines: lines} = text, meta, token) do
+    with line when is_integer(line) <- meta[:line],
+         column when is_integer(column) <- meta[:column],
+         {:ok, position} <- Columns.token(Tuple.to_list(lines), {line, column}, token) do
+      offset(text, position)
+    else
+      _unclear_or_unplaced -> :error
     end
   end
 
