@@ -31,7 +31,8 @@ defmodule Juggernaut.Plan.Tested do
   file whole, when there is one (`test/a/b_test.exs` gives `lib/a/b.ex` under each of
   `paths`; `test/gates/x_test.exs` also gives `gates/x.ex` for a `gates` path, a test dir
   that mirrors the path by its name). That is a guess, which `followed_by_name/5` lists so
-  the run can say so (HOL-299).
+  the run can say so (HOL-299); the plan does not ask it of a test added since the base,
+  which cannot have weakened anything.
   """
 
   alias Juggernaut.Cache.Footprint

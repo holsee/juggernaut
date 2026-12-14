@@ -13,7 +13,8 @@ defmodule Juggernaut.Plan do
       the functions that the test files changed since then were ever seen to cover
       (`Juggernaut.Plan.Tested`), so a weakened test is caught however often the gate
       runs; a changed test whose content at the base no `--full` run probed is followed by
-      name too and kept in the scope's `followed_by_name`, or, under `require_index`, when
+      name too and, unless it was added since the base, kept in the scope's
+      `followed_by_name`, or, under `require_index`, when
       none probed any content of it but the current one, a usage error; and the core's files
       (`core_files/1`; under `unmatched_core: :warn`, less any pattern that names nothing,
       which otherwise stops the run first) when a file that can weaken
@@ -443,8 +444,9 @@ defmodule Juggernaut.Plan do
 
   # The code the changed (edited, deleted or added) test files cover
   # (`Juggernaut.Plan.Tested`), and those the index does not know, followed by name
-  # (HOL-299). `require_index` refuses those a whole run probed no other content of
-  # (`:unknown`) that existed at the base: a test added since had no coverage to lose, and
+  # (HOL-299), less those added since the base. `require_index` refuses those a whole run
+  # probed no other content of (`:unknown`) that existed at the base: a test added since
+  # had no coverage to lose, so it is followed by name and nothing is said of it, and
   # a rename's old path is followed when the index knows that. The coverage index, and
   # what was added or renamed since the base, are read only when a test file changed.
   defp tested(changed, config, compared, opts) do
@@ -465,11 +467,14 @@ defmodule Juggernaut.Plan do
          knowledge = Tested.knowledge(tests, index, renamed, hashes),
          lost = Enum.filter(tests, &(knowledge[&1].how == :unknown and &1 not in added)),
          :ok <- require_index(config, lost) do
+      # A new test cannot have weakened anything, so nothing is said of it. A rename's new
+      # path is no new test.
+      old = Enum.reject(tests, &(&1 in added and not is_map_key(renamed, &1)))
       test_paths = Config.test_paths(config)
       keep? = &in_scope?(&1, config)
 
       {:ok, Tested.files(tests, config, test_paths, knowledge, keep?),
-       Tested.followed_by_name(tests, config, test_paths, knowledge, keep?)}
+       Tested.followed_by_name(old, config, test_paths, knowledge, keep?)}
     end
   end
 

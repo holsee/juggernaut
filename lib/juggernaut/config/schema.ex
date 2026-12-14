@@ -77,8 +77,7 @@ defmodule Juggernaut.Config.Schema do
               doc:
                 "A changed test file that existed at the base and of which no `--full` run " <>
                   "probed any content but the current one is a usage error, not followed " <>
-                  "by name, in the changed scope; a test added since is followed by name " <>
-                  "and warned of."
+                  "by name, in the changed scope; a test added since is followed by name."
             ],
             workers: [
               type: {:or, [{:in, [:auto]}, :pos_integer]},

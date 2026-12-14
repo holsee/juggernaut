@@ -285,7 +285,7 @@ the index has seen is followed by that path instead, with no warning. `--require
 (or `require_index: true` in `.juggernaut.exs`; `--no-require-index` turns it off for one
 run) refuses, with exit 2, such a test that existed at the base when no `--full` run
 probed any content of it but the current one: what it covered is lost. A test added since
-the base had none to lose, so it is followed by name and warned of, never refused.
+the base had none to lose, so it is followed by name, never refused and not warned of.
 `--since` follows no tests, so it is unaffected.
 
 A change that can weaken every test without touching a source or test file (test support

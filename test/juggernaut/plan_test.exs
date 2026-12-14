@@ -1227,9 +1227,9 @@ defmodule Juggernaut.PlanTest do
     end
 
     # HOL-299 review H1: a test added since the base had no coverage to lose, so
-    # require_index warns of it but never refuses it; with an index built at a release
-    # tag, a pull request that adds tests passes.
-    test "require_index follows a test added since the base by name, without refusing it",
+    # require_index never refuses it and no run warns of it; with an index built at a
+    # release tag, a pull request that adds tests passes, and says nothing of them.
+    test "a test added since the base is followed by name, neither refused nor warned of",
          %{tmp_dir: dir} do
       config =
         repo(dir, [
@@ -1249,14 +1249,31 @@ defmodule Juggernaut.PlanTest do
 
       for index <- [known(dir, ["test/a_test.exs"]), nil] do
         assert {:ok, plan} = Plan.resolve(config, scope, index: index)
-
-        assert plan.scope.followed_by_name == [
-                 %{test: "test/flows/checkout_test.exs", sources: []},
-                 %{test: "test/other_test.exs", sources: ["lib/other.ex"]}
-               ]
-
         assert plan.files == [%{path: "lib/other.ex", lines: :all}]
+        refute Map.has_key?(plan.scope, :followed_by_name)
+        assert {:ok, %{warnings: []}} = Plan.inventory(plan, config, :gate)
       end
+
+      # One that was at the base and changed beside them is still warned of, alone.
+      File.write!(Path.join(dir, "test/a_test.exs"), "weakened")
+      relaxed = %{config | require_index: false}
+      assert {:ok, plan} = Plan.resolve(relaxed, scope, index: nil)
+      assert plan.scope.followed_by_name == [%{test: "test/a_test.exs", sources: ["lib/a.ex"]}]
+      assert Enum.map(plan.files, & &1.path) == ["lib/a.ex", "lib/other.ex"]
+      File.write!(Path.join(dir, "test/a_test.exs"), "a")
+
+      # Git does not say that they were added: they are warned of.
+      git = fn
+        ["diff", "--name-status" | _rest], _root -> {:ok, "X\0test/other_test.exs\0"}
+        args, root -> Git.run(args, root)
+      end
+
+      assert {:ok, plan} = Plan.resolve(relaxed, scope, index: nil, git: git)
+
+      assert plan.scope.followed_by_name == [
+               %{test: "test/flows/checkout_test.exs", sources: []},
+               %{test: "test/other_test.exs", sources: ["lib/other.ex"]}
+             ]
     end
 
     # HOL-299 review H1: a renamed test whose old path the index knows is followed by the
@@ -1281,8 +1298,8 @@ defmodule Juggernaut.PlanTest do
       assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
       assert inventory.warnings == []
 
-      # Its old path unknown too: the old path existed at the base, so it is refused; the
-      # new one was added, so it is only followed by name.
+      # Its old path unknown too: the old path existed at the base, so it is refused. The
+      # new one is no new test, so it is warned of as the old one is.
       assert {:error, %Error{type: :usage} = error} = Plan.resolve(config, scope, index: nil)
       assert error.details.tests == ["test/a_test.exs"]
 

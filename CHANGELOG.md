@@ -81,13 +81,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   followed by in `scope.followed_by_name` of the agent document, the `--format json`
   report's `juggernaut` object and a `Warning` line of the human, markdown and GitHub
   summaries. It was silent, so a gate that followed a weakened test by a guess, or not at
-  all, looked the same as one that followed what the test ran.
+  all, looked the same as one that followed what the test ran. A test file added since the
+  base is followed by name with no warning: a new test cannot have weakened anything.
 - `mix juggernaut --require-index`, and `require_index: true` in `.juggernaut.exs`, refuse
   such a test when it existed at the base and no `--full` run probed any content of it but
   the current one (what it covered is lost): the run is a usage error (exit 2) naming the
   test files and the command that builds a whole index, and never falls back to the name.
-  A test added since the base had no coverage to lose, so it is still followed by name and
-  warned of, never refused, and a pull request that adds tests passes. A renamed test
+  A test added since the base had no coverage to lose, so it is still followed by name,
+  never refused, and a pull request that adds tests passes. A renamed test
   whose old path the index has seen is followed by that path, with no warning.
   `--no-require-index` turns the option off for one run. `--since` follows no tests, so it
   is unaffected. The option is off by default. The flag leaves the result cache alone;
@@ -267,7 +268,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   scope) no longer passes for one that knows what a test covers. A weakened test was
   followed to nothing in the other files, and the gate passed on zero mutants, even under
   `--require-index`. Only a `--full` run (outside the inner lane) knows a test whole now. A
-  changed test whose content at the base none probed is warned of on every run
+  changed test whose content at the base none probed (but not one added since the base) is warned of on every run
   (`test_followed_by_name`) and followed by name too, as is one some of whose tests ExUnit
   excluded. `mix juggernaut --full --max-mutants 1` on the base builds a whole index (it
   exits 1, as incomplete). An index 0.5.2 wrote still reads, as one that is not whole.

@@ -275,14 +275,13 @@ defmodule Mix.Tasks.JuggernautDryRunTest do
       File.write!(Path.join(dir, ".juggernaut.exs"), "[require_index: false]")
       assert {2, [], [_message]} = run(~w(--dry-run --require-index), dir, unindexed)
 
-      # A test added since the base had no coverage to lose: warned of, never refused.
+      # A test added since the base had no coverage to lose: never refused or warned of.
       File.write!(Path.join(dir, "test/a_test.exs"), "a")
       File.write!(Path.join(dir, "test/b_test.exs"), "b")
       git.(["add", "."])
       git.(id ++ ["commit", "-qm", "restore a, add b"])
       assert {0, [output], []} = run(~w(--dry-run --require-index), dir, unindexed)
-      assert output =~ "the coverage index does not know the changed test test/b_test.exs"
-      refute output =~ "test/a_test.exs"
+      refute output =~ "the coverage index does not know"
     end
 
     test "--since with files diffs only those files", %{tmp_dir: dir} do

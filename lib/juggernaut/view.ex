@@ -320,7 +320,8 @@ defmodule Juggernaut.View do
   end
 
   @doc """
-  The changed test files of `run` the coverage index did not know, each with the source
+  The changed test files of `run` the coverage index did not know (less those added since
+  the base), each with the source
   files it was followed by name (none: by nothing) (HOL-299): `[]` when there were none,
   or for a run recorded before they were kept.
   """

@@ -476,7 +476,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `timeouts` | `:killed` \| `:survived` | How a `timeout` kill is scored. notbot: `:survived`. |
 | `unproven` | `:fail` \| `:warn` | `:fail` (0.6.0, HOL-182): each core file with a mutant the build left `unproven` (`origin: :build`) fails the rule `unproven`. `:warn`: counted and warned of only, as in 0.5.2. Not in the fingerprint: it judges the run, not a mutant. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
-| `require_index` | boolean | `--require-index` for every run (0.6.0), default `false`: such a test is then followed by what the index has seen and by name, with a `test_followed_by_name` warning and an entry in `scope.followed_by_name`. Not in the fingerprint: it decides whether a run starts. |
+| `require_index` | boolean | `--require-index` for every run (0.6.0), default `false`: such a test is then followed by what the index has seen and by name, with a `test_followed_by_name` warning and an entry in `scope.followed_by_name` (neither for a test added since the base). Not in the fingerprint: it decides whether a run starts. |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
 | `worker_schedulers` | pos int | `+S` per worker. Also caps pools sized from `schedulers_online` (notbot: pool 4). |
 | `spares` | boolean | Parked spare VMs (D4, §10.5): a pool worker that has recycled keeps one, and each boot-lane slot keeps one, so a recycle or a boot-lane job skips the VM start and the project load. A parked VM holds no database connection. `false`: every boot starts a VM. |
@@ -1986,7 +1986,9 @@ Baseline and probe:
   beside it names the contents a whole run probed (`--full`, not the inner lane), with
   every test or without the excluded ones, as a run over some files says nothing of the
   others; `--changed` warns of, and `require_index` refuses, a test whose content at the
-  base is not among them. A whole run probes every test that has no such mark, whatever
+  base is not among them. Neither says anything of a test added since the base
+  (`Git.changes/3`; not a rename's new path), which cannot have weakened anything: it is
+  only followed by name. A whole run probes every test that has no such mark, whatever
   else `stale/2` says, so the cache alone never answers it. Format 4 still: an index
   without `seen` reads, its records being what it has seen, none of it whole.
 - Selection per mutant (`Coverage.Selection`, E5), from the labels of every hit on its
