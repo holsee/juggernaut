@@ -137,8 +137,7 @@ defmodule Juggernaut.Config do
   """
   @spec load(Path.t(), %{String.t() => String.t()}) :: {:ok, t()} | {:error, Error.t()}
   def load(root, env \\ System.get_env()) do
-    with :ok <- check_umbrella(root),
-         {:ok, opts, file, given} <- Loader.load(root),
+    with {:ok, opts, file, given} <- Loader.load(root),
          :ok <- check_paths(root, opts[:paths]) do
       config =
         struct!(__MODULE__, [
@@ -192,20 +191,7 @@ defmodule Juggernaut.Config do
   defp current_project?(root),
     do: Mix.Project.get() && Mix.Project.project_file() == Path.expand("mix.exs", root)
 
-  # An umbrella root compiles no code of its own, so there is nothing here to mutate (HOL-594).
-  defp check_umbrella(root) do
-    if current_project?(root) && Mix.Project.umbrella?() do
-      {:error,
-       Error.config(
-         "umbrella projects are not supported: this is an umbrella root (its mix.exs sets " <>
-           "apps_path), and running in one app of the umbrella does not work yet either. Run " <>
-           "Juggernaut in a Mix project of its own: an app moved out of the umbrella, which " <>
-           "the umbrella can then use as a path dependency"
-       )}
-    else
-      :ok
-    end
-  end
+  defp umbrella?(root), do: current_project?(root) && Mix.Project.umbrella?()
 
   @doc """
   The test paths of `config`, normalised (`./test/` is `test`):
@@ -223,9 +209,19 @@ defmodule Juggernaut.Config do
   defp check_paths(root, paths) do
     case Enum.find(paths, &(not File.dir?(Path.join(root, &1)))) do
       nil -> :ok
-      missing -> {:error, Loader.error(":paths entry #{inspect(missing)} does not exist")}
+      missing -> {:error, Loader.error(missing_path(missing, umbrella?(root)))}
     end
   end
+
+  # An umbrella root has no lib/ of its own, the default `paths` (HOL-594).
+  defp missing_path(missing, true) do
+    ":paths entry #{inspect(missing)} does not exist, and this is an umbrella root (its " <>
+      "mix.exs sets apps_path). Umbrella projects are not supported, but plain apps can run " <>
+      "from here: name their code in paths in .juggernaut.exs (paths: [\"apps/my_app/lib\"]) " <>
+      "and their tests in test_paths in the root mix.exs (test_paths: [\"apps/my_app/test\"])"
+  end
+
+  defp missing_path(missing, _umbrella?), do: ":paths entry #{inspect(missing)} does not exist"
 
   defp read_lock(root) do
     case File.read(Path.join(root, "mix.lock")) do

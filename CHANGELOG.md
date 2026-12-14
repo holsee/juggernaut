@@ -15,9 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- A run in an umbrella root stops with exit 2 and a message that says umbrella projects are
-  not supported and what to do instead. It stopped before too, but mostly with
-  `:paths entry "lib" does not exist`, which named the wrong cause.
+- In an umbrella root, a run stopped by a `paths` entry that does not exist (the default
+  `lib`) says that umbrella projects are not supported, and which settings let plain apps run
+  from there: `paths` in `.juggernaut.exs` and `test_paths` in the root `mix.exs`. It stops
+  with exit 2 as before, and a run that worked in an umbrella root still does.
 - A change in how many mutants one file has seldom makes the next run compile the files
   after it again: each file's mutants are numbered with room to grow.
 

@@ -74,19 +74,33 @@ defmodule Juggernaut.Config.ProjectTest do
     assert config.project == %{test_paths: ["test"], config_path: "config/config.exs"}
   end
 
-  test "an umbrella root is refused, exit 2, with what to do instead", %{tmp_dir: dir} do
-    # With and without lib/: the refusal comes before the check of the paths.
-    for paths? <- [true, false] do
-      root = Path.join(dir, "umbrella_#{paths?}")
-      app = mix_project(root, :jg_umbrella_demo, ~S|, apps_path: "apps"|)
-      unless paths?, do: File.rm_rf!(Path.join(root, "lib"))
+  # HOL-594: a run in an umbrella root worked on 0.5.2 once it named its apps' code and tests.
+  test "an umbrella root whose paths exist loads; a missing one says what works, exit 2",
+       %{tmp_dir: dir} do
+    app =
+      mix_project(dir, :jg_umbrella_demo, ~S|, apps_path: "apps", test_paths: ["apps/a/test"]|)
 
-      assert {:error, %Error{type: :config} = error} = load_in(root, app)
-      assert ExitCode.of(error) == 2
-      assert error.message =~ "umbrella projects are not supported"
-      assert error.message =~ "in one app of the umbrella does not work yet"
-      assert error.message =~ "in a Mix project of its own"
-    end
+    File.mkdir_p!(Path.join(dir, "apps/a/lib"))
+    File.write!(Path.join(dir, ".juggernaut.exs"), ~s([paths: ["apps/a/lib"]]))
+
+    assert {:ok, %{paths: ["apps/a/lib"]}} = load_in(dir, app)
+
+    # The default paths.
+    File.rm!(Path.join(dir, ".juggernaut.exs"))
+    File.rm_rf!(Path.join(dir, "lib"))
+    assert {:error, %Error{type: :config} = error} = load_in(dir, app)
+    assert ExitCode.of(error) == 2
+    assert error.message =~ ~s(:paths entry "lib" does not exist, and this is an umbrella root)
+    assert error.message =~ ~s(paths in .juggernaut.exs (paths: ["apps/my_app/lib"]\))
+    assert error.message =~ ~s(test_paths in the root mix.exs (test_paths: ["apps/my_app/test"]\))
+
+    # Elsewhere the message is the old one.
+    plain = Path.join(dir, "plain")
+    app = mix_project(plain, :jg_no_lib_demo, "")
+    File.rm_rf!(Path.join(plain, "lib"))
+    assert {:error, %Error{} = error} = load_in(plain, app)
+    assert error.message =~ ~s(:paths entry "lib" does not exist)
+    refute error.message =~ "umbrella"
   end
 
   test "the CLI's test files under :project are the Mix project's", %{tmp_dir: dir} do

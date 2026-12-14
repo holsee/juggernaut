@@ -115,8 +115,11 @@ Everything else works without Igniter: `.juggernaut.exs` is optional, and
 `mix juggernaut.install --agents` writes the agent guidance. The rest of the installer
 then says how to add Igniter and exits 2.
 
-Umbrella projects are not supported: a run in an umbrella root stops with exit 2, and one app
-of an umbrella cannot run on its own yet.
+Umbrella projects are not supported: one app of an umbrella cannot run on its own yet. Plain
+apps can run from the umbrella root, with their code named in `paths` in `.juggernaut.exs`
+(`paths: ["apps/my_app/lib"]`) and their tests in `test_paths` in the root `mix.exs`
+(`test_paths: ["apps/my_app/test"]`). With the tests named only in `.juggernaut.exs`, no test
+is loaded and every mutant is reported as `no_coverage`.
 
 Upgrading from an earlier version, or using a read-only path dependency: see the
 [upgrading guide](guides/upgrading.md).

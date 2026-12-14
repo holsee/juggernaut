@@ -31,9 +31,13 @@ Non-goals (this version):
 - Post-expansion (abstract-form) mutation (I24), sampling or predictive selection
   (I27-I30), several mutants per VM (I33), sharding across machines (I26).
 - Equivalent-mutant detection (I22). Triage is manual and recorded.
-- Umbrella projects (Igniter refuses them; `Config.load/2` refuses an umbrella root, exit 2,
-  HOL-594. An app inside one cannot run in the sandbox: its `in_umbrella` deps and its
-  `../../config/config.exs` are not found from there, HOL-213).
+- Umbrella projects (Igniter refuses them; HOL-213). An app inside one cannot run in the
+  sandbox: its `in_umbrella` deps and its `../../config/config.exs` are not found from
+  there. Plain apps do run from the umbrella root when `paths` names their code and the root
+  `mix.exs` names their tests (`test_paths`; the workers load the tests Mix names, not those
+  of the config key), as on 0.5.2, so the root is not refused (HOL-594; the example
+  `umbrella` pins it). Only a `paths` entry that does not exist, as the default `lib` there,
+  stops the run (exit 2), with a message that names those two settings.
 - Windows-host execution. Juggernaut runs where the project's tests run (for notbot:
   inside `bin/dev`).
 - A JSON-Schema validator dependency (deps:mutation-testing-elements).
