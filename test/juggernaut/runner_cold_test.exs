@@ -241,6 +241,38 @@ defmodule Juggernaut.RunnerColdTest do
     end
   end
 
+  describe "what a passed deadline says was still running" do
+    test "is what the kill rests on: it stands once that test passed with no mutant there" do
+      behave = fn
+        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
+        _mutant, done -> {%{status: :timeout, running: [@a]}, done}
+      end
+
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job(tests: [@a, @b])], worker(behave, control?: true))
+
+      assert switches(requests) == [4, 0, 4]
+      assert %{status: :killed, kill_kind: :timeout, control: :passed} = result
+    end
+
+    test "never having passed with no mutant, it leaves the mutant unproven after three runs" do
+      behave = fn
+        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
+        _mutant, done -> {%{status: :timeout, running: [@b]}, done}
+      end
+
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job()], worker(behave, control?: true))
+
+      assert switches(requests) == [4, 0, 4, 0, 4]
+      assert result.status == :unproven and result.origin == :timeout
+
+      assert result.reason ==
+               "the timeout kill rests on test/t_test.exs:7, which never passed with no " <>
+                 "mutant on the worker it timed out on, in three runs of the mutant"
+    end
+  end
+
   describe "amendment A: the timeout must fall on a test that passed with no mutant there" do
     test "two tests, each with its own set-up: the whole job runs with no mutant, then it" do
       job = job(tests: [@a, @b])
