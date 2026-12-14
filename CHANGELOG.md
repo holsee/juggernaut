@@ -25,8 +25,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - A compile that never ends (a macro, or a function a module body calls, that does not
-  return) no longer hangs the run. After 30 minutes the compile is stopped, its operating
-  system process too, and the run ends with exit 3 (category `compile`, no retry).
+  return) no longer hangs the run. After 2 hours the compile is stopped and the run ends
+  with exit 3 (category `compile`, no retry). Only the compile's own Elixir VM is ended: a
+  program it started (`make`, `cargo`) goes on and is yours to stop.
 - A mutant after an emoji or a combined character in a string on the same line (`"❤️"`,
   `"👨‍👩‍👧"`) is cut out of the right place. It started too early, its diff was wrong, and
   it mostly did not compile and was left out of the score. Such mutants are scored now, so a

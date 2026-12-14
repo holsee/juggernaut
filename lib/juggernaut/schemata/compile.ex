@@ -30,10 +30,11 @@ defmodule Juggernaut.Schemata.Compile do
   (its VM exited) is never used again, and that compile and the later ones run in a
   subprocess of their own, as without a server.
 
-  A compile that has not ended after `:timeout` (30 minutes) never will: a macro, or a
-  function a module body calls, does not return. Its subprocess is killed, since a VM
+  A compile that has not ended after `:timeout` (2 hours) most likely never will: a macro,
+  or a function a module body calls, does not return. Its subprocess is killed, since a VM
   stuck in a compile does not see its input close, and the result is an infrastructure
-  error. It is not tried again in another subprocess, which would hang too (HOL-601).
+  error. It is not tried again in another subprocess, which would hang too (HOL-601). Only
+  the VM is killed: a program the compile started (`make`, `cargo`) goes on.
 
   Diagnostics come back with paths relative to the sandbox and positions as
   `{line, column}`, a line, or `nil` (no position).
@@ -189,7 +190,7 @@ defmodule Juggernaut.Schemata.Compile do
 
   # Far above any real compile, the first one of a project's dependencies included: it only
   # ends a compile that never would, such as a macro that loops.
-  @timeout_ms 30 * 60 * 1000
+  @timeout_ms 2 * 60 * 60 * 1000
 
   @run_opts NimbleOptions.new!(
               deps_path: [type: :string],
@@ -218,7 +219,7 @@ defmodule Juggernaut.Schemata.Compile do
   `Juggernaut.Peer.Switch`'s), `:server` (a compile server from `open/2`, which then
   compiles, with the options it was opened with), `:force` (default false: recompile
   every module of the project, as `mix compile --force` does, not its dependencies),
-  `:timeout` (milliseconds a compile may take, default 30 minutes) and `:cmd` (a
+  `:timeout` (milliseconds a compile may take, default 2 hours) and `:cmd` (a
   `System.cmd/3`-shaped function run in place of the subprocess, with no timeout, for
   tests). Unknown options raise.
   """
@@ -336,8 +337,9 @@ defmodule Juggernaut.Schemata.Compile do
 
   defp unfinished(opts),
     do:
-      "did not finish in #{div(opts[:timeout], 1000)} s and was stopped (a macro, or a " <>
-        "function a module body calls, may never return)"
+      "did not finish in #{div(opts[:timeout], 1000)} s and was stopped: a macro, or a " <>
+        "function a module body calls, may never return, or the compile is slower than that " <>
+        "(the first one builds every dependency). A program it started may still be running"
 
   defp outcome(result, output, sandbox, verification_off?, opts) do
     case result do

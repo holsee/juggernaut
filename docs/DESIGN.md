@@ -1824,9 +1824,9 @@ written after the clock stops, so they are in neither.
   result file and printing a per-server random marker line. End of input stops it. A
   server whose VM exits (a module body that halts) is never used again: that compile and
   the later ones run one-shot, and the output says the server exited. A compile not
-  done after 30 minutes is killed and is an infrastructure error, with no second compile
-  (HOL-601). Mix sees a change
-  by size or by an mtime other than the one it recorded, so a same-size rewrite within
+  done after 2 hours (no setting) is killed and is an infrastructure error, with no second
+  compile (HOL-601); only its VM is killed, not a program it started (`make`, `cargo`).
+  Mix sees a change by size or by an mtime other than the one it recorded, so a same-size rewrite within
   the second must move the mtime; `Sandbox.Sync` already does (the old mtime minus one),
   and with compiles this fast it matters on every round. Measured on `ecto_app`
   (`items.ex`, 35 mutants, 21 compiles, a loaded host): build 79.7 s one-shot, 5.5 s

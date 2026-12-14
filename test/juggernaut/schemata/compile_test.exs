@@ -255,6 +255,7 @@ defmodule Juggernaut.Schemata.CompileTest do
 
     defp assert_timed_out({:error, error}, project) do
       assert error.message =~ "the sandbox compile did not finish in 1 s and was stopped"
+      assert error.message =~ "or the compile is slower than that"
       assert {error.type, error.category, error.retry} == {:infrastructure, "compile", false}
       assert_gone(project)
     end
