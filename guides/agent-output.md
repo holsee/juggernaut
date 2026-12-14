@@ -349,6 +349,10 @@ These cases keep the old file, so read the exit code as well:
   cached result is used. Do not commit the report. If you do, an old one stays there after
   a run that was killed.
 
+A tracked file is emptied all the same when `GIT_DIR` and `GIT_WORK_TREE` are both set on
+purpose, for a git directory elsewhere: Juggernaut asks git without them, as git also sets
+`GIT_DIR` for its hooks.
+
 Give each of two runs that can overlap, on a server's queue too, a PATH of its own: both
 write theirs at the end, and the later one replaces the other's.
 
