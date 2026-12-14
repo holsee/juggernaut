@@ -121,8 +121,9 @@ reading stdout would hold it up. The workers' VMs, busy ones too, are gone withi
 their input closes [M]. A sandbox compile under way ends by itself when it is done, as after
 a SIGKILL. A run attached to a server is the server's, which goes on without its client:
 the client's line then says that the run may still finish, and the lock, the server's, stays.
-One still in the server's queue is dropped with its client, whose line says that it did not
-start (`Server.Client.stage/1`: waiting until the frame `{"queued": 0}`). Any other line says
+One still in the server's queue is dropped with its client, whose line says that it
+waited for its run to start, not that the run never did: the server may start it just before
+it sees the client go (`Server.Client.stage/1`: waiting until the frame `{"queued": 0}`). Any other line says
 that the exit code is never a verdict, not that there was none: one may be on stdout
 already. No report is written:
 partial reports are a later feature. Not covered:

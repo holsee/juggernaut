@@ -134,7 +134,7 @@ defmodule Juggernaut.CLI.StopTest do
                stopped <> "(exit 143, which is never a verdict)"
 
       assert Stop.message("juggernaut.check", 143, :waiting) ==
-               stopped <> "(exit 143) while it waited for the server: its run did not start"
+               stopped <> "(exit 143) while it waited for its run to start on the server"
 
       assert Stop.message("juggernaut.check", 143, :running) ==
                stopped <> "(exit 143); the server it was attached to may still finish the run"

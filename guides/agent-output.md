@@ -32,8 +32,8 @@ A stopped task prints one line on stderr (`error: mix juggernaut was stopped by 
 (exit 143, which is never a verdict)`) and releases the checkout lock. A run stopped before
 its end prints no document and records no run, so `latest` in the other tasks still means the run before it: compare the `run_id`. Stopping
 a `mix juggernaut` that is attached to a server stops only the client: its line says that
-the server may still finish the run, which the server then records as any other, or, when
-the run still waited behind another, that it did not start. A process
+the server may still finish the run, which the server then records as any other, or
+that it still waited for its run to start, which the server then drops. A process
 killed outright (SIGKILL, the OOM killer) exits 137 and prints nothing.
 
 **Stop a run with SIGTERM, not SIGINT.** Erlang gives a program no way to handle SIGINT

@@ -87,7 +87,7 @@ defmodule Juggernaut.CLI.StopVmTest do
   end
 
   # The server drops the job of a client that goes away before it starts.
-  test "a stopped client whose run still waited says that it did not start", %{tmp_dir: dir} do
+  test "a stopped client whose run still waited says so", %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
     up(dir, main("serve"), "serving")
     attached = "Mix.Tasks.Juggernaut.run([\"wait\"])"
@@ -99,7 +99,7 @@ defmodule Juggernaut.CLI.StopVmTest do
     assert output ==
              queued <>
                "\nerror: mix juggernaut was stopped by SIGTERM (exit 143) while it waited for " <>
-               "the server: its run did not start\n"
+               "its run to start on the server\n"
   end
 
   # The server goes on with the job of a client that is gone.

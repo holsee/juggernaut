@@ -103,7 +103,7 @@ defmodule Juggernaut.CLI.Stop do
     "error: mix #{name} was stopped by #{Signal.of({:exit_status, status})} " <>
       case stage do
         nil -> "(exit #{status}, which is never a verdict)"
-        :waiting -> "(exit #{status}) while it waited for the server: its run did not start"
+        :waiting -> "(exit #{status}) while it waited for its run to start on the server"
         :running -> "(exit #{status}); the server it was attached to may still finish the run"
       end
   end
