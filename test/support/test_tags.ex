@@ -24,6 +24,9 @@ defmodule Juggernaut.TestTags do
     harness: "sets the switch, recorder or environment a mutation worker runs on",
     chromium: "drives headless chromium (in the dev image)",
     source_corpus: "reads lib/, which a mutation sandbox fills with metamutants",
+    compile_corpus:
+      "compiles every mutant of a fixture file, one by one, which takes seconds: too slow to " <>
+        "run for each mutant of a self-run",
     jg_boot_inventory: "a tag Juggernaut.Peer.Boot.inventory/2 is asserted to list",
     tmp: "a fresh directory under the system temp directory, as tmp_dir in the context",
     capture_log: "ExUnit: capture the log",

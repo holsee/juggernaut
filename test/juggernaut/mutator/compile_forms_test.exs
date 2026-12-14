@@ -13,6 +13,8 @@ defmodule Juggernaut.Mutator.CompileFormsTest do
 
   @forms Path.expand("../../fixtures/compile/forms.ex", __DIR__)
 
+  # Left out of Juggernaut's own mutation workers (test_helper.exs says why).
+  @tag :compile_corpus
   test "the forms compile, and so does each of their mutants" do
     source = File.read!(@forms)
     assert compile(source) == :ok

@@ -11,8 +11,12 @@ System.put_env("GIT_CEILING_DIRECTORIES", File.cwd!())
 # Tests tagged :db need the dev Postgres, which bin/dev names in DB_HOST. Juggernaut's own
 # mutation workers (JUGGERNAUT_SELF_RUN, set in .juggernaut.exs) leave out the :fixture
 # tests, which build whole fixture projects under shared paths, the :source_corpus tests,
-# which read lib/ and would find metamutants there instead of the sources, and the
-# :harness tests, which set the switch and recorder the worker itself runs on.
+# which read lib/ and would find metamutants there instead of the sources, the :harness
+# tests, which set the switch and recorder the worker itself runs on, and the
+# :compile_corpus test, which compiles hundreds of mutants of a fixture file. That one takes
+# 14 seconds in a worker and ran for 202 mutants, a third of the job time of a release run,
+# to kill 7 that direct tests of Juggernaut.Mutator.Scope kill too. Leaving it out can only
+# lower a score; it still runs in `mix test.unit`, CI and the gates.
 excluded = if System.get_env("DB_HOST"), do: [], else: [:db]
 
 # The browser tests drive headless chromium (in the dev image); without it they are skipped.
@@ -20,7 +24,7 @@ excluded = if System.find_executable("chromium"), do: excluded, else: [:chromium
 
 excluded =
   if System.get_env("JUGGERNAUT_SELF_RUN"),
-    do: [:fixture, :source_corpus, :harness, :chromium | excluded],
+    do: [:fixture, :source_corpus, :harness, :compile_corpus, :chromium | excluded],
     else: excluded
 
 ExUnit.start(exclude: excluded)
