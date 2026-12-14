@@ -268,10 +268,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   or that is shadowed or rebound first. A bitstring segment's type (`binary` in
   `<<content::binary>> = x`) is not a binding, and a `for` over a bitstring of several
   segments (`for <<r::8, g::8 <- bin>>`) binds each of them for its body. A few
-  shapes still give such a mutant, where the binding is read later: two matches of the
-  same name joined by `and`, `or`, `&&` or `||`, a capture `&(...)` that rebinds the
-  name, and a name read only in `quote`'s own options (`bind_quoted:`, `line:`). The build
-  drops each one that does not compile and names it in `invalid_mutants` as `rejected`.
+  shapes still give such a mutant, where the binding is read later: a match on the right
+  of `and`, `or`, `&&` or `||` that rebinds the name; a match in one argument, element or
+  operand that rebinds a name the one beside it reads (`{(c = 3), c}`, `max((c = 3), c)`,
+  `(c = 3) + c`); a capture `&(...)` that rebinds the name; and a name read only in
+  `quote`'s own options (`bind_quoted:`, `line:`). The build drops each one that does not
+  compile and names it in `invalid_mutants` as `rejected`.
 - A `for` written with a `do` block no longer has its option keys renamed: `for x <-
   xs, reduce: 0 do` became `juggernaut: 0`, and likewise `uniq:` and `into:`, which
   does not compile ("unsupported option :juggernaut given to for"), even when written
