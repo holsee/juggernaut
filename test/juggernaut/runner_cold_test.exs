@@ -413,6 +413,65 @@ defmodule Juggernaut.RunnerColdTest do
     end
   end
 
+  describe "a timeout on a worker the runner recycled itself" do
+    # The job's first `n` runs end as `result`, the later ones as `later` answers.
+    defp first(n, result, later) do
+      calls = :counters.new(1, [])
+
+      fn request, done ->
+        :counters.add(calls, 1, 1)
+        if :counters.get(calls, 1) <= n, do: {result, done}, else: later.(request, done)
+      end
+    end
+
+    defp loops do
+      fn
+        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
+        _mutant, done -> {ran([{@a, :timed_out}]), done}
+      end
+    end
+
+    defp switch_and_vm(requests), do: Enum.map(requests, &{&1.switch, &1.vm})
+
+    # It survives on a worker with an earlier job's state, so it runs again on a fresh one,
+    # where it times out: in the set-up, or looping.
+    test "after a survivor's rerun on a fresh worker: it runs again where its tests passed" do
+      survived = Map.put(ran([{@a, :passed}]), :residue, ["left state"])
+
+      for {later, status} <- [{slow(%{@a => :lib}), :survived}, {loops(), :killed}] do
+        {%{results: %{"m" => result}}, requests, recycles} =
+          run([job()], worker(first(1, survived, later), control?: true))
+
+        assert recycles == ["a survivor on a worker holding earlier jobs' state: left state"]
+        assert switch_and_vm(requests) == [{4, 0}, {4, 1}, {0, 1}, {4, 1}]
+        assert result.status == status
+      end
+    end
+
+    # Its kill and its control both fail on the first worker; the control passes on a fresh
+    # one (with the set-up, once warm), and the mutant times out on another.
+    test "after a control that recovered: it runs again where its tests passed" do
+      failed = ran([{@a, :failed}])
+
+      for {later, status, control_runs} <- [
+            {slow(%{@a => :lib}), :survived, [{0, 1}, {0, 1}]},
+            {loops(), :killed, [{0, 1}]}
+          ] do
+        {%{results: %{"m" => result}}, requests, recycles} =
+          run([job()], worker(first(2, failed, later), control?: true))
+
+        assert ["the control failed: " <> _, "the control passed on a fresh worker: " <> _] =
+                 recycles
+
+        assert switch_and_vm(requests) ==
+                 [{4, 0}, {0, 0}] ++ control_runs ++ [{4, 2}, {0, 2}, {4, 2}]
+
+        assert result.status == status
+        assert result.control == if(status == :killed, do: :recovered)
+      end
+    end
+  end
+
   describe "with the cache written (HOL-188)" do
     test "the kill is never handed on before its tests pass with no mutant: only the verdict" do
       test = self()
