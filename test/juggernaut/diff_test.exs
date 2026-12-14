@@ -39,6 +39,13 @@ defmodule Juggernaut.DiffTest do
       assert text == ~S|~r/a\/b/iu|
     end
 
+    test "a literal of several lines ends on its last one, past what its interpolation holds" do
+      source = ~S|x = ~s"a| <> "\n" <> ~S|#{f(%{b: "c"})} é\" d| <> "\n" <> ~S|e"abc <> y|
+      {range, text} = range_of(source, &match?({:sigil_s, _, _}, &1))
+      assert range == %{start: {1, 5}, end: {3, 6}}
+      assert text == String.trim_trailing(String.trim_leading(source, "x = "), " <> y")
+    end
+
     test "a heredoc spans to its closing delimiter" do
       source = "x = \"\"\"\n  one\n  two\n  \"\"\"\ny = 1"
       {range, text} = range_of(source, &heredoc?/1)

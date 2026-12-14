@@ -277,12 +277,19 @@ defmodule Juggernaut.Diff do
 
   defp delimited?(_node), do: false
 
+  # Reads the text from the opening delimiter at `column` of `line`, a line at a time: the
+  # rest of the file can be long.
   defp scanned_end(lines, line, column, delimiter, sigil?) do
-    lines
-    |> Enum.drop(line - 1)
-    |> Enum.map(&String.graphemes/1)
-    |> scan_start(column, sigil?)
-    |> scan(delimiter, line, sigil?)
+    {first, later} = lines |> Enum.drop(line - 1) |> List.pop_at(0, "")
+    chars = String.graphemes(first)
+    skip = if sigil?, do: 2 + letters(chars, column), else: 1
+    at = column + skip
+    closing = Map.get(@pairs, delimiter, delimiter)
+
+    case chars |> Enum.drop(at - 1) |> walk(later, {line, at}, closing, 0) do
+      {{line, column}, rest} -> {line, column + if(sigil?, do: letters(rest, 0), else: 0)}
+      :error -> nil
+    end
   end
 
   # A heredoc ends at the first later line whose text starts with the delimiter.
@@ -295,7 +302,7 @@ defmodule Juggernaut.Diff do
       {text, n} ->
         chars = String.graphemes(text)
         column = length(Enum.take_while(chars, &(&1 in [" ", "\t"]))) + 4
-        {n, column + if(sigil?, do: modifiers(chars, column - 1), else: 0)}
+        {n, column + if(sigil?, do: letters(chars, column - 1), else: 0)}
 
       nil ->
         nil
@@ -310,52 +317,27 @@ defmodule Juggernaut.Diff do
   defp sigil?(form) when is_atom(form), do: String.starts_with?(Atom.to_string(form), "sigil_")
   defp sigil?(_form), do: false
 
-  # Positions the scan just after the opening delimiter: `{lines, line_offset, column}`.
-  defp scan_start([first | _rest] = lines, column, sigil?) do
-    skip = if sigil?, do: 2 + sigil_name_length(Enum.drop(first, column)), else: 1
-    {lines, 0, column + skip}
-  end
+  # The place after `closing`, and the characters there. `position` is that of the first of
+  # the characters to read, and `later` are the lines after it.
+  defp walk([], [], _position, _closing, _depth), do: :error
 
-  defp scan_start([], _column, _sigil?), do: nil
+  defp walk([], [next | later], {line, _column}, closing, depth),
+    do: next |> String.graphemes() |> walk(later, {line + 1, 1}, closing, depth)
 
-  defp sigil_name_length(chars), do: chars |> Enum.take_while(&letter?/1) |> length()
-
-  defp scan(nil, _delimiter, _line, _sigil?), do: nil
-
-  defp scan({lines, offset, column}, delimiter, line, sigil?) do
-    closing = Map.get(@pairs, delimiter, delimiter)
-
-    case walk(lines, offset, column, closing, 0) do
-      {:ok, end_offset, end_column} ->
-        modifiers = if sigil?, do: modifiers(Enum.at(lines, end_offset), end_column), else: 0
-        {line + end_offset, end_column + 1 + modifiers}
-
-      :error ->
-        nil
+  defp walk(chars, later, {line, column}, closing, depth) do
+    case chars do
+      ["\\", _escaped | rest] -> walk(rest, later, {line, column + 2}, closing, depth)
+      ["#", "{" | rest] -> walk(rest, later, {line, column + 2}, closing, depth + 1)
+      ["{" | rest] when depth > 0 -> walk(rest, later, {line, column + 1}, closing, depth + 1)
+      ["}" | rest] when depth > 0 -> walk(rest, later, {line, column + 1}, closing, depth - 1)
+      [^closing | rest] when depth == 0 -> {{line, column + 1}, rest}
+      [_char | rest] -> walk(rest, later, {line, column + 1}, closing, depth)
     end
   end
 
-  # `column` is 1-based and points at the character to read next.
-  defp walk(lines, offset, column, closing, depth) do
-    case Enum.at(lines, offset) do
-      nil -> :error
-      chars -> step(lines, offset, column, chars, closing, depth)
-    end
-  end
-
-  defp step(lines, offset, column, chars, closing, depth) do
-    case Enum.drop(chars, column - 1) do
-      [] -> walk(lines, offset + 1, 1, closing, depth)
-      ["\\", _escaped | _rest] -> walk(lines, offset, column + 2, closing, depth)
-      ["#", "{" | _rest] -> walk(lines, offset, column + 2, closing, depth + 1)
-      ["{" | _rest] when depth > 0 -> walk(lines, offset, column + 1, closing, depth + 1)
-      ["}" | _rest] when depth > 0 -> walk(lines, offset, column + 1, closing, depth - 1)
-      [^closing | _rest] when depth == 0 -> {:ok, offset, column}
-      [_char | _rest] -> walk(lines, offset, column + 1, closing, depth)
-    end
-  end
-
-  defp modifiers(chars, column), do: chars |> Enum.drop(column) |> sigil_name_length()
+  # How many letters follow `column`: a sigil's name, or its modifiers.
+  defp letters(chars, column),
+    do: chars |> Enum.drop(column) |> Enum.take_while(&letter?/1) |> length()
 
   defp letter?(char), do: char =~ ~r/\A[A-Za-z0-9]\z/
 end
