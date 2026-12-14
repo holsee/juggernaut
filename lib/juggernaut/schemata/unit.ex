@@ -5,7 +5,7 @@ defmodule Juggernaut.Schemata.Unit do
   (`Juggernaut.Schemata.Lift`), the mutants taken out (with the status and the
   reason) and the rendered source with its span map.
 
-  Each unit owns a fixed block of switches, `base..base + size - 1`, so taking mutants out
+  Each unit owns a fixed block of switches from `base`, of at least `size`, so taking mutants out
   of one file renumbers only that file and the others' rendered text stays the same (and
   Mix does not recompile them). Within the block, sites are numbered in source order and
   the mutants of one site consecutively, as `Juggernaut.Peer.Switch.site/2` needs.

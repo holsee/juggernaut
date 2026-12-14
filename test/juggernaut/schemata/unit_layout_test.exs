@@ -10,6 +10,7 @@ defmodule Juggernaut.Schemata.UnitLayoutTest do
   import Juggernaut.MutatorHelpers, only: [mutate: 1]
 
   alias Juggernaut.Mutator.ModuleScan
+  alias Juggernaut.Schemata
   alias Juggernaut.Schemata.Lift
   alias Juggernaut.Schemata.Text
   alias Juggernaut.Schemata.Unit
@@ -20,6 +21,32 @@ defmodule Juggernaut.Schemata.UnitLayoutTest do
   end
 
   defp reasons(unit), do: unit.excluded |> Map.values() |> Enum.map(& &1.reason) |> Enum.uniq()
+
+  # HOL-601: switches ran on from file to file, so one more mutant renumbered, and made
+  # Mix compile again, every later file.
+  test "a mutant more or less in one file leaves the other files' text as it was" do
+    input = fn name, mutants ->
+      source = "defmodule #{name} do\n  def f(x), do: x + 1\n  def g(x), do: x - 1\nend\n"
+      %{file: "lib/#{name}.ex", source: source, mutants: mutants.(mutate(source).mutants)}
+    end
+
+    all = & &1
+    [_first, before] = Schemata.units([input.("A", &tl/1), input.("B", all)])
+    [first, second] = Schemata.units([input.("A", all), input.("B", all)])
+
+    assert second.rendered == before.rendered
+    assert Unit.metamutant?(second)
+
+    # Each file's switches are its own, however many it has: here more than one slot holds.
+    many = for(n <- 1..40, do: "  def f#{n}(x), do: x + #{n}\n") |> Enum.join()
+    source = "defmodule A do\n" <> many <> "end\n"
+    large = %{file: "lib/A.ex", source: source, mutants: mutate(source).mutants}
+    units = Schemata.units([large, input.("B", all), input.("C", all)])
+    switches = Enum.flat_map(units, &Map.values(&1.switches))
+    assert length(large.mutants) > 64
+    assert switches == Enum.uniq(switches)
+    assert Enum.min(Map.values(first.switches)) == 1
+  end
 
   test "mutants in a macro body are left out with the reason" do
     unit = unit("defmodule T do\n  defmacro m(x) do\n    y = x + 1\n    y\n  end\nend\n")

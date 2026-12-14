@@ -1723,7 +1723,9 @@ written after the clock stops, so they are in neither.
   unused-variable hazards), the original stays the first branch with no catch-all (so
   it is written once, never duplicated per branch), and the cost is one remote call
   plus one `persistent_term` read (deps:code-loading [M]: 73 ns per read).
-- Switch numbering: each file has a fixed block of switches (in input order, from 1);
+- Switch numbering: each file has a fixed block of switches (in input order, from 1),
+  a multiple of 64 with at least one to spare (HOL-601: without room, one more mutant in
+  an early file renumbered every later file and Mix compiled them all again);
   within it sites are numbered in source order. Taking mutants out of one file
   renumbers only that file, so the others' metamutant text stays the same and Mix does
   not recompile them.

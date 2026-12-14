@@ -103,7 +103,14 @@ defmodule Juggernaut.SchemataTest do
     mutants = Enum.flat_map(units, &Unit.switched/1)
     assert length(mutants) == 69
     assert Enum.all?(units, &(&1.excluded == %{}))
-    assert mutants |> Enum.map(& &1.switch) |> Enum.sort() == Enum.to_list(1..69)
+
+    # Each file numbers its own from the start of its block, and no two blocks meet.
+    for unit <- units do
+      switches = unit |> Unit.switched() |> Enum.map(& &1.switch) |> Enum.sort()
+      assert switches == Enum.to_list(unit.base..(unit.base + length(switches) - 1)//1)
+    end
+
+    assert mutants |> Enum.uniq_by(& &1.switch) |> length() == 69
   end
 
   test "switch 0 behaves as the code as written", %{inputs: inputs} do
@@ -141,11 +148,13 @@ defmodule Juggernaut.SchemataTest do
   test "lifted functions keep their clauses and add private copies", %{units: units} do
     core = Enum.find(units, &(&1.file == "lib/plain_lib/core.ex"))
     assert core.rendered =~ "def sign(0 = jg_a1), do: (case Juggernaut.Peer.Switch.site("
-    assert core.rendered =~ "\ndefp __jg_9_sign__(n) when n > 0, do: :positive\n"
+    # The first of sign's own copies, after the eight mutants of clamp.
+    copy = "__jg_#{core.base + 8}_sign__"
+    assert core.rendered =~ "\ndefp #{copy}(n) when n > 0, do: :positive\n"
     refute core.rendered =~ "__jg_0_"
     exports = Module.concat(["PlainLib", "Core"]).__info__(:functions)
     assert {:sign, 1} in exports
-    refute {:__jg_9_sign__, 1} in exports
+    refute {String.to_atom(copy), 1} in exports
   end
 
   test "in probe mode sites record their hits and run the code as written",

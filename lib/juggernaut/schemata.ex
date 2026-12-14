@@ -26,6 +26,7 @@ defmodule Juggernaut.Schemata do
   @rounds 5
   @bisect 32
   @bisect_file 128
+  @block 64
 
   @build_opts NimbleOptions.new!(
                 sandbox: [type: :string],
@@ -53,17 +54,21 @@ defmodule Juggernaut.Schemata do
 
   @doc """
   The rendered units of `inputs`: each file gets a block of switches, in input order,
-  starting at 1. Files are classified and rendered a scheduler each at once; only the
-  blocks are assigned in order.
+  starting at 1, with room to grow: a multiple of 64 above its mutants, so one more
+  mutant in a file seldom renumbers the files after it, which Mix would then compile again
+  (HOL-601). Files are classified and rendered a scheduler each at once; only the blocks
+  are assigned in order.
   """
   @spec units([input()]) :: [Unit.t()]
   def units(inputs) do
     inputs
     |> parallel(&Unit.new(&1.file, &1.source, &1.mutants, 1))
-    |> Enum.map_reduce(1, fn unit, base -> {%{unit | base: base}, base + unit.size} end)
+    |> Enum.map_reduce(1, fn unit, base -> {%{unit | base: base}, base + block(unit.size)} end)
     |> elem(0)
     |> parallel(&Unit.render/1)
   end
+
+  defp block(size), do: (div(size, @block) + 1) * @block
 
   defp parallel(items, fun) do
     items
