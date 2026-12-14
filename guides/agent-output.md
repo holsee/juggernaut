@@ -123,10 +123,10 @@ survivors' counts and whether the thresholds fail on them too.
   followed). Running again lists the same tests. It is `[]` when the index knew every
   changed test, and in a `since` scope, which follows no tests. A renamed test whose old
   path the index has seen is followed by that path and is not listed. Nor is a test added
-  since the base, which is followed by name too but cannot have weakened anything. Each run also warns
-  of them on stderr and in the stream; `--require-index` refuses the run instead (exit 2)
-  when no `--full` run probed any content of one of them but
-  the current one, never for a test added since. To build a whole index, run
+  since the base, which is followed by name too but cannot have weakened anything. Each run
+  also warns of them on stderr and in the stream; `--require-index` refuses the run instead
+  (exit 2) when no `--full` run probed any content of one of them but the current one, never
+  for a test added since. To build a whole index, run
   `mix juggernaut --full --max-mutants 1` on the base (it exits 1, as incomplete).
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
@@ -347,8 +347,8 @@ that names no source file; `unused_exclude`, an `exclude` glob that excludes no 
 `deprecated_ignore_prefix`, `mutare:ignore` comments honoured only through the default
 `ignore_prefixes`; `widened_to_core` or `not_widened`, the files that widened a `changed`
 scope, sent before any check can stop the run; `test_followed_by_name`, a changed test file
-(but one added since the base) the coverage index does not know, its `file`, followed by name; `unscored_core`, the core
-files planned whole that scored no mutant, after the last mutant; `index_not_whole`, the
+(but one added since the base) the coverage index does not know, its `file`, followed by
+name; `unscored_core`, the core files planned whole that scored no mutant, after the last mutant; `index_not_whole`, the
 functions the build left no proven mutant of, for which a `--full` run marks no test whole; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the

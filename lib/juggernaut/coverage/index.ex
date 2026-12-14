@@ -31,7 +31,7 @@ defmodule Juggernaut.Coverage.Index do
   Nothing is ever dropped from it, whatever becomes of the test, its content, the source or
   the `globals` (a change of which drops every record): any rule for what to forget lets
   some order of edits and runs turn a failing gate green. So a changed test may be followed
-  to code it covered long ago, which costs mutants and never a wrong pass. Deleting the
+  to code it covered long ago, which costs mutants. Deleting the
   index is the one way to start again.
 
   `whole` beside it holds the contents of the test file (`content_hash/1`) that a whole

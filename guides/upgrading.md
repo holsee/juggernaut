@@ -88,8 +88,8 @@
     survivors, or restore the test.
   - The index knows a test only when a `--full` run probed it, and the index 0.5.2 wrote
     does not say which did. So after the upgrade each changed test is warned of
-    (`test_followed_by_name`; not one added since the base) and followed by name too, until you build a whole index once
-    on the base: `mix juggernaut --full --max-mutants 1` (it exits 1, as incomplete). If
+    (`test_followed_by_name`; not one added since the base) and followed by name too, until
+    you build a whole index once on the base: `mix juggernaut --full --max-mutants 1` (it exits 1, as incomplete). If
     0.5.2 already probed a weakened test, delete `_build/juggernaut/coverage` first. Build
     it again regularly, for example for each release: an index does not know code that an
     unchanged test came to reach later, through source changes this checkout never probed,
