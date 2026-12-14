@@ -107,9 +107,9 @@ defmodule Mix.Tasks.Juggernaut do
       require_index: [
         type: :boolean,
         doc:
-          "A changed test file that existed at the base and that the coverage index does " <>
-            "not know is exit 2, not followed by name; `--no-require-index` turns " <>
-            "`require_index` in `.juggernaut.exs` off for one run."
+          "A changed test file that existed at the base and of which no `--full` run " <>
+            "probed any content but the current one is exit 2, not followed by name; " <>
+            "`--no-require-index` turns `require_index` in `.juggernaut.exs` off for one run."
       ],
       watch: [
         type: :boolean,

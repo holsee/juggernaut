@@ -115,8 +115,8 @@ defmodule Juggernaut.ViewTest do
 
       assert View.followed_by_name_line(followed(one)) ==
                "a changed test the coverage index does not know was followed by name, not " <>
-                 "by what it ran: test/a_test.exs by lib/a.ex (--require-index refuses it if it " <>
-                 "existed at the base)"
+                 "only by what it ran: test/a_test.exs by lib/a.ex (--require-index refuses one " <>
+                 "whose coverage at the base is lost)"
 
       two = [
         %{test: "test/a_test.exs", sources: ["lib/a.ex", "src/a.ex"]},
@@ -125,9 +125,9 @@ defmodule Juggernaut.ViewTest do
 
       assert View.followed_by_name_line(followed(two), &"`#{&1}`") ==
                "2 changed tests the coverage index does not know were followed by name, not " <>
-                 "by what they ran: `test/a_test.exs` by `lib/a.ex`, `src/a.ex`; " <>
-                 "`test/x_test.exs` by nothing (--require-index refuses those that existed at the " <>
-                 "base)"
+                 "only by what they ran: `test/a_test.exs` by `lib/a.ex`, `src/a.ex`; " <>
+                 "`test/x_test.exs` by nothing (--require-index refuses those whose coverage at " <>
+                 "the base is lost)"
     end
   end
 

@@ -22,7 +22,7 @@ and plain `mix juggernaut` in the edit loop.
 | When | Command | What it proves |
 | --- | --- | --- |
 | after each edit | `mix juggernaut --lane inner` (`--since HEAD`: uncommitted work only) | advisory, not a verdict: the changed clauses, one mutant per line outside core, stops at the first failure, kills not controlled |
-| before handing over or merging | `mix juggernaut` | the gate: every mutant of each file changed against `base`, and of the functions the changed test files cover (and the core when test support, the config, `mix.exs`, `mix.lock`, `.juggernaut.exs` or `.gates.exs` changed), kills controlled, core survivors re-run on a fresh worker. A changed test the coverage index does not know is followed by name (its conventional source file, whole: `test/a_test.exs` gives `lib/a.ex`; or nothing), a guess the run warns of (`test_followed_by_name`, `scope.followed_by_name`); `--require-index` refuses it with exit 2 when it existed at the base, never a test added since (`--no-require-index` turns the config off) |
+| before handing over or merging | `mix juggernaut` | the gate: every mutant of each file changed against `base`, and of the functions the changed test files were ever seen to cover, so running it again gives the same answer (and the core when test support, the config, `mix.exs`, `mix.lock`, `.juggernaut.exs` or `.gates.exs` changed), kills controlled, core survivors re-run on a fresh worker. A changed test the coverage index does not know (no `--full` run probed its content at the base) is followed by name too (its conventional source file, whole: `test/a_test.exs` gives `lib/a.ex`; or nothing), a guess the run warns of unless the test was added since the base (`test_followed_by_name`, `scope.followed_by_name`); `mix juggernaut --full --max-mutants 1` on the base builds a whole index (it exits 1, incomplete; a `--core` or `--since` run does not); `--require-index` refuses such a test with exit 2 when it existed at the base and its coverage is lost, never a test added since (`--no-require-index` turns the config off) |
 | before a tag | `mix juggernaut --lane release --core --since <last tag>` | the decision core plus the clauses changed since the tag: nothing reused, every boot-set mutant on a fresh boot, warm-safe declarations ignored. It misses a weakened test; the wider `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` takes the changed files whole and the code changed tests cover, at more mutants |
 | only when a person asks | `mix juggernaut --lane release --full` | every file under `paths`: a whole-tree baseline, larger than `plan_limit` in most projects |
 
@@ -75,7 +75,9 @@ every selected test.
 - In a long session keep `mix juggernaut --watch` (the inner lane on every save) or
   `mix juggernaut.server` running; runs attach to its warm pool and skip the pool boot.
 - After adding a test, `mix juggernaut.check ID` re-runs that mutant alone: do not run
-  the whole file again for each test.
+  the whole file again for each test. Exit 1 is a survivor or a mutant that was not
+  decided (`unproven`, `pending`): read its `status` and `reason`. `compile_error` exits
+  0 but is not a kill: the mutant does not compile, so no test ran against it.
 - One run at a time per checkout (a lock) and per shared database. A second run exits
   3 with `checkout lock held`: wait. `--force-unlock` only when the holder is gone.
 - The result cache is written only by a gate run on a clean, committed tree. The inner

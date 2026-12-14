@@ -116,6 +116,21 @@ defmodule Juggernaut.Plan.Git do
   defp statuses([_status, _path | rest], added, renamed), do: statuses(rest, added, renamed)
   defp statuses([], added, renamed), do: %{added: MapSet.new(added), renamed: Map.new(renamed)}
 
+  @doc """
+  The content of `path` (relative to `root`) at `base` as a checkout would write it: its
+  line endings converted and its filters run, so it compares with the file on disk.
+  """
+  @spec content(runner(), Path.t(), String.t(), String.t()) ::
+          {:ok, binary()} | {:error, Error.t()}
+  def content(runner, root, base, path) do
+    git(
+      runner,
+      root,
+      ["cat-file", "--filters", "#{base}:./#{path}"],
+      "cannot read #{path} at #{base}"
+    )
+  end
+
   @doc "Untracked, not ignored files, relative to `root`."
   @spec untracked(runner(), Path.t()) :: {:ok, [String.t()]} | {:error, Error.t()}
   def untracked(runner, root) do

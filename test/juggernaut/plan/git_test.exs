@@ -67,4 +67,36 @@ defmodule Juggernaut.Plan.GitTest do
       assert message =~ "cannot diff against abc: bad object abc"
     end
   end
+
+  # HOL-461: a test's content at the base, to tell whether the coverage index has seen it.
+  describe "content/4" do
+    test "asks for the file as a checkout writes it" do
+      assert Git.content(runner({:ok, "text\n"}), "/repo", "abc", "test/a_test.exs") ==
+               {:ok, "text\n"}
+
+      assert_received {:git, ["cat-file", "--filters", "abc:./test/a_test.exs"], "/repo"}
+    end
+
+    test "a failure is a usage error naming the file and the base" do
+      assert {:error, %Error{type: :usage, message: message}} =
+               Git.content(runner({:error, "bad"}), "/repo", "abc", "a")
+
+      assert message =~ "cannot read a at abc: bad"
+    end
+
+    @tag :tmp
+    test "the path is relative to a project in a subdirectory, the line endings the checkout's",
+         %{tmp_dir: dir} do
+      git = fn args -> {_out, 0} = System.cmd("git", args, cd: dir, stderr_to_stdout: true) end
+      File.mkdir_p!(Path.join(dir, "app/test"))
+      File.write!(Path.join(dir, "app/test/a b_test.exs"), "one\ntwo\n")
+      git.(["init", "-q", "-b", "main"])
+      git.(["config", "core.autocrlf", "true"])
+      git.(["add", "."])
+      git.(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"])
+
+      assert Git.content(&Git.run/2, Path.join(dir, "app"), "main", "test/a b_test.exs") ==
+               {:ok, "one\r\ntwo\r\n"}
+    end
+  end
 end

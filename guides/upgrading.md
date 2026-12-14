@@ -80,6 +80,33 @@
     `mutare:ignore` from the default. Rename such comments to `juggernaut:ignore` with a
     reason, or set `ignore_prefixes: ["juggernaut:ignore", "mutare:ignore"]` to keep them
     and silence the warning.
+  - A weakened, deleted or renamed test now fails the default `--changed` gate on every
+    run, not only the first. In 0.5.2 a run replaced what the coverage index knew of the
+    test with what the weakened test covers, so running a failed gate again passed, and an
+    `inner` run or a `mix juggernaut.check` first had the same effect. The index now keeps
+    all a test was ever seen to cover. A gate that passed that way can fail: kill the
+    survivors, or restore the test.
+  - The index knows a test only when a `--full` run probed it, and the index 0.5.2 wrote
+    does not say which did. So after the upgrade each changed test is warned of
+    (`test_followed_by_name`; not one added since the base) and followed by name too, until you build a whole index once
+    on the base: `mix juggernaut --full --max-mutants 1` (it exits 1, as incomplete). If
+    0.5.2 already probed a weakened test, delete `_build/juggernaut/coverage` first. Build
+    it again regularly, for example for each release: an index does not know code that an
+    unchanged test came to reach later, through source changes this checkout never probed,
+    and a test weakened there is not followed to it. Nor is any test followed to code that
+    runs only while the application starts, as in 0.5.2; a `--core` run that holds that
+    code, or a `--full` run, does catch it. See
+    [the coverage index](configuration.md#the-coverage-index).
+  - New, and off by default: `--require-index` (`require_index: true` in `.juggernaut.exs`)
+    refuses such a run with exit 2, instead of the warning, when no `--full` run probed any
+    content of the changed test but the current one. Use it in CI once the whole index is
+    restored there. 0.5.2 rejects the key, so add it in the same commit as the bump. The
+    agent document lists the tests warned of in the new `scope.followed_by_name`, each with
+    the file it was followed by, as does the `--format json` report.
+  - `mix juggernaut.check` exits 1, not 0, for a mutant it could not decide (`unproven` or
+    `pending`). A script that took exit 0 for a kill was wrong on those; read `reason`,
+    and check the mutant again when its worker died by a signal or its timeout kill did
+    not repeat.
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:

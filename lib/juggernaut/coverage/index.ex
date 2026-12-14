@@ -20,6 +20,30 @@ defmodule Juggernaut.Coverage.Index do
   file's mutants) probes again, or those mutants would find no labels and be reported
   as `no_coverage`.
 
+  Beside the records, which select tests, the index remembers every function each test
+  file was ever seen to run sites of, by source file (`seen`). Only
+  `Juggernaut.Plan.Tested` reads it, to follow a changed test to the code it guarded; no
+  mutant is given a test by it. It is kept apart because a record holds the last probe
+  alone: every run that probes writes one, advisory and stopped runs too, so the record of
+  a weakened test says what the weakened test covers, and the record of a test probed for
+  one source file's mutants says nothing of the others (HOL-461).
+
+  Nothing is ever dropped from it, whatever becomes of the test, its content, the source or
+  the `globals` (a change of which drops every record): any rule for what to forget lets
+  some order of edits and runs turn a failing gate green. So a changed test may be followed
+  to code it covered long ago, which costs mutants and never a wrong pass. Deleting the
+  index is the one way to start again.
+
+  `whole` beside it holds the contents of the test file (`content_hash/1`) that a whole
+  run probed: one with the mutants of every file that can be mutated (`--full`, outside the
+  inner lane, which makes none in arid code). Only such a content is known to run nothing
+  outside the set, and then only if every test of the file ran: a test ExUnit excludes is
+  never probed, so each content says whether all its tests were (`:every_test`) or not
+  (`:some_tests`). An index 0.5.2 wrote has neither: it reads as one that has seen what its
+  records hold, none of it whole (`seen/1`). What an unchanged test came to run through
+  source changes no run here probed is not in the set either, so a whole index ages: build
+  it again now and then.
+
   `stale/2` says what to probe again (`:all`, or each stale file with its reason):
 
     * everything when there is no index, or `globals` changed;
@@ -29,7 +53,8 @@ defmodule Juggernaut.Coverage.Index do
       function of that file that had no mutants, added and removed ones included);
     * a test file probed before a source file was mutated (its sites were not there);
     * a test file probed for fewer of a source file's mutants than the run has (the
-      run's keys of that file are not all among the keys it was probed for).
+      run's keys of that file are not all among the keys it was probed for);
+    * in a `whole` run, a test file whose content no whole run has probed (see below).
 
   Limit (the same as any site-level coverage): an edit can send a test file to sites it
   never hit through code the index cannot see it run. A test file is kept when the
@@ -50,7 +75,10 @@ defmodule Juggernaut.Coverage.Index do
   @index_tag :juggernaut_coverage_index
   @format 4
 
-  defstruct globals: nil, files: %{}, key_sets: %{}
+  # What is known of a test file never probed.
+  @unseen %{covered: %{}, whole: %{}}
+
+  defstruct globals: nil, files: %{}, key_sets: %{}, seen: %{}
 
   @typedoc """
   A probed test file. `hit_functions` and `site_functions` hold, by source file, the
@@ -72,12 +100,25 @@ defmodule Juggernaut.Coverage.Index do
   @type t :: %__MODULE__{
           globals: String.t() | nil,
           files: %{String.t() => file_record()},
-          key_sets: %{String.t() => [String.t()]}
+          key_sets: %{String.t() => [String.t()]},
+          seen: %{String.t() => seen()}
+        }
+  @typedoc """
+  All a test file was ever seen to cover: by source file, the functions it ran sites of,
+  or `:all` when a record from before functions were kept names only the file; and, by its
+  hash, each of its contents that a whole run probed, with every test of it or without the
+  excluded ones.
+  """
+  @type seen :: %{
+          covered: %{String.t() => :all | [String.t()]},
+          whole: %{String.t() => :every_test | :some_tests}
         }
   @typedoc """
   `keys`: each mutated source file's mutant keys, sorted (a missing file has none).
   `functions`: each mutated source file's function hashes now; `key_functions`: each
-  mutant key's function. Without the last two, staleness is judged by file.
+  mutant key's function. Without the last two, staleness is judged by file. `whole`: the
+  run has the mutants of every file that can be mutated (see the module doc); `excluded`:
+  the test files with a test ExUnit excludes.
   """
   @type current :: %{
           required(:globals) => String.t(),
@@ -85,16 +126,20 @@ defmodule Juggernaut.Coverage.Index do
           required(:tests) => %{String.t() => String.t()},
           optional(:keys) => %{String.t() => [String.t()]},
           optional(:functions) => %{String.t() => Footprint.hashes()},
-          optional(:key_functions) => %{String.t() => String.t()}
+          optional(:key_functions) => %{String.t() => String.t()},
+          optional(:whole) => boolean(),
+          optional(:excluded) => [String.t()]
         }
 
   @doc "The index at `path`, or `nil` when it is missing, unreadable or of another format."
   @spec read(Path.t()) :: t() | nil
   def read(path) do
     with {:ok, binary} <- File.read(path),
-         {@index_tag, @format, %{globals: globals, files: files, key_sets: key_sets}} <-
+         {@index_tag, @format, %{globals: globals, files: files, key_sets: key_sets} = data} <-
            decode(binary) do
-      %__MODULE__{globals: globals, files: files, key_sets: key_sets}
+      # An index 0.5.2 wrote has no `seen`.
+      seen = Map.get(data, :seen, %{})
+      %__MODULE__{globals: globals, files: files, key_sets: key_sets, seen: seen}
     else
       _missing_or_other -> nil
     end
@@ -111,7 +156,7 @@ defmodule Juggernaut.Coverage.Index do
   def write(path, %__MODULE__{} = index) do
     data =
       {@index_tag, @format,
-       %{globals: index.globals, files: index.files, key_sets: index.key_sets}}
+       %{globals: index.globals, files: index.files, key_sets: index.key_sets, seen: index.seen}}
 
     case Store.write_atomic(path, :erlang.term_to_binary(data, [:compressed]),
            root: Path.dirname(path),
@@ -167,12 +212,34 @@ defmodule Juggernaut.Coverage.Index do
 
     stale =
       for {file, hash} <- current.tests,
-          reason = file_reason(Map.get(files, file), hash, ctx),
+          reason =
+            file_reason(Map.get(files, file), hash, ctx) || part_reason(index, file, current),
           into: %{},
           do: {file, reason}
 
     {:files, stale}
   end
+
+  # The other reasons can keep a test that was only ever probed for some functions of a
+  # file and hit none of them, and a run that probes nothing would leave it unknown.
+  defp part_reason(index, file, %{whole: true} = current) do
+    case Map.get(index.seen, file, @unseen).whole[current.tests[file]] do
+      :every_test ->
+        nil
+
+      :some_tests ->
+        if tests_probed(current, file) == :every_test,
+          do: "some of its tests were excluded when it was probed"
+
+      nil ->
+        "no run has probed it for every source file"
+    end
+  end
+
+  defp part_reason(_index, _file, _current), do: nil
+
+  defp tests_probed(current, file),
+    do: if(file in Map.get(current, :excluded, []), do: :some_tests, else: :every_test)
 
   # Each source file with the fingerprints whose keys hold all of its current keys.
   defp fits(key_sets, current) do
@@ -311,7 +378,9 @@ defmodule Juggernaut.Coverage.Index do
   @doc """
   The index with `probed` (`%{test_file => record}`) put in, records of test files no
   longer in `current` dropped, `current`'s globals, and the keys behind every fingerprint
-  a record refers to (`key_sets`).
+  a record refers to (`key_sets`). What `index` has seen (`seen/1`) is all kept, with what
+  `probed` covered added, whole when `current` is. A whole run also notes the test files it
+  could not probe, as every test of them is excluded: there is no more to learn of them.
   """
   @spec update(t() | nil, current(), %{String.t() => file_record()}) :: t()
   def update(index, current, probed) do
@@ -327,9 +396,48 @@ defmodule Juggernaut.Coverage.Index do
     %__MODULE__{
       globals: current.globals,
       files: files,
-      key_sets: kept_sets |> Map.merge(sets) |> Map.take(used)
+      key_sets: kept_sets |> Map.merge(sets) |> Map.take(used),
+      seen: index |> seen() |> see(probed) |> whole(current, probed)
     }
   end
+
+  @doc """
+  All each test file was ever seen to cover: `seen`, and what the records hold (all there
+  is in an index 0.5.2 wrote). Nothing when there is no index.
+  """
+  @spec seen(t() | nil) :: %{String.t() => seen()}
+  def seen(nil), do: %{}
+  def seen(%__MODULE__{files: files, seen: seen}), do: see(seen, files)
+
+  defp see(seen, records) do
+    for {test, record} <- records, reduce: seen do
+      seen ->
+        known = Map.get(seen, test, @unseen)
+        covered = Map.merge(known.covered, covered(record), fn _source, a, b -> both(a, b) end)
+        Map.put(seen, test, %{known | covered: covered})
+    end
+  end
+
+  defp whole(seen, %{whole: true} = current, probed) do
+    for {test, hash} <- current.tests,
+        tests = tests_probed(current, test),
+        Map.has_key?(probed, test) or tests == :some_tests,
+        reduce: seen do
+      seen ->
+        known = Map.get(seen, test, @unseen)
+        # A content probed with every test once stays so when some are excluded later.
+        whole = Map.update(known.whole, hash, tests, &if(&1 == :every_test, do: &1, else: tests))
+        Map.put(seen, test, %{known | whole: whole})
+    end
+  end
+
+  defp whole(seen, _current, _probed), do: seen
+
+  defp covered(%{hit_functions: by_source}), do: by_source
+  defp covered(%{hit_sources: sources}), do: Map.new(sources, &{&1, :all})
+
+  defp both(left, right) when :all in [left, right], do: :all
+  defp both(left, right), do: (left ++ right) |> Enum.uniq() |> Enum.sort()
 
   defp key_set(current, source) do
     keys = source_keys(current, source)
@@ -438,10 +546,11 @@ defmodule Juggernaut.Coverage.Index do
       |> Enum.sort()
 
     %{
-      globals: others |> Enum.map(&{&1, hash(root, &1)}) |> :erlang.term_to_binary() |> sha(),
-      sources: Map.new(source_files, &{&1, hash(root, &1)}),
+      globals:
+        others |> Enum.map(&{&1, file_hash(root, &1)}) |> :erlang.term_to_binary() |> sha(),
+      sources: Map.new(source_files, &{&1, file_hash(root, &1)}),
       functions: Map.new(source_files, &{&1, function_hashes(root, &1)}),
-      tests: Map.new(test_files, &{&1, hash(root, &1)})
+      tests: Map.new(test_files, &{&1, file_hash(root, &1)})
     }
   end
 
@@ -461,12 +570,18 @@ defmodule Juggernaut.Coverage.Index do
     |> Enum.map(&Path.relative_to(&1, root))
   end
 
-  defp hash(root, file) do
+  @doc "The hash of `file` under `root` as the index keeps it (`content_hash/1`)."
+  @spec file_hash(Path.t(), String.t()) :: String.t()
+  def file_hash(root, file) do
     case File.read(Path.join(root, file)) do
-      {:ok, content} -> sha(content)
+      {:ok, content} -> content_hash(content)
       {:error, _reason} -> "missing"
     end
   end
+
+  @doc "The hash of a file's content as the index keeps it."
+  @spec content_hash(binary()) :: String.t()
+  def content_hash(content), do: sha(content)
 
   defp sha(binary), do: Base.encode16(:crypto.hash(:sha256, binary), case: :lower)
 end

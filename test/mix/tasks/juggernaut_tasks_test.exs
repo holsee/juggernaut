@@ -491,6 +491,64 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert [%{"survivor" => false}] = document["mutants"]
     end
 
+    for {status, origin, code, line} <- [
+          {:survived, nil, 1, "survived, 0 tests ran (why)"},
+          {:no_coverage, nil, 1, "no_coverage, 0 tests ran (why)"},
+          {:ignored, nil, 0, "ignored, 0 tests ran (why)"},
+          {:equivalent, nil, 0, "equivalent, 0 tests ran (why)"},
+          {:compile_error, nil, 0,
+           "compile_error: not killed and not tested, because it does not compile; " <>
+             "the gate does not score it (why)"},
+          {:unproven, :build, 1, "unproven (build): not decided, so the check fails (why)"},
+          {:unproven, :signal, 1, "unproven (signal): not decided, so the check fails (why)"},
+          {:unproven, :timeout, 1, "unproven (timeout): not decided, so the check fails (why)"},
+          {:pending, nil, 1, "pending: not decided, so the check fails (why)"},
+          {:harness_error, nil, 3, "harness_error, 0 tests ran (why)"}
+        ] do
+      test "check of a mutant left #{status} #{origin} exits #{code} and says why",
+           %{ctx: _ctx} do
+        run = Fixtures.run()
+        killed = Enum.find(run.mutants, &(run.results[&1.id].status == :killed))
+        mutant = Enum.find(run.mutants, &(&1.id != killed.id))
+
+        result = %Juggernaut.Result{
+          mutant_id: mutant.id,
+          status: unquote(status),
+          origin: unquote(origin),
+          reason: "why"
+        }
+
+        results = Map.put(run.results, mutant.id, result)
+
+        # A killed mutant beside it changes nothing.
+        for mutants <- [[mutant], [killed, mutant]], timeouts <- [:killed, :survived] do
+          checked = %{mutants: mutants, results: results}
+          assert Check.exit_code(checked, timeouts) == unquote(code)
+
+          lines = :human |> Check.report(checked, timeouts) |> String.split("\n")
+          assert "#{mutant.id}: #{unquote(line)}" in lines
+          assert List.last(lines) == "exit #{unquote(code)}"
+
+          document = Jason.decode!(Check.report(:agent, checked, timeouts))
+          assert document["exit_code"] == unquote(code)
+
+          assert %{"reason" => "why", "survivor" => survivor} =
+                   Enum.find(document["mutants"], &(&1["status"] == unquote("#{status}")))
+
+          assert survivor == unquote(status in [:survived, :no_coverage])
+        end
+      end
+    end
+
+    test "check of a mutant with no reason says only that it was not decided", %{ctx: _ctx} do
+      [mutant | _] = Fixtures.run().mutants
+      result = %Juggernaut.Result{mutant_id: mutant.id, status: :pending}
+      checked = %{mutants: [mutant], results: %{mutant.id => result}}
+
+      assert Check.report(:human, checked) ==
+               "#{mutant.id}: pending: not decided, so the check fails\nexit 1"
+    end
+
     test "check of a mutant that hit a harness error says its category and retry", %{ctx: _ctx} do
       run = Fixtures.harness_run()
       mutant = Enum.find(run.mutants, &(run.results[&1.id].status == :harness_error))

@@ -75,9 +75,9 @@ defmodule Juggernaut.Config.Schema do
               type: :boolean,
               default: false,
               doc:
-                "A changed test file that existed at the base and that the coverage index " <>
-                  "does not know is a usage error, not followed by name, in the changed " <>
-                  "scope; a test added since is followed by name and warned of."
+                "A changed test file that existed at the base and of which no `--full` run " <>
+                  "probed any content but the current one is a usage error, not followed " <>
+                  "by name, in the changed scope; a test added since is followed by name."
             ],
             workers: [
               type: {:or, [{:in, [:auto]}, :pos_integer]},

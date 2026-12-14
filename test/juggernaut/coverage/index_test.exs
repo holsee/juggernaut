@@ -243,11 +243,144 @@ defmodule Juggernaut.Coverage.IndexTest do
     old = index(%{"test/a_test.exs" => record("ta"), "test/gone_test.exs" => record("tg")})
     probed = %{"test/b_test.exs" => record("tb")}
 
-    assert Index.update(old, @current, probed) ==
+    # What each has seen besides is in "what a test was ever seen to cover" below.
+    update = &%{Index.update(&1, @current, probed) | seen: %{}}
+
+    assert update.(old) ==
              index(%{"test/a_test.exs" => record("ta"), "test/b_test.exs" => record("tb")})
 
-    assert Index.update(%{old | globals: "g0"}, @current, probed) == index(probed)
-    assert Index.update(nil, @current, probed) == index(probed)
+    assert update.(%{old | globals: "g0"}) == index(probed)
+    assert update.(nil) == index(probed)
+  end
+
+  # HOL-461: the index keeps all each test was ever seen to cover, to follow a changed
+  # test, apart from the records, which select tests.
+  describe "what a test was ever seen to cover" do
+    @a "test/a_test.exs"
+    @whole Map.put(@current, :whole, true)
+
+    defp covering(hash, by_source),
+      do: hash |> record() |> Map.merge(%{hit_functions: by_source, functions: %{}})
+
+    defp covered(index, test \\ @a), do: index.seen[test].covered
+    defp whole(index, test \\ @a), do: index.seen[test].whole
+
+    test "a probe of a changed test adds to what the older content covered" do
+      old = index(%{@a => covering("old", %{"lib/a.ex" => ["A|f/1", "A|h/0"]})})
+      weak = covering("ta", %{"lib/a.ex" => ["A|e/0", "A|f/1"], "lib/b.ex" => ["B|g/0"]})
+      once = Index.update(old, @current, %{@a => weak})
+
+      assert covered(once) == %{
+               "lib/a.ex" => ["A|e/0", "A|f/1", "A|h/0"],
+               "lib/b.ex" => ["B|g/0"]
+             }
+
+      # The record is the last probe's, so staleness and selection are as they were.
+      assert once.files[@a] == weak
+      assert Index.update(once, @current, %{@a => weak}) == once
+      assert covered(Index.update(once, @current, %{@a => covering("ta", %{})})) == covered(once)
+    end
+
+    test "a deleted test and changed globals lose nothing" do
+      covered = %{"lib/a.ex" => ["A|f/1"]}
+      gone = "test/gone_test.exs"
+      old = index(%{gone => covering("tg", covered), @a => covering("ta", covered)})
+
+      for old <- [old, %{old | globals: "g0"}] do
+        updated = old |> Index.update(@current, %{}) |> Index.update(@current, %{})
+        assert covered(updated, gone) == covered
+        assert covered(updated) == covered
+        refute Map.has_key?(updated.files, gone)
+      end
+    end
+
+    test "a file known whole stays whole" do
+      whole = record("ta", hit_sources: ["lib/a.ex"])
+      part = covering("ta", %{"lib/a.ex" => ["A|f/1"]})
+
+      for {first, second} <- [{whole, part}, {part, whole}] do
+        updated = Index.update(index(%{@a => first}), @current, %{@a => second})
+        assert covered(updated) == %{"lib/a.ex" => :all}
+      end
+    end
+
+    test "an index without seen has seen what its records hold, and none nothing" do
+      index = index(%{@a => covering("ta", %{"lib/a.ex" => ["A|f/1"]}), "b" => record("tb")})
+
+      assert Index.seen(index) == %{
+               @a => %{covered: %{"lib/a.ex" => ["A|f/1"]}, whole: %{}},
+               "b" => %{covered: %{"lib/a.ex" => :all}, whole: %{}}
+             }
+
+      assert Index.seen(nil) == %{}
+    end
+
+    test "it never selects a test" do
+      seen = %{@a => %{covered: %{"lib/a.ex" => :all}, whole: %{"ta" => :every_test}}}
+      index = %{index(%{}) | seen: seen}
+      assert Index.labels(index) == %{}
+      assert {:files, %{@a => "new test file"}} = Index.stale(index, @current)
+    end
+
+    test "a content is whole once a whole run probed it, and stays so" do
+      part = Index.update(nil, @current, %{@a => record("ta")})
+      assert whole(part) == %{}
+
+      full = Index.update(part, @whole, %{@a => record("ta")})
+      assert whole(full) == %{"ta" => :every_test}
+      # A whole run that did not probe the other test says nothing of it.
+      refute Map.has_key?(full.seen, "test/b_test.exs")
+
+      edited = put_in(@current.tests[@a], "ta2")
+      later = Index.update(full, edited, %{@a => record("ta2")})
+      assert whole(later) == %{"ta" => :every_test}
+
+      again = Index.update(later, Map.put(edited, :whole, true), %{@a => record("ta2")})
+      assert whole(again) == %{"ta" => :every_test, "ta2" => :every_test}
+    end
+
+    test "a content some of whose tests were excluded says so until every test was probed" do
+      excluded = Map.put(@whole, :excluded, [@a, @a])
+      some = Index.update(nil, excluded, %{@a => record("ta")})
+      assert whole(some) == %{"ta" => :some_tests}
+
+      every = Index.update(some, @whole, %{@a => record("ta")})
+      assert whole(every) == %{"ta" => :every_test}
+      assert whole(Index.update(every, excluded, %{@a => record("ta")})) == %{"ta" => :every_test}
+
+      # One whose every test is excluded is never probed: there is no more to learn.
+      none = Index.update(nil, excluded, %{})
+      assert none.seen == %{@a => %{covered: %{}, whole: %{"ta" => :some_tests}}}
+      assert Index.update(nil, Map.delete(excluded, :whole), %{}).seen == %{}
+    end
+
+    test "a whole run probes every test whose content no whole run has" do
+      records = %{@a => record("ta"), "test/b_test.exs" => record("tb")}
+      part = Index.update(nil, @current, records)
+      assert Index.stale(part, @current) == {:files, %{}}
+
+      reason = "no run has probed it for every source file"
+
+      assert Index.stale(part, @whole) ==
+               {:files, %{@a => reason, "test/b_test.exs" => reason}}
+
+      assert Index.stale(index(records), @whole) == Index.stale(part, @whole)
+
+      excluded = Map.put(@whole, :excluded, [@a])
+      full = Index.update(part, excluded, records)
+      assert Index.stale(full, excluded) == {:files, %{}}
+
+      assert Index.stale(full, @whole) ==
+               {:files, %{@a => "some of its tests were excluded when it was probed"}}
+
+      assert Index.stale(Index.update(full, @whole, records), @whole) == {:files, %{}}
+    end
+
+    test "a file's hash is its content's", %{tmp_dir: dir} do
+      File.write!(Path.join(dir, "a"), "a")
+      assert Index.file_hash(dir, "a") == Index.content_hash("a")
+      assert Index.file_hash(dir, "none") == "missing"
+    end
   end
 
   test "update keeps the key sets records refer to and drops the others" do
@@ -316,10 +449,17 @@ defmodule Juggernaut.Coverage.IndexTest do
        %{tmp_dir: dir} do
     path = Path.join([dir, "coverage", "index.etf"])
     index = index(%{"test/a_test.exs" => record("ta")})
+    seen = %{covered: %{"lib/a.ex" => :all}, whole: %{"t0" => :some_tests}}
+    index = %{index | seen: %{"test/a_test.exs" => seen}}
 
     assert Index.read(path) == nil
     assert Index.write(path, index) == :ok
     assert Index.read(path) == index
+
+    # 0.5.2 wrote no `seen` (HOL-461).
+    data = Map.take(index, [:globals, :files, :key_sets])
+    File.write!(path, :erlang.term_to_binary({:juggernaut_coverage_index, 4, data}))
+    assert Index.read(path) == %{index | seen: %{}}
 
     File.write!(path, "not a term")
     assert Index.read(path) == nil

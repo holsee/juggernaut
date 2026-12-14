@@ -262,17 +262,31 @@ mix juggernaut --dry-run --full         # list the mutants and estimate the time
 ```
 
 The default scope also takes the functions that each test file changed since the base
-covered when it was last probed (from the coverage index), so a commit that weakens a
-test without touching the code still runs the code it guarded. A test file the index does
-not know, as in a fresh clone, is followed by name: it gives its conventional source file
+was ever seen to cover (from the coverage index, `_build/juggernaut/coverage`), so a
+commit that weakens a test without touching the code still runs the code it guarded,
+however often the gate runs and whatever ran before it. Every run adds what it sees to
+the index, but a run over some files (the default scope, `--files`, `--core`, `--since`)
+learns nothing of what a test covers in the others. Only a `--full` run does. Build a
+whole index on the base with
+
+```sh
+mix juggernaut --full --max-mutants 1   # exits 1 (incomplete): it probes every test, then runs one mutant
+```
+
+and again now and then, such as at each release: see
+[the coverage index](guides/configuration.md#the-coverage-index).
+
+A changed test whose content at the base no `--full` run probed, as in a fresh clone, is
+not known, so it is followed by name too: it gives its conventional source file
 (`test/a/b_test.exs` gives `lib/a/b.ex`), whole, or nothing when no source file has its
 name. That is a guess, so the run warns of each such test (`test_followed_by_name`) and
-lists it, with what it was followed by, in every summary. A renamed test whose old path
-the index knows is followed by that record instead, with no warning. `--require-index` (or
-`require_index: true` in `.juggernaut.exs`; `--no-require-index` turns it off for one run)
-refuses, with exit 2, such a test that existed at the base: its coverage was lost, as when
-the index is stale. A test added since the base had none to lose, so it is followed by
-name and warned of, never refused. `--since` follows no tests, so it is unaffected.
+lists it, with the files its name gave, in every summary. A renamed test whose old path
+the index has seen is followed by that path instead, with no warning. `--require-index`
+(or `require_index: true` in `.juggernaut.exs`; `--no-require-index` turns it off for one
+run) refuses, with exit 2, such a test that existed at the base when no `--full` run
+probed any content of it but the current one: what it covered is lost. A test added since
+the base had none to lose, so it is followed by name, never refused and not warned of.
+`--since` follows no tests, so it is unaffected.
 
 A change that can weaken every test without touching a source or test file (test support
 or another non-test file under the test paths, the config, `mix.exs`, `mix.lock`,
@@ -310,7 +324,8 @@ format, and a core file with one fails the gate (the rule `unproven`): a core sc
 rests on code no test was shown to catch. `unproven: :warn` only warns, as 0.5.2 did. The
 usual cause is a macro's own language being mutated, such as an Ecto query: list the macro
 in `raw_calls` (see the [configuration guide](guides/configuration.md#what-to-mutate)).
-A mutant is also unproven when its worker died by a signal twice (the OOM killer, a CI timeout, `pkill`); those can
+A mutant is also unproven when its worker died by a signal twice (the OOM killer, a CI timeout, `pkill`), or
+when a kill by ExUnit's per-test timeout did not repeat when it was confirmed; those can
 make the run incomplete (exit 1) when the run would fail with them counted as survived.
 
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
@@ -350,7 +365,7 @@ line is the agent document). Machine formats write only their document to stdout
 | Task | What it does |
 | --- | --- |
 | `mix juggernaut` | run and gate (above) |
-| `mix juggernaut.check ID...` | run the named mutants again now, typically after adding a test; exit 0 when all are killed |
+| `mix juggernaut.check ID...` | run the named mutants again now, typically after adding a test; exit 0 when all are killed (or not scored: ignored, equivalent, or `compile_error`, which no test ran against), exit 1 when one survived, no test covers it, or it was not decided (`unproven`, `pending`), with the reason |
 | `mix juggernaut.explain ID` | one mutant in full: diff, source, status and kill kind, the killing test or the tests that passed, why they were chosen, the nearest miss |
 | `mix juggernaut.survivors` | a recorded run's survivors, grouped (`--group-by file\|module\|operator`), paged, `--core-only` |
 | `mix juggernaut.history` | one line per run, newest first, with trends of score, mutants, wall time and reuse |
@@ -426,8 +441,9 @@ run). The loop:
    (tests that ran with the mutant on and passed, with `file:line`), `nearest_miss`,
    `suggested_test_file`. Write the test that tells the two versions apart.
 4. Run the survivor's `verify` command (`mix juggernaut.check <hash> --format agent`):
-   exit 0 means the new test kills it. With a server running it answers from the warm
-   pool.
+   exit 0 means the new test kills it; exit 1 with `status: "unproven"` or `"pending"`
+   means it was not decided, and `reason` says why. With a server running it answers from
+   the warm pool.
 5. If `page.more` is not 0, `page.next` is the command for the next page: nothing is cut
    silently. `not_scored` lists the mutants that could not be judged (compile or harness
    errors, unproven mutants, mutants left unrun) with the reason.

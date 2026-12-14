@@ -62,7 +62,18 @@ defmodule Juggernaut.Run do
           optional(:unmatched_core) => [String.t()],
           optional(:unscored_core) => [String.t()],
           optional(:widened) => %{by: [String.t()], core: boolean()},
-          optional(:followed_by_name) => [%{test: String.t(), sources: [String.t()]}]
+          optional(:followed_by_name) => [followed()]
+        }
+
+  @typedoc """
+  A changed test the `--changed` scope followed by its name too, and the source files that
+  gave (HOL-299). `excluded`, when ExUnit excluded some of its tests from the probe, is for
+  the run's warning: a recorded run leaves it out.
+  """
+  @type followed :: %{
+          required(:test) => String.t(),
+          required(:sources) => [String.t()],
+          optional(:excluded) => true
         }
 
   @type t :: %__MODULE__{

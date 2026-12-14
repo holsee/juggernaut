@@ -111,12 +111,12 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [--
                [--format human|agent|json|markdown|github] [--stream] [--fail-fast]
                [--max-mutants N] [--budget DURATION] [--workers N] [--no-cache]
                [--dry-run] [--seed N] [--watch] [--page N] [--per-page N] [--output PATH]
-               [--strict-ignores] [--no-server]
+               [--strict-ignores] [--require-index] [--no-server]
 ```
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
-| `--changed` | on | Every function in files changed vs the merge base of `base` and HEAD, plus uncommitted and untracked files under `paths`. Since 0.5.0 (HOL-138) also the functions that each test file changed since then (edited or deleted, a `*_test.exs` under the test paths) covered when it was last probed: its `hit_functions` in the coverage index (§10.5), each with the clauses it has now (`Juggernaut.Plan.Tested`). A weakened test changes no source file, so before, the changed scope never ran again the code it guarded and the gate passed. A test file the index does not know (no index in a fresh clone, or a file never probed) gives its conventional source (`test/a/b_test.exs` → `<path>/a/b.ex`, and `test/gates/x_test.exs` → `gates/x.ex` when the test dir mirrors a path by its name, HOL-193) whole, when one exists. Since 0.6.0 (HOL-212) a change since then to a file that can weaken every test without changing a source or test file (`mix.exs`, `mix.lock`, `.juggernaut.exs`, `.gates.exs`; a file in the directory of the project's `config_path` or one it imports with `import_config` a literal path; or a non-test file under the test paths, which for `test_paths: :project` are the ones `mix.exs` sets: test support, `test_helper.exs`, fixtures) adds the core's files as `--core` does, less any core pattern that names nothing, with a `widened_to_core` warning naming the files, sent before the inventory's checks so a refused plan says why it grew, and the files in the run's `scope.widened`; with no core file to add, a `not_widened` warning says to run `--full`. Before, such a commit planned no mutant and the gate passed. Known limits: support outside the test paths, fakes in a path dependency and `priv/` data do not widen it. |
+| `--changed` | on | Every function in files changed vs the merge base of `base` and HEAD, plus uncommitted and untracked files under `paths`. Since 0.5.0 (HOL-138) also the functions that each test file changed since then (edited or deleted, a `*_test.exs` under the test paths) was ever seen to cover: `seen` in the coverage index (§10.5), each with the clauses it has now (`Juggernaut.Plan.Tested`). Until HOL-461 only its one record was read, which a run replaces with what the weakened test covers, so the gate failed once and then passed. A weakened test changes no source file, so before, the changed scope never ran again the code it guarded and the gate passed. A test file the index does not know (no whole run, `--full`, probed the content the base has: no index in a fresh clone, or one built by runs over some files) also gives its conventional source (`test/a/b_test.exs` → `<path>/a/b.ex`, and `test/gates/x_test.exs` → `gates/x.ex` when the test dir mirrors a path by its name, HOL-193) whole, when one exists. Since 0.6.0 (HOL-212) a change since then to a file that can weaken every test without changing a source or test file (`mix.exs`, `mix.lock`, `.juggernaut.exs`, `.gates.exs`; a file in the directory of the project's `config_path` or one it imports with `import_config` a literal path; or a non-test file under the test paths, which for `test_paths: :project` are the ones `mix.exs` sets: test support, `test_helper.exs`, fixtures) adds the core's files as `--core` does, less any core pattern that names nothing, with a `widened_to_core` warning naming the files, sent before the inventory's checks so a refused plan says why it grew, and the files in the run's `scope.widened`; with no core file to add, a `not_widened` warning says to run `--full`. Before, such a commit planned no mutant and the gate passed. Known limits: support outside the test paths, fakes in a path dependency and `priv/` data do not widen it. |
 | `--since REF` | | Only the function clauses whose lines changed since `merge-base(REF, HEAD)` (and uncommitted work). Line hunks map to enclosing clauses (I11). With `--files` (or positional files) it is narrowed to those files, named as `--files` names them (globs; `exclude` does not apply): the two intersect (0.5.0, HOL-133; before, they could not be combined, and a project wrapper filtered the report afterwards). `--changed` and `--full` still refuse files. |
 | `--full` | | Every file under `paths`, less `exclude`. |
 | `--files PATH...` | | These files (globs allowed), whole. Repeatable; also positional args. |
@@ -137,6 +137,7 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [--
 | `--page N`, `--per-page N` | 1, 20 | Pagination of survivors in `human`/`agent`/`markdown` output. Never a silent cap: the output says `N more, see --page 2`. |
 | `--output PATH` | | Also write the chosen format's document to PATH; when the run ends in an error (exit 2 or 3 after the options are read), the error in that format instead (the error document in `agent` and `json`, an `::error` annotation in `github`, the `error:` and `hint:` lines otherwise), replacing what an earlier run left there. |
 | `--strict-ignores` | config | Ignore warnings (§8.3) become exit 2 before any mutant runs. |
+| `--require-index` | config | Refuse (exit 2) a `--changed` run whose changed test existed at the base when no `--full` run probed any content of it but the current one (0.6.0; `seen` and `whole` in the coverage index, §10.5). `--no-require-index` turns the key off for one run. |
 | `--no-server` | off | Never attach to a running server. |
 | `--force-unlock` | off | Remove the checkout lock first, whoever holds it (§7.1), and say whose it was. For a run or server whose container was removed before its lock went stale. `mix juggernaut.server` takes it too. |
 
@@ -173,8 +174,10 @@ Re-runs the named mutants now (usually after adding a test), on the server's war
 one is reachable, else on a pool of `min(workers, length(ids))`. The coverage index is
 refreshed only for test files changed since it was written. Cache is not written.
 Flags: `--format human|agent|json`, `--seed N`, `--no-server`. Exit 0 if every named
-mutant is killed (or ignored/equivalent, or does not compile), 1 if any survives or has
-no coverage, 2 unknown id, 3 harness.
+mutant is killed (or ignored/equivalent, or does not compile), 1 if any survives, has
+no coverage or was not decided (`unproven` or `pending`: 0.6.0, HOL-483), 2 unknown id,
+3 harness. The human line of an undecided mutant says why, and that of one that does not
+compile says it was not killed.
 
 E6: ids are resolved against the latest scored run (not ended by an infrastructure error, §7.2; none:
 exit 2); the named mutants are found again by key in their files as they are now (a mutant whose code
@@ -473,6 +476,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `timeouts` | `:killed` \| `:survived` | How a `timeout` kill is scored. notbot: `:survived`. |
 | `unproven` | `:fail` \| `:warn` | `:fail` (0.6.0, HOL-182): each core file with a mutant the build left `unproven` (`origin: :build`) fails the rule `unproven`. `:warn`: counted and warned of only, as in 0.5.2. Not in the fingerprint: it judges the run, not a mutant. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
+| `require_index` | boolean | `--require-index` for every run (0.6.0), default `false`: such a test is then followed by what the index has seen and by name, with a `test_followed_by_name` warning and an entry in `scope.followed_by_name` (neither for a test added since the base). Not in the fingerprint: it decides whether a run starts. |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
 | `worker_schedulers` | pos int | `+S` per worker. Also caps pools sized from `schedulers_online` (notbot: pool 4). |
 | `spares` | boolean | Parked spare VMs (D4, §10.5): a pool worker that has recycled keeps one, and each boot-lane slot keeps one, so a recycle or a boot-lane job skips the VM start and the project load. A parked VM holds no database connection. `false`: every boot starts a VM. |
@@ -500,7 +504,7 @@ Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary
 sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
 `JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
 mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`,
-`bisect` and `unproven` are left out of the fingerprint for the same reason, but that keeps
+`unmatched_core`, `require_index`, `bisect`, `bisect_file` and `unproven` are left out of the fingerprint for the same reason, but that keeps
 no cached result when one is edited: a tracked `.juggernaut.exs` is a cache input (§7.3,
 `cache_inputs`), so any edit of the file drops the cache (review D-2; so on 0.5.2 too).
 
@@ -1985,6 +1989,22 @@ Baseline and probe:
   coverage of what it reaches now is missing until it is probed again, so a mutant only
   it kills can read as survived or `no_coverage`; a core survivor's reconfirmation runs
   every test file that hit its source, which recovers the second case, not the first.
+  Beside the records, `seen` (HOL-461) keeps every function each test file was ever seen
+  to run sites of, by source file. Only the `--changed` scope reads it (§3): a record
+  holds the last probe alone, and every run that probes writes one before its baseline, an
+  `inner` run, a check and a run that then stops included. Nothing is dropped from it. A
+  first design forgot the older contents of a test found unchanged against its base, and
+  an order of edits and runs fooled it (`--lane inner --since HEAD` after the weakening
+  commit); so did dropping coverage under one content (a source edit, gated, then
+  undone). The cost is following a changed test to code it covered long ago. `whole`
+  beside it names the contents a whole run probed (`--full`, not the inner lane), with
+  every test or without the excluded ones, as a run over some files says nothing of the
+  others; `--changed` warns of, and `require_index` refuses, a test whose content at the
+  base is not among them. Neither says anything of a test added since the base
+  (`Git.changes/3`; not a rename's new path), which cannot have weakened anything: it is
+  only followed by name. A whole run probes every test that has no such mark, whatever
+  else `stale/2` says, so the cache alone never answers it. Format 4 still: an index
+  without `seen` reads, its records being what it has seen, none of it whole.
 - Selection per mutant (`Coverage.Selection`, E5), from the labels of every hit on its
   site over every test file, first rule that applies: boot set → `boot` (§10.8), keeping as `warm` the selection the rules below give, for its warm-first job; any
   `{:none, _}` → `suite`, reason naming up to three hits ("a cast to

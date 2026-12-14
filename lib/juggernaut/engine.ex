@@ -841,8 +841,17 @@ defmodule Juggernaut.Engine do
   defp current_hashes(build, info, request) do
     tests = info.tests |> Map.values() |> Enum.map(& &1.file)
     sources = Enum.map(build.mutants, & &1.file)
-    Index.current(request.root, test_paths(request.config), tests, sources)
+    excluded = for {_id, %{file: file, excluded?: true}} <- info.tests, do: file
+
+    request.root
+    |> Index.current(test_paths(request.config), tests, sources)
+    |> Map.merge(%{whole: whole?(request), excluded: excluded})
   end
+
+  # Whether the run has the mutants of every file that can be mutated, so that a test it
+  # probes is known whole (HOL-461). The inner lane leaves out those of arid code.
+  defp whole?(%{scope: %{kind: :full}, lane: lane}), do: lane != :inner
+  defp whole?(_request), do: false
 
   defp coverage(build, workers, info, current, index_file, request) do
     request.harness.coverage(build.mutants,
