@@ -57,6 +57,29 @@ defmodule Juggernaut.Store.CodecTest do
     assert {:ok, %{weakening: []}} = Codec.decode(:summary, older)
   end
 
+  test "what a summary's new ignores were compared with round trips; old runs have none" do
+    since = %{"commit" => "1a2b3c4", "basis" => "run", "run_id" => "20261123T150102Z-7f3a"}
+    summary = %{Fixtures.run().summary | new_ignores: [], new_ignores_since: since}
+
+    encoded = summary |> Codec.encode() |> Jason.encode!() |> Jason.decode!()
+    assert encoded["new_ignores_since"] == since
+    assert Codec.decode(:summary, encoded) == {:ok, summary}
+
+    # A run that had nothing to compare with says so with a null.
+    none = %{summary | new_ignores_since: nil}
+    assert %{"new_ignores_since" => nil} = encoded = Codec.encode(none)
+    assert {:ok, %{new_ignores_since: nil}} = Codec.decode(:summary, encoded)
+
+    # 0.6.0 and earlier wrote no such key: their empty list says nothing.
+    older = Map.delete(encoded, "new_ignores_since")
+    assert {:ok, %{new_ignores: [], new_ignores_since: nil}} = Codec.decode(:summary, older)
+
+    assert {:error, message} =
+             Codec.decode(:summary, Map.put(encoded, "new_ignores_since", "1a2b3c4"))
+
+    assert message =~ "new_ignores_since"
+  end
+
   test "a summary keeps the timeouts setting it was scored with; old runs have none" do
     summary = %{Fixtures.run().summary | timeouts: :survived}
     assert Codec.encode(summary)["timeouts"] == "survived"

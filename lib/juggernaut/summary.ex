@@ -20,6 +20,10 @@ defmodule Juggernaut.Summary do
   (`nil` otherwise): such a run is recorded with the phases it got through.
   `signal_deaths` counts, by signal, the worker deaths by a signal while a mutant was on
   (`Juggernaut.Result`'s `signals`; empty for a run recorded before 0.5.2).
+  `new_ignores_since` is what the run's ignore comments were compared with to find
+  `new_ignores` (`t:ignores_since/0`): nil when there was nothing to compare
+  with, and for a run recorded before 0.6.1, which never looked, so that an empty
+  `new_ignores` then says nothing.
   """
 
   @enforce_keys [:verdict, :exit_code]
@@ -32,6 +36,7 @@ defmodule Juggernaut.Summary do
     advisory?: false,
     failures: [],
     new_ignores: [],
+    new_ignores_since: nil,
     triage_claims: [],
     weakening: [],
     reused: %{results: 0, recorded_ms: 0, miss: nil},
@@ -70,6 +75,13 @@ defmodule Juggernaut.Summary do
           threshold: number() | nil
         }
 
+  @typedoc """
+  What a run's ignore comments were compared with, as the documents show it (string keys):
+  the short `commit`, its `basis` (`"base"`, the base of a `--changed` or `--since` run, or
+  `"run"`, the commit of an earlier run) and that run's `run_id` (nil for a base).
+  """
+  @type ignores_since :: %{String.t() => String.t() | nil}
+
   @type t :: %__MODULE__{
           counts: %{atom() => non_neg_integer()},
           kill_kinds: %{atom() => non_neg_integer()},
@@ -79,6 +91,7 @@ defmodule Juggernaut.Summary do
           advisory?: boolean(),
           failures: [failure()],
           new_ignores: [map()],
+          new_ignores_since: ignores_since() | nil,
           triage_claims: [map()],
           weakening: [map()],
           reused: %{
