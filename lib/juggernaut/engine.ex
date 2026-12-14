@@ -439,6 +439,10 @@ defmodule Juggernaut.Engine do
     state = put_results(%{state | reuse: reuse}, equivalent, true)
 
     with {:ok, build, state} <- compile(live, state),
+         Enum.each(
+           index_warnings(build, state.request),
+           &state.request.on_event.({:warning, &1})
+         ),
          {:ok, outcome, state} <- reused_or_pooled(build, state) do
       {:ok, outcome, %{state | mutants: merge_switches(mutants, build.mutants)}}
     end
@@ -614,7 +618,7 @@ defmodule Juggernaut.Engine do
     Enum.map(mutants, &%{&1 | switch: Map.get(switches, &1.id)})
   end
 
-  defp compile([], state), do: {:ok, %{mutants: []}, state}
+  defp compile([], state), do: {:ok, %{mutants: [], excluded: []}, state}
 
   defp compile(live, state) do
     request = state.request
@@ -845,13 +849,59 @@ defmodule Juggernaut.Engine do
 
     request.root
     |> Index.current(test_paths(request.config), tests, sources)
-    |> Map.merge(%{whole: whole?(request), excluded: excluded})
+    |> Map.merge(%{whole: whole(build, request), excluded: excluded})
   end
 
-  # Whether the run has the mutants of every file that can be mutated, so that a test it
-  # probes is known whole (HOL-461). The inner lane leaves out those of arid code.
+  # The rules that chose the mutants of a run that has those of every file that can be
+  # mutated, so that a test it probes is known whole under them (HOL-461), else nil: also
+  # when the build left one unproven, as any test may run its code unseen.
+  defp whole(build, request) do
+    if whole?(request) and unseen(build) == [], do: Config.mutant_rules(request.config)
+  end
+
+  # The inner lane leaves out the mutants of arid code.
   defp whole?(%{scope: %{kind: :full}, lane: lane}), do: lane != :inner
   defp whole?(_request), do: false
+
+  # The functions the build left `unproven` mutants of, each with its file: no site of those
+  # is in the build, so no probe sees which tests run them. One of the same function that is
+  # proven does not show it, as a test may run its guard and not its body.
+  defp unseen(build) do
+    for %{mutant: mutant, status: :unproven} <- build.excluded,
+        uniq: true,
+        do: {mutant.file, mutant.module, mutant.function}
+  end
+
+  defp index_warnings(build, request) do
+    case whole?(request) && unseen(build) do
+      [_ | _] = unseen -> [index_warning(Enum.sort(unseen))]
+      _none -> []
+    end
+  end
+
+  defp index_warning(unseen) do
+    named =
+      unseen
+      |> Enum.take(5)
+      |> Enum.map_join(", ", fn {file, module, {name, arity}} ->
+        "#{inspect(module)}.#{name}/#{arity} in #{file}"
+      end)
+
+    more = if length(unseen) > 5, do: " and #{length(unseen) - 5} more", else: ""
+
+    %{
+      code: :index_not_whole,
+      message:
+        "this --full run adds no whole test to the coverage index: the build left mutants " <>
+          "of #{named}#{more} unproven, so no probe sees which tests run them. A " <>
+          "changed test the index does not know whole is still followed by name, or " <>
+          "refused under --require-index. Fix the cause (not_scored gives it; " <>
+          "usually a macro to list in raw_calls) or ignore those mutants, then run " <>
+          "--full again",
+      file: nil,
+      line: nil
+    }
+  end
 
   defp coverage(build, workers, info, current, index_file, request) do
     request.harness.coverage(build.mutants,

@@ -199,12 +199,30 @@ defmodule Juggernaut.Plan.TestedTest do
     @covered %{"lib/a.ex" => ["A|f/1"]}
     @test_file "test/a_test.exs"
 
-    # An index whose whole runs probed `whole` (each content with every test, or some).
-    defp seen(whole), do: %Index{seen: %{@test_file => %{covered: @covered, whole: whole}}}
+    # An index whose whole runs under `rules` probed `whole` (each content with every test,
+    # or some), running `sources`.
+    defp seen(whole, sources \\ [], rules \\ "rules") do
+      marks = Map.new(whole, fn {hash, tests} -> {hash, %{tests: tests, sources: sources}} end)
+      %Index{seen: %{@test_file => %{covered: @covered, whole: %{rules => marks}}}}
+    end
 
-    defp how(index, now, base, renamed \\ %{}) do
-      hashes = %{now: fn @test_file -> now end, base: fn @test_file -> base end}
-      Tested.knowledge([@test_file], index, renamed, hashes)[@test_file]
+    defp facts(now, base, more) do
+      Map.merge(
+        %{
+          now: fn @test_file -> now end,
+          base: fn @test_file -> base end,
+          rules: "rules",
+          rules_changed?: false,
+          gone?: &(&1 == "lib/gone.ex")
+        },
+        more
+      )
+    end
+
+    defp how(index, now, base, renamed \\ %{}, more \\ %{}) do
+      known = Tested.knowledge([@test_file], index, renamed, facts(now, base, more))[@test_file]
+      # No file is gone in most cases.
+      if known[:gone] == [], do: Map.delete(known, :gone), else: known
     end
 
     test "a test is known when a whole run probed the content at the base" do
@@ -236,8 +254,8 @@ defmodule Juggernaut.Plan.TestedTest do
     end
 
     test "a test no whole run probed is unknown, and its base is not read" do
-      hashes = %{now: fn _test -> "new" end, base: fn _test -> flunk("read the base") end}
-      knowledge = &Tested.knowledge([@test_file], &1, %{}, hashes)
+      unread = %{base: fn _test -> flunk("read the base") end}
+      knowledge = &%{@test_file => how(&1, "new", nil, %{}, unread)}
 
       for index <- [nil, %Index{}],
           do: assert(knowledge.(index) == %{@test_file => %{how: :unknown, covered: %{}}})
@@ -255,10 +273,53 @@ defmodule Juggernaut.Plan.TestedTest do
       renamed = %{@test_file => "test/old_test.exs"}
       assert how(old, "new", nil, renamed) == %{how: :known, covered: %{}}
 
-      both = put_in(old.seen[@test_file], %{covered: @covered, whole: %{"new" => :every_test}})
+      both = put_in(old.seen[@test_file], seen(%{"new" => :every_test}).seen[@test_file])
       assert how(both, "new", nil, renamed) == %{how: :known, covered: @covered}
 
       assert how(old, "new", nil, %{@test_file => "test/other_test.exs"}).how == :unknown
+    end
+
+    # Review 0.6.0-461 B1.
+    test "a content probed under other rules is not known, whatever its tests" do
+      for tests <- [:every_test, :some_tests] do
+        index = seen(%{"old" => tests}, [], "other rules")
+        assert how(index, "new", "old") == %{how: :unknown, covered: @covered}
+
+        # This branch changed them, so no index its base can have knows them.
+        changed = &how(&1, "new", &2, %{}, %{rules_changed?: true}).how
+        assert changed.(index, "old") == :older
+        assert changed.(index, "older") == :unknown
+
+        assert changed.(seen(%{"old" => tests}, ["lib/gone.ex"], "other rules"), "old") ==
+                 :unknown
+
+        assert changed.(seen(%{"old" => :every_test}), "old") == :known
+        assert changed.(nil, "old") == :unknown
+      end
+    end
+
+    # Review 0.6.0-461 B1.
+    test "a content whose test ran a source file that is gone is not known, and names it" do
+      ran = ["lib/a.ex", "lib/gone.ex"]
+
+      for tests <- [:every_test, :some_tests] do
+        assert how(seen(%{"old" => tests}, ran), "new", "old") ==
+                 %{how: :unknown, covered: @covered, gone: ["lib/gone.ex"]}
+      end
+
+      assert how(seen(%{"old" => :every_test}, ["lib/a.ex"]), "new", "old").how == :known
+
+      # Another content may still count: the one the base has, or an older one.
+      marks = fn whole ->
+        marks = Map.new(whole, fn {hash, ran} -> {hash, %{tests: :every_test, sources: ran}} end)
+        put_in(seen(%{}).seen[@test_file].whole["rules"], marks)
+      end
+
+      assert how(marks.(%{"old" => [], "mid" => ran}), "new", "old") ==
+               %{how: :known, covered: @covered}
+
+      assert how(marks.(%{"old" => ran, "mid" => [], "new" => ran}), "new", "old") ==
+               %{how: :older, covered: @covered, gone: ["lib/gone.ex"]}
     end
   end
 
@@ -292,10 +353,12 @@ defmodule Juggernaut.Plan.TestedTest do
         "test/a_test.exs" => %{how: :known, covered: %{"lib/a.ex" => :all}},
         "test/b_test.exs" => %{how: :unknown, covered: %{}},
         "test/c_test.exs" => %{how: :older, covered: %{"lib/a.ex" => :all}},
-        "test/d_test.exs" => %{how: :excluded, covered: %{}}
+        "test/d_test.exs" => %{how: :excluded, covered: %{}},
+        "test/e_test.exs" => %{how: :unknown, covered: %{}, gone: ["lib/gone.ex"]},
+        "test/f_test.exs" => %{how: :older, covered: %{}, gone: []}
       }
 
-      tests = ["test/c_test.exs", "test/a_test.exs", "test/d_test.exs", "test/b_test.exs"]
+      tests = for name <- ~w(c a d b e f), do: "test/#{name}_test.exs"
 
       assert Tested.followed_by_name(
                tests,
@@ -307,7 +370,9 @@ defmodule Juggernaut.Plan.TestedTest do
                [
                  %{test: "test/c_test.exs", sources: ["lib/c.ex"]},
                  %{test: "test/d_test.exs", sources: ["lib/d.ex"], excluded: true},
-                 %{test: "test/b_test.exs", sources: ["lib/b.ex"]}
+                 %{test: "test/b_test.exs", sources: ["lib/b.ex"]},
+                 %{test: "test/e_test.exs", sources: ["lib/e.ex"], gone: ["lib/gone.ex"]},
+                 %{test: "test/f_test.exs", sources: ["lib/f.ex"]}
                ]
     end
   end

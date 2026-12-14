@@ -273,7 +273,8 @@ whole index on the base with
 mix juggernaut --full --max-mutants 1   # exits 1 (incomplete): it probes every test, then runs one mutant
 ```
 
-and again now and then, such as at each release: see
+and again now and then, such as at each release, and after a source file moved there or the
+config changed what is mutated (a changed test is warned of until then): see
 [the coverage index](guides/configuration.md#the-coverage-index).
 
 A changed test whose content at the base no `--full` run probed, as in a fresh clone, is

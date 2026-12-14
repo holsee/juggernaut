@@ -1059,7 +1059,8 @@ end
       changed = %{kind: :changed, ref: "main", files: []}
 
       run.(full, fn _mutant -> [{:file, test}] end)
-      whole = %{Index.content_hash(@test_file) => :every_test}
+      mark = %{tests: :every_test, sources: ["lib/demo.ex"]}
+      whole = %{Config.mutant_rules(config) => %{Index.content_hash(@test_file) => mark}}
       assert seen(dir)[test] == %{covered: covered, whole: whole}
 
       git!(dir, ["checkout", "-q", "-b", "work"])
@@ -1087,12 +1088,15 @@ end
       config = project(dir)
       hash = Index.content_hash(@test_file)
       test = "test/demo_test.exs"
+      rules = Config.mutant_rules(config)
       full = %{kind: :full, ref: nil, files: []}
 
       run = fn extra, script ->
         FakeHarness.script(script)
         assert {:ok, _run} = Engine.run(request(dir, config, Map.put(extra, :cache, false)))
-        seen(dir)[test].whole
+
+        assert seen(dir)[test].whole |> Map.keys() |> Enum.all?(&(&1 == rules))
+        Map.new(Index.marks(seen(dir)[test], rules), fn {hash, mark} -> {hash, mark.tests} end)
       end
 
       assert run.(%{}, []) == %{}
@@ -1107,6 +1111,52 @@ end
 
       assert run.(%{scope: full}, tests: tests) == %{hash => :some_tests}
       assert run.(%{scope: full, max_mutants: 1}, []) == %{hash => :every_test}
+    end
+
+    # Review 0.6.0-461 N2: no probe sees which tests run the code of an unproven mutant.
+    test "a full run whose build left a mutant unproven knows no test whole",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      full = %{scope: %{kind: :full, ref: nil, files: []}, cache: false}
+
+      # The build gives up on the mutants `unproven?` picks.
+      run = fn extra, status, unproven? ->
+        FakeHarness.script(
+          build: fn root, inputs, opts ->
+            {:ok, build} = FakeHarness.default_build(root, inputs, opts)
+            {stopped, good} = Enum.split_with(build.mutants, unproven?)
+            excluded = Enum.map(stopped, &%{mutant: &1, status: status, reason: "why"})
+            {:ok, %{build | mutants: good, excluded: excluded}}
+          end
+        )
+
+        assert {:ok, _run} = Engine.run(request(dir, config, Map.merge(full, extra)))
+        for {:warning, %{code: :index_not_whole} = warning} <- events(), do: warning
+      end
+
+      whole = fn -> seen(dir)["test/demo_test.exs"].whole end
+      File.write!(Path.join(dir, "lib/op.ex"), "defmodule Op do\n  def f(x), do: x + 1\nend\n")
+      op? = &(&1.file == "lib/op.ex")
+
+      assert [warning] = run.(%{}, :unproven, op?)
+      assert whole.() == %{}
+      assert warning.message =~ "the build left mutants of Op.f/1 in lib/op.ex unproven"
+
+      # Not told of by a run that could not know one whole anyway.
+      assert run.(%{lane: :inner}, :unproven, op?) == []
+
+      assert run.(%{scope: %{full.scope | kind: :files, files: ["lib/op.ex"]}}, :unproven, op?) ==
+               []
+
+      # One that does not compile is never scored, so no gate misses it.
+      assert run.(%{}, :compile_error, op?) == []
+      assert map_size(whole.()) == 1
+
+      # Nor when its function has a proven mutant: a test may run the one and not the other.
+      File.rm_rf!(Path.join(dir, "_build/juggernaut/coverage"))
+      [[_root, [%{mutants: [first | _]} | _], _opts] | _] = calls(:build)
+      assert [_warning] = run.(%{}, :unproven, &(&1.key == first.key))
+      assert whole.() == %{}
     end
 
     # A run the cache answers boots no pool, so it would never make the index whole.
@@ -1125,7 +1175,8 @@ end
       assert pooled?.(request)
       refute pooled?.(request)
       assert pooled?.(full)
-      assert Map.values(seen(dir)["test/demo_test.exs"].whole) == [:every_test]
+      marks = Index.marks(seen(dir)["test/demo_test.exs"], Config.mutant_rules(config))
+      assert [%{tests: :every_test}] = Map.values(marks)
       refute pooled?.(full)
     end
 

@@ -15,7 +15,10 @@ defmodule Juggernaut.Plan.Tested do
   What was seen is only as good as the runs that saw it: one over some files (`--changed`,
   `--core`, `--files`) says nothing of what the test covered in the others, and one after
   the change nothing of what it covered before. So a content of the test counts only when
-  a whole run (`--full`) probed it (`knowledge/4`):
+  a whole run (`--full`) probed it, under the rules that choose the mutants now, and only
+  while the source files it ran then are there: the code of one that was moved is followed
+  nowhere. One that was still there at the base does not matter, as what this branch moved
+  or deleted is in its changed files (`knowledge/4`):
 
     * `:known` - a whole run probed the content the base has, with every test of it. So is a
       rename whose old path
@@ -23,7 +26,9 @@ defmodule Juggernaut.Plan.Tested do
       its own contents).
     * `:excluded` - one probed the content the base has, but ExUnit excluded some of its
       tests, so what only they covered was never seen.
-    * `:older` - one probed another content than the current one, but not the base's.
+    * `:older` - one probed another content than the current one, but not the base's; or
+      the base's under other rules, when this branch changed the rules: no index built on
+      the base can know them.
     * `:unknown` - none probed any content but the current one, as in an index first built
       on the branch, or built only by runs over some files.
 
@@ -50,43 +55,92 @@ defmodule Juggernaut.Plan.Tested do
 
   @typedoc """
   What the coverage index says of a changed test: whether it knows what the test covered
-  at the base (see the module doc), and all it was ever seen to cover.
+  at the base (see the module doc), and all it was ever seen to cover. `gone`, for one it
+  does not know: the source files that are gone, for which a content does not count.
   """
   @type knowledge :: %{
-          how: :known | :excluded | :older | :unknown,
-          covered: %{String.t() => :all | [String.t()]}
+          required(:how) => :known | :excluded | :older | :unknown,
+          required(:covered) => %{String.t() => :all | [String.t()]},
+          optional(:gone) => [String.t()]
+        }
+  @typedoc """
+  What `knowledge/4` asks of the project: a test's content hashes
+  (`Juggernaut.Coverage.Index.content_hash/1`), `now` and at the `base` (nil when it was not
+  there or cannot be read; asked only of a test that a whole run probed); the `rules` that
+  choose the mutants (`Juggernaut.Config.mutant_rules/1`) and whether a file that can
+  change them changed since the base (`rules_changed?`); and whether a source file is gone,
+  from the tree and from the base (`gone?`).
+  """
+  @type facts :: %{
+          now: (String.t() -> String.t()),
+          base: (String.t() -> String.t() | nil),
+          rules: String.t(),
+          rules_changed?: boolean(),
+          gone?: (String.t() -> boolean())
         }
 
   @doc """
   What the coverage `index` (nil when there is none) says of each of the changed `tests`.
-  `renamed` maps a renamed test's new path to its old one. `hashes` gives a test's content
-  hashes (`Juggernaut.Coverage.Index.content_hash/1`): `now`, and `base`, which is nil when
-  the test was not at the base or its content there cannot be read, and is asked only of
-  a test that a whole run probed.
+  `renamed` maps a renamed test's new path to its old one.
   """
-  @spec knowledge([String.t()], Index.t() | nil, %{String.t() => String.t()}, %{
-          now: (String.t() -> String.t()),
-          base: (String.t() -> String.t() | nil)
-        }) :: %{String.t() => knowledge()}
-  def knowledge(tests, index, renamed, hashes) do
+  @spec knowledge([String.t()], Index.t() | nil, %{String.t() => String.t()}, facts()) ::
+          %{String.t() => knowledge()}
+  def knowledge(tests, index, renamed, facts) do
     seen = Index.seen(index)
 
     Map.new(tests, fn test ->
-      %{covered: covered, whole: whole} = Map.get(seen, test, %{covered: %{}, whole: %{}})
-      moved? = Map.has_key?(seen, Map.get(renamed, test))
-      {test, %{how: if(moved?, do: :known, else: how(test, whole, hashes)), covered: covered}}
+      known = Map.get(seen, test, %{covered: %{}, whole: %{}})
+
+      judged =
+        if Map.has_key?(seen, Map.get(renamed, test)),
+          do: %{how: :known},
+          else: judge(test, known, facts)
+
+      {test, Map.put(judged, :covered, known.covered)}
     end)
   end
 
-  defp how(_test, whole, _hashes) when whole == %{}, do: :unknown
+  defp judge(test, known, facts) do
+    {marks, gone} = standing(Index.marks(known, facts.rules), facts)
 
-  defp how(test, whole, hashes) do
-    case Map.fetch(whole, hashes.base.(test)) do
-      {:ok, :every_test} -> :known
-      {:ok, :some_tests} -> :excluded
-      :error -> if Map.keys(whole) == [hashes.now.(test)], do: :unknown, else: :older
+    case how(test, marks, facts) do
+      :unknown -> %{how: other_rules(test, known, facts), gone: gone}
+      :older -> %{how: :older, gone: gone}
+      how -> %{how: how}
     end
   end
+
+  # The marks whose source files are all there, and the files the others miss.
+  defp standing(marks, facts) do
+    {lost, standing} =
+      Enum.split_with(marks, fn {_hash, mark} -> Enum.any?(mark.sources, facts.gone?) end)
+
+    gone = for {_hash, mark} <- lost, source <- mark.sources, facts.gone?.(source), do: source
+    {Map.new(standing), gone |> Enum.uniq() |> Enum.sort()}
+  end
+
+  defp how(_test, marks, _facts) when marks == %{}, do: :unknown
+
+  defp how(test, marks, facts) do
+    case Map.fetch(marks, facts.base.(test)) do
+      {:ok, %{tests: :every_test}} -> :known
+      {:ok, %{tests: :some_tests}} -> :excluded
+      :error -> if Map.keys(marks) == [facts.now.(test)], do: :unknown, else: :older
+    end
+  end
+
+  # A branch that changes the rules cannot have an index built under them on its base, so
+  # one that knows the base's content under the old ones is as good as it gets.
+  defp other_rules(test, known, %{rules_changed?: true} = facts) do
+    marks =
+      known.whole |> Map.keys() |> Enum.map(&elem(standing(Index.marks(known, &1), facts), 0))
+
+    if Enum.any?(marks, &(how(test, &1, facts) in [:known, :excluded])),
+      do: :older,
+      else: :unknown
+  end
+
+  defp other_rules(_test, _known, _facts), do: :unknown
 
   @doc """
   The file plans (`t:Juggernaut.Plan.file_plan/0`) of the code the test files `tests`
@@ -111,7 +165,8 @@ defmodule Juggernaut.Plan.Tested do
   @doc """
   The test files among `tests` that are not `:known` (`knowledge/4`), each with the
   conventional source files it is followed by (`files/5` plans them whole): those `keep?`
-  keeps, in the order of `paths`, or none (HOL-299); one that is `:excluded` says so.
+  keeps, in the order of `paths`, or none (HOL-299); one that is `:excluded` says so, and
+  one whose source files are `gone` names them.
   """
   @spec followed_by_name(
           [String.t()],
@@ -121,14 +176,15 @@ defmodule Juggernaut.Plan.Tested do
           (String.t() -> boolean())
         ) :: [Run.followed()]
   def followed_by_name(tests, config, test_paths, knowledge, keep?) do
-    for test <- tests, how = Map.fetch!(knowledge, test).how, how != :known do
+    for test <- tests, known = Map.fetch!(knowledge, test), known.how != :known do
       sources = Enum.filter(conventional(test, config.paths, test_paths), keep?)
-
-      if how == :excluded,
-        do: %{test: test, sources: sources, excluded: true},
-        else: %{test: test, sources: sources}
+      followed(%{test: test, sources: sources}, known)
     end
   end
+
+  defp followed(followed, %{how: :excluded}), do: Map.merge(followed, %{excluded: true})
+  defp followed(followed, %{gone: [_ | _] = gone}), do: Map.merge(followed, %{gone: gone})
+  defp followed(followed, _known), do: followed
 
   # `{source, functions}` pairs: `:all`, or a list of function keys.
   defp covered(test, %{how: how, covered: covered}, config, test_paths) do

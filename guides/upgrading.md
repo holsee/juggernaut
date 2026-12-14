@@ -88,8 +88,8 @@
     survivors, or restore the test.
   - The index knows a test only when a `--full` run probed it, and the index 0.5.2 wrote
     does not say which did. So after the upgrade each changed test is warned of
-    (`test_followed_by_name`; not one added since the base) and followed by name too, until you build a whole index once
-    on the base: `mix juggernaut --full --max-mutants 1` (it exits 1, as incomplete). If
+    (`test_followed_by_name`; not one added since the base) and followed by name too, until
+    you build a whole index once on the base: `mix juggernaut --full --max-mutants 1` (it exits 1, as incomplete). If
     0.5.2 already probed a weakened test, delete `_build/juggernaut/coverage` first. Build
     it again regularly, for example for each release: an index does not know code that an
     unchanged test came to reach later, through source changes this checkout never probed,
@@ -97,6 +97,10 @@
     runs only while the application starts, as in 0.5.2; a `--core` run that holds that
     code, or a `--full` run, does catch it. See
     [the coverage index](configuration.md#the-coverage-index).
+  - Build the whole index again on the base after a source file moved there, after a change
+    to `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls` or `ignore_prefixes`, and
+    after an upgrade of Juggernaut. Until then the changed tests it affects are warned of,
+    or refused under `--require-index`.
   - New, and off by default: `--require-index` (`require_index: true` in `.juggernaut.exs`)
     refuses such a run with exit 2, instead of the warning, when no `--full` run probed any
     content of the changed test but the current one. Use it in CI once the whole index is

@@ -92,7 +92,7 @@ defaults, so you only write the keys you change.
 | `timeouts` | `:killed` | How a kill only by timeout is scored: `:killed`, or `:survived` to count it as a survivor. A kill only by timeout can differ between runs: a mutant that slows its tests to near their deadline (see `timeout`) lands on either side of it with the host's load, so the same commit can pass once and fail the next time. `:survived` keeps such a mutant from flipping the verdict, at the price of counting every timeout as a survivor. Code that sets itself up on first use makes a test's first run on a worker slower than later ones, so every kill only by timeout runs again where its tests have just passed with no mutant: its tests run with no mutant on the same worker (in the gate and release lanes, its control), then the mutant with the same limits, and that result stands. A timeout again kills only on a test that passed with no mutant on that worker first; when the run with no mutant times out too, it is made once more (a set-up that outlasts the limit on a fresh worker is done by then), and when that one times out as well, the mutant is `unproven`, not killed, even if it really loops. Any mutant of code that runs once per VM, not only a loop, whose first run timed out can be scored survived, since the run with no mutant has already done that work: an error toward the safe side. A boot-lane mutant whose boot itself hangs has no such run in the `inner` lane, and is killed. A kill by the per-test timeout is also confirmed in a run that writes the cache: its killing tests run again, mutant on, with twice the limits. One that times out again is cached; one that passes is `unproven`, not killed, and makes the run `incomplete` when the gate would fail with it counted as survived. |
 | `unproven` | `:fail` | What a mutant left `unproven` by the build does to the gate: one whose compile budget ran out (see `bisect`), whose function cannot be lifted, or left when the file does not compile with every mutant off. Such a mutant never ran, so no test was shown to catch the code it changes. `:fail` fails the gate for each core file with one (the rule `unproven`); `:warn` only counts them and warns, as 0.5.2 did. Either way they are not scored, and mutants left unproven by a worker's deaths by signal or by a timeout kill that did not repeat are judged by the rule `incomplete` instead. Prefer fixing the cause, usually a macro's language to list in `raw_calls`, to `:warn`. Editing it in `.juggernaut.exs` drops every cached result, as any edit of that file does: the key is not in the config fingerprint, but a tracked `.juggernaut.exs` is itself a cache input (see `cache_inputs`). |
 | `base` | `"main"` | The git ref that the default "changed" scope is measured against. The `JUGGERNAUT_BASE` environment variable overrides it. A ref that does not resolve is an error, never a silent fallback. |
-| `require_index` | `false` | How the default "changed" scope follows a changed test file the [coverage index](#the-coverage-index) does not know: one whose content at the base no `--full` run probed (as in a fresh clone, or a test file added since). With `false`, it is followed by what the index has seen it cover and by name: its conventional source file, whole (`test/a/b_test.exs` gives `lib/a/b.ex` under each of `paths`), or nothing when no source file has its name; each such test, but one added since the base, is a `test_followed_by_name` warning (on stderr and in the stream; the agent summary lists it in `scope.followed_by_name`, the `--format json` report in its top-level `juggernaut` object, the `--dry-run` plan in its `warnings`, and the human, markdown and GitHub summaries in a `Warning` line). A renamed test whose old path the index has seen is followed by that path instead, with no warning. With `true`, such a test that existed at the base is a usage error (exit 2) naming the files when no `--full` run probed any content of it but the current one: what it covered is lost, and the run never falls back to the name. When one probed an older content, or left out tests ExUnit excludes, the test is followed as with `false`. A test added since the base had no coverage to lose, so it is followed by name, never refused and not warned of: a pull request that adds tests passes under the recipe below. `mix juggernaut --require-index` turns the option on for one run and `--no-require-index` turns it off, whatever the config says. In CI, build a whole index at each release tag with `mix juggernaut --full --max-mutants 1` (a `--core` or `--since` release run does not build one), save it (`_build/juggernaut/coverage`) in a cache keyed by the tag, and have every other run restore the newest one and never save it: an index saved from another build, such as one on `main`, is newer than the tag it is measured against. `--since` follows no tests, so neither applies to it. The flag leaves the result cache alone; setting the key edits `.juggernaut.exs`, which drops every cached result, as any edit of that file does (see `cache_inputs`). |
+| `require_index` | `false` | How the default "changed" scope follows a changed test file the [coverage index](#the-coverage-index) does not know: one whose content at the base no `--full` run probed (as in a fresh clone, or a test file added since). With `false`, it is followed by what the index has seen it cover and by name: its conventional source file, whole (`test/a/b_test.exs` gives `lib/a/b.ex` under each of `paths`), or nothing when no source file has its name; each such test, but one added since the base, is a `test_followed_by_name` warning (on stderr and in the stream; the agent summary lists it in `scope.followed_by_name`, the `--format json` report in its top-level `juggernaut` object, the `--dry-run` plan in its `warnings`, and the human, markdown and GitHub summaries in a `Warning` line). A renamed test whose old path the index has seen is followed by that path instead, with no warning. With `true`, such a test that existed at the base is a usage error (exit 2) naming the files when no `--full` run probed any content of it but the current one: what it covered is lost, and the run never falls back to the name. The rule only says that a `--full` run probed some other content, not that it was the one at the base or an older one, so a test weakened twice with a `--full` run between is warned of, not refused. When one probed an older content, or left out tests ExUnit excludes, the test is followed as with `false`. A test added since the base had no coverage to lose, so it is followed by name, never refused and not warned of: a pull request that adds tests passes under the recipe below. `mix juggernaut --require-index` turns the option on for one run and `--no-require-index` turns it off, whatever the config says. In CI, build a whole index at each release tag with `mix juggernaut --full --max-mutants 1` (a `--core` or `--since` release run does not build one), save it (`_build/juggernaut/coverage`) in a cache keyed by the tag, and have every other run restore the newest one and never save it: an index saved from another build, such as one on `main`, is newer than the tag it is measured against. `--since` follows no tests, so neither applies to it. The flag leaves the result cache alone; setting the key edits `.juggernaut.exs`, which drops every cached result, as any edit of that file does (see `cache_inputs`). |
 
 ## The coverage index
 
@@ -103,8 +103,8 @@ to the code it guarded:
 - **It only grows.** For each test file it keeps every function the test was ever seen to
   run, whatever becomes of the test, the code or the base, and whichever run saw it. So
   a weakened test fails the gate each time it runs, not only the first. The cost is that
-  a changed test can be followed to code it covered long ago: more mutants than needed,
-  never a wrong pass.
+  a changed test can be followed to code it covered long ago: more mutants than needed. It
+  can still miss code, as the limits below say.
 - **Only a `--full` run knows a test whole.** A run over some files learns what a test
   covers in those files only. That includes the default scope, `--files`, `--since` and
   a release run on the core. Build a whole index on the base with
@@ -115,21 +115,41 @@ to the code it guarded:
   `--full` run probed is warned of (`test_followed_by_name`), on every run, and
   `require_index` can refuse it. A test added since the base is not warned of: it had no
   coverage to lose.
+- **Moving code on the base, or changing what is mutated, needs a new whole index.** A
+  changed test is warned of again, or refused, when a source file it ran as the index was
+  built is gone from the base (moved, renamed or deleted); the message names the file. So
+  is every changed test once `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls`,
+  `ignore_prefixes` or Juggernaut's version is not what the index was built with. Build it
+  again on the base: the tests are then known as before. Work on a branch stays quiet: code
+  the branch itself moved is in its changed files, and a test is only warned of, never
+  refused, on a branch that changes `.juggernaut.exs`, `mix.exs` or `mix.lock`, when the
+  index knew its content at the base.
+- **An unproven mutant hides its tests.** When the build leaves a mutant `unproven`, no
+  probe sees which tests run its code, so that `--full` run marks no test whole. It warns
+  (`index_not_whole`) and names the function. Fix the cause, which `not_scored` gives
+  (usually a macro to list in `raw_calls`), or ignore the mutant, and run it again.
 - **Excluded tests are not probed.** When ExUnit excludes some tests of a file, what only
   they cover is not known, so a change to the file is warned of and it is followed by name
   too. `require_index` does not refuse it.
 - **To reset it, delete it:** `rm -r _build/juggernaut/coverage`. Nothing is known then,
   and every changed test counts as unknown until a `--full` run on the base.
 
-Two things it does not know, so a test weakened there passes the changed scope:
+Some things it does not know, so a test weakened there can pass the changed scope:
 
 - **Code an unchanged test came to reach later.** When the source changes so that a test
   runs more code, and no run in this checkout probed it since (the change was pulled, or
   the index was restored from a tag), the index does not have that code, whole or not.
-  Build the whole index again regularly, for example for each release.
+  Build the whole index again regularly, for example for each release. A function moved
+  from one file to another that both remain counts too: only a file that is gone is seen.
 - **Code that runs only while the application starts.** No test file is seen to run it, so
   no changed test is followed to it. A `--core` run that holds it, or a `--full` run, does
   test it.
+- **A whole index built on a branch.** A `--full` run marks each test by what it runs then,
+  so if the source or test support of the branch makes a test cover less, what it covered
+  at the base is not known, and nothing says so: build the whole index on the base.
+- **A base that is behind.** Whether a test was added since the base is judged against the
+  `base` ref of this checkout, so fetch the base first: a test that reached it later counts
+  as added, and weakening it gives no warning.
 
 ## Workers and the test environment
 
