@@ -1005,7 +1005,7 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   narrows further. 0.6.0 (HOL-140): a document that a file under `paths` or the test
   paths names as a string (`"STANDARDS.md"`, or a path ending in it, `".../docs/a.md"`)
   counts under `:tracked` too, and an uncommitted change to one keeps a gate run from
-  writing. notcomputer's standards canary reads the root `STANDARDS.md` at run time, so
+  writing. One project's test reads the root `STANDARDS.md` at run time, so
   under 0.5.x a commit that changed only it reused the results that test decides; it
   needed `:all_tracked`, and no longer does. Neither 0.5.2 nor HOL-183 covered it: the
   compile-time inputs see a file read while compiling, not one a test opens as it runs.
@@ -1380,7 +1380,7 @@ compiled. New ignores (lines not present at the merge base) are listed in the su
 
 E2 decision: a `juggernaut:ignore` directive (line, `-start` or `-file`) without a reason
 after its filter is an error (exit 2), so every new ignore says why; `mutare:ignore` keeps
-Mutare's rule (reason optional) so notbot's existing comments stay valid. Deprecated in 0.6.0
+Mutare's rule (reason optional) so comments written for it stay valid. Deprecated in 0.6.0
 (HOL-217): a run that honours a `mutare:ignore` comment only because the default
 `ignore_prefixes` lists it warns once (`deprecated_ignore_prefix`, not an ignore warning, so
 never an error under `strict_ignores`); 1.0 drops it from the default. A config that sets

@@ -32,7 +32,7 @@ defmodule JuggernautTest do
   end
 
   # HOL-201: projects checked their cache inputs through the internal
-  # Engine.Reuse.data_files/2 (notcomputer's proof that STANDARDS.md counts).
+  # Engine.Reuse.data_files/2 (a project's proof that STANDARDS.md counts).
   @tag :tmp
   test "cache_inputs/1 lists what cached results rest on besides the code and the tests",
        %{tmp_dir: dir} do

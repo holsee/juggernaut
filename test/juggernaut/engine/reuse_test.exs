@@ -538,7 +538,7 @@ more"}))) ==
       assert_received {:git, ["status", "--porcelain", "--untracked-files=no", "--", "."]}
     end
 
-    # HOL-140: notcomputer's canary test reads the root STANDARDS.md at run time, and
+    # HOL-140: a project's test reads the root STANDARDS.md at run time, and
     # :tracked left it out, so a commit that changed only it reused every result. Review
     # C-4: such a document is an input of the results resting on the file that names it
     # (`Juggernaut.Cache.entries/2`); only one a file no result is scoped to names (a test
