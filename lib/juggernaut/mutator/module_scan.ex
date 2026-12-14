@@ -6,10 +6,10 @@ defmodule Juggernaut.Mutator.ModuleScan do
   `context`: what a function's behaviour may depend on besides its own clauses (`use`,
   `import`, `alias`, attributes, `defstruct`), which `Juggernaut.Cache.Footprint` hashes
   with each function. It is every module-body expression but those read as a function
-  clause or a nested module, each hashed as itself, and the documentation attributes. A
-  function with a computed name (`def unquote(name)(x)`) is read as no clause or a wrong
-  one, and a module with no plain name (`defmodule :my_mod`, `defimpl P, for: [A, B]`) as
-  no module, so they are context (HOL-610).
+  clause or a nested module, each hashed as itself, and the documentation attributes
+  (`documentation`). A function with a computed name (`def unquote(name)(x)`) is read as no
+  clause or a wrong one, and a module with no plain name (`defmodule :my_mod`, `defimpl P,
+  for: [A, B]`) as no module, so they are context (HOL-610).
 
   A nested `defmodule` is a module of its own, named inside its parent. `defimpl` is
   named `Protocol.Target`. Clause indices count every `def`, `defp`, `defmacro` and
@@ -46,12 +46,17 @@ defmodule Juggernaut.Mutator.ModuleScan do
           genserver?: boolean(),
           clauses: [clause()],
           compile_time: [Macro.t()],
-          context: [Macro.t()]
+          context: [Macro.t()],
+          documentation: [Macro.t()]
         }
 
   @doc "The modules defined in `ast`, outermost first, in source order."
   @spec modules(Macro.t()) :: [info()]
   def modules(ast), do: ast |> collect(nil, %{}) |> Enum.reverse()
+
+  @doc "The code of `ast` outside every module `modules/1` reads, unless nested in one."
+  @spec outside(Macro.t()) :: [Macro.t()]
+  def outside(ast), do: for(expr <- block(ast), nested(expr, nil, %{}) == [], do: expr)
 
   defp collect({:defmodule, _meta, [name, [{_do, body}]]}, parent, aliases) do
     case AST.alias_module(name, aliases, parent) do
@@ -122,7 +127,8 @@ defmodule Juggernaut.Mutator.ModuleScan do
       genserver?: Enum.any?(exprs, &genserver?(&1, aliases, module)),
       clauses: [],
       compile_time: [],
-      context: for({expr, []} <- nested, not context_excluded?(expr), do: expr)
+      context: for({expr, []} <- nested, not context_excluded?(expr), do: expr),
+      documentation: Enum.filter(exprs, &documentation?/1)
     }
 
     info = exprs |> Enum.reduce({info, false, %{}}, &body_entry/2) |> elem(0) |> finish()
@@ -182,8 +188,10 @@ defmodule Juggernaut.Mutator.ModuleScan do
     end
   end
 
-  defp context_excluded?({:@, _meta, [{name, _m, _args}]}) when name in @doc_attributes, do: true
-  defp context_excluded?(_node), do: false
+  defp context_excluded?(node), do: documentation?(node)
+
+  defp documentation?({:@, _meta, [{name, _m, _args}]}), do: name in @doc_attributes
+  defp documentation?(_node), do: false
 
   defp clause(module, {kind, meta, [head | rest]} = node, impl?, counts) do
     case head_call(head) do

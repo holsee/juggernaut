@@ -270,6 +270,12 @@ change to the implementations of a protocol (a `defimpl` added, removed or moved
 every result, since dispatch is linked when protocols are consolidated, in no file a
 result rests on.
 
+Within one file, a result rests on the functions its tests ran and on the code around the
+file's functions: the attributes, the structs and `@derive` of every module in it. A doc or
+a typespec counts only in a module that can read it (`def help, do: @moduledoc`, a `use`, a
+compile hook). A file that defines a macro, or where a module body names another module of
+the same file (`@limit Limits.max()`), counts whole, comments included.
+
 When a data file, a named document, a `cache_env` value, `mix.lock`, or a file under
 `config/`, under `priv/` or under the test paths (but a test file) changes, the sandbox
 compiles the project again whole before any mutant runs, in every lane and with
@@ -283,6 +289,8 @@ code would not give, and pass where a run without the cache fails:
 - **A file read while compiling without `@external_resource`**, unless it is one of the
   `cache_inputs` or a document named as a string. Mix does not know of it either (it does
   not recompile when the file changes): declare it with `@external_resource`.
+- **The docs of a compiled module** (`Code.fetch_docs/1`): an edit to a `@doc` keeps the
+  results, also of a test that reads the docs at run time.
 - **A module a test keeps in a module attribute** (`@subject Limit`, then
   `%@subject{}`): the compiler does not report it to the tracer as a module the test
   uses. Name the module where it is used instead.

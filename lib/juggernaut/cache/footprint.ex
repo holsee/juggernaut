@@ -25,8 +25,14 @@ defmodule Juggernaut.Cache.Footprint do
   under `#exports`: the hash of each of its modules' contexts (where a struct and the
   attributes are) and the names of its functions, which stands while those are unchanged,
   whatever a function body becomes.
+
+  Every file with a function in the footprint, or recorded under `#exports`, is recorded
+  under `#around` too: the hash of the code around the file's functions
+  (`Juggernaut.Cache.Surroundings`), which is compiled into them, or into its struct,
+  though no function runs it.
   """
 
+  alias Juggernaut.Cache.Surroundings
   alias Juggernaut.Mutator.ModuleScan
 
   # The key of a whole file in a footprint (`recorded/4`): it names no function or module,
@@ -39,8 +45,12 @@ defmodule Juggernaut.Cache.Footprint do
   # every function (`resolve/2`), which an edit in a function body keeps.
   @exports "#exports"
 
+  # The key of the code around a file's functions: `resolve/2` gives `hashes.around`.
+  @around "#around"
+
   @type hashes :: %{
           sha: String.t(),
+          around: String.t(),
           functions: %{String.t() => String.t()},
           modules: %{String.t() => String.t()}
         }
@@ -59,11 +69,23 @@ defmodule Juggernaut.Cache.Footprint do
   @doc "The hashes of every function and module of `source`."
   @spec file(String.t()) :: hashes()
   def file(source) do
-    base = %{sha: sha(source), functions: %{}, modules: %{}}
+    sha = sha(source)
+    base = %{sha: sha, around: "file:" <> sha, functions: %{}, modules: %{}}
 
     case Sourceror.parse_string(source) do
-      {:ok, ast} -> ast |> ModuleScan.modules() |> Enum.reduce(base, &add_module/2)
-      {:error, _reason} -> base
+      {:ok, ast} ->
+        infos = ModuleScan.modules(ast)
+        Enum.reduce(infos, %{base | around: around(ast, infos) || base.around}, &add_module/2)
+
+      {:error, _reason} ->
+        base
+    end
+  end
+
+  defp around(ast, infos) do
+    case Surroundings.of(ast, infos) do
+      {:ok, code} -> digest(strip(code))
+      :whole -> nil
     end
   end
 
@@ -94,6 +116,8 @@ defmodule Juggernaut.Cache.Footprint do
   @spec resolve(hashes(), String.t()) :: String.t()
   def resolve(%{modules: modules} = hashes, @exports) when map_size(modules) > 0,
     do: "exports:" <> digest({modules, hashes.functions |> Map.keys() |> Enum.sort()})
+
+  def resolve(hashes, @around), do: hashes.around
 
   def resolve(hashes, key) do
     module = key |> String.split("|", parts: 2) |> hd()
@@ -148,10 +172,14 @@ defmodule Juggernaut.Cache.Footprint do
         ) :: recorded()
   def recorded(scans, functions, whole \\ [], exports \\ []) do
     keys =
-      Enum.map(functions, fn {file, module, fun, arity} -> {file, key(module, fun, arity)} end)
+      Enum.flat_map(functions, fn {file, module, fun, arity} ->
+        [{file, key(module, fun, arity)}, {file, @around}]
+      end)
+
+    exported = Enum.flat_map(exports, &[{&1, @exports}, {&1, @around}])
 
     # juggernaut:ignore[operand_swap] order only: each file's keys become a map
-    (keys ++ Enum.map(whole, &{&1, @whole}) ++ Enum.map(exports, &{&1, @exports}))
+    (keys ++ exported ++ Enum.map(whole, &{&1, @whole}))
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Enum.flat_map(fn {file, keys} ->
       case Map.get(scans, file) do

@@ -183,7 +183,10 @@ defmodule Juggernaut.Cache.FootprintTest do
         ])
 
       assert %{"lib/cart.ex" => %{"sha" => _sha, "functions" => functions}} = recorded
-      assert map_size(functions) == 2
+
+      assert functions |> Map.keys() |> Enum.sort() ==
+               ["#around", "Elixir.Shop.Cart|full?/1", "Elixir.Shop.Cart|total/1"]
+
       assert Footprint.stands?(recorded, current(root, recorded))
 
       # Another function of the file changes: the footprint still stands.
@@ -222,7 +225,12 @@ defmodule Juggernaut.Cache.FootprintTest do
         Footprint.recorded(scans, [], ["lib/item.ex", "lib/gone.ex"], ["lib/cart.ex"])
 
       assert %{"lib/item.ex" => %{"functions" => %{"*" => "file:" <> _sha}}} = recorded
-      assert %{"lib/cart.ex" => %{"functions" => %{"#exports" => "exports:" <> _hash}}} = recorded
+
+      assert %{"lib/cart.ex" => %{"functions" => %{"#exports" => "exports:" <> _hash} = cart}} =
+               recorded
+
+      assert Map.keys(cart) == ["#around", "#exports"]
+      assert Map.keys(recorded["lib/item.ex"]["functions"]) == ["*"]
       refute Map.has_key?(recorded, "lib/gone.ex")
       assert Footprint.stands?(recorded, current(root, recorded))
 

@@ -247,6 +247,14 @@ two have a setting that keeps 0.5.2's behaviour. The
   be reused after the edit that undid it; 0.5.2 has this fault too. The results that rest on
   such a module are measured once more after the upgrade, and a triage or warm-safe claim on
   a function of a module with such code lapses once and must be made again.
+- A cached result no longer outlives a change that one part of a file compiles into
+  another: the defaults of a nested struct (`%State{}`), a macro of the same file, an
+  attribute worked out by another module of the file (`@limit Limits.max()`), or a doc the
+  code reads (`def help, do: @moduledoc`). Mix's graph, which has no edge from a file to
+  itself, does not show these. A result now also rests on the code around the functions of
+  each file it ran code of. A file that defines a macro, or whose module bodies name another
+  module of the file, counts whole. An edit to a function body, a doc or a typespec
+  elsewhere keeps the results as before.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

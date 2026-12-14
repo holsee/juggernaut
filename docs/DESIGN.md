@@ -981,6 +981,23 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   change its hash; comments and layout do not. A function the source does not write
   (`__struct__/0`, a default-argument arity, a schemata copy) resolves to its module's
   context hash, a module the file does not define to `"file:" <> content sha`.
+- Surroundings (0.6.0, HOL-610; `Juggernaut.Cache.Surroundings`): code of a file is also
+  compiled into that file's own functions, which no function hash shows and the xref graph
+  does not either, as it has no edge from a file to itself. Each file with a function in
+  the footprint, or recorded under `#exports`, is recorded under `#around` too: the hash of
+  every module's context and documentation attributes and of the code outside any module.
+  Kept apart from the function hash, which triage and warm-safe claims rest on, so that
+  those claims do not lapse. Where clauses run while the file compiles (a macro, a module
+  body that names another module of the file) it is the whole file's content. What each
+  form left out of the context is hashed by: a clause, its function's key; a nested module
+  read as one, its own keys and `#around`; `@derive`, `@behaviour`, `@callback`,
+  `@macrocallback` and `@optional_callbacks`, `#around`; `@doc`, `@moduledoc`, `@typedoc`,
+  `@spec`, `@type`, `@typep`, `@opaque` and `@impl`, `#around` when the module reads the
+  attribute or has a `use` or a compile hook, else nothing, as they then change no compiled
+  function. (A changed `@derive` was seen before too: the implementation it generates is a
+  module of the file that the source does not define, so its key is the whole file's.)
+  Not seen: docs read at run time (`Code.fetch_docs/1`), and a file that a module body of
+  this file reaches only through another module of this file.
 - The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
   result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,
   `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint

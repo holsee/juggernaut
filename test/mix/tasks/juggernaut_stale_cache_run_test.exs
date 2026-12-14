@@ -40,9 +40,9 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
   end
   """
 
-  # HOL-610: code of A's file that A.big? rests on but that is read as no function. The
-  # change moves the limit, so a kill of `>` → `>=` no longer holds: `{case, files, the file
-  # changed, from, to}`.
+  # HOL-610: code of A's own file (or, the last, of a file it builds a struct of) that A.big?
+  # rests on but that is in no function A.big? runs. The change moves the limit, so a kill of
+  # `>` → `>=` no longer holds: `{case, files, the file changed, from, to}`.
   @in_file [
     {:computed_name,
      %{
@@ -53,7 +53,84 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
          def big?(n), do: n > limit()
        end
        """
-     }, "lib/a.ex", "do: 5", "do: 10"}
+     }, "lib/a.ex", "do: 5", "do: 10"},
+    {:own_macro,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         defmacrop limit, do: 5
+         def big?(n), do: n > limit()
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"},
+    {:module_macro,
+     %{
+       "lib/a.ex" => """
+       defmodule A.Macros do
+         defmacro limit, do: 5
+       end
+
+       defmodule A do
+         require A.Macros
+         def big?(n), do: n > A.Macros.limit()
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"},
+    {:module_call,
+     %{
+       "lib/a.ex" => """
+       defmodule A.Limits do
+         def limit, do: 5
+       end
+
+       defmodule A do
+         @limit A.Limits.limit()
+         def big?(n), do: n > @limit
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"},
+    {:nested_struct,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         defmodule State do
+           defstruct limit: 5
+         end
+
+         def big?(n), do: n > %State{}.limit
+       end
+       """
+     }, "lib/a.ex", "limit: 5", "limit: 10"},
+    {:derive,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         @derive {Inspect, only: [:a]}
+         defstruct a: 1, b: 2
+         def big?(n), do: n + 8 > String.length(inspect(%__MODULE__{}))
+       end
+       """
+     }, "lib/a.ex", "only: [:a]", "only: [:a, :b]"},
+    {:read_moduledoc,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         @moduledoc "12345"
+         def big?(n), do: n > String.length(@moduledoc)
+       end
+       """
+     }, "lib/a.ex", "12345", "1234567890"},
+    {:struct_of_a_module_with_no_plain_name,
+     %{
+       "lib/b.ex" => """
+       defmodule B do
+         defmodule __MODULE__.State do
+           defstruct limit: 5
+         end
+       end
+       """,
+       "lib/a.ex" => "defmodule A do\n  def big?(n), do: n > %B.State{}.limit\nend\n"
+     }, "lib/b.ex", "limit: 5", "limit: 10"}
   ]
 
   setup_all do
