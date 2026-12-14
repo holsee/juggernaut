@@ -322,9 +322,6 @@ defmodule Juggernaut.Runner do
     end
   end
 
-  defp boot_control(_verdict, _outcome, control_outcome, opts),
-    do: baseline(control_outcome, opts)
-
   defp boot_clean({:ran, result}) do
     case Classify.job(result) do
       %{status: :survived} ->
@@ -877,12 +874,8 @@ defmodule Juggernaut.Runner do
   # replays them, or the job's runs in full.
   defp clean_runs(:kill, runs, _job), do: control_runs(runs)
 
-  defp clean_runs(:job, _runs, job) do
-    case Schedule.stages(job.tests, integration(job), job.strike) do
-      [] -> [job.tests]
-      stages -> stages
-    end
-  end
+  defp clean_runs(:job, _runs, job),
+    do: Schedule.stages(job.tests, integration(job), job.strike)
 
   defp timeout_unproven(verdict, seen, inventory) do
     reason =
