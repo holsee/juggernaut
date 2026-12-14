@@ -436,7 +436,15 @@ defmodule Mix.Tasks.Juggernaut do
       },
       ctx
     )
+    |> moved_index(ctx)
   end
+
+  # A coverage index the warm server moved aside as it started, for its first run to tell
+  # (HOL-320): the server passes it in `ctx` until a run has been done.
+  defp moved_index(request, %{index_moved_aside: index}) when is_binary(index),
+    do: Map.put(request, :index_moved_aside, index)
+
+  defp moved_index(request, _ctx), do: request
 
   @doc """
   Writes an error the run ended with to `--output` in the requested format

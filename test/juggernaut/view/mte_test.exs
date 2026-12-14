@@ -107,6 +107,16 @@ defmodule Juggernaut.View.MTETest do
     assert SchemaCheck.errors(@schema, report) == []
   end
 
+  # HOL-320: as the agent document does, it names an index the run moved aside.
+  test "the top-level object names a coverage index moved aside, only then" do
+    old = "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
+    scope = %{kind: :changed, ref: "main", files: [], index_moved_aside: old}
+    report = report(run(scope: scope))
+    assert report["juggernaut"]["index_moved_aside"] == old
+    assert SchemaCheck.errors(@schema, report) == []
+    refute Map.has_key?(report(run())["juggernaut"], "index_moved_aside")
+  end
+
   test "a harness error's category and retry follow the mutant's other fields" do
     ext =
       Fixtures.harness_run(1, version: "0.0.0-test")

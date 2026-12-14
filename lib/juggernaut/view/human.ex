@@ -165,6 +165,7 @@ defmodule Juggernaut.View.Human do
         row("Note", View.limit_line(run)),
         widened_row(View.widened_line(run)),
         row("Warning", View.followed_by_name_line(run)),
+        row("Warning", View.index_moved_aside_line(run)),
         verdict(summary)
       ],
       opts

@@ -82,6 +82,21 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~ "test/a_test.exs by nothing"
   end
 
+  # HOL-320: a coverage index lost to a store moved aside is never silent.
+  test "the summary names a coverage index moved aside on a warning row" do
+    old = "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
+    scope = %{kind: :full, ref: nil, files: [], index_moved_aside: old}
+    output = text(Human.summary(run(scope: scope), @opts))
+
+    assert output =~
+             "
+Warning   the store was not one this Juggernaut can read or adopt, so it was " <>
+               "moved aside with its coverage index, #{old}, which this run did not use"
+
+    refute text(Human.summary(run(), @opts)) =~ "
+Warning"
+  end
+
   test "the summary names a harness error on its own row" do
     output = text(Human.summary(Fixtures.harness_run(1, version: "0.0.0-test"), @opts))
     assert output =~ "\nError     1 mutant hit a harness error, so the run exits 3"

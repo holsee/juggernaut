@@ -67,6 +67,18 @@ defmodule Juggernaut.View.MarkdownTest do
                "refuses one whose coverage at the base is lost)\n\n"
   end
 
+  # HOL-320: a coverage index lost to a store moved aside is never silent.
+  test "a run that moved a coverage index aside says so under the verdict line" do
+    old = "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
+    scope = %{kind: :changed, ref: "main", files: [], index_moved_aside: old}
+
+    assert text(run(scope: scope)) =~
+             "
+
+**Warning:** the store was not one this Juggernaut can read or adopt, so " <>
+               "it was moved aside with its coverage index, `#{old}`, which this run did not use"
+  end
+
   test "a run with harness errors says so under the verdict line" do
     output = text(Fixtures.harness_run(1, version: "0.0.0-test"))
 

@@ -848,7 +848,12 @@ before it shifts `clause`, which is a cache miss, never a wrong hit.
 _build/juggernaut/
   LAYOUT                      "1" (layout version; another value, or content without LAYOUT:
                               the directory is renamed to the sibling juggernaut-old-<UTC ts>
-                              and a fresh one started; nothing is deleted)
+                              and a fresh one started; nothing is deleted.
+                              Content without LAYOUT that is only real, writable advise/,
+                              cache/, coverage/, history/, report/ and runs/ directories,
+                              with a coverage index that reads, is adopted instead: CI may
+                              restore coverage/ alone. A run, or the server, that moves a
+                              store holding an index aside warns of it, index_moved_aside)
   lock                        checkout lock (§7.1)
   sandbox/                    persistent mirror, compiled in place (§10.2)
   sandbox.json                per-file {hash, override, size, mtime, target} of synced files (§10.2)
@@ -3157,8 +3162,9 @@ later `ensure/1` would move such a store aside with whatever was just written in
 | `Store.root(project_root \\ File.cwd!())` | the store root |
 | `Store.write_atomic(path, iodata)` | `:ok \| {:error, posix}`; temp file, then rename |
 | `Store.read_json(path)` | `{:ok, term} \| {:error, message}`; string keys |
-| `Store.Layout.ensure(root)` | `{:ok, :created \| :current \| {:moved, old_path}} \| {:error, infrastructure}` (a store moved aside in the same second as an earlier one gets `-2`, ...); and one path function per entry of §7 (`run_file/2`, `history_file/1`, `report_file/1`, ...) |
+| `Store.Layout.ensure(root)` | `{:ok, :created \| :current \| :adopted \| {:moved, old_path}} \| {:error, infrastructure}` (a store moved aside in the same second as an earlier one gets `-2`, ...); and one path function per entry of §7 (`run_file/2`, `history_file/1`, `report_file/1`, ...) |
 | `Store.Layout.check(root)` | `:ok \| {:error, infrastructure}`; whether `root` has the current `LAYOUT` |
+| `Store.Layout.adoptable?(root, stat)`, `moved_index(outcome)` | whether a store without `LAYOUT` is adopted (HOL-320); the coverage index a store moved aside held, or `nil` |
 | `Store.Runs.write(root, run)` | `:ok \| {:error, infrastructure}`; `mutants.ndjson`, then `run.json` (the commit marker), each atomic |
 | `Store.Runs.list(root)` | run ids, newest first |
 | `Store.Runs.resolve(root, ref)` | `{:ok, run_id} \| {:error, usage}`; `ref` is `{:latest, n}`, `{:id, id}` or an id |

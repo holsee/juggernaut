@@ -151,6 +151,27 @@ Some things it does not know, so a test weakened there can pass the changed scop
   `base` ref of this checkout, so fetch the base first: a test that reached it later counts
   as added, and weakening it gives no warning.
 
+### Restoring the coverage index in CI
+
+CI that builds the index at a release tag and has every other run restore it can cache and
+restore the `_build/juggernaut/coverage` directory alone, into an empty `_build`: the
+store's `LAYOUT` file need not be carried. A store with no `LAYOUT` is adopted (its
+`LAYOUT` is written and it is kept) when it holds only directories a run writes or
+rebuilds alone (`coverage`, `advise`, `cache`, `history`, `report`, `runs`), each a real
+directory, not a link, that the run can write, and its `coverage/index.etf` reads under
+this Juggernaut's index format.
+
+Any other store with no `LAYOUT`, or one of another layout, is moved aside to a sibling
+`juggernaut-old-<UTC timestamp>` and a fresh store is started, as before. One moved aside
+with a coverage index loses that index for the run, so the run says so: an
+`index_moved_aside` warning naming the index's new path, on stderr and in the stream,
+`scope.index_moved_aside` in the agent document and `juggernaut.index_moved_aside` in the
+`--format json` report, and a `Warning` line in the human, markdown and GitHub summaries.
+`mix juggernaut.server`, which prepares the store as it starts, warns of it then, and its
+first run, or the first of a `--watch`, says it too. To make a run that lost its index
+fail rather than pass, set `require_index`: every changed test that existed at the base is
+then unknown, so the run refuses it (exit 2).
+
 ## Workers and the test environment
 
 | Key | Default | Meaning |

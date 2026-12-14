@@ -100,7 +100,7 @@ defmodule Juggernaut.View.MTE do
         {"widened", View.widened(run)},
         {"followed_by_name", View.followed_by_name_document(run)},
         {"invalid_mutants", Agent.invalid_mutants(run)}
-      ] ++ Unfinished.fields(opts.unfinished_run)
+      ] ++ View.index_moved_aside_fields(run) ++ Unfinished.fields(opts.unfinished_run)
     )
   end
 

@@ -18,6 +18,7 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Lock
   alias Juggernaut.TestPaths
+  alias Juggernaut.View
   alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Server, as: ServerTask
 
@@ -389,6 +390,24 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
       assert CLI.run(ServerTask, ["--idle-timeout", "50ms"], ctx) == 0
       assert ["Juggernaut server on 127.0.0.1:" <> _] = infos()
       assert Client.address(ctx.root) == :none
+    end
+
+    # HOL-320: a coverage index lost to a store moved aside is never silent.
+    test "warns of a coverage index in a store it moved aside as it started", %{ctx: ctx} do
+      store = Store.root(ctx.root)
+      index = Layout.coverage_index_file(store)
+      File.mkdir_p!(Path.dirname(index))
+      File.write!(index, "not an index")
+
+      assert CLI.run(ServerTask, ["--idle-timeout", "50ms"], ctx) == 0
+      [old] = Path.wildcard(store <> "-old-*")
+      moved = Layout.coverage_index_file(old)
+      message = "warning: " <> View.index_moved_aside_line(moved)
+      assert_received {:mix_shell, :error, [^message]}
+
+      # The next server finds a store of this layout: no warning.
+      assert CLI.run(ServerTask, ["--idle-timeout", "50ms"], ctx) == 0
+      refute_received {:mix_shell, :error, [_message]}
     end
 
     test "a server that stopped abnormally is a retryable server error" do

@@ -62,7 +62,8 @@ defmodule Juggernaut.Run do
           optional(:unmatched_core) => [String.t()],
           optional(:unscored_core) => [String.t()],
           optional(:widened) => %{by: [String.t()], core: boolean()},
-          optional(:followed_by_name) => [followed()]
+          optional(:followed_by_name) => [followed()],
+          optional(:index_moved_aside) => String.t()
         }
 
   @typedoc """

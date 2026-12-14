@@ -27,6 +27,7 @@ defmodule Juggernaut.Engine.PipelineTest do
   alias Juggernaut.Telemetry
   alias Juggernaut.TestRef
   alias Juggernaut.Triage
+  alias Juggernaut.View
   alias Juggernaut.WarmSafe
 
   @moduletag :tmp
@@ -1407,6 +1408,69 @@ end
              }
 
       refute File.exists?(Layout.lock_file(store))
+    end
+
+    # HOL-320: a store moved aside with its coverage index loses the index; never silently.
+    test "a store moved aside with its coverage index is warned of, and named in the scope",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      store = Store.root(dir)
+      File.mkdir_p!(Path.join(store, "coverage"))
+      File.write!(Layout.coverage_index_file(store), "not an index")
+      FakeHarness.script()
+
+      assert {:ok, run} = Engine.run(request(dir, config))
+      [old] = Path.wildcard(store <> "-old-*")
+      index = Layout.coverage_index_file(old)
+      assert File.read!(index) == "not an index"
+      assert run.scope.index_moved_aside == index
+
+      assert [{:warning, %{code: :index_moved_aside, message: message, file: nil, line: nil}}] =
+               for({:warning, _} = e <- events(), do: e)
+
+      assert message == View.index_moved_aside_line(index)
+      assert {:ok, %{scope: %{index_moved_aside: ^index}}} = Runs.load(store, {:latest, 0})
+
+      # A store moved aside without an index loses none: no warning.
+      File.rm_rf!(Path.join(store, "coverage"))
+      File.write!(Layout.layout_file(store), "0\n")
+      FakeHarness.script()
+      assert {:ok, run} = Engine.run(request(dir, config))
+      refute Map.has_key?(run.scope, :index_moved_aside)
+      assert for({:warning, _} = e <- events(), do: e) == []
+      assert length(Path.wildcard(store <> "-old-*")) == 2
+    end
+
+    test "a server's run tells the index the server moved aside as it started",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      store = Store.root(dir)
+      {:ok, _layout} = Layout.ensure(store)
+      {:ok, lock} = Lock.acquire(store, "server-1")
+      FakeHarness.script()
+      index = "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
+
+      assert {:ok, run} =
+               Engine.run(request(dir, config, %{lock?: false, index_moved_aside: index}))
+
+      assert run.scope.index_moved_aside == index
+      assert [{:warning, %{code: :index_moved_aside}}] = for({:warning, _} = e <- events(), do: e)
+      Lock.release(lock)
+    end
+
+    test "a store holding only a coverage index that reads is adopted, not moved aside",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      store = Store.root(dir)
+      File.mkdir_p!(Path.join(store, "coverage"))
+      :ok = Index.write(Layout.coverage_index_file(store), %Index{globals: "g"})
+      FakeHarness.script()
+
+      assert {:ok, run} = Engine.run(request(dir, config))
+      assert Path.wildcard(store <> "-old-*") == []
+      assert File.read!(Layout.layout_file(store)) == "1\n"
+      refute Map.has_key?(run.scope, :index_moved_aside)
+      assert for({:warning, _} = e <- events(), do: e) == []
     end
 
     test "a core pattern that names nothing is warned of in every run, and in its scope",

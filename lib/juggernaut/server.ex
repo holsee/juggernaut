@@ -43,7 +43,10 @@ defmodule Juggernaut.Server do
   `:force_unlock` (remove the checkout lock first, whoever holds it), `:tasks` (the task
   module of each request kind, `run` and `check`; the server's own tests give a fake one,
   HOL-149). A lock taken over from a holder that is gone is named by `status/1` under
-  `"takeover"`.
+  `"takeover"`, and a coverage index in a store moved aside as the server started
+  (`Juggernaut.Store.Layout.moved_index/1`) under `"index_moved_aside"` (HOL-320). The jobs
+  get that index in their context (`:index_moved_aside`) until a `run` job has ended, so
+  the first run warns of it and names it in its documents.
   """
 
   use GenServer
@@ -100,7 +103,7 @@ defmodule Juggernaut.Server do
     root = Keyword.fetch!(opts, :root)
     store = Store.root(root)
 
-    with {:ok, _layout} <- Layout.ensure(store),
+    with {:ok, layout} <- Layout.ensure(store),
          {:ok, lock} <-
            Lock.acquire(store, "server-#{System.os_time(:millisecond)}",
              force: Keyword.get(opts, :force_unlock, false)
@@ -121,6 +124,8 @@ defmodule Juggernaut.Server do
         opts: Map.new(opts),
         lock: lock,
         takeover: Lock.takeover_message(lock),
+        index_moved_aside: Layout.moved_index(layout),
+        index_untold: true,
         listen: listen,
         acceptor: acceptor,
         port: port,
@@ -287,7 +292,8 @@ defmodule Juggernaut.Server do
       "queued" => Queue.waiting(state.queue),
       "jobs" => state.jobs,
       "pools" => state.pools,
-      "takeover" => state.takeover
+      "takeover" => state.takeover,
+      "index_moved_aside" => state.index_moved_aside
     }
 
     {:reply, status, state}
@@ -304,6 +310,7 @@ defmodule Juggernaut.Server do
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{job: %{ref: ref} = job} = state) do
     crashed(job.client, reason)
     state = %{state | job: nil, queue: Queue.done(state.queue), jobs: state.jobs + 1}
+    state = if job.request.request == "run", do: %{state | index_untold: false}, else: state
     {:noreply, state |> dispatch() |> arm_idle()}
   end
 
@@ -399,9 +406,16 @@ defmodule Juggernaut.Server do
     }
 
     ctx = Map.merge(ctx, Map.take(state.opts, [:deps_path, :worker_opts]))
+    ctx = untold_index(ctx, state)
     code = CLI.run(task(state, request), request.argv, ctx)
     send(client, {:exit, code})
   end
+
+  # A coverage index lost as the server started goes to its jobs until a run has told it.
+  defp untold_index(ctx, %{index_untold: true, index_moved_aside: index}) when is_binary(index),
+    do: Map.put(ctx, :index_moved_aside, index)
+
+  defp untold_index(ctx, _state), do: ctx
 
   # The client's variable names against `refuse_env`, before the job is queued.
   defp refused(state, request) do

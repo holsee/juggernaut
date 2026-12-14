@@ -131,6 +131,26 @@ defmodule Juggernaut.ViewTest do
     end
   end
 
+  # HOL-320: an index a run moved aside, in every document.
+  describe "index_moved_aside_line/2" do
+    test "names the index and what the run did without it; nothing without one" do
+      assert View.index_moved_aside(Fixtures.run()) == nil
+      assert View.index_moved_aside_line(Fixtures.run()) == nil
+
+      old = "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
+      moved = Fixtures.run(scope: %{kind: :full, ref: nil, files: [], index_moved_aside: old})
+      assert View.index_moved_aside(moved) == old
+
+      assert View.index_moved_aside_line(moved, &"`#{&1}`") ==
+               "the store was not one this Juggernaut can read or adopt, so it was moved " <>
+                 "aside with its coverage index, `#{old}`, which this run did not use: changed " <>
+                 "tests are followed by name and every test file is probed again (a store " <>
+                 "that holds coverage/ alone, with an index this Juggernaut reads, is kept)"
+
+      assert View.index_moved_aside_line(old) == View.index_moved_aside_line(moved)
+    end
+  end
+
   describe "harness_error_line/1" do
     test "says the run exits 3 and whether a retry helps; nothing without harness errors" do
       assert View.harness_error_line(Fixtures.harness_run(1)) ==

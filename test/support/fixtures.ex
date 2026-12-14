@@ -362,7 +362,8 @@ defmodule Juggernaut.Fixtures do
 
   @doc """
   `run/1` in a `changed` scope that followed changed tests by name (HOL-299): one by its
-  conventional source file, one by nothing. Only the `changed` scope follows tests.
+  conventional source file, one by nothing. Only the `changed` scope follows tests. Its
+  scope also names an index it moved aside (HOL-320).
   """
   @spec followed_run(keyword()) :: Run.t()
   def followed_run(opts \\ []) do
@@ -377,7 +378,8 @@ defmodule Juggernaut.Fixtures do
             followed_by_name: [
               %{test: "test/demo/grant_test.exs", sources: ["lib/demo/grant.ex"]},
               %{test: "test/demo/gone_test.exs", sources: []}
-            ]
+            ],
+            index_moved_aside: "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
           }
         ],
         opts

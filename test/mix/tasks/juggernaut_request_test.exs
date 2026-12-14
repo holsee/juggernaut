@@ -91,6 +91,12 @@ defmodule Mix.Tasks.JuggernautRequestTest do
       request = RunTask.request([lane: :gate], @scope, config, ctx(dir, %{pool: :provider}))
       assert request.pool == :provider
       assert request.lock? == false
+      refute Map.has_key?(request, :index_moved_aside)
+
+      # HOL-320: the index the server lost as it started, for its run to tell.
+      ctx = ctx(dir, %{pool: :provider, index_moved_aside: "/old/coverage/index.etf"})
+      request = RunTask.request([lane: :gate], @scope, config, ctx)
+      assert request.index_moved_aside == "/old/coverage/index.etf"
     end
   end
 

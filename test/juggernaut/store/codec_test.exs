@@ -329,6 +329,21 @@ defmodule Juggernaut.Store.CodecTest do
     refute Map.has_key?(Codec.encode(Fixtures.run())["scope"], "followed_by_name")
   end
 
+  # HOL-320: the index a run moved aside, only when it moved one.
+  test "a scope's index moved aside round trips, only when present" do
+    old = "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
+    scope = %{kind: :changed, ref: "main", files: [], core: false, index_moved_aside: old}
+    run = %{Fixtures.run() | scope: scope}
+
+    assert Codec.encode(run)["scope"]["index_moved_aside"] == old
+    assert round_trip(:run, run).scope == run.scope
+    refute Map.has_key?(Codec.encode(Fixtures.run())["scope"], "index_moved_aside")
+
+    bad = put_in(Codec.encode(run), ["scope", "index_moved_aside"], 1)
+    assert {:error, message} = Codec.decode(:run, bad)
+    assert message =~ "index_moved_aside"
+  end
+
   test "a run with no summary and no finish time round trips" do
     run = Fixtures.run(summary: nil, finished_at: nil, recycles: [])
     assert round_trip(:run, run) == %{run | mutants: [], results: %{}}

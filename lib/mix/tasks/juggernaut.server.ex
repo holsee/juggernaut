@@ -7,6 +7,7 @@ defmodule Mix.Tasks.Juggernaut.Server do
   alias Juggernaut.Error
   alias Juggernaut.Server
   alias Juggernaut.Server.Client
+  alias Juggernaut.View
   alias Mix.Tasks.Juggernaut, as: RunTask
 
   @behaviour Juggernaut.CLI.Task
@@ -151,7 +152,9 @@ defmodule Mix.Tasks.Juggernaut.Server do
     with {:ok, watch} <- watch_config(opts[:watch], ctx),
          {:ok, server} <- Server.start(server_opts(watch_idle(opts), ctx)) do
       {:ok, %{port: port}} = Client.address(ctx.root)
-      takeover_warning(Server.status(server))
+      status = Server.status(server)
+      takeover_warning(status)
+      index_warning(status)
 
       Mix.shell().info(
         "Juggernaut server on 127.0.0.1:#{port}; the pool boots with the first run."
@@ -165,6 +168,12 @@ defmodule Mix.Tasks.Juggernaut.Server do
     do: Mix.shell().error("warning: " <> message)
 
   defp takeover_warning(_status), do: :ok
+
+  # A coverage index lost to a store moved aside as the server started (HOL-320).
+  defp index_warning(%{"index_moved_aside" => index}) when is_binary(index),
+    do: Mix.shell().error("warning: " <> View.index_moved_aside_line(index))
+
+  defp index_warning(_status), do: :ok
 
   defp watch_config(true, ctx), do: RunTask.watch_config(ctx)
   defp watch_config(_no_watch, _ctx), do: {:ok, nil}

@@ -2,8 +2,13 @@ defmodule Juggernaut.Store.Layout do
   @moduledoc """
   The layout of `_build/juggernaut/` and its version (design notes §7).
 
-  `ensure/1` creates the directory and its `LAYOUT` file. A directory with another
-  layout version (or with content but no `LAYOUT`) is moved aside to a sibling
+  `ensure/1` creates the directory and its `LAYOUT` file. A directory with no `LAYOUT` that
+  holds only directories a layout-1 store holds and can rebuild alone (`advise`, `cache`,
+  `coverage`, `history`, `report`, `runs`), each a real directory it can write, one of them
+  `coverage/` with an index that reads (`Juggernaut.Coverage.Index.read/1`), is adopted: its
+  `LAYOUT` is written and it is kept, so CI can restore the coverage index alone (HOL-320).
+  A directory with another layout version (or with other content but no `LAYOUT`) is moved
+  aside to a sibling
   `juggernaut-old-<UTC timestamp>` and a fresh one is started; old data is never read
   with the wrong layout and never deleted. A store moved aside within the same second as an
   earlier one gets a numbered name (`-2`, ...). Failures are infrastructure errors (exit 3).
@@ -14,21 +19,28 @@ defmodule Juggernaut.Store.Layout do
   would move such a store, and everything just written into it, aside.
   """
 
+  alias Juggernaut.Coverage.Index
   alias Juggernaut.Error
   alias Juggernaut.FileGuard
 
   @version "1"
+
+  # What a store without `LAYOUT` may hold and still be adopted (`adoptable?/2`): what a run
+  # writes, or rebuilds, alone. Not `sandbox/` or `sandbox_deps/`, whose manifest sits beside
+  # the store and would not be restored with them, nor `server/`, which names a live server.
+  @directories ~w(advise cache coverage history report runs)
 
   @doc "The layout version this Juggernaut writes."
   @spec version() :: String.t()
   def version, do: @version
 
   @doc """
-  Makes `root` a store of the current layout: `{:ok, :created}`, `{:ok, :current}`, or
+  Makes `root` a store of the current layout: `{:ok, :created}`, `{:ok, :current}`,
+  `{:ok, :adopted}` when a store without `LAYOUT` was kept (see the module doc), or
   `{:ok, {:moved, old_path}}` when an incompatible store was moved aside.
   """
   @spec ensure(Path.t(), DateTime.t()) ::
-          {:ok, :created | :current | {:moved, Path.t()}} | {:error, Error.t()}
+          {:ok, :created | :current | :adopted | {:moved, Path.t()}} | {:error, Error.t()}
   def ensure(root, now \\ DateTime.utc_now()) do
     root
     |> prepare(now)
@@ -39,9 +51,36 @@ defmodule Juggernaut.Store.Layout do
     case current_version(root) do
       @version -> {:ok, :current}
       :absent -> create(root, :created)
+      :unknown -> if adoptable?(root), do: create(root, :adopted), else: move_aside(root, now)
       _other -> move_aside(root, now)
     end
   end
+
+  @doc """
+  Whether `ensure/2` adopts `root`, a store without `LAYOUT` (see the module doc). `stat`
+  reads an entry without following a link (`File.lstat/1`): a linked directory, or one this
+  user cannot write, is moved aside as before, since a run could not write its index there.
+  """
+  @spec adoptable?(Path.t(), (Path.t() -> {:ok, File.Stat.t()} | {:error, term()})) ::
+          boolean()
+  def adoptable?(root, stat \\ &File.lstat/1) do
+    with {:ok, entries} <- File.ls(root),
+         true <- "coverage" in entries,
+         true <- writable_dir?(stat, root),
+         true <-
+           Enum.all?(entries, &(&1 in @directories and writable_dir?(stat, Path.join(root, &1)))),
+         {:ok, files} <- File.ls(Path.join(root, "coverage")),
+         true <- Enum.all?(files, &regular?(stat, Path.join([root, "coverage", &1]))) do
+      Index.read(coverage_index_file(root)) != nil
+    else
+      _not_a_store -> false
+    end
+  end
+
+  defp writable_dir?(stat, path),
+    do: match?({:ok, %File.Stat{type: :directory, access: :read_write}}, stat.(path))
+
+  defp regular?(stat, path), do: match?({:ok, %File.Stat{type: :regular}}, stat.(path))
 
   @doc """
   `:ok` when `root` is a store of the current layout (`ensure/2` has run); otherwise an
@@ -100,6 +139,19 @@ defmodule Juggernaut.Store.Layout do
       {:ok, {:moved, old}}
     end
   end
+
+  @doc """
+  The coverage index a store moved aside by `ensure/2` held, by its path under the old
+  store, or `nil` when the outcome moved nothing or the store held no index (HOL-320). A run
+  that moved one aside warns of it, since the index is lost to it.
+  """
+  @spec moved_index(:created | :current | :adopted | {:moved, Path.t()}) :: Path.t() | nil
+  def moved_index({:moved, old}) do
+    index = coverage_index_file(old)
+    if File.regular?(index), do: index
+  end
+
+  def moved_index(_outcome), do: nil
 
   # A store moved aside earlier in the same second keeps its name; this one gets `-2`, ...
   defp free_name(base, n) do

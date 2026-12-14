@@ -1,6 +1,7 @@
 defmodule Juggernaut.StoreTest do
   use Juggernaut.UnitCase, async: true
 
+  alias Juggernaut.Coverage.Index
   alias Juggernaut.Error
   alias Juggernaut.Fixtures
   alias Juggernaut.Store
@@ -20,6 +21,17 @@ defmodule Juggernaut.StoreTest do
   end
 
   defp guard(dir), do: [root: dir, caller: "the test"]
+
+  defp index_file(root), do: Layout.coverage_index_file(root)
+
+  # A layout-less root holding only a readable coverage index, as CI restores it.
+  defp index!(root) do
+    File.mkdir_p!(Path.join(root, "coverage"))
+    record = %{hash: "h", sources: %{}, keys: %{}, hit_sources: [], hits: %{}, us: 0}
+
+    :ok =
+      Index.write(index_file(root), %Index{globals: "g", files: %{"test/a_test.exs" => record}})
+  end
 
   describe "write_atomic/3 and read_json/1" do
     test "writes through a temporary file and leaves none behind", %{tmp_dir: dir} do
@@ -90,6 +102,132 @@ defmodule Juggernaut.StoreTest do
       File.mkdir_p!(root)
       File.write!(Path.join(root, "stray"), "")
       assert {:ok, {:moved, _old}} = Layout.ensure(root, ~U[2026-11-23 15:00:00Z])
+    end
+
+    # HOL-320: CI restores only the coverage index (`coverage/`) into an empty `_build`.
+    test "adopts a store of directories it knows, with an index that reads", %{tmp_dir: dir} do
+      root = Path.join(dir, "juggernaut")
+      index!(root)
+      others = ~w(advise cache history report runs)
+      for name <- others, do: File.mkdir_p!(Path.join(root, name))
+
+      assert Layout.ensure(root, ~U[2026-11-23 15:00:00Z]) == {:ok, :adopted}
+      assert File.read!(Layout.layout_file(root)) == "1\n"
+
+      assert Enum.sort(File.ls!(root)) == [
+               "LAYOUT",
+               "advise",
+               "cache",
+               "coverage",
+               "history",
+               "report",
+               "runs"
+             ]
+
+      assert %Index{files: %{"test/a_test.exs" => _}} = Index.read(index_file(root))
+      assert File.ls!(dir) == ["juggernaut"]
+      assert Layout.ensure(root) == {:ok, :current}
+    end
+
+    test "adopts nothing else, and only with a readable index",
+         %{tmp_dir: dir} do
+      moved = fn name, setup ->
+        root = Path.join([dir, name, "juggernaut"])
+        setup.(root)
+        assert {:ok, {:moved, old}} = Layout.ensure(root, ~U[2026-11-23 15:00:00Z]), name
+        assert File.ls!(root) == ["LAYOUT"], name
+        old
+      end
+
+      moved.("stray-file", fn root ->
+        index!(root)
+        File.write!(Path.join(root, "stray"), "")
+      end)
+
+      moved.("foreign-dir", fn root ->
+        index!(root)
+        File.mkdir_p!(Path.join(root, "mine"))
+      end)
+
+      # Not proven whole without what sits beside them: `sandbox.json`, and a live server.
+      for name <- ~w(sandbox sandbox_deps server) do
+        moved.(name, fn root ->
+          index!(root)
+          File.mkdir_p!(Path.join(root, name))
+        end)
+      end
+
+      moved.("lock-file", fn root ->
+        index!(root)
+        File.write!(Layout.lock_file(root), "")
+      end)
+
+      moved.("undecodable", fn root ->
+        File.mkdir_p!(Path.join(root, "coverage"))
+        File.write!(index_file(root), "not an index")
+      end)
+
+      moved.("other-format", fn root ->
+        File.mkdir_p!(Path.join(root, "coverage"))
+
+        File.write!(
+          index_file(root),
+          :erlang.term_to_binary({:juggernaut_coverage_index, 3, %{}})
+        )
+      end)
+
+      moved.("no-index", fn root ->
+        File.mkdir_p!(Path.join(root, "coverage"))
+        File.write!(Layout.coverage_warm_file(root), "")
+      end)
+
+      moved.("no-coverage", fn root -> File.mkdir_p!(Path.join(root, "history")) end)
+
+      moved.("coverage-file", fn root ->
+        File.mkdir_p!(root)
+        File.write!(Path.join(root, "coverage"), "")
+      end)
+
+      # What was moved aside is kept whole, the index with it.
+      old =
+        moved.("kept", fn root ->
+          index!(root)
+          File.mkdir_p!(Path.join(root, "x"))
+        end)
+
+      assert %Index{} = Index.read(index_file(old))
+    end
+
+    # What 0.6.0 moved aside and ran on must not become a run that cannot write its index.
+    test "moves aside a coverage directory that is a link, or that it cannot write", %{
+      tmp_dir: dir
+    } do
+      linked = Path.join([dir, "linked", "juggernaut"])
+      index!(Path.join(dir, "ci-cache"))
+      File.mkdir_p!(linked)
+      File.ln_s!(Path.join([dir, "ci-cache", "coverage"]), Path.join(linked, "coverage"))
+      assert {:ok, {:moved, old}} = Layout.ensure(linked, ~U[2026-11-23 15:00:00Z])
+      assert Layout.moved_index({:moved, old}) == index_file(old)
+
+      # Root may write anywhere, so what cannot be written is asked of a stat.
+      locked = Path.join([dir, "locked", "juggernaut"])
+      index!(locked)
+
+      stat = fn path ->
+        with {:ok, stat} <- File.lstat(path), do: {:ok, %{stat | access: :read}}
+      end
+
+      refute Layout.adoptable?(locked, stat)
+      assert Layout.adoptable?(locked)
+    end
+
+    test "moved_index/1 names only an index a store moved aside held", %{tmp_dir: dir} do
+      for outcome <- [:created, :current, :adopted],
+          do: assert(Layout.moved_index(outcome) == nil)
+
+      assert Layout.moved_index({:moved, dir}) == nil
+      index!(dir)
+      assert Layout.moved_index({:moved, dir}) == index_file(dir)
     end
 
     test "stores moved aside within one second get numbered names", %{tmp_dir: dir} do

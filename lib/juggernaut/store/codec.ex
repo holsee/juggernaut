@@ -554,6 +554,7 @@ defmodule Juggernaut.Store.Codec do
     |> present(m, "followed_by_name", :followed_by_name, fn m ->
       Enum.map(list(m, "followed_by_name"), &followed!/1)
     end)
+    |> present(m, "index_moved_aside", :index_moved_aside, &req(&1, "index_moved_aside", :string))
   end
 
   defp widened!(m), do: %{by: req(m, "by", :strings), core: req(m, "core", :boolean)}
@@ -563,7 +564,8 @@ defmodule Juggernaut.Store.Codec do
   # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176),
   # `unscored_core` only when some core file scored no mutant (HOL-185), `widened` only
   # when something widened its `--changed` scope (HOL-212), and `followed_by_name` only
-  # when it followed changed tests by name (HOL-299).
+  # when it followed changed tests by name (HOL-299); `index_moved_aside` only when it moved
+  # a store holding a coverage index aside (HOL-320).
   defp scope(scope) do
     %{
       "kind" => str(scope.kind),
@@ -577,6 +579,7 @@ defmodule Juggernaut.Store.Codec do
     |> present(scope, :followed_by_name, "followed_by_name", fn scope ->
       Enum.map(scope.followed_by_name, &followed/1)
     end)
+    |> present(scope, :index_moved_aside, "index_moved_aside", & &1.index_moved_aside)
   end
 
   defp widened(w), do: %{"by" => w.by, "core" => w.core}

@@ -177,17 +177,21 @@ defmodule Juggernaut.View.Agent do
     ])
   end
 
+  # `index_moved_aside` only when the run moved a coverage index aside (HOL-320), so a
+  # document of any other run is as 0.6.0 wrote it.
   defp scope(%Run{scope: scope} = run) do
-    JSON.object([
-      {"kind", scope.kind},
-      {"base", scope.ref},
-      {"files", mutated_files(run)},
-      {"core", Map.get(scope, :core, false)},
-      {"unmatched_core", View.unmatched_core(run)},
-      {"unscored_core", View.unscored_core(run)},
-      {"widened", View.widened(run)},
-      {"followed_by_name", View.followed_by_name_document(run)}
-    ])
+    JSON.object(
+      [
+        {"kind", scope.kind},
+        {"base", scope.ref},
+        {"files", mutated_files(run)},
+        {"core", Map.get(scope, :core, false)},
+        {"unmatched_core", View.unmatched_core(run)},
+        {"unscored_core", View.unscored_core(run)},
+        {"widened", View.widened(run)},
+        {"followed_by_name", View.followed_by_name_document(run)}
+      ] ++ View.index_moved_aside_fields(run)
+    )
   end
 
   # The files with mutants, whatever the scope (only a `--files` scope lists files).

@@ -187,10 +187,14 @@ defmodule Juggernaut.Engine do
         cache_written: nil,
         verify: nil,
         warm_fingerprint: nil,
-        takeover: nil
+        takeover: nil,
+        index_moved_aside: nil
       }
 
-      locked(store, run.id, request, &marked(%{state | takeover: &1}))
+      locked(store, run.id, request, fn takeover, layout ->
+        moved = Layout.moved_index(layout) || request[:index_moved_aside]
+        marked(%{state | takeover: takeover, index_moved_aside: moved})
+      end)
     end
   end
 
@@ -297,15 +301,15 @@ defmodule Juggernaut.Engine do
     )
   end
 
-  defp locked(_store, _run_id, %{lock?: false}, fun), do: fun.(nil)
+  defp locked(_store, _run_id, %{lock?: false}, fun), do: fun.(nil, :current)
 
   defp locked(store, run_id, request, fun) do
-    with {:ok, _layout} <- Layout.ensure(store),
+    with {:ok, layout} <- Layout.ensure(store),
          {:ok, lock} <- Lock.acquire(store, run_id, force: request.force_unlock) do
       refresher = spawn_link(fn -> refresh(lock) end)
 
       try do
-        fun.(Lock.takeover_message(lock))
+        fun.(Lock.takeover_message(lock), layout)
       after
         Process.unlink(refresher)
         Process.exit(refresher, :kill)
@@ -335,7 +339,7 @@ defmodule Juggernaut.Engine do
     state.request.on_event.({:phase_finished, prepare})
 
     Enum.each(
-      takeover_warnings(state) ++ state.reuse.warnings,
+      takeover_warnings(state) ++ moved_aside_warnings(state) ++ state.reuse.warnings,
       &state.request.on_event.({:warning, &1})
     )
 
@@ -352,6 +356,21 @@ defmodule Juggernaut.Engine do
   defp takeover_warnings(%{takeover: message}),
     do: [%{code: :lock_takeover, message: message, file: nil, line: nil}]
 
+  # A coverage index lost to a store moved aside (by this run, or by the warm server as it
+  # started) is said once the run has started, so every output format shows it, and is kept
+  # in the run's scope, so its documents name it (HOL-320).
+  defp moved_aside_warnings(%{index_moved_aside: nil}), do: []
+
+  defp moved_aside_warnings(%{index_moved_aside: index}),
+    do: [
+      %{
+        code: :index_moved_aside,
+        message: View.index_moved_aside_line(index),
+        file: nil,
+        line: nil
+      }
+    ]
+
   defp plan(state) do
     %{config: config, scope: scope, lane: lane} = request = state.request
 
@@ -365,7 +384,12 @@ defmodule Juggernaut.Engine do
       warnings = Enum.filter(inventory.warnings -- plan.warnings, &(&1.code in @plan_warnings))
       Enum.each(warnings, &request.on_event.({:warning, &1}))
       Enum.each(claim_warnings(inventory, state), &request.on_event.({:warning, &1}))
-      scope = plan.scope |> unmatched_core(warnings) |> widened(plan.warnings)
+
+      scope =
+        plan.scope
+        |> unmatched_core(warnings)
+        |> widened(plan.warnings)
+        |> index_moved_aside(state)
 
       {:ok,
        %{
@@ -386,6 +410,11 @@ defmodule Juggernaut.Engine do
       do: Triage.unmatched_warnings(state.reuse.triage, inventory.mutants),
       else: []
   end
+
+  defp index_moved_aside(scope, %{index_moved_aside: nil}), do: scope
+
+  defp index_moved_aside(scope, %{index_moved_aside: index}),
+    do: Map.put(scope, :index_moved_aside, index)
 
   # The core patterns that named nothing go in the run's scope, so its documents list them.
   defp unmatched_core(scope, warnings) do

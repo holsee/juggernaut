@@ -240,6 +240,17 @@ defmodule Juggernaut.View.AgentTest do
     assert doc["summary"]["scope"]["followed_by_name"] == []
   end
 
+  # HOL-320: a coverage index lost to a store moved aside is never silent.
+  test "the scope names a coverage index moved aside, and has no key without one" do
+    old = "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
+    scope = %{kind: :changed, ref: "main", files: [], index_moved_aside: old}
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))
+    assert doc["summary"]["scope"]["index_moved_aside"] == old
+
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), [])))
+    refute Map.has_key?(doc["summary"]["scope"], "index_moved_aside")
+  end
+
   test "the summary counts the files mutated, whatever the scope" do
     for scope <- [%{kind: :full, ref: nil, files: []}, %{kind: :since, ref: "main", files: []}] do
       doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))

@@ -57,6 +57,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and the `juggernaut` object of `check --format json` hold it as `unfinished_run`, a key
   that is there only then. Exit codes are as before. Runs of 0.6.0 and older leave nothing
   to tell it by.
+- A store restored with only `_build/juggernaut/coverage`, as CI restores the coverage
+  index into an empty `_build`, has no `LAYOUT` file, so it was moved aside and the run
+  started an empty store, saying nothing: the `changed` scope followed no changed test
+  through the index, and a weakened test whose name maps to no source could pass. Such a
+  store is now kept: when it holds only directories a run writes or rebuilds alone, each
+  a real directory the run can write, and its index reads, its `LAYOUT` is written. Any
+  other store is still moved aside, and when it held a coverage index the run now warns of
+  it (`index_moved_aside`, with the index's new path) on stderr, in the stream and in a
+  `Warning` line of the human, markdown and GitHub summaries; the agent document's `scope`
+  and the `--format json` report's `juggernaut` object hold it as `index_moved_aside`, a
+  key that is there only then. `mix juggernaut.server` warns of it as it starts, and its
+  first run says it too.
 
 ## [0.6.0] - 2026-12-16
 

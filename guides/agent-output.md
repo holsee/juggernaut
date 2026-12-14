@@ -206,6 +206,11 @@ it with 0.
   content of one of them but the current one, never for a test added since. To build a
   whole index, run `mix juggernaut --full --max-mutants 1` on the base (it exits 1, as
   incomplete).
+  A scope has `index_moved_aside`, a key absent otherwise, when the run found the store
+  in a layout it can neither read nor adopt and moved it aside with its coverage index:
+  the path of that index under the old store, which the run did not use (see
+  [Restoring the coverage index in CI](configuration.html#restoring-the-coverage-index-in-ci)).
+  The run warns of it too (`index_moved_aside`).
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
 - `error` is `null`, or for a run that ends with harness errors (exit 3) their `category`,
@@ -450,7 +455,7 @@ when it is for each of them. `mix juggernaut.check` puts the same object at `err
 document. Every other format carries it too, so a document kept with `--output` says what
 the exit 3 was: `--format json` (the mutation-testing-elements report) has a top-level
 `juggernaut` object with `run_id`, `verdict`, `exit_code`, the same `error` (`null` for
-any other run), `unmatched_core`, `unscored_core`, `widened` and `followed_by_name` (as in `scope`), `invalid_mutants` (as in a run document), and each `RuntimeError` mutant's `juggernaut` object has its `category`
+any other run), `unmatched_core`, `unscored_core`, `widened` and `followed_by_name` (and `index_moved_aside` when it is there, as in `scope`), `invalid_mutants` (as in a run document), and each `RuntimeError` mutant's `juggernaut` object has its `category`
 and `retry`; the human summary has an `Error` row, the markdown document an `**Error:**`
 line and the GitHub summary annotation the same row, each with the count and the
 `category: ...` line; the stream's `run_finished` event has `error`.
@@ -497,7 +502,8 @@ mutant; `index_not_whole`, the functions the build left `unproven` mutants of, f
 `--full` run marks no test whole; `unmatched_claim`, in a `--full` run outside the inner
 lane the triage claims whose mutant no longer exists or is left out by the config;
 `unclear_column`, a line whose mutants are left out because it has characters of several
-codepoints after which the parser does not say where the code is; or
+codepoints after which the parser does not say where the code is;
+`index_moved_aside`, a coverage index in a store the run moved aside, unused; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.
@@ -665,7 +671,8 @@ The status values have one meaning each, the same in every document:
             "unmatched_core": {"type": "array", "items": {"type": "string"}},
             "unscored_core": {"type": "array", "items": {"type": "string"}},
             "widened": {"$ref": "#/definitions/widened"},
-            "followed_by_name": {"$ref": "#/definitions/followed_by_name"}
+            "followed_by_name": {"$ref": "#/definitions/followed_by_name"},
+            "index_moved_aside": {"type": "string"}
           }
         },
         "commit": {"type": ["string", "null"]},
@@ -1542,6 +1549,7 @@ The status values have one meaning each, the same in every document:
         "widened": {"$ref": "#/definitions/widened"},
         "followed_by_name": {"$ref": "#/definitions/followed_by_name"},
         "invalid_mutants": {"type": "array", "items": {"$ref": "#/definitions/invalid_mutant"}},
+        "index_moved_aside": {"type": "string"},
         "unfinished_run": {"$ref": "#/definitions/unfinished_run"}
       }
     },

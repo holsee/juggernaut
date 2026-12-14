@@ -468,6 +468,47 @@ defmodule Juggernaut.View do
         do: JSON.object([{"test", test}, {"sources", sources}])
   end
 
+  @doc """
+  The coverage index `run` found in a store it moved aside (`Juggernaut.Store.Layout`), by
+  its path there, so a lost index is never silent (HOL-320); `nil` when it moved none.
+  """
+  @spec index_moved_aside(Run.t()) :: String.t() | nil
+  def index_moved_aside(%Run{scope: scope}), do: Map.get(scope, :index_moved_aside)
+
+  @doc """
+  The warning for a coverage index moved aside at `path` (or in `run`), written by `name`;
+  `nil` without one. The run's warning event and the human, markdown and GitHub documents
+  say it.
+  """
+  @spec index_moved_aside_line(String.t() | Run.t() | nil, (String.t() -> String.t())) ::
+          String.t() | nil
+  def index_moved_aside_line(path_or_run, name \\ & &1)
+
+  def index_moved_aside_line(%Run{} = run, name),
+    do: index_moved_aside_line(index_moved_aside(run), name)
+
+  def index_moved_aside_line(nil, _name), do: nil
+
+  def index_moved_aside_line(path, name) do
+    "the store was not one this Juggernaut can read or adopt, so it was moved aside with " <>
+      "its coverage index, #{name.(path)}, which this run did not use: changed tests are " <>
+      "followed by name and every test file is probed again (a store that holds coverage/ " <>
+      "alone, with an index this Juggernaut reads, is kept)"
+  end
+
+  @doc """
+  `[{"index_moved_aside", path}]` for the agent and `--format json` documents of a run that
+  moved a coverage index aside, `[]` for any other: the key is there only when it says
+  something, so other documents are unchanged (HOL-320).
+  """
+  @spec index_moved_aside_fields(Run.t()) :: [{String.t(), String.t()}]
+  def index_moved_aside_fields(%Run{} = run) do
+    case index_moved_aside(run) do
+      nil -> []
+      path -> [{"index_moved_aside", path}]
+    end
+  end
+
   defp followed(%{test: test, sources: []}, name), do: "#{name.(test)} by nothing"
 
   defp followed(%{test: test, sources: sources}, name),

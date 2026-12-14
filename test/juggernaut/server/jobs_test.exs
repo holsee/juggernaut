@@ -93,9 +93,10 @@ defmodule Juggernaut.Server.JobsTest do
     assert {{:ok, %{"exit" => 1}}, _frames} = request(root, ["exit", "1"], "check")
     status = Server.status(server)
     assert %{"jobs" => 2, "running" => nil, "queued" => 0, "takeover" => nil} = status
+    assert status["index_moved_aside"] == nil
 
     assert Map.keys(status) ==
-             ~w(jobs os_pid pool pools port queued running takeover)
+             ~w(index_moved_aside jobs os_pid pool pools port queued running takeover)
 
     {address, _token} = Server.files(root)
 
@@ -104,6 +105,30 @@ defmodule Juggernaut.Server.JobsTest do
              "os_pid" => System.pid(),
              "version" => Juggernaut.version()
            }
+  end
+
+  # HOL-320: a store the server moves aside as it starts loses its coverage index. The
+  # server names it, and gives it to its jobs until one run has told it in its documents.
+  test "names a coverage index in a store it moved aside, to its runs until one is done", %{
+    root: root
+  } do
+    store = Store.root(root)
+    File.mkdir_p!(Path.join(store, "coverage"))
+    File.write!(Layout.coverage_index_file(store), "not an index")
+    server = start(root)
+
+    assert [old] = Path.wildcard(store <> "-old-*")
+    index = Layout.coverage_index_file(old)
+    assert Server.status(server)["index_moved_aside"] == index
+
+    request(root, ["ctx"], "check")
+    assert_received {:ctx, %{index_moved_aside: ^index}}
+    request(root, ["ctx"])
+    assert_received {:ctx, %{index_moved_aside: ^index}}
+    request(root, ["ctx"])
+    assert_received {:ctx, ctx}
+    refute Map.has_key?(ctx, :index_moved_aside)
+    assert Server.status(server)["index_moved_aside"] == index
   end
 
   test "a job sees the client's variables over the server's, and the server's options",

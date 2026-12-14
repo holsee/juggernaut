@@ -49,6 +49,12 @@ defmodule Juggernaut.Engine.Request do
         "The server's warm pool: called with the request, returns `{:ok, pool, :fresh}` for a pool booted for it, `{:ok, pool, :reused}` (or `{:ok, pool}`) for one reused, which does not write the cache; never stopped."
     ],
     lock?: [type: :boolean, doc: "Take the checkout lock (true; the server holds it itself)."],
+    index_moved_aside: [
+      type: :string,
+      doc:
+        "A coverage index the warm server found in a store it moved aside as it started, " <>
+          "for the run to warn of and name in its scope (HOL-320)."
+    ],
     warm_safe: [
       type: :boolean,
       doc:
@@ -114,7 +120,8 @@ defmodule Juggernaut.Engine.Request do
                       :verify?,
                       :inventory_filter,
                       :cache,
-                      :size_ok
+                      :size_ok,
+                      :index_moved_aside
                     ])
                 )
 
