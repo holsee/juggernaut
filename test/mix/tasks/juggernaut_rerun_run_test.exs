@@ -31,6 +31,7 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
   @step "lib/plain_lib/step.ex"
   @moved "lib/plain_lib/math/other.ex"
   @gate "gates/gate.ex"
+  @op "lib/plain_lib/op.ex"
   @slow "lib/plain_lib/slow.ex"
   @slow_test "test/plain_lib/slow_test.exs"
   @flow_test "test/flow_test.exs"
@@ -534,6 +535,44 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
     assert run.code == 1
     assert @gate in run.files
     assert run.scope["followed_by_name"] == []
+  end
+
+  # Review 0.6.0-461 N2: no probe can see which tests run a function the build left without
+  # a mutant, so a whole run that has one knows no test whole, and says so.
+  test "a whole run whose build left a function unproven makes no index whole",
+       %{ctx: ctx, root: root} do
+    write!(root, @op, """
+    defmodule PlainLib.Op do
+      def a <~> b when a > 10, do: {a, b}
+      def double(x), do: x * 2
+    end
+    """)
+
+    write!(root, "test/operators_test.exs", """
+    defmodule PlainLib.OperatorsTest do
+      use ExUnit.Case, async: true
+      import PlainLib.Op
+
+      test "op", do: assert((11 <~> 1) == {11, 1})
+      test "double", do: assert(double(3) == 6)
+    end
+    """)
+
+    commit!(root, "op")
+    git!(root, ["branch", "-q", "-f", "op"])
+    parent = self()
+    told = Map.put(ctx, :progress, &send(parent, {:progress, &1}))
+    assert gate(told, ["--full", "--max-mutants", "1"]).code == 1
+    assert_received {:progress, "warning: this --full run adds no whole test" <> why}
+    assert why =~ "PlainLib.Op.<~>/2 in #{@op}"
+
+    ctx = %{ctx | env: %{"JUGGERNAUT_BASE" => "op"}}
+    edit!(root, "test/operators_test.exs", "(11 <~> 1) == {11, 1}", "1 + 1 == 2")
+    commit!(root, "weaken")
+    assert gate_thrice(ctx, ["--require-index"]).code == 2
+    run = gate_thrice(ctx)
+    test = "test/operators_test.exs"
+    assert run.scope["followed_by_name"] == [%{"test" => test, "sources" => []}]
   end
 
   test "gates answered by a warm server say the same", %{ctx: ctx, root: root} do

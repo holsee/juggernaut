@@ -348,7 +348,8 @@ that names no source file; `unused_exclude`, an `exclude` glob that excludes no 
 `ignore_prefixes`; `widened_to_core` or `not_widened`, the files that widened a `changed`
 scope, sent before any check can stop the run; `test_followed_by_name`, a changed test file
 (but one added since the base) the coverage index does not know, its `file`, followed by name; `unscored_core`, the core
-files planned whole that scored no mutant, after the last mutant; or
+files planned whole that scored no mutant, after the last mutant; `index_not_whole`, the
+functions the build left no proven mutant of, for which a `--full` run marks no test whole; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.

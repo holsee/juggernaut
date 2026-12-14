@@ -1113,6 +1113,52 @@ end
       assert run.(%{scope: full, max_mutants: 1}, []) == %{hash => :every_test}
     end
 
+    # Review 0.6.0-461 N2: no probe sees which tests run a function without a site.
+    test "a full run whose build left a function no proven mutant knows no test whole",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      full = %{scope: %{kind: :full, ref: nil, files: []}, cache: false}
+
+      # The build gives up on the mutants `unproven?` picks.
+      run = fn extra, status, unproven? ->
+        FakeHarness.script(
+          build: fn root, inputs, opts ->
+            {:ok, build} = FakeHarness.default_build(root, inputs, opts)
+            {stopped, good} = Enum.split_with(build.mutants, unproven?)
+            excluded = Enum.map(stopped, &%{mutant: &1, status: status, reason: "why"})
+            {:ok, %{build | mutants: good, excluded: excluded}}
+          end
+        )
+
+        assert {:ok, _run} = Engine.run(request(dir, config, Map.merge(full, extra)))
+        for {:warning, %{code: :index_not_whole} = warning} <- events(), do: warning
+      end
+
+      whole = fn -> seen(dir)["test/demo_test.exs"].whole end
+      File.write!(Path.join(dir, "lib/op.ex"), "defmodule Op do\n  def f(x), do: x + 1\nend\n")
+      op? = &(&1.file == "lib/op.ex")
+
+      assert [warning] = run.(%{}, :unproven, op?)
+      assert whole.() == %{}
+      assert warning.message =~ "the build left every mutant of Op.f/1 in lib/op.ex unproven"
+
+      # Not told of by a run that could not know one whole anyway.
+      assert run.(%{lane: :inner}, :unproven, op?) == []
+
+      assert run.(%{scope: %{full.scope | kind: :files, files: ["lib/op.ex"]}}, :unproven, op?) ==
+               []
+
+      # One that does not compile is never scored, so no gate misses it.
+      assert run.(%{}, :compile_error, op?) == []
+      assert map_size(whole.()) == 1
+
+      # A function with a proven mutant has a site, so the probe sees it.
+      File.rm_rf!(Path.join(dir, "_build/juggernaut/coverage"))
+      [[_root, [%{mutants: [first | _]} | _], _opts] | _] = calls(:build)
+      assert run.(%{}, :unproven, &(&1.key == first.key)) == []
+      assert map_size(whole.()) == 1
+    end
+
     # A run the cache answers boots no pool, so it would never make the index whole.
     test "a full run probes for a whole index even when the cache has every result",
          %{tmp_dir: dir} do
