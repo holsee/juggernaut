@@ -525,9 +525,19 @@ defmodule Juggernaut.CacheTest do
       write.("b", "JgImpl#{n}.Atom", "[protocol: JgP#{n}.P0, for: Atom]")
       write.("c", "JgImpl#{n}.Integer", "[protocol: JgP#{n}.P0, for: Integer]")
 
-      # More protocols than a small map holds, which keeps its keys in order.
-      for i <- 1..40,
-          do: write.("d", "JgImpl#{n}.Q#{i}", "[protocol: JgP#{n}.P#{i}, for: Atom]")
+      # More protocols than a small map holds, which keeps its keys in order. Only their
+      # attribute is read, so each is built from its forms: 40 runs of Elixir's compiler
+      # passed the test's timeout on a loaded host.
+      ebin = Path.join(dir, "_build/test/lib/d/ebin")
+      File.mkdir_p!(ebin)
+
+      for i <- 1..40 do
+        module = Module.concat("JgImpl#{n}", "Q#{i}")
+        impl = [protocol: Module.concat("JgP#{n}", "P#{i}"), for: Atom]
+        forms = [{:attribute, 1, :module, module}, {:attribute, 1, :__impl__, impl}]
+        {:ok, ^module, beam} = :compile.forms(forms)
+        File.write!(Path.join(ebin, "#{module}.beam"), beam)
+      end
 
       protocols = Cache.protocols(dir)
       assert length(protocols) == 41
