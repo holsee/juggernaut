@@ -9,10 +9,14 @@ defmodule Juggernaut.Acceptance.ColdStartWorkersTest do
 
   `Calc.big?/1` leaves 11 unchecked: `10` → `11` survives, and every other mutant of
   `Calc` and `Other` is killed by an assertion. Before the rework (a8c6190) the survivor
-  was scored killed by timeout on such a worker and the run passed with core 100%. Now a
-  kill that rests only on a timeout runs again where its tests have just passed with no
-  mutant, and it survives: exit 1, in the release lane and in the gate lane with a fresh
-  index, with the cache and without it.
+  was scored killed by timeout on such a worker, and the release lane and the gate
+  without the cache passed (exit 0; with the cache it was `unproven`). Now a kill that
+  rests only on a timeout runs again where its tests have just passed with no mutant, and
+  it survives: exit 1, in each of the three.
+
+  The size is in the project's config: `--workers` only lowers it, and the default rests
+  on the host's cores. With fewer workers the survivor can meet a worker that has done the
+  set-up, and the old code scores it right by luck.
   """
   use Juggernaut.IntegrationCase, async: false
 
@@ -99,6 +103,7 @@ defmodule Juggernaut.Acceptance.ColdStartWorkersTest do
          """
          [
            core: ["lib/plain_lib/calc.ex", "lib/plain_lib/other.ex"],
+           workers: 8,
            timeout: [min_ms: 400],
            env: [{"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"}]
          ]
