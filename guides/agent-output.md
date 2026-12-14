@@ -14,7 +14,7 @@ the rest. Strings are UTF-8 (invalid bytes are replaced with U+FFFD).
 | Code | Meaning |
 | --- | --- |
 | 0 | The gate passed, or a read-only task succeeded. |
-| 1 | The gate failed (by default a core file with an `unproven` mutant fails it), or the run is incomplete (`--fail-fast`, `--budget` or `--max-mutants` left mutants unrun, or mutants left `unproven` by deaths by signal or by a timeout kill that did not repeat could fail it). |
+| 1 | The gate failed (by default a core file with an `unproven` mutant fails it), or the run is incomplete (`--fail-fast`, `--budget` or `--max-mutants` left mutants unrun, or mutants left `unproven` by deaths by signal or by a timeout kill that did not repeat or could not be checked could fail it). |
 | 2 | Usage or configuration error. Nothing was scored. |
 | 3 | Infrastructure or harness error. Never a verdict about your tests. |
 
@@ -167,9 +167,10 @@ without them.
   `unproven: :warn`. An `incomplete` entry with no `threshold` means mutants were left
   `pending`; one with a `threshold` means a core or changed rule would fail if the
   mutants left `unproven` by deaths by signal, or by a timeout kill that did not repeat
-  when confirmed, had survived: `file` names the file (`null` for the run) and `score` the
-  score it would have. Run again, with more memory, without what killed the workers or on
-  a quieter host, to decide them. `empty` and `base` come only with
+  when confirmed or could not be checked, had survived: `file` names the file (`null` for
+  the run) and `score` the score it would have. Run again, with more memory, without what
+  killed the workers or on a quieter host, to decide them, or raise `timeout` where the
+  tests are only slow. `empty` and `base` come only with
   `--fail-on-empty`: `empty` with `file` `null` means the run scored no mutant, and with a
   `file` that this core file, planned whole, scored none (it holds no code Juggernaut
   mutates, or every mutant in it was ignored, equivalent, not compiled or unproven);

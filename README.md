@@ -325,9 +325,10 @@ format, and a core file with one fails the gate (the rule `unproven`): a core sc
 rests on code no test was shown to catch. `unproven: :warn` only warns, as 0.5.2 did. The
 usual cause is a macro's own language being mutated, such as an Ecto query: list the macro
 in `raw_calls` (see the [configuration guide](guides/configuration.md#what-to-mutate)).
-A mutant is also unproven when its worker died by a signal twice (the OOM killer, a CI timeout, `pkill`), or
-when a kill by ExUnit's per-test timeout did not repeat when it was confirmed; those can
-make the run incomplete (exit 1) when the run would fail with them counted as survived.
+A mutant is also unproven when its worker died by a signal twice (the OOM killer, a CI
+timeout, `pkill`), or when a kill that rests only on a timeout did not repeat when it was
+confirmed or could not be checked; those can make the run incomplete (exit 1) when the
+run would fail with them counted as survived.
 
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache` (neither reads nor writes
@@ -357,7 +358,7 @@ line is the agent document). Machine formats write only their document to stdout
 | Code | Meaning |
 | --- | --- |
 | 0 | the gate passed, or a read-only task succeeded |
-| 1 | the gate failed, or the run is incomplete (mutants left unrun) |
+| 1 | the gate failed, or the run is incomplete (mutants left unrun, or left unproven where the gate would fail with them survived) |
 | 2 | usage or configuration error: nothing was scored |
 | 3 | infrastructure or harness error: never a verdict |
 
