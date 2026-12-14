@@ -28,12 +28,13 @@ defmodule Juggernaut.CLI.StopVmTest do
     assert {143, output} = dir |> up(main("wait")) |> ChildVm.stop("TERM")
 
     assert output ==
-             "ready\nerror: mix signal_demo was stopped by SIGTERM and gave no verdict (exit 143)\n"
+             "ready\nerror: mix signal_demo was stopped by SIGTERM " <>
+               "(exit 143, which is never a verdict)\n"
   end
 
   test "SIGQUIT ends it with 131", %{tmp_dir: dir} do
     assert {131, output} = dir |> up(main("wait")) |> ChildVm.stop("QUIT")
-    assert output =~ "was stopped by SIGQUIT and gave no verdict (exit 131)\n"
+    assert output =~ "was stopped by SIGQUIT (exit 131, which is never a verdict)\n"
   end
 
   test "the checkout lock of a stopped run is gone", %{tmp_dir: dir} do
@@ -48,7 +49,25 @@ defmodule Juggernaut.CLI.StopVmTest do
   test "a task that has ended leaves signals as they were", %{tmp_dir: dir} do
     code = main("done") <> "\nIO.puts(\"ready\")\nProcess.sleep(:infinity)"
     assert {0, output} = dir |> up(code) |> ChildVm.stop("TERM")
-    refute output =~ "no verdict"
+    refute output =~ "stopped by"
+  end
+
+  # A failed gate whose VM is still ending: without the trap this is 0, a pass.
+  test "a signal after a task that failed, while an at_exit hook runs, is not 0",
+       %{tmp_dir: dir} do
+    hook = "System.at_exit(fn 1 -> IO.puts(\"ready\"); Process.sleep(5_000) end)\n"
+
+    for {signal, status} <- [{"TERM", 143}, {"QUIT", 131}] do
+      assert {^status, _output} = dir |> up(hook <> main("fail")) |> ChildVm.stop(signal)
+    end
+  end
+
+  # A halt that flushed would wait for the reader for ever.
+  @tag timeout: 30_000
+  test "a stdout that is full and that nobody reads does not hold up the end", %{tmp_dir: dir} do
+    vm = dir |> ChildVm.unread(main("flood")) |> ChildVm.until("full\n")
+    assert {143, output} = ChildVm.stop(vm, "TERM")
+    assert output =~ "was stopped by SIGTERM"
   end
 
   test "a server stopped during a client's run ends the client with exit 3", %{tmp_dir: dir} do
@@ -67,7 +86,23 @@ defmodule Juggernaut.CLI.StopVmTest do
     assert_received {:mix_shell, :error, ["error: lost the server connection: :closed"]}
   end
 
-  # The server goes on with the job of a client that is gone, so this is not "no verdict".
+  # The server drops the job of a client that goes away before it starts.
+  test "a stopped client whose run still waited says that it did not start", %{tmp_dir: dir} do
+    File.mkdir_p!(Path.join(dir, "lib"))
+    up(dir, main("serve"), "serving")
+    attached = "Mix.Tasks.Juggernaut.run([\"wait\"])"
+    up(dir, attached)
+    queued = "juggernaut: queued on the server, 1 ahead"
+
+    assert {143, output} = dir |> up(attached, queued) |> ChildVm.stop("TERM")
+
+    assert output ==
+             queued <>
+               "\nerror: mix juggernaut was stopped by SIGTERM (exit 143) while it waited for " <>
+               "the server: its run did not start\n"
+  end
+
+  # The server goes on with the job of a client that is gone.
   test "a stopped client of a server says that the server may still finish the run",
        %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
@@ -76,7 +111,8 @@ defmodule Juggernaut.CLI.StopVmTest do
     output_file = Path.join(dir, "run.json")
     File.write!(output_file, "the previous run's document")
     argv = ["wait", "--output", output_file]
-    attached = "Juggernaut.CLI.main(Mix.Tasks.Juggernaut, #{inspect(argv)})"
+    # The task itself, as `mix` runs it: it goes through `CLI.main/2`.
+    attached = "Mix.Tasks.Juggernaut.run(#{inspect(argv)})"
 
     assert {143, output} = dir |> up(attached) |> ChildVm.stop("TERM")
 

@@ -12,10 +12,23 @@ defmodule Juggernaut.ChildVm do
 
   @doc "Runs `code` in an `elixir` VM in `dir`, with this VM's code paths and Mix started."
   @spec elixir(Path.t(), String.t()) :: t()
-  def elixir(dir, code) do
+  def elixir(dir, code), do: start("elixir", args(code), cd: dir)
+
+  @doc "As `elixir/2`, with a stdout that nobody reads; what it says on stderr is seen."
+  @spec unread(Path.t(), String.t()) :: t()
+  def unread(dir, code) do
+    script = """
+    mkfifo unread
+    sleep 30 < unread > /dev/null 2>&1 &
+    exec elixir "$@" > unread
+    """
+
+    start("sh", ["-c", script, "sh" | args(code)], cd: dir)
+  end
+
+  defp args(code) do
     paths = Enum.flat_map(:code.get_path(), &["-pa", List.to_string(&1)])
-    start = "Mix.start()\nApplication.load(:juggernaut)\n"
-    start("elixir", paths ++ ["-e", start <> code], cd: dir)
+    paths ++ ["-e", "Mix.start()\nApplication.load(:juggernaut)\n" <> code]
   end
 
   @doc "Starts `command` with `args`; `opts` are more port options (`:cd`, `:env`)."

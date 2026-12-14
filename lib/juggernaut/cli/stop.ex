@@ -8,12 +8,14 @@ defmodule Juggernaut.CLI.Stop do
   `guard/4` traps the two signals while a task runs. The VM's handler still runs after a
   trap that returns, so `stopped/3` halts the VM itself, whatever its clean-up did. The
   clean-up is short, since `docker stop` allows ten seconds: one line on stderr, then the
-  checkout lock if this VM holds it. Each step gets two seconds and is then left. The halt
-  does not wait for output still queued, which a reader that has stopped reading would
-  hold up for ever. The workers end with the VM: each one's input closes.
+  checkout lock if this VM holds it. Each step gets two seconds and is then left. The
+  workers end with the VM: each one's input closes.
 
-  A run attached to a server (`Juggernaut.Server.Client.attach/3`) is the server's: only
-  the client stops, so its line says that the run may still finish.
+  The traps go only when the task returned 0. After any other code the VM is about to end
+  with it, and a signal that came while an `at_exit` hook runs would turn it into 0.
+
+  A run sent to a server (`Juggernaut.Server.Client.attach/3`) is the server's: only the
+  client stops, so its line says what becomes of the run (`message/3`).
 
   Where signals cannot be trapped (Windows) nothing is trapped and the task runs as it
   would without this. A stop before the task starts, while Mix still compiles the project,
@@ -26,74 +28,84 @@ defmodule Juggernaut.CLI.Stop do
   alias Juggernaut.Store.Lock
 
   @statuses [sigterm: 143, sigquit: 131]
-  @step_ms 2_000
 
   @typedoc "The task to stop: its name, its checkout and the process that runs it."
   @type task :: %{name: String.t(), root: Path.t(), pid: pid()}
 
   @typedoc """
-  How a signal is trapped and the VM halted, for tests, which must trap no signal of the
-  VM they run in: `:trap` (`System.trap_signal/2`), `:untrap` (`System.untrap_signal/2`),
-  `:halt` (given the status) and `:step_ms`, the time each clean-up step gets.
+  How a signal is trapped and the VM halted; tests give their own, as they must trap no
+  signal of the VM they run in. `:halt` is a module, a function and the arguments that
+  follow the status; `:step_ms` is the time each clean-up step gets.
   """
   @type options :: [
           trap: (atom(), (-> term()) -> {:ok, term()} | {:error, term()}),
           untrap: (atom(), term() -> term()),
-          halt: (pos_integer() -> term()),
+          halt: {module(), atom(), [term()]},
           step_ms: pos_integer()
         ]
 
   @doc """
-  Runs `fun`, the task `name` in the checkout at `root`, with the signals trapped, and
-  returns what it returns. The traps go when it ends, however it ends.
+  The options a task runs with. The halt does not wait for output still queued (`flush:
+  false`), which a reader that has stopped reading would hold up for ever.
   """
-  @spec guard(String.t(), Path.t(), (-> result), options()) :: result when result: term()
+  @spec defaults() :: options()
+  def defaults do
+    [
+      trap: &System.trap_signal/2,
+      untrap: &System.untrap_signal/2,
+      halt: {:erlang, :halt, [[flush: false]]},
+      step_ms: 2_000
+    ]
+  end
+
+  @doc """
+  Runs `fun`, the task `name` in the checkout at `root`, with the signals trapped, and
+  returns its exit code. The traps go when that is 0, and stay for the end of the VM when
+  it is another or `fun` raises. `opts` override `defaults/0`.
+  """
+  @spec guard(String.t(), Path.t(), (-> code), options()) :: code when code: non_neg_integer()
   def guard(name, root, fun, opts \\ []) do
-    trap = Keyword.get(opts, :trap, &System.trap_signal/2)
-    untrap = Keyword.get(opts, :untrap, &System.untrap_signal/2)
+    opts = Keyword.merge(defaults(), opts)
     task = %{name: name, root: root, pid: self()}
 
     trapped =
       for {signal, _status} <- @statuses,
-          {:ok, id} <- [trap.(signal, fn -> stopped(signal, task, opts) end)],
+          {:ok, id} <- [opts[:trap].(signal, fn -> stopped(signal, task, opts) end)],
           do: {signal, id}
 
-    try do
-      fun.()
-    after
-      Enum.each(trapped, fn {signal, id} -> untrap.(signal, id) end)
-    end
+    code = fun.()
+    if code == 0, do: Enum.each(trapped, fn {signal, id} -> opts[:untrap].(signal, id) end)
+    code
   end
 
   @doc "Ends the VM because `signal` stopped `task`: the clean-up, then the halt."
   @spec stopped(:sigterm | :sigquit, task(), options()) :: term()
-  def stopped(signal, task, opts \\ []) do
+  def stopped(signal, task, opts) do
     status = Keyword.fetch!(@statuses, signal)
-    step_ms = Keyword.get(opts, :step_ms, @step_ms)
+    say = fn -> IO.puts(:stderr, message(task.name, status, Client.stage(task.pid))) end
 
     try do
-      step(
-        fn -> IO.puts(:stderr, message(task.name, status, Client.attached?(task.pid))) end,
-        step_ms
-      )
-
-      step(fn -> Lock.release_own(Store.root(task.root)) end, step_ms)
+      step(say, opts[:step_ms])
+      step(fn -> Lock.release_own(Store.root(task.root)) end, opts[:step_ms])
     after
-      Keyword.get(opts, :halt, &halt/1).(status)
+      {module, fun, args} = opts[:halt]
+      apply(module, fun, [status | args])
     end
   end
 
   @doc """
-  The stderr line of the task `name` stopped by the signal that `status` stands for;
-  `attached?` when its run is a server's, which the signal did not stop.
+  The stderr line of the task `name` stopped by the signal that `status` stands for, with
+  its run at `stage` on a server (`Juggernaut.Server.Client.stage/1`). It does not say that
+  there was no verdict: one may already be on stdout.
   """
-  @spec message(String.t(), pos_integer(), boolean()) :: String.t()
-  def message(name, status, attached?) do
-    stopped = "error: mix #{name} was stopped by #{Signal.of({:exit_status, status})}"
-
-    if attached?,
-      do: "#{stopped} (exit #{status}); the server it was attached to may still finish the run",
-      else: "#{stopped} and gave no verdict (exit #{status})"
+  @spec message(String.t(), pos_integer(), Client.stage()) :: String.t()
+  def message(name, status, stage) do
+    "error: mix #{name} was stopped by #{Signal.of({:exit_status, status})} " <>
+      case stage do
+        nil -> "(exit #{status}, which is never a verdict)"
+        :waiting -> "(exit #{status}) while it waited for the server: its run did not start"
+        :running -> "(exit #{status}); the server it was attached to may still finish the run"
+      end
   end
 
   # In a process of its own, so one that raises or hangs does not keep the VM from halting.
@@ -106,6 +118,4 @@ defmodule Juggernaut.CLI.Stop do
       step_ms -> Process.exit(pid, :kill)
     end
   end
-
-  defp halt(status), do: :erlang.halt(status, flush: false)
 end

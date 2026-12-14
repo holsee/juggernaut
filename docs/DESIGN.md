@@ -109,7 +109,9 @@ Stopped by a signal (`CLI.Stop`, 0.6.0). The VM's own handlers (`erl_signal_hand
 with status 0 on SIGTERM (`init:stop/0`) and SIGQUIT (`erlang:halt/0`) [M], which here is
 "gate passed": `docker stop`, a cancelled job or a service manager turned half a run into a
 pass. `CLI.main/2` traps both while a task runs (`System.trap_signal/2`) and takes the traps
-away when it ends, so `mix do juggernaut, other` is unaffected. The VM's handler still runs
+away when it returns 0, so `mix do juggernaut, other` is unaffected. After any other code, or
+a raise, the VM is about to end and the traps stay: a signal while an `at_exit` hook runs
+would turn the failed gate into 0. The VM's handler still runs
 after a trap that returns, so the trap halts the VM itself, in an `after`: 128 + the signal,
 as a port reports a death by signal (§10.7). Before that, within 2 s each, since `docker
 stop` allows ten: one stderr line, then `Store.Lock.release_own/1`, so a run in another
@@ -118,8 +120,11 @@ its run id: two containers can share a host name and each be process 1. The halt
 reading stdout would hold it up. The workers' VMs, busy ones too, are gone within 0.1 s, as
 their input closes [M]. A sandbox compile under way ends by itself when it is done, as after
 a SIGKILL. A run attached to a server is the server's, which goes on without its client:
-the client's line then says that the run may still finish, not that there is no verdict
-(`Server.Client.attached?/1`), and the lock, the server's, stays. No report is written:
+the client's line then says that the run may still finish, and the lock, the server's, stays.
+One still in the server's queue is dropped with its client, whose line says that it did not
+start (`Server.Client.stage/1`: waiting until the frame `{"queued": 0}`). Any other line says
+that the exit code is never a verdict, not that there was none: one may be on stdout
+already. No report is written:
 partial reports are a later feature. Not covered:
 - a stop before the task starts (Mix still compiling the project), which exits 0;
 - SIGINT (HOL-609), which `:os.set_signal/2` cannot trap: without a terminal the VM's break

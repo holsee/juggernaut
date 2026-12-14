@@ -1,8 +1,8 @@
 defmodule Juggernaut.Acceptance.StoppedRunTest do
   @moduledoc """
   A real `mix juggernaut` on `plain_lib`, stopped by SIGTERM while its mutants run, as
-  `docker stop` or a cancelled job does: it exits 143 and never 0 (a pass), says that it
-  gave no verdict, releases the checkout lock, records no run, leaves no process and no
+  `docker stop` or a cancelled job does: it exits 143 and never 0 (a pass), says so
+  on stderr, releases the checkout lock, records no run, leaves no process and no
   `--output` file, so an earlier run's pass there is not read as this one's.
   """
   use Juggernaut.IntegrationCase, async: false
@@ -48,7 +48,7 @@ defmodule Juggernaut.Acceptance.StoppedRunTest do
     assert File.exists?(Layout.lock_file(store))
 
     assert {143, output} = ChildVm.stop(vm, "TERM")
-    assert output =~ "error: mix juggernaut was stopped by SIGTERM and gave no verdict (exit 143)"
+    assert output =~ "error: mix juggernaut was stopped by SIGTERM (exit 143, "
     refute output =~ ~s("event":"run_finished")
 
     refute File.exists?(Layout.lock_file(store))

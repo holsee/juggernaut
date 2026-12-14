@@ -242,27 +242,39 @@ defmodule Juggernaut.Server.ClientTest do
 
     # What a stopped client says rests on this (`Juggernaut.CLI.Stop`): the server's VM
     # goes on with the run only when it is another VM.
-    test "attached?/1 is true while a run waits on a server of another VM", %{ctx: ctx} do
+    test "stage/1 says where a run is on a server of another VM", %{ctx: ctx} do
+      test = self()
       fake_server(ctx.root)
-      ctx = %{ctx | env: FakeServerTask.env(self())}
+      ctx = %{ctx | env: FakeServerTask.env(test), progress: &send(test, {:progress, &1})}
       {address, _token} = Server.files(ctx.root)
       own = File.read!(address)
       other = own |> Jason.decode!() |> Map.put("os_pid", "1") |> Jason.encode!()
 
-      for {file, attached?} <- [{own, false}, {other, true}] do
-        File.write!(address, file)
-
-        client =
-          Task.async(fn ->
-            {Client.attach("run", ["wait"], ctx), Client.attached?(self())}
-          end)
-
-        assert_receive {:job, job, ["wait"]}, 5_000
-        assert Client.attached?(client.pid) == attached?
-        send(job, :go)
-        assert Task.await(client) == {{:attached, 0}, false}
-        refute Client.attached?(client.pid)
+      run = fn ->
+        Task.async(fn -> {Client.attach("run", ["wait"], ctx), Client.stage(self())} end)
       end
+
+      for {file, waiting, running} <- [{own, nil, nil}, {other, :waiting, :running}] do
+        File.write!(address, file)
+        first = run.()
+        assert_receive {:job, job, ["wait"]}, 5_000
+        second = run.()
+        assert_receive {:progress, "juggernaut: queued on the server, 1 ahead"}, 5_000
+        assert {Client.stage(first.pid), Client.stage(second.pid)} == {running, waiting}
+
+        send(job, :go)
+        assert Task.await(first) == {{:attached, 0}, nil}
+        assert_receive {:job, job, ["wait"]}, 5_000
+        # The job starts before its client has read that it did.
+        assert eventually(fn -> Client.stage(second.pid) == running end)
+        send(job, :go)
+        assert Task.await(second) == {{:attached, 0}, nil}
+        assert Client.stage(second.pid) == nil
+      end
+    end
+
+    defp eventually(check, tries \\ 200) do
+      check.() or (tries > 0 and Process.sleep(10) == :ok and eventually(check, tries - 1))
     end
 
     test "an address file whose port is not a number, or whose token is gone, is no server",

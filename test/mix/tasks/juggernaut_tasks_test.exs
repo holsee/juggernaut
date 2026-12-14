@@ -17,6 +17,20 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
   @moduletag :tmp
 
+  defmodule ContextTask do
+    @moduledoc false
+    @behaviour Juggernaut.CLI.Task
+
+    @impl true
+    def cli, do: [options: [], positional: {0, 1}]
+
+    @impl true
+    def execute(_opts, _args, ctx) do
+      send(self(), {:ctx, ctx})
+      :ok
+    end
+  end
+
   defmodule RaisingTask do
     @moduledoc false
     @behaviour Juggernaut.CLI.Task
@@ -159,6 +173,21 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       untrapped = [trap: fn _signal, _fun -> {:error, :not_sup} end]
       assert catch_exit(CLI.main(Explain, ["--bogus"], untrapped)) == {:shutdown, 2}
       assert CLI.main(Explain, ["--help"], untrapped) == :ok
+    end
+
+    test "main gives the task this VM's directory, environment and terminal" do
+      untrapped = [trap: fn _signal, _fun -> {:error, :not_sup} end]
+      assert CLI.main(__MODULE__.ContextTask, ["x"], untrapped) == :ok
+
+      assert_received {:ctx, ctx}
+
+      assert ctx == %{
+               argv: ["x"],
+               root: File.cwd!(),
+               env: System.get_env(),
+               ansi: IO.ANSI.enabled?(),
+               tty: match?({:ok, _columns}, :io.columns(:standard_error))
+             }
     end
 
     test "an exception in a task is an infrastructure error (exit 3), never a verdict", %{

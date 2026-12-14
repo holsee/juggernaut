@@ -15,10 +15,13 @@ defmodule Juggernaut.Server.Client do
   alias Juggernaut.Server.Protocol
 
   @connect_ms 2_000
-  @attached {__MODULE__, :attached}
+  @stage {__MODULE__, :stage}
 
   @typedoc "Where a server listens."
   @type address :: %{port: :inet.port_number(), token: String.t()}
+
+  @typedoc "Where a run sent to a server of another VM is (`stage/1`)."
+  @type stage :: :waiting | :running | nil
 
   @doc "The address of `root`'s server, or `:none` when no address file is readable."
   @spec address(Path.t()) :: {:ok, address()} | :none
@@ -92,16 +95,24 @@ defmodule Juggernaut.Server.Client do
           {:attached, 0..3} | :none | {:error, Error.t()}
   def attach(kind, argv, ctx) do
     fields = Map.put(Protocol.client_env(ctx.env), "argv", argv)
-    Process.put(@attached, elsewhere?(ctx.root))
+    wait_elsewhere(ctx.root, System.pid())
 
-    case request(ctx.root, kind, fields, &print(&1, ctx)) do
+    case request(ctx.root, kind, fields, &frame(&1, ctx)) do
       {:ok, %{"error" => message, "exit" => code}} -> {:error, failed(message, code)}
       {:ok, %{"exit" => code}} -> {:attached, code}
       :none -> :none
       {:error, %Error{}} = error -> error
     end
   after
-    Process.delete(@attached)
+    Process.delete(@stage)
+  end
+
+  # `{"queued": 0}` comes once, when the job starts.
+  defp frame(frame, ctx) do
+    if frame["queued"] == 0 and Process.get(@stage) == :waiting,
+      do: Process.put(@stage, :running)
+
+    print(frame, ctx)
   end
 
   defp failed(message, 2), do: Error.usage(message)
@@ -110,26 +121,28 @@ defmodule Juggernaut.Server.Client do
     do: Error.infrastructure(message, %{category: "server", retry: true})
 
   @doc """
-  Whether the process `pid` waits for a run of a server in another VM (`attach/3`), which
-  goes on when this VM ends. The server a `--watch` started itself is in its own VM.
+  Where the run is that the process `pid` sent to a server in another VM (`attach/3`):
+  `:waiting` until its job starts (the server drops a job whose client goes away before
+  that), then `:running` (it goes on without its client), or `nil` when there is none. The
+  server a `--watch` started itself ends with this VM, so a run on it is `nil` too.
   """
-  @spec attached?(pid()) :: boolean()
-  def attached?(pid) do
-    case Process.info(pid, :dictionary) do
-      {:dictionary, dictionary} -> List.keyfind(dictionary, @attached, 0) == {@attached, true}
-      nil -> false
+  @spec stage(pid()) :: stage()
+  def stage(pid) do
+    with {:dictionary, dictionary} <- Process.info(pid, :dictionary),
+         {@stage, stage} <- List.keyfind(dictionary, @stage, 0) do
+      stage
+    else
+      _none -> nil
     end
   end
 
-  defp elsewhere?(root) do
+  # Puts the stage when there is a server of a VM other than this one, `own_pid`.
+  defp wait_elsewhere(root, own_pid) do
     {address, _token} = Server.files(root)
 
     with {:ok, json} <- File.read(address),
-         {:ok, %{"os_pid" => os_pid}} <- Jason.decode(json) do
-      os_pid != System.pid()
-    else
-      _no_server -> false
-    end
+         {:ok, %{"os_pid" => os_pid}} when os_pid != own_pid <- Jason.decode(json),
+         do: Process.put(@stage, :waiting)
   end
 
   @doc "Shows one reply frame of a job: its output or its queue position."

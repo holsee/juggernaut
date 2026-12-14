@@ -210,8 +210,10 @@ two have a setting that keeps 0.5.2's behaviour. The
   cancelled CI job, a service manager or `kill` sends SIGTERM, on which Erlang ends the VM
   with status 0, so a script that trusts the exit code took half a run for a pass. Every
   `mix juggernaut` task but the installer now exits 143 on SIGTERM and 131 on SIGQUIT, says
-  on stderr that it was stopped and gave no verdict, and releases the checkout lock, so a
-  run in another container need not wait for it to go stale. On Windows, where signals
+  on stderr that it was stopped, and releases the checkout lock, so a run in another
+  container need not wait for it to go stale. This holds until the VM has ended, so a signal
+  that comes just after a failed gate is not 0 either. The client of a server says whether
+  its run had not started or may still be finished by the server. On Windows, where signals
   cannot be trapped, nothing changes.
 - The agent output guide's example run document lacked `scope.unmatched_core`, which
   every run document has.
