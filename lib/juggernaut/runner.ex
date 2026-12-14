@@ -30,10 +30,12 @@ defmodule Juggernaut.Runner do
        limits, and that verdict stands, but a timeout again stands only on a test that
        passed with no mutant on that VM first; else the whole job runs with no mutant
        and the mutant once more, and a third such timeout is `unproven` (origin
-       `timeout`). A run with no mutant that times out leaves it `unproven`; one that
-       fails otherwise is a control that failed (below). Where no VM stays warm (the
-       job drifts after every run), a timeout as the first job on a fresh VM, on a test
-       a run with no mutant passed as the first job on another, stands;
+       `timeout`). The first run with no mutant that times out is made once more (a
+       set-up that outlasts the limit on a fresh VM is done by then); a second leaves the
+       mutant `unproven`; one that fails otherwise is a control that failed (below).
+       Where no VM stays warm (the job drifts after every run), a timeout as the first
+       job on a fresh VM, on a test a run with no mutant passed as the first job on
+       another, stands;
     5. with `control?` (gate and release lanes), any other kill is controlled: the job's
        runs (strike, then rest) run again with the same tests and seed, so in the same
        order, with every mutant off on the same worker, the last narrowed to the tests
@@ -42,10 +44,10 @@ defmodule Juggernaut.Runner do
        recycled and the control runs first on the fresh worker, before anything the
        mutant could write. Failing there by ExUnit's per-test timeout, it runs once more
        on that worker, now warm (a fresh worker's first run pays for its dependencies'
-       modules loading and for any first-use set-up). Failing there: `harness_error` "test fails without the mutant",
-       `control: :failed`. Passing: the worker is recycled again, the mutant runs on it
-       and that verdict stands (`:recovered`), settled as in 4 when it rests only on a
-       timeout.
+       modules loading and for any first-use set-up). Failing there: `harness_error`
+       "test fails without the mutant", `control: :failed`. Passing: the worker is
+       recycled again, the mutant runs on it and that verdict stands (`:recovered`),
+       settled as in 4 when it rests only on a timeout.
     6. with `footprint?` (a run that writes the cache), a kill by ExUnit's per-test
        timeout that 4 let stand has its killing run made once more, mutant on, with
        twice the limits (HOL-188). Timing out again, its footprint is kept. Passing, or
@@ -55,7 +57,8 @@ defmodule Juggernaut.Runner do
        outside, the run is incomplete when it would fail with it counted as survived.
 
   A mutant that loops inside code that runs once per VM (a set-up the run with no mutant
-  has already done there) can be scored survived: it errs toward the safe side.
+  has already done there) can be scored survived, and one whose tests time out twice with
+  no mutant is `unproven` even if it loops: both err toward the safe side.
 
   Dispatch stops early on `--max-mutants` (only the first N jobs are taken), `--budget`
   (no job starts once the budget is spent) and `--fail-fast` (no job starts once
@@ -883,8 +886,8 @@ defmodule Juggernaut.Runner do
     reason =
       case List.last(seen) do
         {:clean, _clean} ->
-          "the timeout kill could not be checked: the job's tests timed out with no " <>
-            "mutant too, so no worker where they pass in time could be had"
+          "the timeout kill could not be checked: the job's tests timed out twice with no " <>
+            "mutant, so no worker where they pass in time could be had"
 
         {:mutant, %{timed_out: tests}} ->
           "the timeout kill rests on " <>

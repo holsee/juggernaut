@@ -276,10 +276,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   is killed by what fails, or, if it loops, is still killed by the timeout, which counts
   only on a test that passed with no mutant on that worker first; on another test the
   whole job runs with no mutant and the mutant once more. When the tests time out with
-  no mutant too, the mutant is `unproven` with origin `timeout`, never killed; when they
-  fail otherwise, it is a control that failed, as before (exit 3). A job that drifts, so
-  that no worker stays warm, is compared like with like: the mutant and a run with no
-  mutant, each as the first job on a fresh worker. A boot-lane timeout kill is judged by
+  no mutant too, that run is made once more, since the set-up may have outlasted the
+  limit on a fresh worker and be done by then; when they time out twice, the mutant is
+  `unproven` with origin `timeout`, never killed, even if it really loops; when they fail
+  otherwise, it is a control that failed, as before (exit 3). A job that drifts, so that
+  no worker stays warm, is compared like with like: the mutant and a run with no mutant,
+  each as the first job on a fresh worker. A boot-lane timeout kill is judged by
   a control on a fresh boot, in every lane. The cost is one more run with no mutant
   and one more run of the mutant for each timeout kill, so a mutant that loops pays its
   deadline twice. A mutant that loops inside code that runs only once per VM can now be

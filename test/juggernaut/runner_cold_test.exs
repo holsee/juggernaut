@@ -278,7 +278,7 @@ defmodule Juggernaut.RunnerColdTest do
       end
     end
 
-    test "by a timeout leaves the mutant unproven, never killed" do
+    test "by a timeout twice leaves the mutant unproven, never killed" do
       behave = fn
         %{switch: 0}, done -> {%{status: :timeout}, done}
         _mutant, done -> {ran([{@a, :timed_out}]), done}
@@ -287,9 +287,93 @@ defmodule Juggernaut.RunnerColdTest do
       {%{results: %{"m" => result}}, requests, _recycles} =
         run([job()], worker(behave, control?: true))
 
-      assert switches(requests) == [4, 0]
+      assert switches(requests) == [4, 0, 0]
       assert result.status == :unproven and result.origin == :timeout
-      assert result.reason =~ "timed out with no mutant too"
+      assert result.reason =~ "timed out twice with no mutant"
+    end
+  end
+
+  describe "a set-up that outlasts the test's limit: the run with no mutant goes once more" do
+    # The tests with no mutant: `@a` times out until its set-up has had `goes` runs on the
+    # VM, each of which finishes one step.
+    defp steps(request, done, goes) do
+      if Enum.all?(1..goes, &(&1 in done)) do
+        {ran(for t <- tests(request), do: {t, :passed}), done}
+      else
+        next = Enum.find(1..goes, &(&1 not in done))
+        {ran([{@a, :timed_out}]), MapSet.put(done, next)}
+      end
+    end
+
+    # The mutant passes the job's deadline on its first VM, so its tests run on a fresh one.
+    defp past_deadline(then_run) do
+      fn
+        %{switch: 0} = request, done ->
+          steps(request, done, 1)
+
+        request, done ->
+          if 1 in done, do: then_run.(request, done), else: {%{status: :timeout}, done}
+      end
+    end
+
+    test "after a passed deadline, a real loop is killed" do
+      for lane <- @lanes do
+        loops = past_deadline(fn _request, done -> {%{status: :timeout}, done} end)
+        {%{results: %{"m" => result}}, requests, _recycles} = run([job()], worker(loops, lane))
+
+        assert [%{switch: 4, vm: 0}, %{switch: 0, vm: 1}, %{switch: 0, vm: 1} | rest] = requests
+        assert [%{switch: 4, vm: 1} | _confirmation] = rest
+
+        assert %{status: :killed, kill_kind: :timeout, control: :passed} = result,
+               inspect(lane)
+      end
+    end
+
+    test "after a passed deadline, a survivor survives" do
+      for lane <- @lanes do
+        changes_nothing = past_deadline(&steps(&1, &2, 1))
+
+        {%{results: %{"m" => result}}, requests, _recycles} =
+          run([job()], worker(changes_nothing, lane))
+
+        assert switches(requests) == [4, 0, 0, 4], inspect(lane)
+        assert result.status == :survived, inspect(lane)
+      end
+    end
+
+    test "a set-up that takes two timed-out runs on one worker: a loop dies, a survivor survives" do
+      loops = fn
+        %{switch: 0} = request, done -> steps(request, done, 2)
+        # It meets the set-up first, and loops once that is done.
+        request, done -> {ran([{@a, :timed_out}]), elem(steps(request, done, 2), 1)}
+      end
+
+      changes_nothing = fn request, done -> steps(request, done, 2) end
+
+      for {behave, status} <- [{loops, :killed}, {changes_nothing, :survived}] do
+        {%{results: %{"m" => result}}, requests, _recycles} =
+          run([job()], worker(behave, control?: true))
+
+        assert switches(requests) == [4, 0, 0, 4]
+        assert Enum.all?(requests, &(&1.vm == 0))
+        assert result.status == status
+      end
+    end
+
+    test "a loop whose process drifts leaves a fresh worker each time: killed" do
+      behave = fn
+        %{switch: 0} = request, done ->
+          steps(request, done, 1)
+
+        _mutant, done ->
+          {Map.put(ran([{@a, :timed_out}]), :drift, ["processes grew"]), done}
+      end
+
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job()], worker(behave, control?: true))
+
+      assert Enum.map(requests, &{&1.switch, &1.vm}) == [{4, 0}, {0, 1}, {0, 1}, {4, 1}]
+      assert result.status == :killed and result.kill_kind == :timeout
     end
   end
 
@@ -320,11 +404,11 @@ defmodule Juggernaut.RunnerColdTest do
       assert result.status == :killed and result.kill_kind == :timeout
     end
 
-    test "a slow set-up: the fresh run with no mutant times out too, so it is unproven" do
+    test "a slow set-up: each fresh run with no mutant times out too, so it is unproven" do
       {%{results: %{"m" => result}}, requests, _recycles} =
         run([job()], worker(drifting(slow(%{@a => :lib})), control?: true))
 
-      assert switches(requests) == [4, 0]
+      assert switches(requests) == [4, 0, 0]
       assert result.status == :unproven and result.origin == :timeout
     end
   end

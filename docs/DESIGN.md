@@ -1143,9 +1143,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   Nothing about a worker says which tests have paid that cost on its VM: the probe and
   the baseline split the tests between workers, and other mutants' jobs run first (a first
   design asked whether the run was its VM's first job, and a review found the wrong PASS
-  with eight workers). So every kill that rests only on a timeout, in every lane, is settled by
-  `Juggernaut.Runner.Retime.next/1`, a pure function of what the job has seen, before the
-  HOL-188 confirmation:
+  with eight workers). So every kill that rests only on a timeout, in every lane, is
+  settled by `Juggernaut.Runner.Retime.next/1`, a pure function of what the job has seen,
+  before the HOL-188 confirmation:
   - its tests run with every mutant off on the same worker (the kill's runs replayed, as a
     control replays them; in the gate and release lanes this is the control), then the
     mutant again there with the normal limits, and that verdict stands: passing, it
@@ -1154,8 +1154,13 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   - a timeout on another test (the replay stops where the kill did, so a later test can
     meet its own set-up) runs the whole job with no mutant, then the mutant once more;
     a third such timeout is `unproven` (origin `:timeout`);
-  - a run with no mutant that times out leaves it `unproven`; one that fails otherwise is
-    a control that failed, recovered on a fresh worker as any control is, else exit 3;
+  - the first run with no mutant that times out is made once more, the same tests: a mutant
+    that passed its deadline or drifted leaves a fresh VM, where a set-up that outlasts the
+    test's limit times out the run with no mutant too, and is done by the next one. Without
+    it such a loop was `unproven` on every run, and a core file with one failed the gate
+    (the reviewer's model: 599 of 1038 such loops killed without it, 955 with it). A second
+    one that times out leaves the mutant `unproven`; one that fails otherwise is a control
+    that failed, recovered on a fresh worker as any control is, else exit 3;
   - where no VM stays warm (a job that drifts recycles its worker after every run), like
     is compared with like: the mutant timing out as the first job on a fresh VM (`cold`)
     on a test that a run with no mutant passed as the first job on another stands;
@@ -1166,10 +1171,13 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
     stands; timing out, it is `unproven`; failing otherwise, it is a harness error (as any
     other held kill is whenever that control does not pass).
   The cost is one more run with no mutant and one more run of the mutant per timeout kill
-  (a looping mutant pays its deadline twice); a third pair at most when the second
-  timeout falls on another test. Accepted limit: a mutant that loops inside code that
-  runs once per VM can be scored survived, because the run with no mutant has already
-  done that work there; it errs toward the safe side.
+  (a looping mutant pays its deadline twice); a second pair at most when the second
+  timeout falls on another test, and one more run with no mutant when one times out: six
+  runs at most, the kill's own included (a run here replays the kill's strike and rest).
+  Accepted limits: a set-up that still times out the second run with no mutant leaves a
+  real loop `unproven`, never killed; and a mutant that loops inside code that runs once
+  per VM can be scored survived, because the run with no mutant has already done that work
+  there. Both err toward the safe side.
 - Lookup happens after the probe (in `:probe`), not at mutate: "no new covering test" needs
   this run's coverage. So a run whose results are all reused still compiles, boots the
   pool and probes (incrementally); only jobs, controls and reconfirmations are saved.

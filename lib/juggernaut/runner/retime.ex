@@ -24,10 +24,15 @@ defmodule Juggernaut.Runner.Retime do
   with no mutant that was the first job on a fresh VM and passed, and the mutant as the
   first job on a fresh VM timing out on a test that passed there, make the kill stand.
 
-  A run with no mutant that times out gives `:unproven`: no VM where those tests pass in
-  time could be had. One that fails otherwise gives `:failed`: the test fails without the
-  mutant, which the caller handles as a control that failed. Any other verdict of the
-  mutant (it survived, an assertion killed it) stands as soon as it is seen.
+  The first run with no mutant that times out is made once more, with the same tests: on a
+  fresh VM (the mutant passed its deadline, or drifted) a set-up that outlasts the limit
+  times it out, and is done, or further on, the next time. A second one in the same job
+  gives `:unproven`: no VM where those tests pass in time could be had. One that fails
+  otherwise gives `:failed`: the test fails without the mutant, which the caller handles as
+  a control that failed. Any other verdict of the mutant (it survived, an assertion killed
+  it) stands as soon as it is seen.
+
+  So a job sees at most six entries: three runs of the mutant, and three with no mutant.
   """
 
   @type test :: {module(), atom()}
@@ -62,7 +67,7 @@ defmodule Juggernaut.Runner.Retime do
       {:mutant, %{timed_out: nil}} -> :stands
       {:mutant, mutant} -> timed_out(mutant, seen)
       {:clean, %{result: :passed}} -> :mutant
-      {:clean, %{result: :timed_out}} -> :unproven
+      {:clean, %{result: :timed_out}} -> clean_again(seen)
       {:clean, %{result: :failed}} -> :failed
     end
   end
@@ -70,11 +75,20 @@ defmodule Juggernaut.Runner.Retime do
   defp timed_out(mutant, seen) do
     cond do
       warm?(mutant, Enum.drop(seen, -1)) or fresh?(mutant, seen) -> :stands
-      mutants(seen) == 1 -> {:clean, :kill}
-      mutants(seen) == 2 -> {:clean, :job}
+      mutants(seen) <= 2 -> {:clean, scope(seen)}
       true -> :unproven
     end
   end
+
+  defp clean_again(seen) do
+    case Enum.count(seen, &match?({:clean, %{result: :timed_out}}, &1)) do
+      1 -> {:clean, scope(seen)}
+      _more -> :unproven
+    end
+  end
+
+  # What runs with no mutant: the kill's runs after the mutant's first, else the whole job.
+  defp scope(seen), do: if(mutants(seen) == 1, do: :kill, else: :job)
 
   # Every test the kill rests on passed with no mutant on its VM before it ran there.
   defp warm?(%{vm: vm, timed_out: tests}, before) do
