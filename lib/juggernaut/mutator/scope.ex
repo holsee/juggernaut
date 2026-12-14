@@ -20,6 +20,11 @@ defmodule Juggernaut.Mutator.Scope do
       pattern too.
 
   Where it is unsure it errs toward reading a variable unbound, which keeps a node whole.
+  In three shapes it errs the other way, toward dropping a binding a later read needs:
+  the right side of an `and`, `or`, `&&` or `||` (whose bindings do not leave it), a
+  capture `&(...)` that rebinds the name, and `quote`'s own options (`bind_quoted:`,
+  `line:`), which it does not read. A mutant made there may not compile: the build drops
+  it and names it as `rejected` (`invalid_mutants`).
   """
 
   alias Sourceror.Zipper

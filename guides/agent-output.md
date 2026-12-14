@@ -93,8 +93,19 @@ without them.
       "verify": "mix juggernaut.check 0a91c3e --format agent"
     }
   ],
-  "not_scored": [],
-  "invalid_mutants": [],
+  "not_scored": [
+    {"id": "Client.retry_after/0:integer:7c2e019", "status": "compile_error",
+     "file": "lib/my_app/client.ex", "line": 12, "function": "MyApp.Client.retry_after/0",
+     "operator": "integer",
+     "reason": "a mutant in a macro body runs at compile time, so no run-time switch can turn it on",
+     "origin": null, "category": null, "retry": null, "control_failure": null}
+  ],
+  "invalid_mutants": [
+    {"id": "Client.retry_after/0:integer:7c2e019", "file": "lib/my_app/client.ex",
+     "line": 12, "function": "MyApp.Client.retry_after/0", "operator": "integer",
+     "variant": "succ", "original": "60", "replacement": "61", "cause": "limit",
+     "reason": "a mutant in a macro body runs at compile time, so no run-time switch can turn it on"}
+  ],
   "integration_only": [],
   "page": {"page": 1, "per_page": 20, "total": 10, "more": 0, "next": null}
 }
@@ -236,10 +247,12 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
   `reason`). Each one also appears in `not_scored` with the status `compile_error`, as
   before; this list adds why. It is not killed, not survived and not scored
   (`summary.counts.compile_error` counts it). Its `cause` is `rejected` when the
-  compiler rejected it: a bug in the operator named, worth reporting, and `reason` is the
-  compiler's error. It is `limit` when the build cannot include it by design: a mutant
-  in a macro body or in a default argument of a lifted function, in a clause or at a
-  location not in the file, or in a file that does not parse, and `reason` says which.
+  compiler rejected it, and `reason` is the compiler's error: inside a macro's own
+  language (an Ecto query) it means the macro belongs in `raw_calls`; in plain Elixir it
+  is a bug in the operator named, worth reporting. It is `limit` when the build cannot
+  include it by design: a mutant in a macro body or in a default argument of a lifted
+  function, in a clause or at a location not in the file, or in a file that does not
+  parse, and `reason` says which.
   Every other format names them too: `--format json` keeps each in `files` as
   `CompileError` and lists them at `juggernaut.invalid_mutants`; the human and markdown
   summaries have a `Warning` naming each rejected one and a `Note` counting the others,
