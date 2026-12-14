@@ -322,7 +322,6 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       end
       """
 
-      assert failures(code) == []
       mutants = offered(code)
 
       for condition <- [
@@ -340,6 +339,9 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       any = "Enum.any?(xs, fn x -> (y = x * 2) > 1 end)"
       assert {:if_condition, any, "true"} in mutants
       assert {:if_condition, any, "false"} in mutants
+
+      # Last, as it compiles every mutant: a check above that fails ends the test at once.
+      assert failures(code) == []
     end
 
     test "a later read that needs the binding still keeps the condition whole" do
@@ -375,7 +377,6 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       end
       """
 
-      assert failures(code) == []
       mutants = offered(code)
 
       for condition <- [
@@ -387,6 +388,9 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
           ] do
         refute Enum.any?(mutants, &match?({:conditional, ^condition, _}, &1)), condition
       end
+
+      # Last, as it compiles every mutant: a check above that fails ends the test at once.
+      assert failures(code) == []
     end
   end
 
