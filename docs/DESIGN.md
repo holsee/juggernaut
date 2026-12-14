@@ -113,7 +113,8 @@ away when it ends, so `mix do juggernaut, other` is unaffected. The VM's handler
 after a trap that returns, so the trap halts the VM itself, in an `after`: 128 + the signal,
 as a port reports a death by signal (§10.7). Before that, within 2 s each, since `docker
 stop` allows ten: one stderr line, then `Store.Lock.release_own/1`, so a run in another
-container need not wait two heartbeats. The halt does not flush: a reader that stopped
+container need not wait two heartbeats. It releases only a lock a run of this VM took, by
+its run id: two containers can share a host name and each be process 1. The halt does not flush: a reader that stopped
 reading stdout would hold it up. The workers' VMs, busy ones too, are gone within 0.1 s, as
 their input closes [M]. A sandbox compile under way ends by itself when it is done, as after
 a SIGKILL. A run attached to a server is the server's, which goes on without its client:

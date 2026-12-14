@@ -39,21 +39,71 @@ defmodule Juggernaut.Store.LockTest do
     refute File.exists?(Layout.lock_file(dir))
   end
 
-  test "release_own removes a lock this OS process took, and no other", %{tmp_dir: dir} do
-    assert Lock.release_own(dir, opts([])) == :ok
-    {:ok, lock} = Lock.acquire(dir, "run-1", opts([]))
-
-    for other <- [[os_pid: "200"], [host: "crate"]] do
-      assert Lock.release_own(dir, opts(other)) == :ok
-      assert File.exists?(lock.path)
+  describe "release_own/1" do
+    test "removes the lock a run of this VM took", %{tmp_dir: dir} do
+      assert Lock.release_own(dir) == :ok
+      {:ok, lock} = Lock.acquire(dir, "run-1", opts([]))
+      assert Lock.release_own(dir) == :ok
+      refute File.exists?(lock.path)
     end
 
-    assert Lock.release_own(dir, opts([])) == :ok
-    refute File.exists?(lock.path)
+    # Two containers with one host name, each running the task as process 1 (review of
+    # HOL-596): the other's live lock names our host and our pid.
+    test "leaves a live lock with this host and pid that another run took", %{tmp_dir: dir} do
+      {:ok, lock} = Lock.acquire(dir, "run-1")
+      theirs = lock.path |> File.read!() |> String.replace("run-1", "run-2")
+      File.write!(lock.path, theirs)
 
-    File.write!(lock.path, "garbage")
-    assert Lock.release_own(dir, opts([])) == :ok
-    assert File.exists?(lock.path)
+      assert Lock.release_own(dir) == :ok
+      assert File.read!(lock.path) == theirs
+
+      # Nor does a run that was refused the lock make it ours.
+      assert {:error, _held} = Lock.acquire(dir, "run-3")
+      assert Lock.release_own(dir) == :ok
+      assert File.read!(lock.path) == theirs
+    end
+
+    test "leaves a lock another process took for a run of the same id", %{tmp_dir: dir} do
+      {:ok, lock} = Lock.acquire(dir, "run-1", opts([]))
+      theirs = lock.path |> File.read!() |> String.replace(~s("100"), ~s("200"))
+      File.write!(lock.path, theirs)
+      assert Lock.release_own(dir) == :ok
+      assert File.read!(lock.path) == theirs
+    end
+
+    test "a lock that was released, or never taken, is no longer this VM's", %{tmp_dir: dir} do
+      {:ok, lock} = Lock.acquire(dir, "run-1", opts([]))
+      record = File.read!(lock.path)
+      assert {:error, _held} = Lock.acquire(dir, "run-2", opts([]))
+      :ok = Lock.release(lock)
+
+      for later <- [record, String.replace(record, "run-1", "run-2")] do
+        File.write!(lock.path, later)
+        assert Lock.release_own(dir) == :ok
+        assert File.exists?(lock.path)
+      end
+    end
+
+    test "a signal finds the lock known from the moment its record is in place", %{
+      tmp_dir: dir
+    } do
+      # The release runs where the signal could: after the link, before acquire returns.
+      FakeFileGuard.script(%{
+        ln: fn [from, to, guard] ->
+          :ok = FileGuard.ln(from, to, guard)
+          Lock.release_own(dir)
+        end
+      })
+
+      assert {:ok, lock} = Lock.acquire(dir, "run-1", opts(file_guard: FakeFileGuard))
+      refute File.exists?(lock.path)
+    end
+
+    test "leaves a file that is no lock record", %{tmp_dir: dir} do
+      File.write!(Layout.lock_file(dir), "garbage")
+      assert Lock.release_own(dir) == :ok
+      assert File.exists?(Layout.lock_file(dir))
+    end
   end
 
   test "a lock held by a live process on this host is exit 3 naming the holder", %{tmp_dir: dir} do

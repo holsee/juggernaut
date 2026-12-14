@@ -81,12 +81,28 @@ defmodule Juggernaut.Store.Lock do
     with :ok <- Layout.check(root),
          :ok <- write_record(tmp, run_id, me, opts),
          {:ok, forced} <- force(path, Keyword.get(opts, :force, false)) do
+      # Before the record can be at `path`, so a signal at any moment finds it known.
+      :persistent_term.put(taken_key(path, run_id), me)
+
       try do
         claim(%{path: path, tmp: tmp, run_id: run_id, me: me, opts: opts}, forced, @attempts)
       after
         fs(opts).rm(tmp, guard(tmp))
       end
+      |> forget_failed(path, run_id)
     end
+  end
+
+  # What `release_own/1` goes by: the runs of this VM that hold a lock, or are taking it.
+  defp taken_key(path, run_id), do: {__MODULE__, path, run_id}
+
+  defp forget(path, run_id), do: :persistent_term.erase(taken_key(path, run_id))
+
+  defp forget_failed({:ok, _lock} = taken, _path, _run_id), do: taken
+
+  defp forget_failed({:error, _error} = failed, path, run_id) do
+    forget(path, run_id)
+    failed
   end
 
   # `--force-unlock`: whatever holds the lock, it is removed and reported as replaced.
@@ -374,21 +390,28 @@ defmodule Juggernaut.Store.Lock do
 
   @doc "Releases the lock if this holder still owns it; otherwise leaves it alone."
   @spec release(t()) :: :ok
-  def release(%{path: path} = lock), do: if_mine(lock, fn -> FileGuard.rm(path, guard(path)) end)
+  def release(lock), do: remove(lock)
+
+  defp remove(%{path: path, run_id: run_id} = holder) do
+    if_mine(holder, fn -> FileGuard.rm(path, guard(path)) end)
+    forget(path, run_id)
+    :ok
+  end
 
   @doc """
-  Releases the lock under `root` if this OS process took it, whichever of its runs did: for
-  a VM about to halt, which has the store but not the lock (`Juggernaut.CLI.Stop`). Takes
-  `acquire/3`'s `:os_pid` and `:host`.
+  Releases the lock under `root` if a run of this VM took it (`acquire/3`): for a VM about
+  to halt, which has the store but not the lock (`Juggernaut.CLI.Stop`). The run id must be
+  one this VM took the lock for: two containers can share a host name and an OS pid.
   """
-  @spec release_own(Path.t(), keyword()) :: :ok
-  def release_own(root, opts \\ []) do
+  @spec release_own(Path.t()) :: :ok
+  def release_own(root) do
     path = Layout.lock_file(root)
-    own = identity(opts)
 
-    case holder(path) do
-      %{"run_id" => run_id} -> release(Map.merge(own, %{path: path, run_id: run_id}))
-      _none -> :ok
+    with %{"run_id" => run_id} <- holder(path),
+         %{} = me <- :persistent_term.get(taken_key(path, run_id), nil) do
+      remove(Map.merge(me, %{path: path, run_id: run_id}))
+    else
+      _not_ours -> :ok
     end
   end
 

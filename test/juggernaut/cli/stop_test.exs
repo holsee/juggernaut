@@ -116,8 +116,9 @@ defmodule Juggernaut.CLI.StopTest do
       assert_received {:held, false}
     end
 
-    test "leaves a lock another process holds", %{tmp_dir: dir} do
-      path = locked(dir, "1")
+    test "leaves a lock another run holds, with this host name and pid", %{tmp_dir: dir} do
+      path = locked(dir, System.pid())
+      File.write!(path, path |> File.read!() |> String.replace("run-1", "run-2"))
       stopped(:sigterm, dir)
       assert File.exists?(path)
       assert_received {:halt, 143}
