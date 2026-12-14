@@ -52,8 +52,11 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   ## Exit codes
 
-    * 0 - every named mutant is killed (or ignored, or triaged equivalent)
-    * 1 - a named mutant survived
+    * 0 - every named mutant is killed, or the gate does not score it: ignored, triaged
+      equivalent, or `compile_error` (it does not compile, so no test ran against it; its
+      line says it was not killed)
+    * 1 - a named mutant survived, no test covers it, or it was not decided (`unproven` or
+      `pending`; its line says why)
     * 2 - an unknown or ambiguous id, or another usage error
     * 3 - infrastructure or harness error
   """
@@ -114,9 +117,9 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   @doc """
   The exit code of a check: 3 when a named mutant hit a harness error, 1 when one
-  survived or no test covers it (or, under `timeouts: :survived`, was killed only by a
-  timeout, as the gate scores it), else 0 (killed, ignored, equivalent, or a mutant
-  that does not compile).
+  survived, no test covers it (or, under `timeouts: :survived`, it was killed only by a
+  timeout, as the gate scores it) or it was not decided (unproven or pending), else 0
+  (killed, ignored, equivalent, or a mutant that does not compile).
   """
   @spec exit_code(checked(), :killed | :survived) :: 0..3
   def exit_code(%{mutants: mutants, results: results}, timeouts \\ :killed) do
@@ -124,10 +127,13 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
     cond do
       Enum.any?(found, &(&1.status == :harness_error)) -> 3
-      Enum.any?(found, &survivor?(&1, timeouts)) -> 1
+      Enum.any?(found, &(undecided?(&1) or survivor?(&1, timeouts))) -> 1
       true -> 0
     end
   end
+
+  # Nothing is known of such a mutant, so the check cannot say that a test kills it.
+  defp undecided?(%{status: status}), do: status in [:unproven, :pending]
 
   defp survivor?(%{status: status}, _timeouts) when status in [:survived, :no_coverage], do: true
   defp survivor?(%{status: :killed, kill_kind: :timeout}, :survived), do: true
@@ -137,7 +143,8 @@ defmodule Mix.Tasks.Juggernaut.Check do
   The output of a check in `format` (`:human` or `:agent`), scored with `timeouts`. Each
   agent mutant carries `survivor`, whether it counts as a survivor (so a timeout kill
   under `timeouts: :survived` reads `"status": "killed"` with `"survivor": true`); the
-  human line of such a kill says it counts as a survivor.
+  human line of such a kill says it counts as a survivor. The human line of a mutant that
+  was not decided, or does not compile, says so instead of how many tests ran.
   """
   @typedoc "What `Juggernaut.Engine.check/1` returns: the mutants, their results and other fields, such as the boot lane's."
   @type checked :: %{
@@ -197,8 +204,20 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   defp line(mutant, result, _timeouts) do
     reason = if result.reason, do: " (#{result.reason})", else: ""
-    "#{mutant.id}: #{result.status}, #{length(result.tests)} tests ran#{reason}"
+    "#{mutant.id}: #{outcome(result)}#{reason}"
   end
+
+  defp outcome(%{status: :unproven, origin: origin}),
+    do: "unproven (#{origin}): not decided, so the check fails"
+
+  defp outcome(%{status: :pending}), do: "pending: not decided, so the check fails"
+
+  defp outcome(%{status: :compile_error}) do
+    "compile_error: not killed and not tested, because it does not compile; " <>
+      "the gate does not score it"
+  end
+
+  defp outcome(result), do: "#{result.status}, #{length(result.tests)} tests ran"
 
   defp counted(result, timeouts) do
     if survivor?(result, timeouts),

@@ -271,6 +271,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (`test_followed_by_name`) and followed by name too, as is one some of whose tests ExUnit
   excluded. `mix juggernaut --full --max-mutants 1` on the base builds a whole index (it
   exits 1, as incomplete). An index 0.5.2 wrote still reads, as one that is not whole.
+- `mix juggernaut.check` exits 1 for a mutant it could not decide (`unproven` or
+  `pending`), and its line says so and why. It exited 0, which reads as killed. A mutant
+  that does not compile (`compile_error`) still exits 0, as the gate does not score it,
+  but its line now says it was neither killed nor tested.
 
 ## [0.5.2] - 2026-12-05
 

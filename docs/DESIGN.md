@@ -173,8 +173,10 @@ Re-runs the named mutants now (usually after adding a test), on the server's war
 one is reachable, else on a pool of `min(workers, length(ids))`. The coverage index is
 refreshed only for test files changed since it was written. Cache is not written.
 Flags: `--format human|agent|json`, `--seed N`, `--no-server`. Exit 0 if every named
-mutant is killed (or ignored/equivalent, or does not compile), 1 if any survives or has
-no coverage, 2 unknown id, 3 harness.
+mutant is killed (or ignored/equivalent, or does not compile), 1 if any survives, has
+no coverage or was not decided (`unproven` or `pending`: 0.6.0, HOL-483), 2 unknown id,
+3 harness. The human line of an undecided mutant says why, and that of one that does not
+compile says it was not killed.
 
 E6: ids are resolved against the latest scored run (not ended by an infrastructure error, §7.2; none:
 exit 2); the named mutants are found again by key in their files as they are now (a mutant whose code

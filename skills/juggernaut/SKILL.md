@@ -75,7 +75,9 @@ every selected test.
 - In a long session keep `mix juggernaut --watch` (the inner lane on every save) or
   `mix juggernaut.server` running; runs attach to its warm pool and skip the pool boot.
 - After adding a test, `mix juggernaut.check ID` re-runs that mutant alone: do not run
-  the whole file again for each test.
+  the whole file again for each test. Exit 1 is a survivor or a mutant that was not
+  decided (`unproven`, `pending`): read its `status` and `reason`. `compile_error` exits
+  0 but is not a kill: the mutant does not compile, so no test ran against it.
 - One run at a time per checkout (a lock) and per shared database. A second run exits
   3 with `checkout lock held`: wait. `--force-unlock` only when the holder is gone.
 - The result cache is written only by a gate run on a clean, committed tree. The inner

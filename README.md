@@ -364,7 +364,7 @@ line is the agent document). Machine formats write only their document to stdout
 | Task | What it does |
 | --- | --- |
 | `mix juggernaut` | run and gate (above) |
-| `mix juggernaut.check ID...` | run the named mutants again now, typically after adding a test; exit 0 when all are killed |
+| `mix juggernaut.check ID...` | run the named mutants again now, typically after adding a test; exit 0 when all are killed (or not scored: ignored, equivalent, or `compile_error`, which no test ran against), exit 1 when one survived, no test covers it, or it was not decided (`unproven`, `pending`), with the reason |
 | `mix juggernaut.explain ID` | one mutant in full: diff, source, status and kill kind, the killing test or the tests that passed, why they were chosen, the nearest miss |
 | `mix juggernaut.survivors` | a recorded run's survivors, grouped (`--group-by file\|module\|operator`), paged, `--core-only` |
 | `mix juggernaut.history` | one line per run, newest first, with trends of score, mutants, wall time and reuse |
@@ -440,8 +440,9 @@ run). The loop:
    (tests that ran with the mutant on and passed, with `file:line`), `nearest_miss`,
    `suggested_test_file`. Write the test that tells the two versions apart.
 4. Run the survivor's `verify` command (`mix juggernaut.check <hash> --format agent`):
-   exit 0 means the new test kills it. With a server running it answers from the warm
-   pool.
+   exit 0 means the new test kills it; exit 1 with `status: "unproven"` or `"pending"`
+   means it was not decided, and `reason` says why. With a server running it answers from
+   the warm pool.
 5. If `page.more` is not 0, `page.next` is the command for the next page: nothing is cut
    silently. `not_scored` lists the mutants that could not be judged (compile or harness
    errors, unproven mutants, mutants left unrun) with the reason.

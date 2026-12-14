@@ -97,6 +97,10 @@
     runs only while the application starts, as in 0.5.2; a `--core` run that holds that
     code, or a `--full` run, does catch it. See
     [the coverage index](configuration.md#the-coverage-index).
+  - `mix juggernaut.check` exits 1, not 0, for a mutant it could not decide (`unproven` or
+    `pending`). A script that took exit 0 for a kill was wrong on those; read `reason`,
+    and check the mutant again when its worker died by a signal or its timeout kill did
+    not repeat.
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:
