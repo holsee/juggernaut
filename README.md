@@ -476,7 +476,8 @@ run). The loop:
    failed, with file and threshold), `new_ignores`, `triage_claims`.
 3. For each entry of `survivors`: `diff`, `excerpt` (the function's source), `tests_ran`
    (tests that ran with the mutant on and passed, with `file:line`),
-   `suggested_test_file` (`nearest_miss` is always `null` today). Write the test that tells the two versions apart.
+   `suggested_test_file` (`nearest_miss` is always `null` today). Write the test that
+   tells the two versions apart.
 4. Run the survivor's `verify` command (`mix juggernaut.check <hash> --format agent`):
    exit 0 means the new test kills it; exit 1 with `status: "unproven"` or `"pending"`
    means it was not decided, and `reason` says why. With a server running it answers from
