@@ -371,8 +371,7 @@ defmodule Juggernaut.RunnerColdTest do
     end
   end
 
-  describe "amendment A:
- the timeout must fall on a test that passed with no mutant there" do
+  describe "amendment A: the timeout must fall on a test that passed with no mutant there" do
     test "two tests, each with its own set-up: the whole job runs with no mutant, then it" do
       job = job(tests: [@a, @b])
 
