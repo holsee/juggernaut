@@ -123,6 +123,20 @@ defmodule Juggernaut.Server.JobsTest do
     assert %{"jobs" => 2} = Server.status(server)
   end
 
+  test "a crash whose reason has several lines is told in one", %{root: root} do
+    start(root)
+    task = async_request(root, ["wait"])
+    assert_receive {:job, job, ["wait"]}, 5_000
+    stacktrace = [{Juggernaut.CLI, :run, 3, [file: ~c"lib/juggernaut/cli.ex", line: 1]}]
+    Process.exit(job, {%RuntimeError{message: "the cause"}, stacktrace})
+
+    assert {:ok, %{"exit" => 3, "error" => "the run crashed on the server: " <> reason}} =
+             Task.await(task)
+
+    assert reason != ""
+    refute reason =~ "\n"
+  end
+
   test "jobs run one at a time, first in first out, each client told where it is",
        %{root: root} do
     server = start(root)
