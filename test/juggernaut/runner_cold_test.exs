@@ -242,29 +242,73 @@ defmodule Juggernaut.RunnerColdTest do
   end
 
   describe "what a passed deadline says was still running" do
-    test "is what the kill rests on: it stands once that test passed with no mutant there" do
+    # `@a` times out alone, so only `@a` runs with no mutant; then the deadline passes
+    # with `@a` still running, `@b` done or not begun.
+    test "is what the kill rests on, not every test of the run: it stands" do
       behave = fn
-        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
-        _mutant, done -> {%{status: :timeout, running: [@a]}, done}
+        %{switch: 0} = request, done ->
+          {ran(for t <- tests(request), do: {t, :passed}), done}
+
+        _mutant, done ->
+          if :timed_out in done,
+            do: {%{status: :timeout, running: [@a]}, done},
+            else: {ran([{@a, :timed_out}]), MapSet.put(done, :timed_out)}
       end
 
       {%{results: %{"m" => result}}, requests, _recycles} =
         run([job(tests: [@a, @b])], worker(behave, control?: true))
 
-      assert switches(requests) == [4, 0, 4]
+      assert Enum.map(requests, &{&1.switch, &1.tests}) ==
+               [{4, [@a, @b]}, {0, [@a]}, {4, [@a, @b]}]
+
       assert %{status: :killed, kill_kind: :timeout, control: :passed} = result
     end
 
-    test "never having passed with no mutant, it leaves the mutant unproven after three runs" do
+    # The same, but `@a` and `@b`, of two async modules, are both running at the deadline.
+    test "is every one of several tests: one that passed does not vouch for the other" do
+      runs = :counters.new(1, [])
+
       behave = fn
-        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
-        _mutant, done -> {%{status: :timeout, running: [@b]}, done}
+        %{switch: 0} = request, done ->
+          {ran(for t <- tests(request), do: {t, :passed}), done}
+
+        request, done ->
+          :counters.add(runs, 1, 1)
+          {mutant_run(:counters.get(runs, 1), tests(request)), done}
       end
 
       {%{results: %{"m" => result}}, requests, _recycles} =
-        run([job()], worker(behave, control?: true))
+        run([job(tests: [@a, @b])], worker(behave, control?: true))
 
-      assert switches(requests) == [4, 0, 4, 0, 4]
+      assert Enum.map(requests, &{&1.switch, &1.tests}) ==
+               [{4, [@a, @b]}, {0, [@a]}, {4, [@a, @b]}, {0, [@a, @b]}, {4, [@a, @b]}]
+
+      assert result.status == :survived
+    end
+
+    defp mutant_run(1, _tests), do: ran([{@a, :timed_out}])
+    defp mutant_run(2, _tests), do: %{status: :timeout, running: [@a, @b]}
+    defp mutant_run(3, tests), do: ran(for t <- tests, do: {t, :passed})
+
+    # The strike, `@a`, passes; the rest, `@b`, passes the deadline. With no mutant `@b`
+    # passes second on its VM and drifts, so the mutant never runs where it passed.
+    test "with no worker left where it passed, is unproven after three runs of the mutant" do
+      behave = fn
+        %{switch: 0} = request, done ->
+          result = ran(for t <- tests(request), do: {t, :passed})
+          drift = if tests(request) == [@b], do: ["processes grew"], else: []
+          {%{result | drift: drift}, done}
+
+        request, done ->
+          if tests(request) == [@a],
+            do: {ran([{@a, :passed}]), done},
+            else: {%{status: :timeout, running: [@b]}, done}
+      end
+
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job(tests: [@a, @b], strike: [@a])], worker(behave, control?: true))
+
+      assert switches(requests) == [4, 4, 0, 0, 4, 4, 0, 0, 4, 4]
       assert result.status == :unproven and result.origin == :timeout
 
       assert result.reason ==
