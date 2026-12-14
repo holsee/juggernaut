@@ -123,6 +123,10 @@ defmodule Juggernaut.Store.Layout do
   @spec runs_dir(Path.t()) :: Path.t()
   def runs_dir(root), do: Path.join(root, "runs")
 
+  @doc "`runs/<run_id>.started`: the mark of a run not recorded yet (`Juggernaut.Store.Unfinished`)."
+  @spec started_file(Path.t(), String.t()) :: Path.t()
+  def started_file(root, run_id), do: run_dir(root, run_id) <> ".started"
+
   @doc "`runs/<run_id>/`."
   @spec run_dir(Path.t(), String.t()) :: Path.t()
   def run_dir(root, run_id), do: Path.join(runs_dir(root), run_id)

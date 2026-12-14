@@ -92,6 +92,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Lock
   alias Juggernaut.Store.Runs
+  alias Juggernaut.Store.Unfinished
   alias Juggernaut.Telemetry
   alias Juggernaut.TestLanes
   alias Juggernaut.TestRef
@@ -189,9 +190,7 @@ defmodule Juggernaut.Engine do
         takeover: nil
       }
 
-      locked(store, run.id, request, fn takeover ->
-        spanned(%{state | takeover: takeover})
-      end)
+      locked(store, run.id, request, &marked(%{state | takeover: &1}))
     end
   end
 
@@ -314,6 +313,12 @@ defmodule Juggernaut.Engine do
       end
     end
   end
+
+  # A run that records nothing (a check) is none that `latest` could mean.
+  defp marked(%{request: %{record?: false}} = state), do: spanned(state)
+
+  defp marked(state),
+    do: Unfinished.track(state.store, state.run.id, fn -> spanned(state) end)
 
   defp refresh(lock) do
     Process.sleep(Lock.heartbeat_ms())

@@ -23,6 +23,7 @@ defmodule Juggernaut.Engine.PipelineTest do
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Lock
   alias Juggernaut.Store.Runs
+  alias Juggernaut.Store.Unfinished
   alias Juggernaut.Telemetry
   alias Juggernaut.TestRef
   alias Juggernaut.Triage
@@ -1639,6 +1640,73 @@ end
 
       assert {:ok, _run} = Engine.run(request(dir, config, %{lock?: false}))
       assert File.read!(Layout.lock_file(store)) == "not a lock"
+    end
+  end
+
+  describe "the mark of a run that is not recorded yet (HOL-608)" do
+    defp marked_at_start(dir, config, extra) do
+      me = self()
+
+      on_event = fn
+        {:run_started, run} -> send(me, {:mark, run.id, Unfinished.latest(Store.root(dir))})
+        _event -> :ok
+      end
+
+      result = Engine.run(request(dir, config, Map.put(extra, :on_event, on_event)))
+      assert_received {:mark, id, mark}
+      {result, id, mark}
+    end
+
+    test "is there from its start until it is recorded, also under a server's lock", %{
+      tmp_dir: dir
+    } do
+      config = project(dir)
+      store = Store.root(dir)
+      FakeHarness.script()
+
+      assert {{:ok, run}, id, %{run_id: id, state: :unknown}} = marked_at_start(dir, config, %{})
+      assert run.id == id
+      assert Unfinished.latest(store) == nil
+
+      {:ok, lock} = Lock.acquire(store, "server-1")
+      FakeHarness.script()
+      extra = %{lock?: false, scope: %{kind: :files, ref: nil, files: ["test/demo_test.exs"]}}
+      assert {_result, id, %{run_id: id, state: :unknown}} = marked_at_start(dir, config, extra)
+      Lock.release(lock)
+    end
+
+    test "goes with a refused run, and stays when the run could not be recorded", %{tmp_dir: dir} do
+      config = project(dir)
+      store = Store.root(dir)
+      FakeHarness.script()
+
+      refused = %{inventory_filter: fn _inventory -> {:error, Error.usage("no")} end}
+      assert {{:error, %{type: :usage}}, _id, %{}} = marked_at_start(dir, config, refused)
+      assert Unfinished.latest(store) == nil
+
+      # The run's own files cannot be written where this directory is.
+      me = self()
+
+      blocked = fn
+        {:run_started, run} ->
+          send(me, {:id, run.id})
+          File.mkdir_p!(Layout.mutants_file(store, run.id))
+
+        _event ->
+          :ok
+      end
+
+      assert {:error, %{type: :infrastructure}} =
+               Engine.run(request(dir, config, %{on_event: blocked}))
+
+      assert_received {:id, id}
+      assert %{run_id: ^id, state: :stopped} = Unfinished.latest(store)
+    end
+
+    test "is not made for a run that records nothing", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      assert {{:ok, _run}, _id, nil} = marked_at_start(dir, config, %{record?: false})
     end
   end
 

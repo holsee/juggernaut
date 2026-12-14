@@ -372,9 +372,14 @@ defmodule Juggernaut.Store.Lock do
   @doc "Whether an OS process with this pid exists on this host."
   @spec os_pid_alive?(String.t()) :: boolean()
   def os_pid_alive?(os_pid) do
-    if File.dir?("/proc/self"),
-      do: File.dir?("/proc/#{os_pid}"),
-      else: match?({_, 0}, System.cmd("kill", ["-0", os_pid], stderr_to_stdout: true))
+    kill = System.find_executable("kill")
+
+    cond do
+      File.dir?("/proc/self") -> File.dir?("/proc/#{os_pid}")
+      kill -> match?({_, 0}, System.cmd(kill, ["-0", os_pid], stderr_to_stdout: true))
+      # Nothing to ask with (Windows), so it may be alive.
+      true -> true
+    end
   end
 
   @doc """
@@ -414,6 +419,38 @@ defmodule Juggernaut.Store.Lock do
       _not_ours -> :ok
     end
   end
+
+  @doc "The run id of the record at `root`'s lock, or `nil` when there is none to read."
+  @spec holder_run(Path.t()) :: String.t() | nil
+  def holder_run(root) do
+    case holder(Layout.lock_file(root)) do
+      %{"run_id" => run_id} -> run_id
+      _none -> nil
+    end
+  end
+
+  @doc """
+  Whether `run_id` may still hold the lock under `root`, by the rules of the module doc.
+  `true` also when nothing can tell: another host's holder whose heartbeat is not old yet,
+  or a lock that cannot be read. Nothing is taken or removed. Options: `:host`, `:alive?`,
+  `:now` (`acquire/3`).
+  """
+  @spec held?(Path.t(), String.t(), keyword()) :: boolean()
+  def held?(root, run_id, opts \\ []) do
+    path = Layout.lock_file(root)
+
+    case File.read(path) do
+      {:ok, bytes} -> holds?(decode(bytes), run_id, path, opts)
+      {:error, reason} -> reason != :enoent
+    end
+  end
+
+  defp holds?(nil, _run_id, _path, _opts), do: true
+
+  defp holds?(%{"run_id" => run_id} = holder, run_id, path, opts),
+    do: is_nil(gone(holder, path, identity(opts), opts))
+
+  defp holds?(_another, _run_id, _path, _opts), do: false
 
   # Runs `fun` only when the lock file holds this holder's record; always `:ok`.
   defp if_mine(%{path: path} = lock, fun) do
