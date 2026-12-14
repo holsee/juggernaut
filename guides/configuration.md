@@ -119,11 +119,11 @@ to the code it guarded:
   changed test is warned of again, or refused, when a source file it ran as the index was
   built is gone from the base (moved, renamed or deleted); the message names the file. So
   is every changed test once `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls`,
-  `ignore_prefixes` or Juggernaut's version is not what the index was built with. Build it
-  again on the base: the tests are then known as before. Work on a branch stays quiet: code
-  the branch itself moved is in its changed files, and a test is only warned of, never
-  refused, on a branch that changes `.juggernaut.exs`, `mix.exs` or `mix.lock`, when the
-  index knew its content at the base.
+  `ignore_prefixes` or Juggernaut's version is not what the index was built with; the
+  message says so. Build it again on the base: the tests are then known as before. Work on
+  a branch stays quiet: code the branch itself moved is in its changed files, and a test is
+  only warned of, never refused, on a branch that changes `.juggernaut.exs`, `mix.exs` or
+  `mix.lock`, when the index knew its content at the base.
 - **An unproven mutant hides its tests.** When the build leaves a mutant `unproven`, no
   probe sees which tests run its code, so that `--full` run marks no test whole. It warns
   (`index_not_whole`) and names the function. Fix the cause, which `not_scored` gives

@@ -283,7 +283,13 @@ defmodule Juggernaut.Plan.TestedTest do
     test "a content probed under other rules is not known, whatever its tests" do
       for tests <- [:every_test, :some_tests] do
         index = seen(%{"old" => tests}, [], "other rules")
-        assert how(index, "new", "old") == %{how: :unknown, covered: @covered}
+        assert how(index, "new", "old") == %{how: :unknown, covered: @covered, new_rules: true}
+
+        # Not said of a test the rules now know, if only by a content that is not the base's.
+        marks = index.seen[@test_file].whole["other rules"]
+        both = &put_in(seen(&1).seen[@test_file].whole["other rules"], marks)
+        refute Map.has_key?(how(both.(%{"mid" => :every_test}), "new", "old"), :new_rules)
+        assert how(both.(%{"new" => :every_test}), "new", "old").new_rules
 
         # This branch changed them, so no index its base can have knows them.
         changed = &how(&1, "new", &2, %{}, %{rules_changed?: true}).how
@@ -355,10 +361,11 @@ defmodule Juggernaut.Plan.TestedTest do
         "test/c_test.exs" => %{how: :older, covered: %{"lib/a.ex" => :all}},
         "test/d_test.exs" => %{how: :excluded, covered: %{}},
         "test/e_test.exs" => %{how: :unknown, covered: %{}, gone: ["lib/gone.ex"]},
-        "test/f_test.exs" => %{how: :older, covered: %{}, gone: []}
+        "test/f_test.exs" => %{how: :older, covered: %{}, gone: []},
+        "test/g_test.exs" => %{how: :unknown, covered: %{}, gone: [], new_rules: true}
       }
 
-      tests = for name <- ~w(c a d b e f), do: "test/#{name}_test.exs"
+      tests = for name <- ~w(c a d b e f g), do: "test/#{name}_test.exs"
 
       assert Tested.followed_by_name(
                tests,
@@ -372,7 +379,8 @@ defmodule Juggernaut.Plan.TestedTest do
                  %{test: "test/d_test.exs", sources: ["lib/d.ex"], excluded: true},
                  %{test: "test/b_test.exs", sources: ["lib/b.ex"]},
                  %{test: "test/e_test.exs", sources: ["lib/e.ex"], gone: ["lib/gone.ex"]},
-                 %{test: "test/f_test.exs", sources: ["lib/f.ex"]}
+                 %{test: "test/f_test.exs", sources: ["lib/f.ex"]},
+                 %{test: "test/g_test.exs", sources: ["lib/g.ex"], new_rules: true}
                ]
     end
   end

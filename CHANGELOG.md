@@ -278,8 +278,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   under `--require-index`. Such a test is now warned of, or refused, as one the index does
   not know, and the message names the file that is gone. The same goes for any change to
   `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls` or `ignore_prefixes`, and for
-  another version of Juggernaut: build the whole index again on the base after one. A
-  branch that moves or deletes a source file itself, or changes those keys, is not refused.
+  another version of Juggernaut, and the message says so: build the whole index again on
+  the base after one. A branch that moves or deletes a source file itself, or changes those
+  keys, is not refused.
 - A `--full` run whose build left a mutant `unproven` no longer makes the coverage index
   whole: no probe sees which tests run such a mutant's code, so a test of it weakened later
   passed with no warning. The run says so and names the function (warning

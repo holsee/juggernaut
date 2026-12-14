@@ -67,15 +67,17 @@ defmodule Juggernaut.Run do
 
   @typedoc """
   A changed test the `--changed` scope followed by its name too, and the source files that
-  gave (HOL-299). `excluded`, when ExUnit excluded some of its tests from the probe, and
-  `gone`, the source files it ran when the index was built that are gone, are for
-  the run's warning: a recorded run leaves them out.
+  gave (HOL-299). `excluded`, when ExUnit excluded some of its tests from the probe,
+  `gone`, the source files it ran when the index was built that are gone, and `new_rules`,
+  when the config or Juggernaut's version changed since then, are for the run's warning: a
+  recorded run leaves them out.
   """
   @type followed :: %{
           required(:test) => String.t(),
           required(:sources) => [String.t()],
           optional(:excluded) => true,
-          optional(:gone) => [String.t()]
+          optional(:gone) => [String.t()],
+          optional(:new_rules) => true
         }
 
   @type t :: %__MODULE__{

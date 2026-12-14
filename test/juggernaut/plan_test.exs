@@ -1423,9 +1423,25 @@ defmodule Juggernaut.PlanTest do
 
       # As after `exclude` changed on the base, or Juggernaut did.
       other = %{config | exclude: ["lib/never.ex"]}
-      assert {:error, %Error{type: :usage}} = Plan.resolve(strict.(other), scope, index: index)
+
+      assert {:error, %Error{type: :usage} = error} =
+               Plan.resolve(strict.(other), scope, index: index)
+
+      assert error.message =~
+               "the changed test files test/a_test.exs (the config or the Juggernaut version " <>
+                 "has changed since the index was built), which existed at the base"
+
       assert {:ok, plan} = Plan.resolve(other, scope, index: index)
-      assert plan.scope.followed_by_name == [%{test: "test/a_test.exs", sources: ["lib/a.ex"]}]
+
+      assert plan.scope.followed_by_name == [
+               %{test: "test/a_test.exs", sources: ["lib/a.ex"], new_rules: true}
+             ]
+
+      assert messages(plan, other) == [
+               "the coverage index does not know the changed test test/a_test.exs (the config " <>
+                 "or the Juggernaut version has changed since the index was built), so it is " <>
+                 "followed by name: lib/a.ex, whole"
+             ]
 
       # No index its base can have knows the rules this branch sets.
       for file <- [".juggernaut.exs", "mix.exs", "mix.lock"] do
