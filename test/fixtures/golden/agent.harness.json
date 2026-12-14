@@ -19,7 +19,8 @@
       "core": false,
       "unmatched_core": [],
       "unscored_core": [],
-      "widened": null
+      "widened": null,
+      "followed_by_name": []
     },
     "commit": "84d4297",
     "dirty": true,

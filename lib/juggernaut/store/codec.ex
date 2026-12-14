@@ -515,65 +515,52 @@ defmodule Juggernaut.Store.Codec do
   defp recycle!(m), do: %{worker: worker!(m["worker"]), reason: req(m, "reason", :string)}
 
   defp scope!(m) do
-    scope = %{
+    %{
       kind: atom!(fetch!(m, "kind"), Run.scope_kinds()),
       ref: opt(m, "ref", :string),
       files: get(m, "files", [], :strings),
       core: get(m, "core", false, :boolean)
     }
-
-    scope
-    |> optional_scope(m, "unmatched_core", :unmatched_core)
-    |> optional_scope(m, "unscored_core", :unscored_core)
-    |> widened_scope(m)
+    |> present(m, "unmatched_core", :unmatched_core, &get(&1, "unmatched_core", [], :strings))
+    |> present(m, "unscored_core", :unscored_core, &get(&1, "unscored_core", [], :strings))
+    |> present(m, "widened", :widened, &widened!(&1["widened"]))
+    |> present(m, "followed_by_name", :followed_by_name, fn m ->
+      Enum.map(list(m, "followed_by_name"), &followed!/1)
+    end)
   end
 
-  defp widened_scope(scope, m) do
-    case m do
-      %{"widened" => widened} ->
-        # juggernaut:ignore[map_keyword] the decoded scope has no widened key yet
-        Map.put(scope, :widened, %{
-          by: req(widened, "by", :strings),
-          core: req(widened, "core", :boolean)
-        })
+  defp widened!(m), do: %{by: req(m, "by", :strings), core: req(m, "core", :boolean)}
 
-      _none ->
-        scope
-    end
-  end
-
-  defp optional_scope(scope, m, name, key) do
-    case m do
-      # juggernaut:ignore[map_keyword] the decoded scope has neither key yet
-      %{^name => _list} -> Map.put(scope, key, get(m, name, [], :strings))
-      _none -> scope
-    end
-  end
+  defp followed!(m), do: %{test: req(m, "test", :string), sources: req(m, "sources", :strings)}
 
   # A run's scope; `unmatched_core` only when the run found such patterns (HOL-176),
-  # `unscored_core` only when some core file scored no mutant (HOL-185), and `widened` only
-  # when something widened its `--changed` scope (HOL-212).
+  # `unscored_core` only when some core file scored no mutant (HOL-185), `widened` only
+  # when something widened its `--changed` scope (HOL-212), and `followed_by_name` only
+  # when it followed changed tests by name (HOL-299).
   defp scope(scope) do
-    encoded = %{
+    %{
       "kind" => str(scope.kind),
       "ref" => scope.ref,
       "files" => scope.files,
       "core" => Map.get(scope, :core, false)
     }
+    |> present(scope, :unmatched_core, "unmatched_core", & &1.unmatched_core)
+    |> present(scope, :unscored_core, "unscored_core", & &1.unscored_core)
+    |> present(scope, :widened, "widened", &widened(&1.widened))
+    |> present(scope, :followed_by_name, "followed_by_name", fn scope ->
+      Enum.map(scope.followed_by_name, &followed/1)
+    end)
+  end
 
-    encoded =
-      for {key, list} <- Map.take(scope, [:unmatched_core, :unscored_core]),
-          into: encoded,
-          do: {Atom.to_string(key), list}
+  defp widened(w), do: %{"by" => w.by, "core" => w.core}
 
-    case scope do
-      %{widened: %{by: by, core: core}} ->
-        # juggernaut:ignore[map_keyword] the encoded map has no widened key yet
-        Map.put(encoded, "widened", %{"by" => by, "core" => core})
+  defp followed(f), do: %{"test" => f.test, "sources" => f.sources}
 
-      _none ->
-        encoded
-    end
+  # `into` with `to` set to `value.(from)` when `from` has `key`, else as it is: the keys a
+  # scope has only when it needs them.
+  defp present(into, from, key, to, value) do
+    # juggernaut:ignore[map_keyword] `into` never has `to` yet
+    if Map.has_key?(from, key), do: Map.put(into, to, value.(from)), else: into
   end
 
   defp failure(f) do

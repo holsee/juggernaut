@@ -1070,6 +1070,219 @@ defmodule Juggernaut.PlanTest do
       assert {:ok, plan} = Plan.resolve(config, %{kind: :changed, ref: "main", files: []})
       assert plan.files == [%{path: "lib/a.ex", lines: MapSet.new(4..6)}]
     end
+
+    # HOL-299: a changed test the index does not know is followed by name, a guess, so the
+    # run says so; `require_index` refuses it.
+    defp weaken!(dir, tests) do
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      for test <- tests, do: File.write!(Path.join(dir, test), "weakened")
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qam", "weaken"])
+    end
+
+    defp known(tests) do
+      records = Map.new(tests, &{&1, %{hit_functions: %{"lib/a.ex" => ["Elixir.A|f/1"]}}})
+      %Index{globals: "g", key_sets: %{}, files: records}
+    end
+
+    test "records each changed test the index does not know and what it was followed by",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {"test/a_test.exs", "a"},
+          {"test/b_test.exs", "b"},
+          {"test/x_test.exs", "x"}
+        ])
+
+      weaken!(dir, ["test/a_test.exs", "test/b_test.exs", "test/x_test.exs"])
+      scope = %{kind: :changed, ref: nil, files: []}
+
+      assert {:ok, plan} = Plan.resolve(config, scope, index: known(["test/a_test.exs"]))
+
+      assert plan.scope.followed_by_name == [
+               %{test: "test/b_test.exs", sources: ["lib/b.ex"]},
+               %{test: "test/x_test.exs", sources: []}
+             ]
+
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+
+      assert [
+               %{code: :test_followed_by_name, file: "test/b_test.exs", line: nil} = b,
+               %{code: :test_followed_by_name, file: "test/x_test.exs", line: nil} = x
+             ] = Enum.filter(inventory.warnings, &(&1.code == :test_followed_by_name))
+
+      assert b.sources == ["lib/b.ex"]
+      assert x.sources == []
+
+      assert b.message ==
+               "the coverage index does not know the changed test test/b_test.exs, so it " <>
+                 "is followed by name: lib/b.ex, whole"
+
+      assert x.message ==
+               "the coverage index does not know the changed test test/x_test.exs, and no " <>
+                 "source file has its name, so it is followed by nothing"
+    end
+
+    test "names every source a test is followed by, after the core warnings", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"src/a.ex", @a},
+          {"test/a_test.exs", "a"},
+          {".juggernaut.exs",
+           ~S|[paths: ["lib", "src"], core: ["Gone.*"], unmatched_core: :warn]|}
+        ])
+
+      weaken!(dir, ["test/a_test.exs"])
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :changed, ref: nil, files: []}, index: nil)
+
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+
+      assert [%{code: :unmatched_core}, %{code: :test_followed_by_name} = followed] =
+               inventory.warnings
+
+      assert followed.message ==
+               "the coverage index does not know the changed test test/a_test.exs, so it " <>
+                 "is followed by name: lib/a.ex, src/a.ex, whole"
+    end
+
+    test "records nothing when the index knows every changed test", %{tmp_dir: dir} do
+      config = repo(dir, [{"lib/a.ex", @a}, {"test/a_test.exs", "a"}])
+      weaken!(dir, ["test/a_test.exs"])
+      scope = %{kind: :changed, ref: nil, files: []}
+
+      assert {:ok, plan} = Plan.resolve(config, scope, index: known(["test/a_test.exs"]))
+      refute Map.has_key?(plan.scope, :followed_by_name)
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+      assert inventory.warnings == []
+    end
+
+    test "require_index refuses a changed test the index does not know, naming each",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/b.ex", @a},
+          {"test/a_test.exs", "a"},
+          {"test/b_test.exs", "b"},
+          {"test/x_test.exs", "x"},
+          {".juggernaut.exs", "[require_index: true]"}
+        ])
+
+      assert config.require_index
+      weaken!(dir, ["test/a_test.exs", "test/b_test.exs", "test/x_test.exs"])
+      scope = %{kind: :changed, ref: nil, files: []}
+
+      assert {:error, %Error{type: :usage} = error} =
+               Plan.resolve(config, scope, index: known(["test/a_test.exs"]))
+
+      assert error.message ==
+               "require_index: the coverage index does not know the changed test files " <>
+                 "test/b_test.exs, test/x_test.exs, which existed at the base, so they would " <>
+                 "be followed by name, not by what they ran; in CI, build and save the index " <>
+                 "(_build/juggernaut/coverage) at each release tag, keyed by the tag, and " <>
+                 "have every other run restore the newest one and never save it"
+
+      assert error.details == %{
+               option: "require_index",
+               tests: ["test/b_test.exs", "test/x_test.exs"]
+             }
+
+      assert {:error, %Error{type: :usage}} = Plan.resolve(config, scope, index: nil)
+
+      known = known(["test/a_test.exs", "test/b_test.exs", "test/x_test.exs"])
+      assert {:ok, plan} = Plan.resolve(config, scope, index: known)
+      refute Map.has_key?(plan.scope, :followed_by_name)
+    end
+
+    # HOL-299 review H1: a test added since the base had no coverage to lose, so
+    # require_index warns of it but never refuses it; with an index built at a release
+    # tag, a pull request that adds tests passes.
+    test "require_index follows a test added since the base by name, without refusing it",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"lib/other.ex", @a},
+          {"test/a_test.exs", "a"},
+          {".juggernaut.exs", "[require_index: true]"}
+        ])
+
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      File.write!(Path.join(dir, "test/other_test.exs"), "other")
+      File.mkdir_p!(Path.join(dir, "test/flows"))
+      File.write!(Path.join(dir, "test/flows/checkout_test.exs"), "checkout")
+      git!(dir, ["add", "."])
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "add"])
+      scope = %{kind: :changed, ref: nil, files: []}
+
+      for index <- [known(["test/a_test.exs"]), nil] do
+        assert {:ok, plan} = Plan.resolve(config, scope, index: index)
+
+        assert plan.scope.followed_by_name == [
+                 %{test: "test/flows/checkout_test.exs", sources: []},
+                 %{test: "test/other_test.exs", sources: ["lib/other.ex"]}
+               ]
+
+        assert plan.files == [%{path: "lib/other.ex", lines: :all}]
+      end
+    end
+
+    # HOL-299 review H1: a renamed test whose old path the index knows is followed by the
+    # old path's record, so its new path is neither refused nor warned of.
+    test "a renamed test whose old path the index knows is followed by that record",
+         %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"test/a_test.exs", "defmodule ATest do\n  use ExUnit.Case\nend\n"},
+          {".juggernaut.exs", "[require_index: true]"}
+        ])
+
+      git!(dir, ["checkout", "-q", "-b", "work"])
+      git!(dir, ["mv", "test/a_test.exs", "test/arith_test.exs"])
+      git!(dir, ["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "mv"])
+      scope = %{kind: :changed, ref: nil, files: []}
+
+      assert {:ok, plan} = Plan.resolve(config, scope, index: known(["test/a_test.exs"]))
+      refute Map.has_key?(plan.scope, :followed_by_name)
+      assert plan.files == [%{path: "lib/a.ex", lines: MapSet.new([2])}]
+      assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
+      assert inventory.warnings == []
+
+      # Its old path unknown too: the old path existed at the base, so it is refused; the
+      # new one was added, so it is only followed by name.
+      assert {:error, %Error{type: :usage} = error} = Plan.resolve(config, scope, index: nil)
+      assert error.details.tests == ["test/a_test.exs"]
+
+      relaxed = %{config | require_index: false}
+      assert {:ok, plan} = Plan.resolve(relaxed, scope, index: nil)
+
+      assert plan.scope.followed_by_name == [
+               %{test: "test/a_test.exs", sources: ["lib/a.ex"]},
+               %{test: "test/arith_test.exs", sources: []}
+             ]
+    end
+
+    test "require_index leaves --since alone: it follows no tests", %{tmp_dir: dir} do
+      config =
+        repo(dir, [
+          {"lib/a.ex", @a},
+          {"test/a_test.exs", "a"},
+          {".juggernaut.exs", "[require_index: true]"}
+        ])
+
+      weaken!(dir, ["test/a_test.exs"])
+
+      assert {:ok, plan} =
+               Plan.resolve(config, %{kind: :since, ref: "main", files: []}, index: nil)
+
+      assert plan.files == []
+      refute Map.has_key?(plan.scope, :followed_by_name)
+    end
   end
 
   describe "--since through a fake git" do

@@ -46,6 +46,7 @@ defmodule Juggernaut.ConfigTest do
       assert config.ignore_prefixes == ["juggernaut:ignore", "mutare:ignore"]
       assert config.strict_ignores == false
       assert config.deprecated_prefixes == ["mutare:ignore"]
+      assert config.require_index == false
       assert config.raw_calls == []
       assert config.skip_calls == []
       assert config.arid_calls == []
@@ -327,6 +328,15 @@ defmodule Juggernaut.ConfigTest do
       assert a.unmatched_core == :error and b.unmatched_core == :warn
       assert a.fingerprint == b.fingerprint
       assert error_message(dir, "[unmatched_core: :ignore]") =~ "unmatched_core"
+    end
+
+    test "is not changed by require_index, which only decides whether a run starts",
+         %{tmp_dir: dir} do
+      {:ok, a} = load(project(dir, "[]"))
+      {:ok, b} = load(project(dir, "[require_index: true]"))
+      assert a.require_index == false and b.require_index == true
+      assert a.fingerprint == b.fingerprint
+      assert error_message(dir, "[require_index: :yes]") =~ "require_index"
     end
 
     test "is not changed by bisect, which only decides which mutants are proven",

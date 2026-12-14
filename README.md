@@ -264,12 +264,21 @@ mix juggernaut --dry-run --full         # list the mutants and estimate the time
 The default scope also takes the functions that each test file changed since the base
 covered when it was last probed (from the coverage index), so a commit that weakens a
 test without touching the code still runs the code it guarded. A test file the index does
-not know, as in a fresh clone, gives its conventional source file (`test/a/b_test.exs`
-gives `lib/a/b.ex`). A change that can weaken every test without touching a source or
-test file (test support or another non-test file under the test paths, the config,
-`mix.exs`, `mix.lock`, `.juggernaut.exs` or `.gates.exs`) adds the core, as `--core`
-would, with a warning naming the file. The [upgrading guide](guides/upgrading.md) lists
-the changes that still do not, such as fakes in a path dependency.
+not know, as in a fresh clone, is followed by name: it gives its conventional source file
+(`test/a/b_test.exs` gives `lib/a/b.ex`), whole, or nothing when no source file has its
+name. That is a guess, so the run warns of each such test (`test_followed_by_name`) and
+lists it, with what it was followed by, in every summary. A renamed test whose old path
+the index knows is followed by that record instead, with no warning. `--require-index` (or
+`require_index: true` in `.juggernaut.exs`; `--no-require-index` turns it off for one run)
+refuses, with exit 2, such a test that existed at the base: its coverage was lost, as when
+the index is stale. A test added since the base had none to lose, so it is followed by
+name and warned of, never refused. `--since` follows no tests, so it is unaffected.
+
+A change that can weaken every test without touching a source or test file (test support
+or another non-test file under the test paths, the config, `mix.exs`, `mix.lock`,
+`.juggernaut.exs` or `.gates.exs`) adds the core, as `--core` would, with a warning naming
+the file. The [upgrading guide](guides/upgrading.md) lists the changes that still do not,
+such as fakes in a path dependency.
 
 `--core` adds the decision core (`core` in `.juggernaut.exs`) to any scope: every file a
 core glob names, whole, and the core modules' functions (the whole file when every module
@@ -307,7 +316,7 @@ make the run incomplete (exit 1) when the run would fail with them counted as su
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported
 as not run, never dropped silently), `--workers N`, `--no-cache` (neither reads nor writes
 the cache; the release lane never does, so there it changes nothing), `--seed N`, `--page N`
-and `--per-page N`, `--output PATH`, `--strict-ignores`, `--no-server`, `--size-ok`, and `--fail-on-empty` (exit 1 for a run that
+and `--per-page N`, `--output PATH`, `--strict-ignores`, `--require-index`, `--no-server`, `--size-ok`, and `--fail-on-empty` (exit 1 for a run that
 scored no mutant, a core file that scored none, or a `--changed` or `--since` run that
 compared HEAD with itself, its base HEAD and nothing uncommitted; for a release run that must test something). It is off by default in every lane,
 the release lane too: on by default it would fail a release run that passed on 0.5.2 when

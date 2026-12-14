@@ -308,6 +308,27 @@ defmodule Juggernaut.Store.CodecTest do
     refute Map.has_key?(round_trip(:run, Fixtures.run()).scope, :widened)
   end
 
+  test "a scope's tests followed by name round trip; a run without any has none" do
+    followed = [
+      %{test: "test/a_test.exs", sources: ["lib/a.ex", "src/a.ex"]},
+      %{test: "test/x_test.exs", sources: []}
+    ]
+
+    scope = %{kind: :changed, ref: "main", files: [], core: true, followed_by_name: followed}
+    run = %{Fixtures.run() | scope: scope}
+
+    assert Codec.encode(run)["scope"]["followed_by_name"] == [
+             %{"test" => "test/a_test.exs", "sources" => ["lib/a.ex", "src/a.ex"]},
+             %{"test" => "test/x_test.exs", "sources" => []}
+           ]
+
+    assert round_trip(:run, run).scope == scope
+    both = Map.put(scope, :unmatched_core, ["X.*"])
+    assert round_trip(:run, %{run | scope: both}).scope == both
+    refute Map.has_key?(round_trip(:run, Fixtures.run()).scope, :followed_by_name)
+    refute Map.has_key?(Codec.encode(Fixtures.run())["scope"], "followed_by_name")
+  end
+
   test "a run with no summary and no finish time round trips" do
     run = Fixtures.run(summary: nil, finished_at: nil, recycles: [])
     assert round_trip(:run, run) == %{run | mutants: [], results: %{}}

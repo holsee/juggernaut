@@ -257,6 +257,7 @@
     "error": null,
     "unmatched_core": [],
     "unscored_core": [],
-    "widened": null
+    "widened": null,
+    "followed_by_name": []
   }
 }

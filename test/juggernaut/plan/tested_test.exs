@@ -171,4 +171,83 @@ defmodule Juggernaut.Plan.TestedTest do
                [%{path: "lib/a.ex", lines: :all}]
     end
   end
+
+  # HOL-299: a changed test the index does not know is followed by name, or by nothing, and
+  # the run says which.
+  describe "followed_by_name/5" do
+    test "a test the index does not know is followed by its conventional sources kept",
+         %{tmp_dir: dir} do
+      keep? = &(&1 in ["lib/a/b.ex", "src/a/b.ex"])
+      config = config(dir, ["lib", "src", "other"])
+
+      assert Tested.followed_by_name(["test/a/b_test.exs"], config, ["test"], nil, keep?) ==
+               [%{test: "test/a/b_test.exs", sources: ["lib/a/b.ex", "src/a/b.ex"]}]
+    end
+
+    test "with no conventional source kept, a test is followed by nothing", %{tmp_dir: dir} do
+      config = config(dir, ["lib"])
+
+      assert Tested.followed_by_name(["test/x_test.exs"], config, ["test"], nil, &(&1 == "")) ==
+               [%{test: "test/x_test.exs", sources: []}]
+
+      assert Tested.followed_by_name(["other/x_test.exs"], config, ["test"], nil, &keep_all/1) ==
+               [%{test: "other/x_test.exs", sources: []}]
+    end
+
+    test "a test the index knows is followed by its coverage, not by name", %{tmp_dir: dir} do
+      index =
+        struct(Index,
+          files: %{
+            "test/a_test.exs" => %{hit_sources: ["lib/a.ex"]},
+            "test/b_test.exs" => %{hit_functions: %{}}
+          },
+          globals: "g",
+          key_sets: %{}
+        )
+
+      tests = ["test/a_test.exs", "test/b_test.exs", "test/c_test.exs"]
+
+      assert Tested.followed_by_name(tests, config(dir, ["lib"]), ["test"], index, &keep_all/1) ==
+               [%{test: "test/c_test.exs", sources: ["lib/c.ex"]}]
+    end
+
+    # HOL-299 review H1: a rename's new path is followed by its old path's record, when the
+    # index knows the old path.
+    test "a renamed test whose old path the index knows is not followed by name",
+         %{tmp_dir: dir} do
+      index =
+        struct(Index,
+          files: %{"test/old_test.exs" => %{hit_sources: ["lib/a.ex"]}},
+          globals: "g",
+          key_sets: %{}
+        )
+
+      renamed = %{
+        "test/moved_test.exs" => "test/old_test.exs",
+        "test/other_test.exs" => "test/unknown_test.exs"
+      }
+
+      tests = ["test/moved_test.exs", "test/other_test.exs"]
+      config = config(dir, ["lib"])
+
+      assert Tested.followed_by_name(tests, config, ["test"], index, &keep_all/1, renamed) ==
+               [%{test: "test/other_test.exs", sources: ["lib/other.ex"]}]
+
+      assert Tested.followed_by_name(tests, config, ["test"], nil, &keep_all/1, renamed) ==
+               [
+                 %{test: "test/moved_test.exs", sources: ["lib/moved.ex"]},
+                 %{test: "test/other_test.exs", sources: ["lib/other.ex"]}
+               ]
+    end
+
+    test "each test is listed in the order given", %{tmp_dir: dir} do
+      tests = ["test/b_test.exs", "test/a_test.exs"]
+
+      assert Tested.followed_by_name(tests, config(dir, ["lib"]), ["test"], nil, &keep_all/1) ==
+               [
+                 %{test: "test/b_test.exs", sources: ["lib/b.ex"]},
+                 %{test: "test/a_test.exs", sources: ["lib/a.ex"]}
+               ]
+    end
+  end
 end

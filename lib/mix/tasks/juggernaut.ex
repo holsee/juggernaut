@@ -104,6 +104,13 @@ defmodule Mix.Tasks.Juggernaut do
         doc: "Also write the document to PATH (the error, when the run ends in one)."
       ],
       strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
+      require_index: [
+        type: :boolean,
+        doc:
+          "A changed test file that existed at the base and that the coverage index does " <>
+            "not know is exit 2, not followed by name; `--no-require-index` turns " <>
+            "`require_index` in `.juggernaut.exs` off for one run."
+      ],
       watch: [
         type: :boolean,
         doc: "Start or attach to the server and run the inner lane on every saved change."
@@ -289,10 +296,20 @@ defmodule Mix.Tasks.Juggernaut do
          {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env) do
       scope = lane_scope(scope, opts, config)
+      config = require_index(config, opts)
 
       if opts[:dry_run],
         do: dry_run(opts, scope, config, ctx),
         else: run(opts, scope, config, ctx)
+    end
+  end
+
+  # `--require-index` turns `require_index` on and `--no-require-index` off, whatever the
+  # config says; with neither, the config decides.
+  defp require_index(config, opts) do
+    case opts[:require_index] do
+      nil -> config
+      given -> %{config | require_index: given}
     end
   end
 

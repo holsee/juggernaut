@@ -39,7 +39,8 @@ survivors' counts and whether the thresholds fail on them too.
     "error": null,
     "lane": "gate",
     "scope": {"kind": "changed", "base": "main", "files": 3, "core": false,
-              "unmatched_core": [], "unscored_core": [], "widened": null},
+              "unmatched_core": [], "unscored_core": [], "widened": null,
+              "followed_by_name": []},
     "commit": "84d4297",
     "dirty": true,
     "seed": 412093,
@@ -113,7 +114,14 @@ survivors' counts and whether the thresholds fail on them too.
   `mix.lock`, `.juggernaut.exs` or `.gates.exs` widened, `{"by": [files], "core": true}`:
   those files changed, so the core was added. With `"core": false` there was no core file
   to add, so the run tested nothing more for that change, and a pass says nothing about
-  it: run `--full`.
+  it: run `--full`. `followed_by_name` lists each changed test file (`test`) the coverage
+  index did not know, so the `changed` scope followed it by its name, not by what it ran,
+  with the `sources` it took whole (`test/a/b_test.exs` gives `lib/a/b.ex`; `[]` when no
+  source file has its name, so it was followed by nothing). It is `[]` when the index knew
+  every changed test, and in a `since` scope, which follows no tests. A renamed test whose
+  old path the index knows is followed by that record and is not listed. Each run also
+  warns of them on stderr and in the stream; `--require-index` refuses the run instead
+  (exit 2) when one of them existed at the base, never for a test added since.
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
 - `error` is `null`, or for a run that ends with harness errors (exit 3) their `category`,
@@ -292,7 +300,7 @@ when it is for each of them. `mix juggernaut.check` puts the same object at `err
 document. Every other format carries it too, so a document kept with `--output` says what
 the exit 3 was: `--format json` (the mutation-testing-elements report) has a top-level
 `juggernaut` object with `run_id`, `verdict`, `exit_code`, the same `error` (`null` for
-any other run), `unmatched_core`, `unscored_core` and `widened` (as in `scope`), and each `RuntimeError` mutant's `juggernaut` object has its `category`
+any other run), `unmatched_core`, `unscored_core`, `widened` and `followed_by_name` (as in `scope`), and each `RuntimeError` mutant's `juggernaut` object has its `category`
 and `retry`; the human summary has an `Error` row, the markdown document an `**Error:**`
 line and the GitHub summary annotation the same row, each with the count and the
 `category: ...` line; the stream's `run_finished` event has `error`.
@@ -332,8 +340,9 @@ running (it hung in `setup_all` or `on_exit`).
 that names no source file; `unused_exclude`, an `exclude` glob that excludes no source file;
 `deprecated_ignore_prefix`, `mutare:ignore` comments honoured only through the default
 `ignore_prefixes`; `widened_to_core` or `not_widened`, the files that widened a `changed`
-scope, sent before any check can stop the run; `unscored_core`, the core files planned
-whole that scored no mutant, after the last mutant; or
+scope, sent before any check can stop the run; `test_followed_by_name`, a changed test file
+the coverage index does not know, its `file`, followed by name; `unscored_core`, the core
+files planned whole that scored no mutant, after the last mutant; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.
@@ -431,6 +440,18 @@ The status values have one meaning each, the same in every document:
     "unproven_origin": {"enum": ["build", "signal", "timeout", null]},
     "worker": {"type": ["integer", "string", "null"]},
     "event_name": {"enum": ["run_started", "phase_started", "phase_finished", "plan", "reuse", "worker", "mutant", "survivor", "boot_lane", "warning", "run_finished", "report"]},
+    "followed_by_name": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["test", "sources"],
+        "additionalProperties": false,
+        "properties": {
+          "test": {"type": "string"},
+          "sources": {"type": "array", "items": {"type": "string"}}
+        }
+      }
+    },
     "run_error": {
       "type": ["object", "null"],
       "required": ["category", "retry", "message"],
@@ -478,7 +499,7 @@ The status values have one meaning each, the same in every document:
         "lane": {"$ref": "#/definitions/lane"},
         "scope": {
           "type": "object",
-          "required": ["kind", "base", "files", "core", "unmatched_core", "unscored_core", "widened"],
+          "required": ["kind", "base", "files", "core", "unmatched_core", "unscored_core", "widened", "followed_by_name"],
           "additionalProperties": false,
           "properties": {
             "kind": {"$ref": "#/definitions/scope_kind"},
@@ -487,7 +508,8 @@ The status values have one meaning each, the same in every document:
             "core": {"type": "boolean"},
             "unmatched_core": {"type": "array", "items": {"type": "string"}},
             "unscored_core": {"type": "array", "items": {"type": "string"}},
-            "widened": {"$ref": "#/definitions/widened"}
+            "widened": {"$ref": "#/definitions/widened"},
+            "followed_by_name": {"$ref": "#/definitions/followed_by_name"}
           }
         },
         "commit": {"type": ["string", "null"]},
@@ -1309,7 +1331,7 @@ The status values have one meaning each, the same in every document:
 
     "mte_run": {
       "type": "object",
-      "required": ["run_id", "verdict", "exit_code", "error", "unmatched_core", "unscored_core", "widened"],
+      "required": ["run_id", "verdict", "exit_code", "error", "unmatched_core", "unscored_core", "widened", "followed_by_name"],
       "additionalProperties": false,
       "properties": {
         "run_id": {"type": ["string", "null"]},
@@ -1318,7 +1340,8 @@ The status values have one meaning each, the same in every document:
         "error": {"$ref": "#/definitions/run_error"},
         "unmatched_core": {"type": "array", "items": {"type": "string"}},
         "unscored_core": {"type": "array", "items": {"type": "string"}},
-        "widened": {"$ref": "#/definitions/widened"}
+        "widened": {"$ref": "#/definitions/widened"},
+        "followed_by_name": {"$ref": "#/definitions/followed_by_name"}
       }
     },
     "mte_mutant": {

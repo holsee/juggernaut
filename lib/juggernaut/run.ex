@@ -61,7 +61,8 @@ defmodule Juggernaut.Run do
           optional(:core) => boolean(),
           optional(:unmatched_core) => [String.t()],
           optional(:unscored_core) => [String.t()],
-          optional(:widened) => %{by: [String.t()], core: boolean()}
+          optional(:widened) => %{by: [String.t()], core: boolean()},
+          optional(:followed_by_name) => [%{test: String.t(), sources: [String.t()]}]
         }
 
   @type t :: %__MODULE__{
