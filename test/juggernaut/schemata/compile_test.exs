@@ -245,6 +245,59 @@ defmodule Juggernaut.Schemata.CompileTest do
     assert_received {:cmd, _elixir, ["-e", _script], _opts}
   end
 
+  # HOL-601: a macro that never returns hung the run, with no limit around it.
+  describe "a compile that never ends" do
+    setup %{tmp_dir: project} do
+      # mix.exs is the first thing the subprocess compiles.
+      File.write!(Path.join(project, "mix.exs"), "receive do :never -> :ok end\n")
+      :ok
+    end
+
+    defp assert_timed_out({:error, error}, project) do
+      assert error.message =~ "the sandbox compile did not finish in 1 s and was stopped"
+      assert {error.type, error.category, error.retry} == {:infrastructure, "compile", false}
+      assert_gone(project)
+    end
+
+    # No process is left whose directory is `dir`. An OS process has no monitor, so poll
+    # for 10 s.
+    defp assert_gone(dir) do
+      left = "ls -l /proc/[0-9]*/cwd 2>/dev/null | grep -qF -- '-> #{dir}'"
+      gone = "for i in $(seq 100); do #{left} || exit 0; sleep 0.1; done; exit 1"
+      assert {_out, 0} = System.cmd("sh", ["-c", gone])
+    end
+
+    test "on the server is an error at once: no second compile, no process left",
+         %{tmp_dir: project} do
+      server = Compile.open(project)
+      opts = [server: server, timeout: 1_000, cmd: fake([{:ok, []}])]
+
+      project |> Compile.run(opts) |> assert_timed_out(project)
+      refute_received {:cmd, _elixir, _args, _opts}
+      assert Port.info(server.port) == nil
+      assert Compile.close(server) == :ok
+      assert Process.info(self(), :messages) == {:messages, []}
+    end
+
+    test "in a subprocess of its own is the same error, no process left",
+         %{tmp_dir: project} do
+      project |> Compile.run(timeout: 1_000) |> assert_timed_out(project)
+      assert Process.info(self(), :messages) == {:messages, []}
+    end
+
+    test "and never stops printing is the same error", %{tmp_dir: project} do
+      loop = "loop = fn loop -> IO.puts(\"again\") && loop.(loop) end\nloop.(loop)\n"
+      File.write!(Path.join(project, "mix.exs"), loop)
+      project |> Compile.run(timeout: 1_000) |> assert_timed_out(project)
+    end
+
+    test "while reading the compile-time inputs is an error too", %{tmp_dir: project} do
+      assert {:error, reason} = Compile.inputs(project, project, timeout: 1_000)
+      assert reason =~ "reading the compile-time inputs did not finish in 1 s"
+      assert_gone(project)
+    end
+  end
+
   test "position/1 keeps a line and column, a line, or nothing" do
     assert Compile.position({4, 2}) == {4, 2}
     assert Compile.position({4, 2, 5, 1}) == {4, 2}

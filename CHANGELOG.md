@@ -13,6 +13,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   not supported and what to do instead. It stopped before too, but mostly with
   `:paths entry "lib" does not exist`, which named the wrong cause.
 
+### Fixed
+
+- A compile that never ends (a macro, or a function a module body calls, that does not
+  return) no longer hangs the run. After 30 minutes the compile is stopped, its operating
+  system process too, and the run ends with exit 3 (category `compile`, no retry).
+
 ## [0.6.0] - 2026-12-16
 
 Most of these changes close a way for a run to pass when it should fail, so a project that

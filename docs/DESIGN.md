@@ -1804,7 +1804,9 @@ written after the clock stops, so they are in neither.
   (`Mix.Task.Compiler.reenable/1`, `compile.protocols`), then answers by writing the
   result file and printing a per-server random marker line. End of input stops it. A
   server whose VM exits (a module body that halts) is never used again: that compile and
-  the later ones run one-shot, and the output says the server exited. Mix sees a change
+  the later ones run one-shot, and the output says the server exited. A compile not
+  done after 30 minutes is killed and is an infrastructure error, with no second compile
+  (HOL-601). Mix sees a change
   by size or by an mtime other than the one it recorded, so a same-size rewrite within
   the second must move the mtime; `Sandbox.Sync` already does (the old mtime minus one),
   and with compiles this fast it matters on every round. Measured on `ecto_app`

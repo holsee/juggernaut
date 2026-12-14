@@ -30,6 +30,11 @@ defmodule Juggernaut.Schemata.Compile do
   (its VM exited) is never used again, and that compile and the later ones run in a
   subprocess of their own, as without a server.
 
+  A compile that has not ended after `:timeout` (30 minutes) never will: a macro, or a
+  function a module body calls, does not return. Its subprocess is killed, since a VM
+  stuck in a compile does not see its input close, and the result is an infrastructure
+  error. It is not tried again in another subprocess, which would hang too (HOL-601).
+
   Diagnostics come back with paths relative to the sandbox and positions as
   `{line, column}`, a line, or `nil` (no position).
   """
@@ -182,16 +187,22 @@ defmodule Juggernaut.Schemata.Compile do
   @typedoc "A compile server (`open/2`): one subprocess kept for a build's compiles."
   @type server :: %{port: port() | nil, marker: String.t()}
 
+  # Far above any real compile, the first one of a project's dependencies included: it only
+  # ends a compile that never would, such as a macro that loops.
+  @timeout_ms 30 * 60 * 1000
+
   @run_opts NimbleOptions.new!(
               deps_path: [type: :string],
               preload: [type: {:list, :string}],
               server: [type: :map],
               cmd: [type: {:fun, 3}],
-              force: [type: :boolean, default: false]
+              force: [type: :boolean, default: false],
+              timeout: [type: :pos_integer, default: @timeout_ms]
             )
   @inputs_opts NimbleOptions.new!(
                  deps_path: [type: :string],
-                 cmd: [type: {:fun, 3}]
+                 cmd: [type: {:fun, 3}],
+                 timeout: [type: :pos_integer, default: @timeout_ms]
                )
   @open_opts NimbleOptions.new!(
                deps_path: [type: :string],
@@ -206,8 +217,10 @@ defmodule Juggernaut.Schemata.Compile do
   into the compiling VM unless their module already loads; default
   `Juggernaut.Peer.Switch`'s), `:server` (a compile server from `open/2`, which then
   compiles, with the options it was opened with), `:force` (default false: recompile
-  every module of the project, as `mix compile --force` does, not its dependencies) and
-  `:cmd` (a `System.cmd/3`-shaped function, for tests). Unknown options raise.
+  every module of the project, as `mix compile --force` does, not its dependencies),
+  `:timeout` (milliseconds a compile may take, default 30 minutes) and `:cmd` (a
+  `System.cmd/3`-shaped function run in place of the subprocess, with no timeout, for
+  tests). Unknown options raise.
   """
   @spec run(Path.t(), keyword()) :: {:ok, result()} | {:error, Error.t()}
   def run(sandbox, opts \\ []) do
@@ -225,8 +238,8 @@ defmodule Juggernaut.Schemata.Compile do
   `root` names them (`Juggernaut.Cache.CompileInputs`, HOL-183): Mix's graph of the
   files (`mix xref graph --format json`, with no compile) and the external resources of
   each compiled module, from its beam. Run in a subprocess, as `run/2` without a server
-  is, with the same `:deps_path` and `:cmd` options. `{:error, reason}` when it raises,
-  leaves no result or gives no graph.
+  is, with the same `:deps_path`, `:timeout` and `:cmd` options. `{:error, reason}` when
+  it raises, does not end, leaves no result or gives no graph.
   """
   @spec inputs(Path.t(), Path.t(), keyword()) :: {:ok, CompileInputs.t()} | {:error, String.t()}
   def inputs(sandbox, root, opts \\ []) do
@@ -237,9 +250,18 @@ defmodule Juggernaut.Schemata.Compile do
     guard = [root: sandbox, caller: "the sandbox compile"]
     :ok = FileGuard.mkdir_p(Path.dirname(out), guard)
     _ = FileGuard.rm(out, guard)
-    output = one_shot(sandbox, out, "", opts, @inputs)
 
-    case read(out) do
+    case one_shot(sandbox, out, "", opts, @inputs) do
+      {:ok, output} ->
+        read_inputs(read(out), output, sandbox, root)
+
+      {:timed_out, output} ->
+        {:error, "reading the compile-time inputs #{unfinished(opts)}: " <> last_lines(output)}
+    end
+  end
+
+  defp read_inputs(result, output, sandbox, root) do
+    case result do
       {:ok, {:ok, json, externals}} ->
         externals =
           externals
@@ -273,19 +295,7 @@ defmodule Juggernaut.Schemata.Compile do
     marker = "JUGGERNAUT_COMPILED_" <> Base.encode16(:crypto.strong_rand_bytes(8))
     env = [{"JUGGERNAUT_COMPILE_MARKER", marker} | env(sandbox, nil, nil, opts)]
 
-    port =
-      Port.open({:spawn_executable, elixir()}, [
-        :binary,
-        :exit_status,
-        :stderr_to_stdout,
-        # juggernaut:ignore[integer] the length only splits long lines into chunks await joins
-        {:line, 65_536},
-        {:args, ["-e", @server]},
-        {:cd, sandbox},
-        {:env, Enum.map(env, &port_env/1)}
-      ])
-
-    %{port: port, marker: marker}
+    %{port: subprocess(sandbox, @server, env), marker: marker}
   rescue
     ErlangError -> %{port: nil, marker: ""}
   end
@@ -317,9 +327,20 @@ defmodule Juggernaut.Schemata.Compile do
     :ok = FileGuard.mkdir_p(Path.dirname(out), guard)
     _ = FileGuard.rm(out, guard)
     args = Enum.join(compile_args(verification_off?, opts[:force]), " ")
-    output = exec(sandbox, out, args, opts)
 
-    case read(out) do
+    case exec(sandbox, out, args, opts) do
+      {:ok, output} -> outcome(read(out), output, sandbox, verification_off?, opts)
+      {:timed_out, output} -> harness("the sandbox compile #{unfinished(opts)}", output)
+    end
+  end
+
+  defp unfinished(opts),
+    do:
+      "did not finish in #{div(opts[:timeout], 1000)} s and was stopped (a macro, or a " <>
+        "function a module body calls, may never return)"
+
+  defp outcome(result, output, sandbox, verification_off?, opts) do
+    case result do
       {:ok, {:raised, message}} when verification_off? ->
         if String.contains?(message, "verification"),
           do: attempt(sandbox, false, opts),
@@ -352,55 +373,93 @@ defmodule Juggernaut.Schemata.Compile do
   # On the server when one is given and still running, else in a subprocess of its own
   # (after the output of a server that stopped on this compile).
   defp exec(sandbox, out, args, opts) do
-    case serve(opts[:server], out, args) do
-      {:ok, output} ->
-        output
-
-      {:stopped, output} ->
-        output <> one_shot(sandbox, out, args, opts)
+    with {:stopped, output} <- serve(opts[:server], out, args, opts[:timeout]),
+         {ended, more} <- one_shot(sandbox, out, args, opts) do
+      {ended, output <> more}
     end
   end
 
   # A server that could not start has no port: Port.info(nil) is nil, as for one that exited.
-  defp serve(%{port: port, marker: marker}, out, args) do
+  defp serve(%{port: port, marker: marker}, out, args, timeout) do
     if Port.info(port) do
       true = Port.command(port, [out, ?\t, args, ?\n])
-      await(port, marker, [])
+      await(port, marker, deadline(timeout), [])
     else
       {:stopped, ""}
     end
   end
 
-  defp serve(_none, _out, _args), do: {:stopped, ""}
+  defp serve(_none, _out, _args, _timeout), do: {:stopped, ""}
 
-  defp await(port, marker, acc) do
-    receive do
-      {^port, {:data, {:eol, ^marker}}} ->
-        {:ok, acc |> Enum.reverse() |> IO.iodata_to_binary()}
-
-      {^port, {:data, {:eol, line}}} ->
-        await(port, marker, ["\n", line | acc])
-
-      {^port, {:data, {:noeol, chunk}}} ->
-        await(port, marker, [chunk | acc])
-
-      {^port, {:exit_status, status}} ->
-        output = acc |> Enum.reverse() |> IO.iodata_to_binary()
-        {:stopped, output <> "(the compile server exited with status #{status})\n"}
+  # `marker` ends a compile on the server; a subprocess of its own (nil) ends by exiting.
+  # The time is looked at before each message, so output that never stops does not hide it.
+  defp await(port, marker, deadline, acc) do
+    case deadline - System.monotonic_time(:millisecond) do
+      left when left > 0 -> next_line(port, marker, deadline, left, acc)
+      _none -> stop(port, acc)
     end
   end
 
+  defp next_line(port, marker, deadline, left, acc) do
+    receive do
+      {^port, {:data, {:eol, ^marker}}} ->
+        {:ok, text(acc)}
+
+      {^port, {:data, {:eol, line}}} ->
+        await(port, marker, deadline, ["\n", line | acc])
+
+      {^port, {:data, {:noeol, chunk}}} ->
+        await(port, marker, deadline, [chunk | acc])
+
+      {^port, {:exit_status, _status}} when marker == nil ->
+        {:ok, text(acc)}
+
+      {^port, {:exit_status, status}} ->
+        {:stopped, text(acc) <> "(the compile server exited with status #{status})\n"}
+    after
+      left -> stop(port, acc)
+    end
+  end
+
+  defp deadline(timeout), do: System.monotonic_time(:millisecond) + timeout
+
+  defp text(acc), do: acc |> Enum.reverse() |> IO.iodata_to_binary()
+
+  # `elixir` replaces its shell with the VM, so the port's OS process is the VM itself.
+  defp stop(port, acc) do
+    with {:os_pid, os_pid} <- Port.info(port, :os_pid),
+         do: System.cmd("sh", ["-c", "kill -9 #{os_pid}"], stderr_to_stdout: true)
+
+    close(%{port: port})
+    {:timed_out, text(acc)}
+  end
+
   defp one_shot(sandbox, out, args, opts, script \\ @script) do
-    cmd = Keyword.get(opts, :cmd, &System.cmd/3)
+    env = env(sandbox, out, args, opts)
 
-    {output, _status} =
-      cmd.(elixir(), ["-e", script],
-        cd: sandbox,
-        stderr_to_stdout: true,
-        env: env(sandbox, out, args, opts)
-      )
+    case opts[:cmd] do
+      nil ->
+        sandbox |> subprocess(script, env) |> await(nil, deadline(opts[:timeout]), [])
 
-    IO.iodata_to_binary(output)
+      cmd ->
+        {output, _status} =
+          cmd.(elixir(), ["-e", script], cd: sandbox, stderr_to_stdout: true, env: env)
+
+        {:ok, IO.iodata_to_binary(output)}
+    end
+  end
+
+  defp subprocess(sandbox, script, env) do
+    Port.open({:spawn_executable, elixir()}, [
+      :binary,
+      :exit_status,
+      :stderr_to_stdout,
+      # juggernaut:ignore[integer] the length only splits long lines into chunks await joins
+      {:line, 65_536},
+      {:args, ["-e", script]},
+      {:cd, sandbox},
+      {:env, Enum.map(env, &port_env/1)}
+    ])
   end
 
   defp elixir, do: System.find_executable("elixir") || "elixir"
