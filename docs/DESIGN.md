@@ -1991,6 +1991,16 @@ Baseline and probe:
   only followed by name. A whole run probes every test that has no such mark, whatever
   else `stale/2` says, so the cache alone never answers it. Format 4 still: an index
   without `seen` reads, its records being what it has seen, none of it whole.
+  The marks are kept by `Config.mutant_rules/1` (`paths`, `exclude`, the operator
+  families, `raw_calls`, `skip_calls`, `ignore_prefixes` and the version, not the code id,
+  so that another build of one release keeps them): a path added since has code no probe
+  looked for. Each names the source files the test ran then, and does not count once one
+  is gone from the tree and from the base, as `seen` names functions by file (review
+  0.6.0-461, B1). The next whole run probes such a test again and replaces its mark, so a
+  rebuilt index is quiet. One the branch itself moved or deleted still counts: what took
+  its code is a changed file, planned whole. A branch that changes the config, `mix.exs`
+  or `mix.lock` is warned, not refused, when the index knew the base under other rules, as
+  no index its base can have knows the new ones.
 - Selection per mutant (`Coverage.Selection`, E5), from the labels of every hit on its
   site over every test file, first rule that applies: boot set → `boot` (§10.8), keeping as `warm` the selection the rules below give, for its warm-first job; any
   `{:none, _}` → `suite`, reason naming up to three hits ("a cast to

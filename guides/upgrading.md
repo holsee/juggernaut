@@ -97,6 +97,10 @@
     runs only while the application starts, as in 0.5.2; a `--core` run that holds that
     code, or a `--full` run, does catch it. See
     [the coverage index](configuration.md#the-coverage-index).
+  - Build the whole index again on the base after a source file moved there, after a change
+    to `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls` or `ignore_prefixes`, and
+    after an upgrade of Juggernaut. Until then the changed tests it affects are warned of,
+    or refused under `--require-index`.
   - New, and off by default: `--require-index` (`require_index: true` in `.juggernaut.exs`)
     refuses such a run with exit 2, instead of the warning, when no `--full` run probed any
     content of the changed test but the current one. Use it in CI once the whole index is

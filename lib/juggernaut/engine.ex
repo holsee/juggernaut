@@ -845,13 +845,16 @@ defmodule Juggernaut.Engine do
 
     request.root
     |> Index.current(test_paths(request.config), tests, sources)
-    |> Map.merge(%{whole: whole?(request), excluded: excluded})
+    |> Map.merge(%{whole: whole(request), excluded: excluded})
   end
 
-  # Whether the run has the mutants of every file that can be mutated, so that a test it
-  # probes is known whole (HOL-461). The inner lane leaves out those of arid code.
-  defp whole?(%{scope: %{kind: :full}, lane: lane}), do: lane != :inner
-  defp whole?(_request), do: false
+  # The rules that chose the mutants of a run that has those of every file that can be
+  # mutated, so that a test it probes is known whole under them (HOL-461), else nil. The
+  # inner lane leaves out the mutants of arid code.
+  defp whole(%{scope: %{kind: :full}, lane: lane} = request) when lane != :inner,
+    do: Config.mutant_rules(request.config)
+
+  defp whole(_request), do: nil
 
   defp coverage(build, workers, info, current, index_file, request) do
     request.harness.coverage(build.mutants,

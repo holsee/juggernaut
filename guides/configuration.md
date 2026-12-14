@@ -115,6 +115,15 @@ to the code it guarded:
   `--full` run probed is warned of (`test_followed_by_name`), on every run, and
   `require_index` can refuse it. A test added since the base is not warned of: it had no
   coverage to lose.
+- **Moving code on the base, or changing what is mutated, needs a new whole index.** A
+  changed test is warned of again, or refused, when a source file it ran as the index was
+  built is gone from the base (moved, renamed or deleted); the message names the file. So
+  is every changed test once `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls`,
+  `ignore_prefixes` or Juggernaut's version is not what the index was built with. Build it
+  again on the base: the tests are then known as before. Work on a branch stays quiet: code
+  the branch itself moved is in its changed files, and a test is only warned of, never
+  refused, on a branch that changes `.juggernaut.exs`, `mix.exs` or `mix.lock`, when the
+  index knew its content at the base.
 - **Excluded tests are not probed.** When ExUnit excludes some tests of a file, what only
   they cover is not known, so a change to the file is warned of and it is followed by name
   too. `require_index` does not refuse it.
@@ -126,7 +135,8 @@ Two things it does not know, so a test weakened there passes the changed scope:
 - **Code an unchanged test came to reach later.** When the source changes so that a test
   runs more code, and no run in this checkout probed it since (the change was pulled, or
   the index was restored from a tag), the index does not have that code, whole or not.
-  Build the whole index again regularly, for example for each release.
+  Build the whole index again regularly, for example for each release. A function moved
+  from one file to another that both remain counts too: only a file that is gone is seen.
 - **Code that runs only while the application starts.** No test file is seen to run it, so
   no changed test is followed to it. A `--core` run that holds it, or a `--full` run, does
   test it.

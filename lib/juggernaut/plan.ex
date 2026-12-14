@@ -452,21 +452,17 @@ defmodule Juggernaut.Plan do
   defp tested(changed, config, compared, opts) do
     case Tested.test_files(changed, Config.test_paths(config)) do
       [] -> {:ok, [], []}
-      tests -> follow(tests, config, compared, opts)
+      tests -> follow(tests, changed, config, compared, opts)
     end
   end
 
-  defp follow(tests, config, {git, base}, opts) do
+  defp follow(tests, changed, config, {git, base} = compared, opts) do
     index = Keyword.get_lazy(opts, :index, fn -> read_index(config.root) end)
 
     with {:ok, %{added: added, renamed: renamed}} <- Git.changes(git, config.root, base),
-         hashes = %{
-           now: &Index.file_hash(config.root, &1),
-           base: &base_hash(git, config.root, base, &1)
-         },
-         knowledge = Tested.knowledge(tests, index, renamed, hashes),
+         knowledge = Tested.knowledge(tests, index, renamed, facts(changed, config, compared)),
          lost = Enum.filter(tests, &(knowledge[&1].how == :unknown and &1 not in added)),
-         :ok <- require_index(config, lost) do
+         :ok <- require_index(config, Enum.map(lost, &{&1, knowledge[&1].gone})) do
       # A new test cannot have weakened anything, so nothing is said of it. A rename's new
       # path is no new test.
       old = Enum.reject(tests, &(&1 in added and not is_map_key(renamed, &1)))
@@ -478,8 +474,25 @@ defmodule Juggernaut.Plan do
     end
   end
 
-  # The hash of `test`'s content at `base`, nil when git cannot read it, as for a test added
-  # since: no content a whole run probed is then taken for the base's, and the run says so.
+  # The files that can change `Config.mutant_rules/1`: the config, and Juggernaut's version.
+  @rules [".juggernaut.exs", "mix.exs", "mix.lock"]
+
+  # What `Tested.knowledge/4` asks of the project. A source file that is gone from the tree
+  # but was at the base went on this branch: what took its code is in the changed files.
+  defp facts(changed, config, {git, base}) do
+    at_base? = &(Git.at?(git, config.root, base, &1) == {:ok, true})
+
+    %{
+      now: &Index.file_hash(config.root, &1),
+      base: &if(at_base?.(&1), do: base_hash(git, config.root, base, &1)),
+      rules: Config.mutant_rules(config),
+      rules_changed?: Enum.any?(changed, &(&1 in @rules)),
+      gone?: &(not File.regular?(Path.join(config.root, &1)) and not at_base?.(&1))
+    }
+  end
+
+  # The hash of `test`'s content at `base`, nil when git cannot read it: no content a whole
+  # run probed is then taken for the base's, and the run says so.
   defp base_hash(git, root, base, test) do
     case Git.content(git, root, base, test) do
       {:ok, content} -> Index.content_hash(content)
@@ -491,17 +504,23 @@ defmodule Juggernaut.Plan do
     {:error,
      Error.usage(
        "require_index: the coverage index does not know the changed test files " <>
-         Enum.join(tests, ", ") <>
+         Enum.map_join(tests, ", ", fn {test, gone} -> test <> ran_gone(gone) end) <>
          ", which existed at the base, so they would be followed by name, not by what " <>
          "they ran; only a --full run learns all a test covers: on the base, run mix " <>
          "juggernaut --full --max-mutants 1 (it stops after one mutant, so it exits 1); in " <>
          "CI, run it at each release tag, save the index (_build/juggernaut/coverage) " <>
          "keyed by the tag, and have every other run restore the newest one and never save it",
-       %{option: "require_index", tests: tests}
+       %{option: "require_index", tests: Enum.map(tests, &elem(&1, 0))}
      )}
   end
 
   defp require_index(_config, _tests), do: :ok
+
+  # The source files a test ran when the index was built that are gone since (HOL-461).
+  defp ran_gone([]), do: ""
+
+  defp ran_gone(gone),
+    do: " (when the index was built it ran #{Enum.join(gone, ", ")}, gone since)"
 
   # The changed tests followed by name go in the scope, so the run warns of them and its
   # documents list them; a scope with none has no such key.
@@ -819,7 +838,7 @@ defmodule Juggernaut.Plan do
       message =
         if followed[:excluded],
           do: excluded_message(test, sources),
-          else: followed_message(test, sources)
+          else: followed_message(test <> ran_gone(Map.get(followed, :gone, [])), sources)
 
       %{
         code: :test_followed_by_name,

@@ -1059,7 +1059,8 @@ end
       changed = %{kind: :changed, ref: "main", files: []}
 
       run.(full, fn _mutant -> [{:file, test}] end)
-      whole = %{Index.content_hash(@test_file) => :every_test}
+      mark = %{tests: :every_test, sources: ["lib/demo.ex"]}
+      whole = %{Config.mutant_rules(config) => %{Index.content_hash(@test_file) => mark}}
       assert seen(dir)[test] == %{covered: covered, whole: whole}
 
       git!(dir, ["checkout", "-q", "-b", "work"])
@@ -1087,12 +1088,15 @@ end
       config = project(dir)
       hash = Index.content_hash(@test_file)
       test = "test/demo_test.exs"
+      rules = Config.mutant_rules(config)
       full = %{kind: :full, ref: nil, files: []}
 
       run = fn extra, script ->
         FakeHarness.script(script)
         assert {:ok, _run} = Engine.run(request(dir, config, Map.put(extra, :cache, false)))
-        seen(dir)[test].whole
+
+        assert seen(dir)[test].whole |> Map.keys() |> Enum.all?(&(&1 == rules))
+        Map.new(Index.marks(seen(dir)[test], rules), fn {hash, mark} -> {hash, mark.tests} end)
       end
 
       assert run.(%{}, []) == %{}
@@ -1125,7 +1129,8 @@ end
       assert pooled?.(request)
       refute pooled?.(request)
       assert pooled?.(full)
-      assert Map.values(seen(dir)["test/demo_test.exs"].whole) == [:every_test]
+      marks = Index.marks(seen(dir)["test/demo_test.exs"], Config.mutant_rules(config))
+      assert [%{tests: :every_test}] = Map.values(marks)
       refute pooled?.(full)
     end
 

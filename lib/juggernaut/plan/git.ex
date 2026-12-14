@@ -131,6 +131,23 @@ defmodule Juggernaut.Plan.Git do
     )
   end
 
+  @doc """
+  Whether `path` (relative to `root`) was at `base`. Unlike `content/4` of a path that was
+  not, it is no failure, which git would tell the user of.
+  """
+  @spec at?(runner(), Path.t(), String.t(), String.t()) :: {:ok, boolean()} | {:error, Error.t()}
+  def at?(runner, root, base, path) do
+    with {:ok, out} <-
+           git(
+             runner,
+             root,
+             ["ls-tree", "--name-only", "-z", base, "--", path],
+             "cannot look for #{path} at #{base}"
+           ) do
+      {:ok, path in lines(out)}
+    end
+  end
+
   @doc "Untracked, not ignored files, relative to `root`."
   @spec untracked(runner(), Path.t()) :: {:ok, [String.t()]} | {:error, Error.t()}
   def untracked(runner, root) do

@@ -29,6 +29,8 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
   @core "lib/plain_lib/core.ex"
   @other "lib/plain_lib/other.ex"
   @step "lib/plain_lib/step.ex"
+  @moved "lib/plain_lib/math/other.ex"
+  @gate "gates/gate.ex"
   @slow "lib/plain_lib/slow.ex"
   @slow_test "test/plain_lib/slow_test.exs"
   @flow_test "test/flow_test.exs"
@@ -143,6 +145,13 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
     write!(root, file, String.replace(content, from, to, global: false))
   end
 
+  defp move_other!(root) do
+    File.mkdir_p!(Path.join(root, Path.dirname(@moved)))
+    git!(root, ["mv", @other, @moved])
+    edit!(root, ".juggernaut.exs", @other, @moved)
+    commit!(root, "move other.ex")
+  end
+
   # The flow test no longer runs `Other.twice/1`.
   defp weaken!(root, file \\ @flow_test),
     do: edit!(root, file, "PlainLib.Other.twice(3) == 6", "1 + 1 == 2")
@@ -196,11 +205,14 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
     seen = (root |> index_file() |> Index.read()).seen
     flow = seen[@flow_test]
     assert Enum.sort(Map.keys(flow.covered)) == [@other, @step]
-    {slow, others} = Map.pop!(seen, @slow_test)
-    assert Map.values(slow.whole) == [:some_tests]
-    assert map_size(others) == 3
+    assert map_size(seen) == 4
 
-    assert Enum.all?(others, fn {_test, %{whole: whole}} -> Map.values(whole) == [:every_test] end)
+    for {test, %{whole: whole}} <- seen do
+      assert [marks] = Map.values(whole)
+      assert [mark] = Map.values(marks)
+      assert mark.tests == if(test == @slow_test, do: :some_tests, else: :every_test)
+      if test == @flow_test, do: assert(mark.sources == [@other, @step])
+    end
   end
 
   test "a changed test with an excluded one is told of, never refused", %{ctx: ctx, root: root} do
@@ -415,6 +427,113 @@ defmodule Mix.Tasks.JuggernautRerunRunTest do
 
     git!(root, ["checkout", "-q", "feature"])
     assert gate_thrice(ctx, ["--require-index"]) == first
+  end
+
+  # Review 0.6.0-461 B1: the index names the code a test ran by source file, so a test is
+  # not known once one of them moved on the base, whatever ran since.
+  test "a source file moved on the base after the index was built is not passed over",
+       %{ctx: ctx, root: root} do
+    move_other!(root)
+    git!(root, ["branch", "-q", "-f", "moved"])
+    ctx = %{ctx | env: %{"JUGGERNAUT_BASE" => "moved"}}
+
+    # Another change is ordinary work: no changed test, nothing said.
+    edit!(root, @step, "x + 1", "1 + x")
+    commit!(root, "edit step")
+    run = gate(ctx, ["--require-index"])
+    assert run.code == 0
+    assert run.scope["followed_by_name"] == []
+
+    weaken!(root)
+    commit!(root, "weaken")
+    refused = gate_thrice(ctx, ["--require-index"])
+    assert refused.code == 2
+    assert inspect(refused) =~ "#{@flow_test} (when the index was built it ran #{@other}, gone"
+
+    run = gate_thrice(ctx)
+    assert run.scope["followed_by_name"] == [%{"test" => @flow_test, "sources" => []}]
+  end
+
+  test "once a whole index is built after the move, the gate is quiet and fails a weakened test",
+       %{ctx: ctx, root: root} do
+    move_other!(root)
+    git!(root, ["branch", "-q", "-f", "moved"])
+    ctx = %{ctx | env: %{"JUGGERNAUT_BASE" => "moved"}}
+    assert gate(ctx, ["--full", "--max-mutants", "1"]).code == 1
+
+    # A test changed, not weakened.
+    edit!(root, @flow_test, "twice(3) == 6", "twice(4) == 8")
+    commit!(root, "edit the test")
+    run = gate_thrice(ctx, ["--require-index"])
+    assert run.code == 0
+    assert run.mutants > 0
+    assert run.scope["followed_by_name"] == []
+
+    edit!(root, @flow_test, "PlainLib.Other.twice(4) == 8", "1 + 1 == 2")
+    commit!(root, "weaken")
+    run = gate_thrice(ctx, ["--require-index"])
+    assert run.code == 1
+    assert run.files == [@moved]
+    assert run.scope["followed_by_name"] == []
+  end
+
+  test "a source file moved on the branch that weakens its test fails every gate",
+       %{ctx: ctx, root: root} do
+    move_other!(root)
+    weaken!(root)
+    commit!(root, "weaken")
+    run = gate_thrice(ctx, ["--require-index"])
+    assert run.code == 1
+    assert run.files == [@moved]
+    assert run.scope["followed_by_name"] == []
+  end
+
+  test "a source file deleted on the branch with its test is ordinary work",
+       %{ctx: ctx, root: root} do
+    git!(root, ["rm", "-q", @step])
+    edit!(root, @flow_test, "  test \"inc\", do: assert(PlainLib.Step.inc(3) == 4)\n", "")
+    commit!(root, "drop step")
+    run = gate_thrice(ctx, ["--require-index"])
+    assert run.code == 0
+    assert run.scope["followed_by_name"] == []
+  end
+
+  # Review 0.6.0-461 B1: no run looked for mutants in a path the config gained since.
+  test "a path the config gained on the base after the index was built is not passed over",
+       %{ctx: ctx, root: root} do
+    # `gates/` is compiled and tested, but not in `paths` when the index is built.
+    edit!(root, "mix.exs", "elixir: ", "elixirc_paths: [\"lib\", \"gates\"],\n      elixir: ")
+    write!(root, @gate, "defmodule PlainLib.Gate do\n  def half(x), do: div(x, 2)\nend\n")
+    half = "\n  test \"half\", do: assert(PlainLib.Gate.half(8) == 4)\nend\n"
+    edit!(root, @flow_test, "\nend\n", half)
+    commit!(root, "gates")
+    assert gate(ctx, ["--full", "--max-mutants", "1"]).code == 1
+
+    edit!(
+      root,
+      ".juggernaut.exs",
+      "core: [",
+      "paths: [\"lib\", \"gates\"],\n  core: [\"gates/**\", "
+    )
+
+    commit!(root, "paths")
+    git!(root, ["branch", "-q", "-f", "wider"])
+    ctx = %{ctx | env: %{"JUGGERNAUT_BASE" => "wider"}}
+
+    edit!(root, @flow_test, "PlainLib.Gate.half(8) == 4", "1 + 1 == 2")
+    commit!(root, "weaken")
+    assert gate_thrice(ctx, ["--require-index"]).code == 2
+    run = gate_thrice(ctx)
+    assert run.scope["followed_by_name"] == [%{"test" => @flow_test, "sources" => []}]
+
+    # Built again on the base, the index knows it.
+    git!(root, ["checkout", "-q", "wider"])
+    assert gate(ctx, ["--full", "--max-mutants", "1"]).code == 1
+    git!(root, ["checkout", "-q", "feature"])
+    run = gate_thrice(ctx, ["--require-index"])
+    assert run.code == 1
+    assert @gate in run.files
+    assert run.scope["followed_by_name"] == []
   end
 
   test "gates answered by a warm server say the same", %{ctx: ctx, root: root} do

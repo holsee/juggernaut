@@ -68,6 +68,24 @@ defmodule Juggernaut.Plan.GitTest do
     end
   end
 
+  describe "at?/4" do
+    test "asks for the one path, and takes no other for it" do
+      for {out, at?} <- [{"lib/a.ex\0", true}, {"", false}, {"lib\0", false}] do
+        assert Git.at?(runner({:ok, out}), "/repo", "abc", "lib/a.ex") == {:ok, at?}
+      end
+
+      assert_received {:git, args, "/repo"}
+      assert args == ["ls-tree", "--name-only", "-z", "abc", "--", "lib/a.ex"]
+    end
+
+    test "a failure is a usage error naming the file and the base" do
+      assert {:error, %Error{type: :usage, message: message}} =
+               Git.at?(runner({:error, "bad"}), "/repo", "abc", "a")
+
+      assert message =~ "cannot look for a at abc: bad"
+    end
+  end
+
   # HOL-461: a test's content at the base, to tell whether the coverage index has seen it.
   describe "content/4" do
     test "asks for the file as a checkout writes it" do
@@ -95,8 +113,13 @@ defmodule Juggernaut.Plan.GitTest do
       git.(["add", "."])
       git.(["-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "init"])
 
-      assert Git.content(&Git.run/2, Path.join(dir, "app"), "main", "test/a b_test.exs") ==
+      app = Path.join(dir, "app")
+
+      assert Git.content(&Git.run/2, app, "main", "test/a b_test.exs") ==
                {:ok, "one\r\ntwo\r\n"}
+
+      assert Git.at?(&Git.run/2, app, "main", "test/a b_test.exs") == {:ok, true}
+      assert Git.at?(&Git.run/2, app, "main", "test/b_test.exs") == {:ok, false}
     end
   end
 end

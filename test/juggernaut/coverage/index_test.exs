@@ -257,13 +257,17 @@ defmodule Juggernaut.Coverage.IndexTest do
   # test, apart from the records, which select tests.
   describe "what a test was ever seen to cover" do
     @a "test/a_test.exs"
-    @whole Map.put(@current, :whole, true)
+    @rules "rules"
+    @whole Map.put(@current, :whole, @rules)
 
     defp covering(hash, by_source),
       do: hash |> record() |> Map.merge(%{hit_functions: by_source, functions: %{}})
 
     defp covered(index, test \\ @a), do: index.seen[test].covered
-    defp whole(index, test \\ @a), do: index.seen[test].whole
+
+    # The contents whole runs under `rules` probed, each with the tests they had.
+    defp whole(index, rules \\ @rules),
+      do: Map.new(Index.marks(index.seen[@a], rules), fn {hash, mark} -> {hash, mark.tests} end)
 
     test "a probe of a changed test adds to what the older content covered" do
       old = index(%{@a => covering("old", %{"lib/a.ex" => ["A|f/1", "A|h/0"]})})
@@ -316,7 +320,8 @@ defmodule Juggernaut.Coverage.IndexTest do
     end
 
     test "it never selects a test" do
-      seen = %{@a => %{covered: %{"lib/a.ex" => :all}, whole: %{"ta" => :every_test}}}
+      marks = %{@rules => %{"ta" => %{tests: :every_test, sources: []}}}
+      seen = %{@a => %{covered: %{"lib/a.ex" => :all}, whole: marks}}
       index = %{index(%{}) | seen: seen}
       assert Index.labels(index) == %{}
       assert {:files, %{@a => "new test file"}} = Index.stale(index, @current)
@@ -335,7 +340,7 @@ defmodule Juggernaut.Coverage.IndexTest do
       later = Index.update(full, edited, %{@a => record("ta2")})
       assert whole(later) == %{"ta" => :every_test}
 
-      again = Index.update(later, Map.put(edited, :whole, true), %{@a => record("ta2")})
+      again = Index.update(later, Map.put(edited, :whole, @rules), %{@a => record("ta2")})
       assert whole(again) == %{"ta" => :every_test, "ta2" => :every_test}
     end
 
@@ -350,8 +355,57 @@ defmodule Juggernaut.Coverage.IndexTest do
 
       # One whose every test is excluded is never probed: there is no more to learn.
       none = Index.update(nil, excluded, %{})
-      assert none.seen == %{@a => %{covered: %{}, whole: %{"ta" => :some_tests}}}
+      mark = %{tests: :some_tests, sources: []}
+      assert none.seen == %{@a => %{covered: %{}, whole: %{@rules => %{"ta" => mark}}}}
       assert Index.update(nil, Map.delete(excluded, :whole), %{}).seen == %{}
+      assert Index.update(nil, %{excluded | whole: nil}, %{}).seen == %{}
+    end
+
+    # Review 0.6.0-461 B1: a path the config gained has code no earlier run looked for.
+    test "a content is whole under the rules of the run that probed it alone" do
+      other = Map.put(@current, :whole, "other rules")
+      records = %{@a => record("ta"), "test/b_test.exs" => record("tb")}
+      index = Index.update(nil, @whole, records)
+      assert whole(index, "other rules") == %{}
+      assert Index.stale(index, @whole) == {:files, %{}}
+
+      reason = "no run has probed it for every source file"
+      assert {:files, %{@a => ^reason}} = Index.stale(index, other)
+
+      both = Index.update(index, other, %{@a => record("ta")})
+      assert whole(both) == %{"ta" => :every_test}
+      assert whole(both, "other rules") == %{"ta" => :every_test}
+    end
+
+    # Review 0.6.0-461 B1: the code of a source file that moved is followed nowhere.
+    test "a whole content names the source files its test ran, until a whole run probes it again" do
+      sources = &Index.marks(&1.seen[@a], @rules)["ta"].sources
+      ran = fn files -> %{@a => record("ta", hit_sources: files)} end
+      index = Index.update(nil, @whole, ran.(["lib/a.ex", "lib/b.ex"]))
+      assert sources.(index) == ["lib/a.ex", "lib/b.ex"]
+
+      # lib/b.ex moved: a whole run probes the test again, and no other run does.
+      moved = %{@whole | sources: %{"lib/a.ex" => "a1"}}
+      part = Map.delete(moved, :whole)
+      reason = "it covered lib/b.ex, which has no mutants now"
+      assert {:files, %{@a => ^reason}} = Index.stale(index, moved)
+      assert {:files, stale} = Index.stale(index, part)
+      refute Map.has_key?(stale, @a)
+
+      assert sources.(Index.update(index, part, ran.(["lib/a.ex"]))) == ["lib/a.ex", "lib/b.ex"]
+      again = Index.update(index, moved, ran.(["lib/a.ex"]))
+      assert sources.(again) == ["lib/a.ex"]
+      assert {:files, stale} = Index.stale(again, moved)
+      refute Map.has_key?(stale, @a)
+
+      # With some tests excluded since, the older mark stays only while its files are there.
+      excluded = &Map.put(&1, :excluded, [@a])
+      kept = Index.update(index, excluded.(@whole), ran.([]))
+      assert whole(kept) == %{"ta" => :every_test}
+      assert sources.(kept) == sources.(index)
+      lost = Index.update(index, excluded.(moved), ran.(["lib/a.ex"]))
+      assert whole(lost) == %{"ta" => :some_tests}
+      assert sources.(lost) == ["lib/a.ex"]
     end
 
     test "a whole run probes every test whose content no whole run has" do
@@ -449,7 +503,8 @@ defmodule Juggernaut.Coverage.IndexTest do
        %{tmp_dir: dir} do
     path = Path.join([dir, "coverage", "index.etf"])
     index = index(%{"test/a_test.exs" => record("ta")})
-    seen = %{covered: %{"lib/a.ex" => :all}, whole: %{"t0" => :some_tests}}
+    marks = %{"rules" => %{"t0" => %{tests: :some_tests, sources: ["lib/a.ex"]}}}
+    seen = %{covered: %{"lib/a.ex" => :all}, whole: marks}
     index = %{index | seen: %{"test/a_test.exs" => seen}}
 
     assert Index.read(path) == nil

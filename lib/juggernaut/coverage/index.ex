@@ -38,8 +38,12 @@ defmodule Juggernaut.Coverage.Index do
   run probed: one with the mutants of every file that can be mutated (`--full`, outside the
   inner lane, which makes none in arid code). Only such a content is known to run nothing
   outside the set, and then only if every test of the file ran: a test ExUnit excludes is
-  never probed, so each content says whether all its tests were (`:every_test`) or not
-  (`:some_tests`). An index 0.5.2 wrote has neither: it reads as one that has seen what its
+  never probed, so each mark says whether all its tests were (`:every_test`) or not
+  (`:some_tests`). A mark holds for the rules that chose that run's mutants alone
+  (`Juggernaut.Config.mutant_rules/1`: a path added since has code no probe looked for), so
+  the marks are kept by them; and it names the source files the test ran then, as the code
+  of one that is gone may live on where the set does not look. An index 0.5.2 wrote has
+  neither: it reads as one that has seen what its
   records hold, none of it whole (`seen/1`). What an unchanged test came to run through
   source changes no run here probed is not in the set either, so a whole index ages: build
   it again now and then.
@@ -54,7 +58,8 @@ defmodule Juggernaut.Coverage.Index do
     * a test file probed before a source file was mutated (its sites were not there);
     * a test file probed for fewer of a source file's mutants than the run has (the
       run's keys of that file are not all among the keys it was probed for);
-    * in a `whole` run, a test file whose content no whole run has probed (see below).
+    * in a `whole` run, a test file whose content no whole run has probed under the same
+      rules, or whose mark names a source file that has no mutants now.
 
   Limit (the same as any site-level coverage): an edit can send a test file to sites it
   never hit through code the index cannot see it run. A test file is kept when the
@@ -105,19 +110,24 @@ defmodule Juggernaut.Coverage.Index do
         }
   @typedoc """
   All a test file was ever seen to cover: by source file, the functions it ran sites of,
-  or `:all` when a record from before functions were kept names only the file; and, by its
-  hash, each of its contents that a whole run probed, with every test of it or without the
-  excluded ones.
+  or `:all` when a record from before functions were kept names only the file; and, by the
+  rules of the run and then by its hash, each of its contents that a whole run probed.
   """
   @type seen :: %{
           covered: %{String.t() => :all | [String.t()]},
-          whole: %{String.t() => :every_test | :some_tests}
+          whole: %{String.t() => %{String.t() => mark()}}
         }
+  @typedoc """
+  What a whole run said of a content of a test file: whether it probed every test of it or
+  left out the excluded ones, and the source files it ran sites of.
+  """
+  @type mark :: %{tests: :every_test | :some_tests, sources: [String.t()]}
   @typedoc """
   `keys`: each mutated source file's mutant keys, sorted (a missing file has none).
   `functions`: each mutated source file's function hashes now; `key_functions`: each
-  mutant key's function. Without the last two, staleness is judged by file. `whole`: the
-  run has the mutants of every file that can be mutated (see the module doc); `excluded`:
+  mutant key's function. Without the last two, staleness is judged by file. `whole`: when
+  the run has the mutants of every file that can be mutated (see the module doc), the rules
+  that chose them (`Juggernaut.Config.mutant_rules/1`), else nil; `excluded`:
   the test files with a test ExUnit excludes.
   """
   @type current :: %{
@@ -127,7 +137,7 @@ defmodule Juggernaut.Coverage.Index do
           optional(:keys) => %{String.t() => [String.t()]},
           optional(:functions) => %{String.t() => Footprint.hashes()},
           optional(:key_functions) => %{String.t() => String.t()},
-          optional(:whole) => boolean(),
+          optional(:whole) => String.t() | nil,
           optional(:excluded) => [String.t()]
         }
 
@@ -222,21 +232,37 @@ defmodule Juggernaut.Coverage.Index do
 
   # The other reasons can keep a test that was only ever probed for some functions of a
   # file and hit none of them, and a run that probes nothing would leave it unknown.
-  defp part_reason(index, file, %{whole: true} = current) do
-    case Map.get(index.seen, file, @unseen).whole[current.tests[file]] do
-      :every_test ->
-        nil
-
-      :some_tests ->
-        if tests_probed(current, file) == :every_test,
-          do: "some of its tests were excluded when it was probed"
-
-      nil ->
-        "no run has probed it for every source file"
+  defp part_reason(index, file, %{whole: rules} = current) when is_binary(rules) do
+    case marks(Map.get(index.seen, file, @unseen), rules)[current.tests[file]] do
+      nil -> "no run has probed it for every source file"
+      mark -> mark_reason(mark, file, current)
     end
   end
 
   defp part_reason(_index, _file, _current), do: nil
+
+  # A mark that names a source file without mutants now would stay so for good: only
+  # another probe says what the test runs instead.
+  defp mark_reason(mark, file, current) do
+    gone = gone(mark, current)
+
+    cond do
+      gone ->
+        "it covered #{gone}, which has no mutants now"
+
+      mark.tests == :some_tests and tests_probed(current, file) == :every_test ->
+        "some of its tests were excluded when it was probed"
+
+      true ->
+        nil
+    end
+  end
+
+  defp gone(mark, current), do: Enum.find(mark.sources, &(not is_map_key(current.sources, &1)))
+
+  @doc "The marks of a test file's contents (`t:seen/0`) whole runs under `rules` left."
+  @spec marks(seen(), String.t()) :: %{String.t() => mark()}
+  def marks(%{whole: whole}, rules), do: Map.get(whole, rules, %{})
 
   defp tests_probed(current, file),
     do: if(file in Map.get(current, :excluded, []), do: :some_tests, else: :every_test)
@@ -418,20 +444,28 @@ defmodule Juggernaut.Coverage.Index do
     end
   end
 
-  defp whole(seen, %{whole: true} = current, probed) do
+  defp whole(seen, %{whole: rules} = current, probed) when is_binary(rules) do
     for {test, hash} <- current.tests,
         tests = tests_probed(current, test),
         Map.has_key?(probed, test) or tests == :some_tests,
         reduce: seen do
       seen ->
         known = Map.get(seen, test, @unseen)
-        # A content probed with every test once stays so when some are excluded later.
-        whole = Map.update(known.whole, hash, tests, &if(&1 == :every_test, do: &1, else: tests))
-        Map.put(seen, test, %{known | whole: whole})
+        sources = if record = probed[test], do: record.hit_sources, else: []
+        mark = %{tests: tests, sources: sources}
+        marks = known |> marks(rules) |> Map.update(hash, mark, &mark(&1, mark, current))
+        Map.put(seen, test, %{known | whole: Map.put(known.whole, rules, marks)})
     end
   end
 
   defp whole(seen, _current, _probed), do: seen
+
+  # The last probe's mark, but a content probed with every test once stays so when some are
+  # excluded later, unless a source file it ran is gone.
+  defp mark(%{tests: :every_test} = old, %{tests: :some_tests} = new, current),
+    do: if(gone(old, current), do: new, else: old)
+
+  defp mark(_old, new, _current), do: new
 
   defp covered(%{hit_functions: by_source}), do: by_source
   defp covered(%{hit_sources: sources}), do: Map.new(sources, &{&1, :all})

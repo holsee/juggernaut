@@ -339,6 +339,41 @@ defmodule Juggernaut.ConfigTest do
       assert error_message(dir, "[require_index: :yes]") =~ "require_index"
     end
 
+    # Review 0.6.0-461 B1: what the coverage index knows of a test holds under these.
+    test "mutant_rules/1 changes with each key that decides a whole run's mutants, and no other",
+         %{tmp_dir: dir} do
+      rules = fn options ->
+        {:ok, config} = load(project(dir, options))
+        Config.mutant_rules(config)
+      end
+
+      File.mkdir_p!(Path.join(dir, "src"))
+      default = rules.("[]")
+
+      changed =
+        for options <- [
+              ~s|[paths: ["lib", "src"]]|,
+              ~s|[exclude: ["lib/a.ex"]]|,
+              "[operators: [:relational]]",
+              "[raw_calls: [{Ecto.Query, :from}]]",
+              "[skip_calls: [{Ecto.Query, :from}]]",
+              ~s|[ignore_prefixes: ["juggernaut:ignore"]]|
+            ],
+            do: rules.(options)
+
+      assert length(Enum.uniq([default | changed])) == 7
+
+      for options <- [
+            ~s|[paths: ["lib/"], operators: :all]|,
+            ~s|[core: ["lib/**"], unmatched_core: :warn, arid_calls: [{IO, :puts}]]|,
+            "[bisect: 5, bisect_file: 9, require_index: true, timeouts: :survived]"
+          ],
+          do: assert(rules.(options) == default)
+
+      order = &rules.("[paths: #{inspect(&1)}, exclude: #{inspect(&2)}]")
+      assert order.(["lib", "src"], ["a", "b"]) == order.(["src", "lib/"], ["b", "a"])
+    end
+
     test "is not changed by bisect, which only decides which mutants are proven",
          %{tmp_dir: dir} do
       {:ok, a} = load(project(dir, "[]"))

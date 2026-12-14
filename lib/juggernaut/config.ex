@@ -27,6 +27,7 @@ defmodule Juggernaut.Config do
   alias Juggernaut.Config.Loader
   alias Juggernaut.Config.Schema
   alias Juggernaut.Error
+  alias Juggernaut.Operators.Catalog
 
   @keys [
     :paths,
@@ -231,6 +232,31 @@ defmodule Juggernaut.Config do
 
     :sha256
     |> :crypto.hash(:erlang.term_to_binary(term, [:deterministic]))
+    |> Base.encode16(case: :lower)
+  end
+
+  @doc """
+  What decides which mutants a whole run has (`--full`, outside the inner lane): `paths`,
+  `exclude`, `operators` (by the families they name), `raw_calls`, `skip_calls`,
+  `ignore_prefixes` and Juggernaut's version. The coverage index keeps it with each test a
+  whole run probed, as what such a run says of a test holds for these mutants alone
+  (HOL-461). The version, not `Juggernaut.code_id/0`, so that another build of one release
+  keeps the index. `arid_calls` and `core` only decide what the inner lane leaves out.
+  """
+  @spec mutant_rules(t()) :: String.t()
+  def mutant_rules(%__MODULE__{} = config) do
+    rules = [
+      Juggernaut.version(),
+      config.paths |> Enum.map(&String.trim_trailing(&1, "/")) |> Enum.sort(),
+      Enum.sort(config.exclude),
+      Catalog.expand(config.operators),
+      Enum.sort(config.raw_calls),
+      Enum.sort(config.skip_calls),
+      Enum.sort(config.ignore_prefixes)
+    ]
+
+    :sha256
+    |> :crypto.hash(:erlang.term_to_binary(rules, [:deterministic]))
     |> Base.encode16(case: :lower)
   end
 
