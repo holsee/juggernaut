@@ -353,6 +353,11 @@ two have a setting that keeps 0.5.2's behaviour. The
   that does not compile (`compile_error`) still exits 0, as the gate does not score it,
   but its line now says it was neither killed nor tested. The agent section and the skill
   that `mix juggernaut.install --agents` writes say what both codes mean.
+- A large run no longer spends minutes re-reading files before its first mutant. Between
+  starting its workers and the coverage probe, a run read and parsed each source file
+  again for every mutant in it, on one core and with nothing printed. It now reads each
+  file once, and the time is part of the `probe` phase, where it was in none before. On
+  Juggernaut's own release run of about 18,000 mutants that gap was 12 minutes of 56.
 
 ## [0.5.2] - 2026-12-05
 

@@ -797,10 +797,11 @@ defmodule Juggernaut.Engine do
   defp probe(build, workers, infos, state) do
     info = infos |> Enum.min_by(&elem(&1, 0)) |> elem(1)
     index_file = Layout.coverage_index_file(state.store)
-    current = current_hashes(build, info, state.request)
 
     {result, state} =
       phase(state, :probe, fn ->
+        current = current_hashes(build, info, state.request)
+
         with {:ok, coverage} <- coverage(build, workers, info, current, index_file, state.request),
              :ok <- Index.write(index_file, coverage.index),
              :ok <- write_warm(build, info, state) do
@@ -842,9 +843,11 @@ defmodule Juggernaut.Engine do
     end
   end
 
+  # `Index.current/4` reads, and parses, what it is given: each file once, not once for each
+  # of its mutants or tests (HOL-587).
   defp current_hashes(build, info, request) do
-    tests = info.tests |> Map.values() |> Enum.map(& &1.file)
-    sources = Enum.map(build.mutants, & &1.file)
+    tests = info.tests |> Map.values() |> Enum.map(& &1.file) |> Enum.uniq()
+    sources = build.mutants |> Enum.map(& &1.file) |> Enum.uniq()
     excluded = for {_id, %{file: file, excluded?: true}} <- info.tests, do: file
 
     request.root

@@ -23,6 +23,7 @@ defmodule Juggernaut.Engine.PipelineTest do
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Lock
   alias Juggernaut.Store.Runs
+  alias Juggernaut.Telemetry
   alias Juggernaut.TestRef
   alias Juggernaut.WarmSafe
 
@@ -491,6 +492,63 @@ defmodule Juggernaut.Engine.PipelineTest do
     {:ok, second} = Engine.run(request(dir, config))
     assert :start_pool in FakeHarness.call_names()
     assert second.results[one.id].reused_from == nil
+  end
+
+  # HOL-587: a run over files of a thousand mutants each parsed every file a thousand times,
+  # for minutes, between the pool's boot and the probe, in no phase.
+  test "each file is read and hashed once, in the probe phase, however many mutants and tests it has",
+       %{tmp_dir: dir} do
+    config = project(dir)
+    tests = for n <- 1..3, into: %{}, do: {{DemoTest, :"test #{n}"}, demo_test()}
+    FakeHarness.script(%{tests: tests, hits: fn _mutant -> [{:test, {DemoTest, :"test 1"}}] end})
+
+    {{:ok, run}, calls} =
+      traced([{Telemetry, :span_phase, 3}, {Index, :file_hash, 2}, {Footprint, :file, 1}], fn ->
+        Engine.run(request(dir, config, %{lane: :release}))
+      end)
+
+    assert length(run.mutants) > 5
+
+    {_phase, hashed} =
+      Enum.reduce(calls, {nil, []}, fn
+        {Telemetry, :span_phase, [_run_id, phase, _fun]}, {_phase, acc} -> {phase, acc}
+        {Index, :file_hash, [^dir, file]}, {phase, acc} -> {phase, [{phase, :read, file} | acc]}
+        {Footprint, :file, [source]}, {phase, acc} -> {phase, [{phase, :parsed, source} | acc]}
+      end)
+
+    for once <- [{:read, "lib/demo.ex"}, {:parsed, @demo}, {:read, "test/demo_test.exs"}] do
+      {what, file} = once
+      assert for({phase, ^what, ^file} <- hashed, do: phase) == [:probe]
+    end
+  end
+
+  defp demo_test, do: %{file: "test/demo_test.exs", excluded?: false, tags: []}
+
+  # The result of `fun` and the calls this process made in it to `functions`, in order.
+  defp traced(functions, fun) do
+    me = self()
+    collector = spawn_link(fn -> collect(me, []) end)
+    session = :trace.session_create(:pipeline_test, collector, [])
+
+    try do
+      for mfa <- functions, do: 1 = :trace.function(session, mfa, true, [:local])
+      1 = :trace.process(session, me, true, [:call])
+      result = fun.()
+      ref = :trace.delivered(session, me)
+      assert_receive {:trace_delivered, ^me, ^ref}, 5_000
+      send(collector, :done)
+      assert_receive {:calls, calls}, 5_000
+      {result, calls}
+    after
+      :trace.session_destroy(session)
+    end
+  end
+
+  defp collect(parent, calls) do
+    receive do
+      {:trace, ^parent, :call, call} -> collect(parent, [call | calls])
+      :done -> send(parent, {:calls, Enum.reverse(calls)})
+    end
   end
 
   test "a mutant no test reaches is no_coverage, with no job", %{tmp_dir: dir} do
