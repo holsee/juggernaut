@@ -107,7 +107,7 @@ defmodule Juggernaut.CLI.StopVmTest do
        %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
     up(dir, main("serve"), "serving")
-    # Its --output is the server's to delete and to write: the client leaves it alone.
+    # The client emptied its --output before it asked; the server writes it at the end.
     output_file = Path.join(dir, "run.json")
     File.write!(output_file, "the previous run's document")
     argv = ["wait", "--output", output_file]
@@ -121,6 +121,6 @@ defmodule Juggernaut.CLI.StopVmTest do
                "attached to may still finish the run\n"
 
     assert {:ok, %{"status" => %{"running" => "wait" <> _}}} = Client.request(dir, "status", %{})
-    assert File.read!(output_file) == "the previous run's document"
+    assert File.read!(output_file) == ""
   end
 end

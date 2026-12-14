@@ -177,7 +177,7 @@ defmodule Juggernaut.Server.ClientTest do
     end
 
     # Every way a run on the server ends by itself is told in the client's format and in
-    # its --output, so a file that is missing means that the run was killed.
+    # its --output, so an empty file means that the run left no result.
     defp error_document(path) do
       assert [json] = shell(:info)
       assert File.read!(path) == json <> "\n"
@@ -189,6 +189,56 @@ defmodule Juggernaut.Server.ClientTest do
       path = Path.join(root, "run.json")
       File.write!(path, "the previous run's document")
       {path, ["--format", "agent", "--output", path]}
+    end
+
+    # The client may be killed while it waits: nothing else would take the old pass away.
+    test "the client empties --output before it asks", %{ctx: ctx} do
+      test = self()
+      fake_server(ctx.root)
+      ctx = %{ctx | env: FakeServerTask.env(test), progress: &send(test, {:progress, &1})}
+      {path, flags} = with_output(ctx.root)
+      client = Task.async(fn -> CLI.run(RunTask, ["wait" | flags], ctx) end)
+      assert_receive {:job, job, ["wait"]}, 5_000
+      assert File.read!(path) == ""
+
+      # The fake job wrote nothing, so this is what a later client asking does to the file.
+      File.write!(path, "the first run's document")
+      second = Task.async(fn -> CLI.run(RunTask, ["exit", "0" | flags], ctx) end)
+      assert_receive {:progress, "juggernaut: queued on the server, 1 ahead"}, 5_000
+      assert File.read!(path) == ""
+      File.write!(path, "the first run's document")
+      send(job, :go)
+      assert {Task.await(client), Task.await(second)} == {0, 0}
+      assert File.read!(path) == "the first run's document"
+    end
+
+    test "a client whose --output cannot be emptied does not ask", %{ctx: ctx} do
+      fake_server(ctx.root)
+      ctx = %{ctx | env: FakeServerTask.env(self())}
+      assert CLI.run(RunTask, ["say", "--output", "/proc/sys/kernel/ostype"], ctx) == 3
+      assert ["error: cannot write /proc/sys/kernel/ostype: " <> _, _category] = shell(:error)
+      refute_received {:job, _pid, _args}
+    end
+
+    test "a watch empties --output before each change's run", %{ctx: ctx} do
+      fake_server(ctx.root)
+      ctx = %{ctx | env: FakeServerTask.env(self())}
+      {path, flags} = with_output(ctx.root)
+      notify = fn _snapshot -> File.write!(Path.join(ctx.root, "lib/a.ex"), "# a\n") end
+      opts = [runs: 1, poll_ms: 20, debounce_ms: 20, notify: notify]
+      watching = Map.put(ctx, :watch_opts, opts)
+
+      assert CLI.run(RunTask, ["exit", "0", "--watch" | flags], watching) == 0
+      assert_received {:job, _pid, ["exit", "0"]}
+      assert File.read!(path) == ""
+
+      # One that cannot be emptied is said, its run is not asked for and the watch goes on.
+      File.rm!(Path.join(ctx.root, "lib/a.ex"))
+      {:ok, config} = RunTask.watch_config(ctx)
+      unwritable = "/proc/sys/kernel/ostype"
+      assert RunTask.watch_loop(["exit", "0"], watching, config, unwritable) == :ok
+      refute_received {:job, _pid, _args}
+      assert ["error: cannot write " <> _, "category: filesystem; " <> _] = shell(:error)
     end
 
     test "a server that stops during the run is an error document, --output included",

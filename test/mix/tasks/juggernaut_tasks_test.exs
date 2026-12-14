@@ -276,23 +276,23 @@ defmodule Mix.Tasks.JuggernautTasksTest do
     end
 
     # A run killed on the way (SIGKILL, the OOM killer) writes nothing: what an earlier run
-    # left must be gone before the config is read, the first thing that can take long.
+    # left must be gone (the file emptied) before the config is read, the first thing that can take long.
     test "the previous run's document is gone before the run starts", %{ctx: ctx} do
       path = Path.join(ctx.root, "run.json")
       seen = Path.join(ctx.root, "seen")
       File.write!(path, "the previous run's document")
 
       File.write!(Path.join(ctx.root, ".juggernaut.exs"), """
-      File.write!(#{inspect(seen)}, inspect(File.exists?(#{inspect(path)})))
+      File.write!(#{inspect(seen)}, File.read!(#{inspect(path)}) <> ".")
       []
       """)
 
       assert CLI.run(RunTask, ["--full", "--format", "agent", "--output", path], ctx) == 0
-      assert File.read!(seen) == "false"
+      assert File.read!(seen) == "."
       assert Jason.decode!(File.read!(path))["summary"]["verdict"] == "pass"
     end
 
-    test "a file that can be neither deleted nor emptied ends the run before it starts", %{
+    test "a file that cannot be emptied ends the run before it starts", %{
       ctx: ctx
     } do
       File.write!(Path.join(ctx.root, ".juggernaut.exs"), "raise \"the config was read\"")
@@ -301,6 +301,30 @@ defmodule Mix.Tasks.JuggernautTasksTest do
 
       assert ["error: cannot write /proc/sys/kernel/ostype: " <> _, "category: filesystem; " <> _] =
                errors()
+    end
+
+    # Its client emptied the file before it asked, and may be reading the document of a job
+    # that ended while this one waited.
+    test "a server's job leaves the file until it writes it", %{ctx: ctx} do
+      path = Path.join(ctx.root, "run.json")
+      seen = Path.join(ctx.root, "seen")
+      File.write!(path, "the run before it")
+
+      File.write!(Path.join(ctx.root, ".juggernaut.exs"), """
+      File.write!(#{inspect(seen)}, File.read!(#{inspect(path)}))
+      [workers: 0]
+      """)
+
+      job = Map.put(ctx, :pool, fn _request -> flunk("no pool is needed") end)
+      assert CLI.run(RunTask, ["--full", "--output", path], job) == 2
+      assert File.read!(seen) == "the run before it"
+    end
+
+    test "a command line the scope refuses is told in the file, server or not", %{ctx: ctx} do
+      path = Path.join(ctx.root, "run.txt")
+      argv = ["--full", "--output", path, "lib/a.ex"]
+      assert CLI.run(RunTask, argv, ctx) == 2
+      assert File.read!(path) == "error: files cannot be combined with --full\n"
     end
 
     test "--dry-run, which writes no document, leaves the file", %{ctx: ctx} do

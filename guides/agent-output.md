@@ -328,12 +328,21 @@ cause and `retry` says whether running the same command again, with nothing chan
 help; any further keys of `error` are details, sorted by name. The message is also printed on stderr as
 `error: <message>`, so a caller that keeps only stderr still sees it. With `--output PATH`,
 `mix juggernaut` writes the same document to PATH, so a gate that reads the file rather than
-stdout sees the error too. The run deletes what an earlier run left at PATH before it starts
-(or empties it, where it cannot be deleted), and every run that ends by itself writes the
-file again: **no file, or an empty one, after a run means that the run was killed, which is
-not a pass**. Two cases keep the old file, so read the exit code as
-well: a command line that is refused (an unknown flag: exit 2, before PATH is known), and a
-PATH that is a symlink, which is never deleted.
+stdout sees the error too. `mix juggernaut` empties the file an earlier run left at PATH before
+it asks for the run, and a run that ends by itself writes it: **an empty file, or none, after a run
+means that the run left no result (it was killed, or it crashed), which is not a pass**.
+
+These cases keep the old file, so read the exit code as well:
+
+- a command line that is refused (an unknown flag: exit 2, before PATH is known);
+- `--dry-run`, which writes no document;
+- a PATH that is a symlink, a directory or a device;
+- a file that git tracks: emptying it would make a clean checkout look edited, so that no
+  cached result is used. Do not commit the report. If you do, an old one stays there after
+  a run that was killed.
+
+Give each of two runs that can overlap, on a server's queue too, a PATH of its own: both
+write theirs at the end, and the later one replaces the other's.
 
 A plan larger than `plan_limit` is a `usage` error whose details are `estimate` (as in the
 dry run), `mutants`, `plan_limit` and `top_files` (`file`, `mutants`): narrow the scope,

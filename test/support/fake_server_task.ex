@@ -19,9 +19,14 @@ defmodule Juggernaut.FakeServerTask do
   alias Juggernaut.CLI
   alias Juggernaut.Config
 
-  # `output` is the client's (`mix juggernaut --output`); this task writes nothing there.
+  # `output` is the client's (`mix juggernaut --output`); this task writes nothing there. A
+  # watch adds `--lane`.
   @cli [
-    options: [format: CLI.format_option([:human, :agent, :json]), output: [type: :string]],
+    options: [
+      format: CLI.format_option([:human, :agent, :json]),
+      output: [type: :string],
+      lane: [type: :string]
+    ],
     positional: {0, 3}
   ]
 

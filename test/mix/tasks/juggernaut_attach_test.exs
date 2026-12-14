@@ -43,6 +43,12 @@ defmodule Mix.Tasks.JuggernautAttachTest do
     assert_received {:job, _pid, ["exit", "1"]}
   end
 
+  test "--no-server keeps a run off the running server", %{ctx: ctx} do
+    # The run is this process's own, and the server holds the checkout lock.
+    assert CLI.run(RunTask, ["--no-server"], ctx) == 3
+    refute_received {:job, _pid, _args}
+  end
+
   test "--no-server keeps a check off the running server", %{ctx: ctx} do
     assert CLI.run(Check, ["--no-server", "4be1c09"], ctx) in 2..3
     refute_received {:job, _pid, _args}

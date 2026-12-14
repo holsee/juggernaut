@@ -8,6 +8,7 @@ defmodule Mix.Tasks.Juggernaut do
   alias Juggernaut.CLI.RunOutput
   alias Juggernaut.Config
   alias Juggernaut.Engine
+  alias Juggernaut.Engine.Checkout
   alias Juggernaut.Error
   alias Juggernaut.Plan
   alias Juggernaut.Server
@@ -103,8 +104,8 @@ defmodule Mix.Tasks.Juggernaut do
         value: "PATH",
         doc:
           "Also write the document to PATH (the error, when the run ends in one). A file " <>
-            "there is deleted first (or emptied), so none, or an empty one, after a run means " <>
-            "it was killed: not a pass."
+            "there is emptied first, unless git tracks it, so an empty one, or none, after a " <>
+            "run means that it left no result: not a pass."
       ],
       strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
       require_index: [
@@ -190,8 +191,19 @@ defmodule Mix.Tasks.Juggernaut do
   def execute(opts, args, ctx) do
     cond do
       opts[:watch] -> watch(opts, ctx)
-      attach?(opts, ctx) -> attached(opts, args, ctx)
-      true -> standalone(opts, args, ctx)
+      # One that writes no document, and a server's job, whose client has cleared it.
+      opts[:dry_run] || Map.has_key?(ctx, :pool) -> standalone(opts, args, ctx)
+      true -> asked(opts, args, ctx)
+    end
+  end
+
+  # Who asks for a run clears `--output`, before it asks: a run that then waits in a server's
+  # queue may be killed there, and a job that cleared it as it started could take away the
+  # document of the one before it, which that one's client is still to read.
+  defp asked(opts, args, ctx) do
+    with {:ok, _scope} <- scope(opts, args),
+         :ok <- clear_output(opts[:output]) do
+      if attach?(opts, ctx), do: attached(opts, args, ctx), else: standalone(opts, args, ctx)
     end
   end
 
@@ -214,7 +226,7 @@ defmodule Mix.Tasks.Juggernaut do
   defp watch(opts, ctx) do
     with {:ok, config} <- watch_config(ctx),
          {:ok, owned} <- ensure_server(opts, ctx) do
-      watch_loop(Map.get(ctx, :argv, []), ctx, config)
+      watch_loop(Map.get(ctx, :argv, []), ctx, config, opts[:output])
       stop_owned(owned)
     end
   end
@@ -250,10 +262,11 @@ defmodule Mix.Tasks.Juggernaut do
   every settled change (`Juggernaut.Watch`), until interrupted. `argv` is the watching
   command line: its other flags are kept, `--watch` is dropped and `--lane inner` added
   unless a lane is given. `config` gives the watched directories (`watch_config/1`).
+  `output` is the `--output` path in `argv`, cleared before each run (`clear_output/1`).
   `ctx.watch_opts` passes `Juggernaut.Watch.loop/3` options (tests).
   """
-  @spec watch_loop([String.t()], map(), Juggernaut.Config.t()) :: :ok
-  def watch_loop(argv, ctx, config) do
+  @spec watch_loop([String.t()], map(), Juggernaut.Config.t(), Path.t() | nil) :: :ok
+  def watch_loop(argv, ctx, config, output \\ nil) do
     dirs = Watch.dirs(config)
     run_argv = watch_argv(argv)
 
@@ -265,14 +278,15 @@ defmodule Mix.Tasks.Juggernaut do
 
     Watch.loop(ctx.root, opts, fn changed ->
       Mix.shell().info("Changed: #{Enum.join(changed, ", ")}")
-      watched_run(Client.attach("run", run_argv, ctx))
+      watched_run(with :ok <- clear_output(output), do: Client.attach("run", run_argv, ctx))
     end)
   end
 
   # A change with no server to run it is said, never skipped silently.
   defp watched_run({:attached, _code}), do: :ok
 
-  # A dropped connection ends that change's run, not the watch.
+  # A dropped connection, or an `--output` that cannot be written, ends that change's run,
+  # not the watch.
   defp watched_run({:error, %Error{} = error}) do
     shell = Mix.shell()
     Enum.each(CLI.error_lines(error), &shell.error/1)
@@ -297,7 +311,6 @@ defmodule Mix.Tasks.Juggernaut do
 
   defp standalone(opts, args, ctx) do
     with {:ok, scope} <- scope(opts, args),
-         :ok <- if(opts[:dry_run], do: :ok, else: clear_output(opts[:output])),
          {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env) do
       scope = lane_scope(scope, opts, config)
@@ -433,27 +446,32 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   @doc """
-  Removes the `--output` document an earlier run left, before this run starts: a run that
-  is killed writes none, and the old one must not be read as its result. Only a regular
-  file is removed; a directory, a device, a pipe or a symlink is left as it is. A file
-  that cannot be removed (one mounted into a container by itself) is emptied, and one that
-  cannot be emptied either is the infrastructure error of `write_output/2`. The side that
-  writes the file clears it: for a run attached to a server, the server. `rm` is the
-  removal, for tests.
+  Empties the `--output` document an earlier run left, before this run is asked for: a run
+  that is killed writes none, and the old one must not be read as its result. It is never
+  deleted, so its owner, mode and hard links stay. Only a regular file is emptied: none is
+  created, and a directory, a device, a pipe or a symlink is left as it is. So is a file
+  that git tracks, as the change would make a clean checkout look edited, to the result
+  cache and to `--fail-on-empty`. One that cannot be emptied is the infrastructure error of
+  `write_output/2`.
   """
-  @spec clear_output(Path.t() | nil, (Path.t() -> :ok | {:error, File.posix()})) ::
-          :ok | {:error, Error.t()}
-  def clear_output(path, rm \\ &File.rm/1)
-  def clear_output(nil, _rm), do: :ok
+  @spec clear_output(Path.t() | nil) :: :ok | {:error, Error.t()}
+  def clear_output(nil), do: :ok
 
-  def clear_output(path, rm) do
+  def clear_output(path) do
     with {:ok, %{type: :regular}} <- File.lstat(path),
-         {:error, reason} when reason != :enoent <- rm.(path),
+         false <- tracked?(path),
          {:error, reason} <- File.write(path, "") do
       {:error, unwritable(path, reason)}
     else
-      _none_left -> :ok
+      _emptied_or_kept -> :ok
     end
+  end
+
+  # Asked in the file's own directory, which may be another repository's than the project's.
+  # Without git, or outside a repository, nothing is tracked.
+  defp tracked?(path) do
+    args = ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", Path.basename(path)]
+    match?({:ok, _listed}, Checkout.quiet(args, Path.dirname(path)))
   end
 
   @doc """

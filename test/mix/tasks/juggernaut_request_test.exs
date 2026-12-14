@@ -6,7 +6,11 @@ defmodule Mix.Tasks.JuggernautRequestTest do
   """
   use Juggernaut.UnitCase, async: false
 
+  alias Juggernaut.Config
+  alias Juggernaut.Engine.Checkout
+  alias Juggernaut.Engine.Reuse
   alias Juggernaut.Error
+  alias Juggernaut.Plan
   alias Mix.Tasks.Juggernaut, as: RunTask
 
   @moduletag :tmp
@@ -159,17 +163,27 @@ defmodule Mix.Tasks.JuggernautRequestTest do
   end
 
   describe "clear_output/1" do
-    test "removes the document an earlier run left", %{tmp_dir: dir} do
+    # Emptied and not deleted, so its owner, its mode and its other names stay.
+    test "empties the document an earlier run left, in place", %{tmp_dir: dir} do
       path = Path.join(dir, "out.json")
+      other_name = Path.join(dir, "kept.json")
       File.write!(path, "a pass")
+      File.ln!(path, other_name)
+      File.chmod!(path, 0o640)
+      before = File.stat!(path)
+
       assert RunTask.clear_output(path) == :ok
-      refute File.exists?(path)
+
+      now = File.stat!(path)
+      assert {now.size, now.inode, now.mode} == {0, before.inode, before.mode}
+      assert File.read!(other_name) == ""
     end
 
     test "a path with no file, and no path, are nothing to clear", %{tmp_dir: dir} do
       assert RunTask.clear_output(Path.join(dir, "out.json")) == :ok
       assert RunTask.clear_output(Path.join([dir, "missing", "out.json"])) == :ok
       assert RunTask.clear_output(nil) == :ok
+      assert File.ls!(dir) == []
     end
 
     test "leaves a directory, a symlink with its target, and a device alone", %{tmp_dir: dir} do
@@ -185,29 +199,55 @@ defmodule Mix.Tasks.JuggernautRequestTest do
       assert File.exists?("/dev/null")
     end
 
-    # A single file mounted into a container can be written but not deleted (`:ebusy`).
-    test "a file that cannot be deleted is emptied", %{tmp_dir: dir} do
-      path = Path.join(dir, "out.json")
+    # Emptied, it would be an uncommitted change that the run itself made: no cached result
+    # could be reused or written, and `--fail-on-empty` would miss a base at HEAD.
+    test "a file that git tracks stays, so the checkout is as clean as without --output",
+         %{tmp_dir: dir} do
+      config = repo(dir, ["report.json", "reports/[a].json"])
+      request = %{root: dir, config: config, git: &Checkout.quiet/2, path_deps: []}
+
+      checked = fn ->
+        {:ok, plan} = Plan.resolve(config, %{kind: :changed, ref: "main", files: []})
+        {plan.base_is_head, Reuse.clean(request, ["test"])}
+      end
+
+      assert {true, {:ok, _commit}} = without = checked.()
+
+      for name <- ["report.json", "reports/[a].json"] do
+        path = Path.join(dir, name)
+        assert RunTask.clear_output(path) == :ok
+        assert File.read!(path) == "a pass"
+      end
+
+      assert checked.() == without
+    end
+
+    test "a file that git does not track is emptied, whatever its name matches", %{tmp_dir: dir} do
+      repo(dir, ["a.json"])
+      path = Path.join(dir, "[a].json")
       File.write!(path, "a pass")
-      assert RunTask.clear_output(path, fn ^path -> {:error, :ebusy} end) == :ok
+      assert RunTask.clear_output(path) == :ok
       assert File.read!(path) == ""
     end
 
-    test "a file that goes away meanwhile is not created", %{tmp_dir: dir} do
-      path = Path.join(dir, "out.json")
-      File.write!(path, "a pass")
-
-      gone = fn ^path ->
-        File.rm!(path)
-        {:error, :enoent}
+    defp repo(dir, reports) do
+      for name <- ["mix.exs", "lib/a.ex" | reports] do
+        path = Path.join(dir, name)
+        File.mkdir_p!(Path.dirname(path))
+        File.write!(path, if(name in reports, do: "a pass", else: ""))
       end
 
-      assert RunTask.clear_output(path, gone) == :ok
-      refute File.exists?(path)
+      who = ["-c", "user.email=t@t", "-c", "user.name=t"]
+
+      for args <- [~w(init -q -b main), ~w(add .), who ++ ~w(commit -q -m init)],
+          do: {:ok, _out} = Checkout.quiet(args, dir)
+
+      {:ok, config} = Config.load(dir, %{})
+      config
     end
 
     # Read-only to everybody in a container, root included (a read-only mount).
-    test "a file that can be neither deleted nor emptied is the error the write would give" do
+    test "a file that cannot be emptied is the error the write would give" do
       path = "/proc/sys/kernel/ostype"
       assert {:error, %Error{} = error} = RunTask.clear_output(path)
       assert error.message =~ "cannot write #{path}: "
