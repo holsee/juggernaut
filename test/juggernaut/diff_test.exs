@@ -53,6 +53,36 @@ defmodule Juggernaut.DiffTest do
     end
   end
 
+  # HOL-601: the parser counts a character of several codepoints in a string as one column.
+  describe "a mutant after a character of several codepoints" do
+    for {name, literal} <- [
+          combining: ~S("é"),
+          emoji: ~S("❤️"),
+          family: ~S("\u{1F468}‍\u{1F469}‍\u{1F467}"),
+          interpolated: ~S("é#{a}é"),
+          sigil: ~S(~s|é|),
+          quoted_atom: ~S(:"é")
+        ] do
+      test "is cut out and patched in place: #{name}" do
+        # The characters themselves, not their escapes.
+        literal = Regex.replace(~r/\\u(?:\{(\w+)\}|(\w{4}))/, unquote(literal), &char/3)
+        refute literal =~ "\\u"
+        source = module("def f(a, b), do: {#{literal}, a + b}")
+
+        assert %{mutants: [_ | _] = mutants} = mutate(source, families: [:arithmetic])
+        assert Enum.uniq(Enum.map(mutants, & &1.original)) == ["a + b"]
+        assert compile_failures(source) == []
+
+        lines = String.split(source, "\n")
+        [mutant | _] = mutants
+        patched = Diff.patch(lines, mutant.location, mutant.replacement)
+        assert Enum.at(patched, 1) == "def f(a, b), do: {#{literal}, #{mutant.replacement}}"
+      end
+    end
+
+    defp char(_match, braced, plain), do: <<String.to_integer(braced <> plain, 16)::utf8>>
+  end
+
   describe "replacement_text/3" do
     test "keeps parentheses written around the node" do
       {node, lines} = node_at("x = (a + b) * 2", &match?({:+, _, _}, &1))

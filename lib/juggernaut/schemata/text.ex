@@ -3,8 +3,12 @@ defmodule Juggernaut.Schemata.Text do
   Source text addressed by byte offset, and the edit tree a metamutant is rendered from
   (design notes §10.3, §10.4).
 
-  Positions in mutants are `{line, column}`, 1-based, columns counted in codepoints (as
-  `Juggernaut.Diff` counts them); `offset/2` turns one into a byte offset.
+  Positions in mutants are `{line, column}`, 1-based, columns counted in characters
+  (graphemes), as Elixir's tokenizer counts them in strings, sigils and quoted atoms, and
+  as `Juggernaut.Diff` does: an emoji of several codepoints is one column (HOL-601).
+  `offset/2` turns a position into a byte offset. The tokenizer counts codepoints in an
+  identifier, so a position after one whose characters take several (a name in Devanagari,
+  say) comes out too far right on that line.
 
   An edit covers the bytes `from..to` (end exclusive) of the source:
 
@@ -53,7 +57,7 @@ defmodule Juggernaut.Schemata.Text do
   def offset(%__MODULE__{lines: lines, starts: starts}, {line, column})
       when line >= 1 and line <= tuple_size(lines) and column >= 1 do
     text = elem(lines, line - 1)
-    prefix = text |> String.codepoints() |> Enum.take(column - 1)
+    prefix = text |> String.graphemes() |> Enum.take(column - 1)
 
     # A column one past the line's last character (an exclusive end) is allowed.
     if length(prefix) == column - 1,

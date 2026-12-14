@@ -63,7 +63,7 @@ defmodule Juggernaut.Diff do
 
   # The first non-blank character before `{line, column}` and its position.
   defp previous_char(lines, {line, column}) do
-    before = lines |> Enum.at(line - 1, "") |> String.codepoints() |> Enum.take(column - 1)
+    before = lines |> Enum.at(line - 1, "") |> String.graphemes() |> Enum.take(column - 1)
 
     case before
          |> Enum.with_index(1)
@@ -88,7 +88,7 @@ defmodule Juggernaut.Diff do
 
       text ->
         text
-        |> String.codepoints()
+        |> String.graphemes()
         |> Enum.with_index(1)
         |> Enum.drop(column - 1)
         |> Enum.drop_while(fn {c, _i} -> c in [" ", "\t"] end)
@@ -165,12 +165,12 @@ defmodule Juggernaut.Diff do
 
     case selected do
       [one] ->
-        one |> String.codepoints() |> Enum.slice((c1 - 1)..(c2 - 2)//1) |> Enum.join()
+        one |> String.graphemes() |> Enum.slice((c1 - 1)..(c2 - 2)//1) |> Enum.join()
 
       [first | rest] ->
         {middle, [last]} = Enum.split(rest, -1)
-        head = first |> String.codepoints() |> Enum.drop(c1 - 1) |> Enum.join()
-        tail = last |> String.codepoints() |> Enum.take(c2 - 1) |> Enum.join()
+        head = first |> String.graphemes() |> Enum.drop(c1 - 1) |> Enum.join()
+        tail = last |> String.graphemes() |> Enum.take(c2 - 1) |> Enum.join()
         Enum.join([head | middle] ++ [tail], "\n")
     end
   end
@@ -196,7 +196,7 @@ defmodule Juggernaut.Diff do
   """
   @spec separate_sign(String.t(), [String.t()], range()) :: String.t()
   def separate_sign(text, lines, %{start: {line, column}}) when column > 1 do
-    before = lines |> Enum.at(line - 1, "") |> String.codepoints() |> Enum.at(column - 2)
+    before = lines |> Enum.at(line - 1, "") |> String.graphemes() |> Enum.at(column - 2)
 
     if before in ["-", "+"] and String.starts_with?(text, ["-", "+"]),
       do: "(" <> text <> ")",
@@ -216,9 +216,9 @@ defmodule Juggernaut.Diff do
   defp patched_lines(lines, %{start: {l1, c1}, end: {l2, c2}}, text) do
     first = Enum.at(lines, l1 - 1)
     last = Enum.at(lines, l2 - 1)
-    prefix = first |> String.codepoints() |> Enum.take(c1 - 1) |> Enum.join()
-    suffix = last |> String.codepoints() |> Enum.drop(c2 - 1) |> Enum.join()
-    indent = first |> String.codepoints() |> Enum.take_while(&(&1 in [" ", "\t"])) |> Enum.join()
+    prefix = first |> String.graphemes() |> Enum.take(c1 - 1) |> Enum.join()
+    suffix = last |> String.graphemes() |> Enum.drop(c2 - 1) |> Enum.join()
+    indent = first |> String.graphemes() |> Enum.take_while(&(&1 in [" ", "\t"])) |> Enum.join()
     body = text |> String.split("\n") |> indent_rest(indent) |> Enum.join("\n")
     new = prefix <> body <> suffix
 
@@ -286,7 +286,7 @@ defmodule Juggernaut.Diff do
   defp scanned_end(lines, line, column, delimiter, sigil?) do
     lines
     |> Enum.drop(line - 1)
-    |> Enum.map(&String.codepoints/1)
+    |> Enum.map(&String.graphemes/1)
     |> scan_start(column, sigil?)
     |> scan(delimiter, line, sigil?)
   end
@@ -299,7 +299,7 @@ defmodule Juggernaut.Diff do
     |> Enum.find(fn {text, _n} -> String.starts_with?(String.trim_leading(text), delimiter) end)
     |> case do
       {text, n} ->
-        chars = String.codepoints(text)
+        chars = String.graphemes(text)
         column = length(Enum.take_while(chars, &(&1 in [" ", "\t"]))) + 4
         {n, column + if(sigil?, do: modifiers(chars, column - 1), else: 0)}
 

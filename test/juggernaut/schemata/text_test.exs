@@ -4,7 +4,20 @@ defmodule Juggernaut.Schemata.TextTest do
   alias Juggernaut.Schemata.Text
 
   describe "offset/2" do
-    test "counts columns in codepoints and lines by their bytes" do
+    test "counts the columns the parser and spans/1 do, after combined characters too" do
+      for string <- ["ee", "é", "❤️", "\u{1F468}‍\u{1F469}"] do
+        source = ~s({"#{string}", x})
+        {:ok, {_string, {:x, meta, nil}}} = Code.string_to_quoted(source, columns: true)
+        before = ~s({"#{string}", )
+
+        assert Text.offset(Text.new(source), {1, meta[:column]}) == {:ok, byte_size(before)}
+
+        assert [%{start: {1, column}}] = Text.spans([{before, nil}, {"x", {:branch, [1]}}])
+        assert column == meta[:column]
+      end
+    end
+
+    test "counts columns in characters and lines by their bytes" do
       text = Text.new("é = 1\nab\n")
       assert Text.offset(text, {1, 1}) == {:ok, 0}
       assert Text.offset(text, {1, 2}) == {:ok, 2}
