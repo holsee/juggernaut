@@ -25,7 +25,8 @@ defmodule Juggernaut.FakeServerTask do
     options: [
       format: CLI.format_option([:human, :agent, :json]),
       output: [type: :string],
-      lane: [type: :string]
+      lane: [type: :string],
+      dry_run: [type: :boolean]
     ],
     positional: {0, 3}
   ]

@@ -241,6 +241,18 @@ defmodule Juggernaut.Server.ClientTest do
       assert ["error: cannot write " <> _, "category: filesystem; " <> _] = shell(:error)
     end
 
+    test "a watch of dry runs, which write no document, leaves --output", %{ctx: ctx} do
+      fake_server(ctx.root)
+      {path, flags} = with_output(ctx.root)
+      notify = fn _snapshot -> File.write!(Path.join(ctx.root, "lib/a.ex"), "# a\n") end
+      opts = [runs: 1, poll_ms: 20, debounce_ms: 20, notify: notify]
+      ctx = Map.merge(ctx, %{env: FakeServerTask.env(self()), watch_opts: opts})
+
+      assert CLI.run(RunTask, ["exit", "0", "--watch", "--dry-run" | flags], ctx) == 0
+      assert_received {:job, _pid, ["exit", "0"]}
+      assert File.read!(path) == "the previous run's document"
+    end
+
     test "a server that stops during the run is an error document, --output included",
          %{ctx: ctx} do
       server = fake_server(ctx.root)

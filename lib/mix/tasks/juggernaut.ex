@@ -226,7 +226,9 @@ defmodule Mix.Tasks.Juggernaut do
   defp watch(opts, ctx) do
     with {:ok, config} <- watch_config(ctx),
          {:ok, owned} <- ensure_server(opts, ctx) do
-      watch_loop(Map.get(ctx, :argv, []), ctx, config, opts[:output])
+      # The runs of a `--dry-run` write no document.
+      output = if(opts[:dry_run], do: nil, else: opts[:output])
+      watch_loop(Map.get(ctx, :argv, []), ctx, config, output)
       stop_owned(owned)
     end
   end
@@ -262,7 +264,8 @@ defmodule Mix.Tasks.Juggernaut do
   every settled change (`Juggernaut.Watch`), until interrupted. `argv` is the watching
   command line: its other flags are kept, `--watch` is dropped and `--lane inner` added
   unless a lane is given. `config` gives the watched directories (`watch_config/1`).
-  `output` is the `--output` path in `argv`, cleared before each run (`clear_output/1`).
+  `output` is the `--output` path that each run writes, cleared before it
+  (`clear_output/1`), or `nil` when they write none.
   `ctx.watch_opts` passes `Juggernaut.Watch.loop/3` options (tests).
   """
   @spec watch_loop([String.t()], map(), Juggernaut.Config.t(), Path.t() | nil) :: :ok
