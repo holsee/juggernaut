@@ -18,9 +18,11 @@ defmodule Juggernaut.RunnerColdTest do
 
   @a {T, :"test a"}
   @b {T, :"test b"}
+  @c {T, :"test c"}
   @inventory %{
     @a => %{file: "test/t_test.exs", line: 3},
-    @b => %{file: "test/t_test.exs", line: 7}
+    @b => %{file: "test/t_test.exs", line: 7},
+    @c => %{file: "test/t_test.exs", line: 11}
   }
   @fp [{"lib/x.ex", X, :f, 1}]
 
@@ -226,6 +228,35 @@ defmodule Juggernaut.RunnerColdTest do
       assert result.status == :killed and result.kill_kind == :assertion
     end
 
+    # `@a` alone ran with no mutant, as it ended the first run; `@b` never did.
+    test "what the second run rests on is the test that ended it, no other of the job's" do
+      second = fn ends ->
+        runs = :counters.new(1, [])
+
+        fn
+          %{switch: 0} = request, done ->
+            {ran(for t <- tests(request), do: {t, :passed}), done}
+
+          _mutant, done ->
+            :counters.add(runs, 1, 1)
+            {ran(if(:counters.get(runs, 1) == 1, do: [{@a, :timed_out}], else: ends)), done}
+        end
+      end
+
+      for {ends, kind} <- [
+            {[{@a, :timed_out}], :timeout},
+            {[{@a, :passed}, {@b, :failed}], :assertion}
+          ] do
+        {%{results: %{"m" => result}}, requests, _recycles} =
+          run([job(tests: [@a, @b])], worker(second.(ends), control?: true))
+
+        assert Enum.map(requests, &{&1.switch, &1.tests}) ==
+                 [{4, [@a, @b]}, {0, [@a]}, {4, [@a, @b]}]
+
+        assert result.status == :killed and result.kill_kind == kind
+      end
+    end
+
     test "past its deadline: the recycled worker passes the tests with no mutant first" do
       behave = fn
         %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
@@ -315,9 +346,33 @@ defmodule Juggernaut.RunnerColdTest do
                "the timeout kill rests on test/t_test.exs:7, which never passed with no " <>
                  "mutant on the worker it timed out on, in three runs of the mutant"
     end
+
+    # As above, with two tests running at each deadline.
+    test "names every test it rests on when it is unproven" do
+      behave = fn
+        %{switch: 0} = request, done ->
+          result = ran(for t <- tests(request), do: {t, :passed})
+          drift = if tests(request) == [@a], do: [], else: ["processes grew"]
+          {%{result | drift: drift}, done}
+
+        request, done ->
+          if tests(request) == [@a],
+            do: {ran([{@a, :passed}]), done},
+            else: {%{status: :timeout, running: [@b, @c]}, done}
+      end
+
+      {%{results: %{"m" => result}}, _requests, _recycles} =
+        run([job(tests: [@a, @b, @c], strike: [@a])], worker(behave, control?: true))
+
+      assert result.status == :unproven
+
+      assert result.reason =~
+               "rests on test/t_test.exs:7, test/t_test.exs:11, which never passed"
+    end
   end
 
-  describe "amendment A: the timeout must fall on a test that passed with no mutant there" do
+  describe "amendment A:
+ the timeout must fall on a test that passed with no mutant there" do
     test "two tests, each with its own set-up: the whole job runs with no mutant, then it" do
       job = job(tests: [@a, @b])
 
@@ -365,6 +420,7 @@ defmodule Juggernaut.RunnerColdTest do
 
       assert switches(requests) == [4, 0, 0]
       assert result.status == :unproven and result.origin == :timeout
+      assert result.control == nil
       assert result.reason =~ "timed out twice with no mutant"
     end
   end
@@ -434,6 +490,28 @@ defmodule Juggernaut.RunnerColdTest do
         assert Enum.all?(requests, &(&1.vm == 0))
         assert result.status == status
       end
+    end
+
+    # The strike, `@a`, passes and the rest, `@b`, loops. With no mutant the strike meets its
+    # set-up, so the rest is not run until both are made again.
+    test "in the strike, it ends that control, and both of its runs are made again" do
+      behave = fn
+        %{switch: 0} = request, done ->
+          if tests(request) == [@a],
+            do: steps(request, done, 1),
+            else: {ran([{@b, :passed}]), done}
+
+        request, done ->
+          {ran(if(tests(request) == [@a], do: [{@a, :passed}], else: [{@b, :timed_out}])), done}
+      end
+
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job(tests: [@a, @b], strike: [@a])], worker(behave, control?: true))
+
+      assert Enum.map(requests, &{&1.switch, &1.tests}) ==
+               [{4, [@a]}, {4, [@b]}, {0, [@a]}, {0, [@a]}, {0, [@b]}, {4, [@a]}, {4, [@b]}]
+
+      assert %{status: :killed, kill_kind: :timeout, control: :passed} = result
     end
 
     test "a loop whose process drifts leaves a fresh worker each time: killed" do
@@ -545,6 +623,29 @@ defmodule Juggernaut.RunnerColdTest do
         assert result.status == status
         assert result.control == if(status == :killed, do: :recovered)
       end
+    end
+
+    # The run with no mutant fails on the first worker and passes on a fresh one. The mutant
+    # times out again on another, so its tests run there with no mutant before it counts.
+    test "after the run with no mutant recovered: what was seen before it still counts" do
+      calls = :counters.new(1, [])
+
+      behave = fn request, done ->
+        :counters.add(calls, 1, 1)
+
+        if :counters.get(calls, 1) == 2,
+          do: {ran([{@a, :failed}]), done},
+          else: loops().(request, done)
+      end
+
+      {%{results: %{"m" => result}}, requests, recycles} =
+        run([job()], worker(behave, control?: true))
+
+      assert ["the control failed: " <> _, "the control passed on a fresh worker: " <> _] =
+               recycles
+
+      assert switch_and_vm(requests) == [{4, 0}, {0, 0}, {0, 1}, {4, 2}, {0, 2}, {4, 2}]
+      assert %{status: :killed, kill_kind: :timeout, control: :recovered} = result
     end
   end
 
@@ -684,6 +785,18 @@ defmodule Juggernaut.RunnerColdTest do
 
       assert %{status: :unproven, origin: :timeout} = result
       assert result.reason =~ "did not run in its control"
+    end
+
+    # The strike passed and the rest, `@a`, passed the deadline, with nobody to say what was
+    # still running; the control ran the strike alone.
+    test "a passed deadline rests on every test of the run that passed it" do
+      mutant = %{status: :timeout, runs: [[@b], [@a]]}
+      {result, _ran} = boot(struck(), mutant, boot_ran([{@b, :passed}]), true)
+      assert %{status: :unproven, origin: :timeout} = result
+      assert result.reason =~ "did not run in its control"
+
+      {result, _ran} = boot(struck(), mutant, boot_ran([{@b, :passed}, {@a, :passed}]), true)
+      assert %{status: :killed, kill_kind: :timeout, control: :passed} = result
     end
 
     test "any other kill is a harness error when its control times out, as today" do
