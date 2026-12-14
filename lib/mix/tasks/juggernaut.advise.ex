@@ -14,7 +14,6 @@ defmodule Mix.Tasks.Juggernaut.Advise do
   alias Juggernaut.Error
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
-  alias Juggernaut.Store.Runs
   alias Juggernaut.View
   alias Juggernaut.View.Advise, as: AdviseView
   alias Juggernaut.WarmSafe
@@ -197,7 +196,7 @@ defmodule Mix.Tasks.Juggernaut.Advise do
     end
   end
 
-  defp load_run(ctx, []), do: Runs.load_scored(Store.root(ctx.root)) |> no_run()
+  defp load_run(ctx, []), do: Inputs.load_scored(ctx) |> no_run()
 
   defp load_run(ctx, args) do
     with {:ok, ref} <- Profile.run_ref(args), do: Inputs.load_run(ctx, ref)

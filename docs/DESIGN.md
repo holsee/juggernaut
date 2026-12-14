@@ -854,6 +854,7 @@ _build/juggernaut/
   advise/verified.json        warm/fresh pairs recorded by `mix juggernaut.advise --verify` (§10.8)
   cache/results/g-<globals>/<file>.json  per-mutant result cache, one shard per source file (§7.3)
   history/runs.ndjson         one summary line per finished run, append-only
+  runs/<run_id>.started       mark of a run that is not recorded yet (0.6.1, HOL-608)
   runs/<run_id>/run.json      the Run (§14.1) without mutants/results
   runs/<run_id>/mutants.ndjson  one {mutant, result} per line
   runs/<run_id>/events.ndjson   the NDJSON stream
@@ -940,6 +941,17 @@ The server holds the lock for its lifetime; clients attach instead of locking.
   verdict: a run that finished with verdict `error` because some mutants are
   `harness_error` holds all its results and is scored, so its ids stay resolvable. `latest` in `explain`,
   `survivors`, `profile` and `report` still names the newest run, error or not.
+- A run that was killed, or that crashed, has no record, so `latest` names the run before it
+  (0.6.1, HOL-608). From when it holds the checkout lock until it is recorded a run has a
+  mark, `runs/<run_id>.started` (`Store.Unfinished.track/3`): the run id of the lock it goes
+  on under (its own or its server's) and whether it ended without a record. A run refused with
+  exit 2 takes its mark away, and a recorded run takes away those before it too. A mark later
+  than the newest record makes every task that reads the latest run say so on stderr
+  (`CLI.Inputs.load_shown/2`), and the documents carry `unfinished_run`, only then, so no
+  other document changed in a patch release. The lock is the evidence, not the pid: without
+  its lock a run is gone (`stopped`); while the lock may still be held, as for two minutes after a
+  container is killed, it is `unknown`, and that is said as well, because silence there would
+  hide the case this is for. A mark that cannot be written never stops a run.
 - `base` is the run's `scope.ref`; `scope` is the scope kind; `recycles` is a count;
   `selection` counts results per selection reason. Summary fields (`counts`,
   `kill_kinds`, `score`, `verdict`, `exit_code`, `reused`) are `null` for a run without a
@@ -2992,7 +3004,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut.Install` | The installer's file edits as pure functions (config template, `.gitignore`, `AGENTS.md` section). | E1 |
 | `Juggernaut.Operators.Catalog` | The 47 family names and their categories; `operators:` and ignore filters are checked against it; E2's `Operators.Registry` registers exactly these names. | E1 |
 | `Mix.Tasks.Juggernaut*` | Thin: parse, call the API or a view, exit. No logic. | E1-V2, S1 |
-| `Juggernaut.Store`, `.Store.Codec`, `.Store.Layout`, `.Store.Runs`, `.Store.History`, `.Store.Lock` | Files of §7 (§14.2). `Store.Writer` (the process that serialises `events.ndjson`, history and cache writes) lands with the runner. | E1, E6 |
+| `Juggernaut.Store`, `.Store.Codec`, `.Store.Layout`, `.Store.Runs`, `.Store.History`, `.Store.Lock`, `.Store.Unfinished` | Files of §7 (§14.2). `Store.Writer` (the process that serialises `events.ndjson`, history and cache writes) lands with the runner. | E1, E6 |
 | `Juggernaut.Telemetry` | Event names, span and event helpers, a forwarding handler (§15). The NDJSON/history handler feeding `Store.Writer` lands with the runner. | E1, E6 |
 | `Juggernaut.Run`, `.Mutant`, `.Result`, `.TestRef`, `.Summary`, `.Phase` | Data structs (§14.1). | E1 |
 | `Juggernaut.Plan`, `.Plan.Git`, `.Plan.Hunks`, `.Plan.Glob` | Scope resolution and the run's inventory; git via `System.cmd` through a runner function (tests pass their own, `Plan.resolve/3` `git:`); globs matched without the file system. | E2 |

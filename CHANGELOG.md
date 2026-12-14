@@ -49,6 +49,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   string ends, all the lines after it were read.
 - The agent output guide, the README and the skill say that a survivor's `nearest_miss` is
   always `null` today. They told the reader to use it.
+- After a run that was killed or crashed, the tasks that read the latest run (`survivors`,
+  `explain`, `report`, `check`, `triage`, `profile`, `compare` and `advise`) used the run
+  before it without a word, so its pass could be read as the killed run's. Each now says so
+  on stderr and names both runs. The report page says it too, and so do the `markdown` and
+  `github` output of `survivors`; the agent documents of `survivors`, `explain` and `check`
+  and the `juggernaut` object of `check --format json` hold it as `unfinished_run`, a key
+  that is there only then. Exit codes are as before. Runs of 0.6.0 and older leave nothing
+  to tell it by.
 
 ## [0.6.0] - 2026-12-16
 

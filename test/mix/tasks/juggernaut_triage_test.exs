@@ -83,6 +83,18 @@ defmodule Mix.Tasks.JuggernautTriageTest do
     assert is_binary(entry["function_hash"])
   end
 
+  test "a claim after a run that was killed says which run its mutant is of", %{ctx: ctx} do
+    killed = "20261125T090000Z-dead"
+    File.write!(Layout.started_file(Store.root(ctx.root), killed), "{}")
+    assert CLI.run(Task, ["0a91c3e", "--equivalent", "--reason", "same"], ctx) == 0
+    assert [warning] = lines(:error)
+    assert warning =~ "warning: the latest run, #{killed} "
+    assert warning =~ "used here is run #{Fixtures.run().id}"
+
+    assert CLI.run(Task, ["--list"], ctx) == 0
+    assert lines(:error) == []
+  end
+
   test "a claim on core code says it needs a human's ack", %{ctx: ctx} do
     assert CLI.run(Task, ["4be1c09", "--equivalent", "--reason", "same"], ctx) == 0
     assert [_claimed, hint] = lines(:info)

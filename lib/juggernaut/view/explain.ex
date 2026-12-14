@@ -23,6 +23,7 @@ defmodule Juggernaut.View.Explain do
   alias Juggernaut.View
   alias Juggernaut.View.Agent
   alias Juggernaut.View.JSON
+  alias Juggernaut.View.Unfinished
 
   @label_width 11
 
@@ -34,6 +35,7 @@ defmodule Juggernaut.View.Explain do
   @doc "The agent document (`kind: explain`)."
   @spec document(Run.t(), Mutant.t(), keyword() | View.options()) :: Jason.OrderedObject.t()
   def document(%Run{} = run, %Mutant{} = mutant, opts) do
+    opts = View.options!(opts)
     result = View.result(run, mutant)
     %Jason.OrderedObject{values: base} = Agent.survivor(mutant, result, result.status, opts)
 
@@ -52,12 +54,11 @@ defmodule Juggernaut.View.Explain do
       {"triage", run |> claims(mutant) |> Enum.map(&JSON.object(Enum.sort(&1)))}
     ]
 
-    JSON.object([
-      {"format", 1},
-      {"kind", "explain"},
-      {"run_id", run.id},
-      {"mutant", JSON.object(base ++ extra)}
-    ])
+    JSON.object(
+      [{"format", 1}, {"kind", "explain"}, {"run_id", run.id}] ++
+        Unfinished.fields(opts.unfinished_run) ++
+        [{"mutant", JSON.object(base ++ extra)}]
+    )
   end
 
   defp killed_by(nil), do: nil

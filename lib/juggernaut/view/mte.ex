@@ -31,8 +31,9 @@ defmodule Juggernaut.View.MTE do
   summary's scope's: the core patterns that named no source file, `[]` when none), and
   `unscored_core` (as in that scope: the core files planned whole that scored no mutant,
   `[]` when none), and `invalid_mutants` (as the agent document lists them: the mutants
-  the build could not include, HOL-382, each also in `files` as `CompileError`). It is
-  not put in `statusReason`, which on a kill
+  the build could not include, HOL-382, each also in `files` as `CompileError`). In the report
+  of a check it also holds `unfinished_run` when a run left no record
+  (`Juggernaut.View.Unfinished`). The `error` is not put in `statusReason`, which on a kill
   reads as a doubt (`Juggernaut.Import.MTE`). `thresholds` are `high` and `low`, both the
   configured `changed` threshold (as Mutare writes a single minimum score); `performance`
   comes from the recorded phase clocks; optional fields without a value are left out.
@@ -53,6 +54,7 @@ defmodule Juggernaut.View.MTE do
   alias Juggernaut.View
   alias Juggernaut.View.Agent
   alias Juggernaut.View.JSON
+  alias Juggernaut.View.Unfinished
 
   @setup_phases ~w(prepare config plan mutate sync compile pool_boot)
   @initial_phases ~w(probe)
@@ -77,27 +79,29 @@ defmodule Juggernaut.View.MTE do
       {"framework", JSON.object([{"name", "Juggernaut"}, {"version", run.version}])},
       {"system", JSON.object([{"ci", opts.ci}])},
       {"config", config(run)},
-      {"juggernaut", outcome(run)}
+      {"juggernaut", outcome(run, opts)}
     ])
   end
 
   # Juggernaut's own top-level fields: the run, its verdict and exit code, the kind of its
   # harness errors (`View.Agent.error/1`, null without one), so a document kept with
   # `--output` says what an exit 3 was, and the core patterns that named nothing.
-  defp outcome(%Run{} = run) do
+  defp outcome(%Run{} = run, opts) do
     summary = run.summary || %Summary{verdict: nil, exit_code: nil}
 
-    JSON.object([
-      {"run_id", run.id},
-      {"verdict", summary.verdict},
-      {"exit_code", summary.exit_code},
-      {"error", Agent.error(View.harness_error(run.mutants, run.results))},
-      {"unmatched_core", View.unmatched_core(run)},
-      {"unscored_core", View.unscored_core(run)},
-      {"widened", View.widened(run)},
-      {"followed_by_name", View.followed_by_name_document(run)},
-      {"invalid_mutants", Agent.invalid_mutants(run)}
-    ])
+    JSON.object(
+      [
+        {"run_id", run.id},
+        {"verdict", summary.verdict},
+        {"exit_code", summary.exit_code},
+        {"error", Agent.error(View.harness_error(run.mutants, run.results))},
+        {"unmatched_core", View.unmatched_core(run)},
+        {"unscored_core", View.unscored_core(run)},
+        {"widened", View.widened(run)},
+        {"followed_by_name", View.followed_by_name_document(run)},
+        {"invalid_mutants", Agent.invalid_mutants(run)}
+      ] ++ Unfinished.fields(opts.unfinished_run)
+    )
   end
 
   @doc "The schema status of a result (`nil`: not run, `Pending`)."

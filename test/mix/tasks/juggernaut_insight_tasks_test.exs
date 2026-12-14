@@ -7,6 +7,7 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
   alias Juggernaut.Store
   alias Juggernaut.Store.History
   alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Lock
   alias Juggernaut.Store.Runs
   alias Mix.Tasks.Juggernaut, as: Tasks
 
@@ -52,6 +53,101 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
     after
       0 -> flunk("nothing printed on stderr")
     end
+  end
+
+  describe "after a run that was killed (HOL-608)" do
+    @shown "20261124T090000Z-0b0b"
+    @killed "20261125T090000Z-dead"
+    @warning "warning: the latest run, #{@killed} (started 2026-11-25T09:00:00Z), was stopped or " <>
+               "crashed before its end and left no result; used here is run #{@shown}, from before it"
+
+    setup %{ctx: ctx} do
+      root = Store.root(ctx.root)
+      mark = Jason.encode!(%{"format" => 1, "lock" => @killed, "ended" => false})
+      File.write!(Layout.started_file(root, @killed), mark)
+      :ok
+    end
+
+    for {task, argv} <- [
+          {Tasks.Survivors, []},
+          {Tasks.Explain, ["4be1"]},
+          {Tasks.Report, []},
+          {Tasks.Profile, []},
+          {Tasks.Advise, []}
+        ] do
+      test "#{inspect(task)} says on stderr that it shows the run before it", %{ctx: ctx} do
+        assert CLI.run(unquote(task), unquote(argv), ctx) == 0
+        assert error() == @warning
+        refute output() =~ @killed
+        refute_received {:mix_shell, :error, _more}
+      end
+    end
+
+    test "the agent documents hold it, and stdout only the document", %{ctx: ctx} do
+      for {task, argv} <- [{Tasks.Survivors, []}, {Tasks.Explain, ["4be1"]}] do
+        assert CLI.run(task, argv ++ ~w(--format agent), ctx) == 0
+
+        assert %{"run_id" => @shown, "unfinished_run" => unfinished} = Jason.decode!(output())
+
+        assert unfinished ==
+                 %{
+                   "run_id" => @killed,
+                   "started_at" => "2026-11-25T09:00:00Z",
+                   "state" => "stopped"
+                 }
+
+        assert error() == @warning
+      end
+    end
+
+    test "what goes to a pull request says it", %{ctx: ctx} do
+      assert CLI.run(Tasks.Survivors, ~w(--format markdown), ctx) == 0
+      assert output() =~ "\n**Warning:** the latest run, #{@killed} "
+
+      assert CLI.run(Tasks.Survivors, ~w(--format github), ctx) == 0
+      assert output() =~ ~r/\A::warning title=Juggernaut::the latest run, #{@killed} /
+    end
+
+    test "the page of the report says it above its tabs", %{ctx: ctx} do
+      assert CLI.run(Tasks.Report, [], ctx) == 0
+      page = File.read!(output())
+      assert page =~ ~s(<p class="unfinished" role="note">The latest run, #{@killed} )
+      assert page =~ "from before it.</p>\n<main"
+    end
+
+    test "a run named by its id is shown without a word", %{ctx: ctx} do
+      assert CLI.run(Tasks.Survivors, ~w(--format agent --run #{@shown}), ctx) == 0
+      refute Map.has_key?(Jason.decode!(output()), "unfinished_run")
+      refute_received {:mix_shell, :error, _line}
+
+      assert CLI.run(Tasks.Survivors, ~w(--run latest~1), ctx) == 0
+      assert error() =~ "used here is run 20261123T150102Z-7f3a, from before it"
+    end
+
+    test "with no run before it the error comes after the warning", %{ctx: ctx} do
+      File.rm_rf!(Path.dirname(Layout.run_file(Store.root(ctx.root), @shown)))
+      File.rm_rf!(Path.dirname(Layout.run_file(Store.root(ctx.root), Fixtures.run().id)))
+
+      assert CLI.run(Tasks.Explain, ["4be1"], ctx) == 2
+      assert error() =~ "left no result; no run recorded before it can be used here"
+      assert error() == "error: no runs recorded yet"
+    end
+
+    test "a run that may go on is said to", %{ctx: ctx} do
+      {:ok, lock} = Lock.acquire(Store.root(ctx.root), @killed)
+      assert CLI.run(Tasks.Survivors, ~w(--format agent), ctx) == 0
+      assert %{"unfinished_run" => %{"state" => "unknown"}} = Jason.decode!(output())
+      assert error() =~ "has left no result: it is still running, or it was stopped a moment ago"
+      Lock.release(lock)
+    end
+  end
+
+  test "without such a run nothing is said, and no document has the key", %{ctx: ctx} do
+    assert CLI.run(Tasks.Survivors, ~w(--format agent), ctx) == 0
+    refute Map.has_key?(Jason.decode!(output()), "unfinished_run")
+    assert CLI.run(Tasks.Report, [], ctx) == 0
+    refute File.read!(output()) =~ ~s(<p class="unfinished")
+    refute_received {:mix_shell, :error, _line}
   end
 
   describe "explain" do

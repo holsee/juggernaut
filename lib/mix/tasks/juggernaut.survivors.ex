@@ -51,8 +51,9 @@ defmodule Mix.Tasks.Juggernaut.Survivors do
 
   @impl Juggernaut.CLI.Task
   def execute(opts, [], ctx) do
-    with {:ok, run} <- Inputs.load_run(ctx, opts[:run]),
-         {:ok, view_opts} <- Inputs.view_options(ctx, run, Keyword.take(opts, [:page, :per_page])) do
+    with {:ok, run, unfinished} <- Inputs.load_shown(ctx, opts[:run]),
+         extra = [unfinished_run: unfinished] ++ Keyword.take(opts, [:page, :per_page]),
+         {:ok, view_opts} <- Inputs.view_options(ctx, run, extra) do
       listing = [group_by: opts[:group_by], core_only: opts[:core_only] == true]
       Inputs.print(Survivors.render(opts[:format], run, view_opts, listing))
     end

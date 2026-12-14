@@ -45,6 +45,7 @@ defmodule Juggernaut.Report.Html do
       Assets.css(),
       "</style>\n</head>\n<body>\n",
       header(run_id),
+      unfinished(data[:unfinished_run]),
       "<main id=\"main\">\n",
       Enum.map(@pages, &section/1),
       "</main>\n",
@@ -73,6 +74,14 @@ defmodule Juggernaut.Report.Html do
       ~s(<button type="button" id="theme" class="theme" aria-label="Theme">Auto</button>\n),
       "</header>\n"
     ]
+  end
+
+  # Above every page, and there without JavaScript too.
+  defp unfinished(nil), do: []
+
+  defp unfinished(%{message: message}) do
+    {first, rest} = String.split_at(message, 1)
+    [~s(<p class="unfinished" role="note">), escape(String.upcase(first) <> rest), ".</p>\n"]
   end
 
   defp section({id, label}) do

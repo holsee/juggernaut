@@ -30,11 +30,38 @@ without them.
 
 A stopped task prints one line on stderr (`error: mix juggernaut was stopped by SIGTERM
 (exit 143, which is never a verdict)`) and releases the checkout lock. A run stopped before
-its end prints no document and records no run, so `latest` in the other tasks still means the run before it: compare the `run_id`. Stopping
+its end prints no document and records no run, so `latest` in the other tasks still means the
+run before it, and they [say so](#after-a-run-that-left-no-result). Stopping
 a `mix juggernaut` that is attached to a server stops only the client: its line says that
 the server may still finish the run, which the server then records as any other, or
 that it still waited for its run to start, which the server then drops. A process
 killed outright (SIGKILL, the OOM killer) exits 137 and prints nothing.
+
+### After a run that left no result
+
+A run is recorded only when it ends by itself. When the latest one was killed, or crashed,
+every task that reads the latest run (`survivors`, `explain`, `report`, `check`, `triage`,
+`profile`, `compare` and `advise`, with `latest~N` too) reads an older one, and says so on
+stderr in every format:
+
+```text
+warning: the latest run, 20261124T090000Z-0b0b (started 2026-11-24T09:00:00Z), was stopped or crashed before its end and left no result; used here is run 20261123T150102Z-7f3a, from before it
+```
+
+The agent documents of `survivors`, `explain` and `check`, and the `juggernaut` object of
+`check --format json`, then also hold it as `unfinished_run`, a key that is absent otherwise:
+
+```json
+"unfinished_run": {"run_id": "20261124T090000Z-0b0b", "started_at": "2026-11-24T09:00:00Z", "state": "stopped"}
+```
+
+`state` is `unknown` when the run may also still be running: it goes on, or it was killed in
+another container less than two minutes ago. The page of `report` says it above every tab. A
+run you name by its id is shown without a warning. Not covered: a run stopped before it took
+the checkout lock (while Mix compiles, or while it reads the checkout), one that still waited
+in a server's queue, and one of Juggernaut 0.6.0 or older.
+
+### Stopping a run
 
 **Stop a run with SIGTERM, not SIGINT.** Erlang gives a program no way to handle SIGINT
 (Ctrl-C, `kill -INT`): it opens the VM's break menu, and without a terminal the menu reads
@@ -1018,6 +1045,7 @@ The status values have one meaning each, the same in every document:
         "format": {"const": 1},
         "kind": {"const": "check"},
         "exit_code": {"$ref": "#/definitions/exit_code"},
+        "unfinished_run": {"$ref": "#/definitions/unfinished_run"},
         "error": {"$ref": "#/definitions/run_error"},
         "mutants": {"type": "array", "items": {"$ref": "#/definitions/check_mutant"}}
       }
@@ -1159,6 +1187,17 @@ The status values have one meaning each, the same in every document:
       }
     },
 
+    "unfinished_run": {
+      "type": "object",
+      "required": ["run_id", "started_at", "state"],
+      "additionalProperties": false,
+      "properties": {
+        "run_id": {"$ref": "#/definitions/run_id"},
+        "started_at": {"type": "string"},
+        "state": {"enum": ["stopped", "unknown"]}
+      }
+    },
+
     "explain": {
       "type": "object",
       "required": ["format", "kind", "run_id", "mutant"],
@@ -1167,6 +1206,7 @@ The status values have one meaning each, the same in every document:
         "format": {"const": 1},
         "kind": {"const": "explain"},
         "run_id": {"$ref": "#/definitions/run_id"},
+        "unfinished_run": {"$ref": "#/definitions/unfinished_run"},
         "mutant": {"$ref": "#/definitions/explain_mutant"}
       }
     },
@@ -1496,7 +1536,8 @@ The status values have one meaning each, the same in every document:
         "unscored_core": {"type": "array", "items": {"type": "string"}},
         "widened": {"$ref": "#/definitions/widened"},
         "followed_by_name": {"$ref": "#/definitions/followed_by_name"},
-        "invalid_mutants": {"type": "array", "items": {"$ref": "#/definitions/invalid_mutant"}}
+        "invalid_mutants": {"type": "array", "items": {"$ref": "#/definitions/invalid_mutant"}},
+        "unfinished_run": {"$ref": "#/definitions/unfinished_run"}
       }
     },
     "mte_mutant": {

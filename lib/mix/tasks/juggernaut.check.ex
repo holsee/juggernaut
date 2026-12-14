@@ -4,14 +4,18 @@ defmodule Mix.Tasks.Juggernaut.Check do
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.CLI.Inputs
   alias Juggernaut.Config
   alias Juggernaut.Engine
   alias Juggernaut.Error
   alias Juggernaut.Run
   alias Juggernaut.Server.Client
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Runs
   alias Juggernaut.View
   alias Juggernaut.View.Agent
   alias Juggernaut.View.MTE
+  alias Juggernaut.View.Unfinished
   alias Mix.Tasks.Juggernaut, as: RunTask
 
   @behaviour Juggernaut.CLI.Task
@@ -87,7 +91,9 @@ defmodule Mix.Tasks.Juggernaut.Check do
   defp standalone(opts, ids, format, ctx) do
     with {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env),
+         unfinished = Inputs.warn_unfinished(ctx, Runs.scored_id(Store.root(ctx.root))),
          {:ok, checked} <- Engine.check(request(opts, ids, config, ctx)) do
+      checked = Map.put(checked, :unfinished_run, unfinished)
       Mix.shell().info(report(format, checked, config.timeouts))
       {:ok, exit_code(checked, config.timeouts)}
     end
@@ -146,7 +152,7 @@ defmodule Mix.Tasks.Juggernaut.Check do
   human line of such a kill says it counts as a survivor. The human line of a mutant that
   was not decided, or does not compile, says so instead of how many tests ran.
   """
-  @typedoc "What `Juggernaut.Engine.check/1` returns: the mutants, their results and other fields, such as the boot lane's."
+  @typedoc "What `Juggernaut.Engine.check/1` returns: the mutants, their results and other fields, such as the boot lane's, with the run that left no record (`Juggernaut.CLI.Inputs.warn_unfinished/2`) as `unfinished_run`."
   @type checked :: %{
           required(:mutants) => list(),
           required(:results) => map(),
@@ -161,20 +167,22 @@ defmodule Mix.Tasks.Juggernaut.Check do
 
   defp render(:agent, checked, code, timeouts) do
     Jason.encode!(
-      Jason.OrderedObject.new([
-        {"format", 1},
-        {"kind", "check"},
-        {"exit_code", code},
-        {"error", Agent.error(View.harness_error(checked.mutants, checked.results))},
-        {"mutants", Enum.map(checked.mutants, &agent_mutant(&1, checked.results, timeouts))}
-      ])
+      Jason.OrderedObject.new(
+        [{"format", 1}, {"kind", "check"}, {"exit_code", code}] ++
+          Unfinished.fields(checked[:unfinished_run]) ++
+          [
+            {"error", Agent.error(View.harness_error(checked.mutants, checked.results))},
+            {"mutants", Enum.map(checked.mutants, &agent_mutant(&1, checked.results, timeouts))}
+          ]
+      )
     )
   end
 
   defp render(:json, checked, _code, timeouts) do
     run = Run.new(lane: :gate, scope: %{kind: :files, ref: nil, files: files(checked)})
     run = %{run | mutants: checked.mutants, results: checked.results}
-    run |> MTE.render(timeouts: timeouts) |> IO.iodata_to_binary() |> String.trim_trailing()
+    options = [timeouts: timeouts, unfinished_run: checked[:unfinished_run]]
+    run |> MTE.render(options) |> IO.iodata_to_binary() |> String.trim_trailing()
   end
 
   defp render(:human, checked, code, timeouts) do

@@ -115,11 +115,15 @@ defmodule Juggernaut.Store.Runs do
   """
   @spec load_scored(Path.t()) :: {:ok, Run.t()} | {:error, Error.t()}
   def load_scored(root) do
-    case Enum.find(list(root), &scored?(root, &1)) do
+    case scored_id(root) do
       nil -> {:error, Error.usage("no scored run recorded yet")}
       id -> load(root, id)
     end
   end
+
+  @doc "The id of the run `load_scored/1` loads, or `nil` when there is none."
+  @spec scored_id(Path.t()) :: String.t() | nil
+  def scored_id(root), do: Enum.find(list(root), &scored?(root, &1))
 
   defp scored?(root, id) do
     case read_run(root, id) do

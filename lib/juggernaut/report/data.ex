@@ -54,6 +54,7 @@ defmodule Juggernaut.Report.Data do
       juggernaut: Juggernaut.version(),
       run: run_info(run),
       previous: inputs.previous && inputs.previous.id,
+      unfinished_run: unfinished(options.unfinished_run, run),
       overview: Overview.build(run, new_keys, options),
       files: CodeMap.build(run, options),
       selections: Map.new(Result.selections(), &{&1, View.selection_text(&1)}),
@@ -65,6 +66,12 @@ defmodule Juggernaut.Report.Data do
       trends: Trends.runs(inputs.history, run.id)
     }
   end
+
+  # A later run that left no record, with the sentence the page shows on top.
+  defp unfinished(nil, _run), do: nil
+
+  defp unfinished(unfinished, run),
+    do: Map.put(unfinished, :message, View.Unfinished.message(unfinished, run.id))
 
   defp run_info(run) do
     %{

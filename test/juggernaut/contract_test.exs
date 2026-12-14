@@ -537,6 +537,33 @@ defmodule Juggernaut.ContractTest do
     end
   end
 
+  describe "unfinished_run (HOL-608)" do
+    @unfinished [
+      %{run_id: "20261124T090000Z-0b0b", started_at: "2026-11-24T09:00:00Z", state: :stopped},
+      %{run_id: "20261124T090000Z-0b0b", started_at: "2026-11-24T09:00:00Z", state: :unknown}
+    ]
+
+    # The documents of a task that read `run` after a later run left no record.
+    defp after_unfinished(run) do
+      for unfinished <- @unfinished,
+          opts = [unfinished_run: unfinished] ++ @opts,
+          checked = Map.put(checked(run), :unfinished_run, unfinished),
+          document <- [
+            {"check", decode(Check.report(:agent, checked))},
+            {"explain", decode(Explain.render(:agent, run, hd(run.mutants), opts))},
+            {"mte_run", decode(Check.report(:json, checked))["juggernaut"]}
+          ],
+          do: document
+    end
+
+    test "is in each document that can hold it, as the schema says", %{schema: schema} do
+      for {name, document} <- after_unfinished(Fixtures.run()) do
+        Contract.assert_valid(schema, name, document)
+        assert %{"run_id" => "20261124T090000Z-0b0b"} = document["unfinished_run"]
+      end
+    end
+  end
+
   describe "the plan and explain documents" do
     test "of every kind of run match the schema", %{schema: schema} do
       for {kind, run} <- runs() do
@@ -693,7 +720,7 @@ defmodule Juggernaut.ContractTest do
       for error <- errors(schema),
           do: {"error", decode(Jason.encode!(CLI.error_document(error, ExitCode.of(error))))}
 
-    runs ++ plans ++ errors
+    runs ++ after_unfinished(Fixtures.run()) ++ plans ++ errors
   end
 
   defp plan(run, estimate, limit \\ :none) do

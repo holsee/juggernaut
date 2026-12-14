@@ -15,12 +15,58 @@ defmodule Juggernaut.CLI.Inputs do
   alias Juggernaut.Run
   alias Juggernaut.Store
   alias Juggernaut.Store.Runs
+  alias Juggernaut.Store.Unfinished
   alias Juggernaut.View
 
-  @doc "Loads the run `ref` names from the project's store."
+  @doc """
+  Loads the run `ref` names from the project's store. When `ref` means the latest run and
+  a later one left no record, that is said on stderr (`warn_unfinished/2`).
+  """
   @spec load_run(Task.ctx(), Runs.ref()) :: {:ok, Run.t()} | {:error, Error.t()}
-  def load_run(ctx, "latest"), do: load_run(ctx, {:latest, 0})
-  def load_run(ctx, ref), do: Runs.load(Store.root(ctx.root), ref)
+  def load_run(ctx, ref) do
+    with {:ok, run, _unfinished} <- load_shown(ctx, ref), do: {:ok, run}
+  end
+
+  @doc "As `load_run/2`, with the run that left no record (`nil` without one), for a document."
+  @spec load_shown(Task.ctx(), Runs.ref()) ::
+          {:ok, Run.t(), Unfinished.t() | nil} | {:error, Error.t()}
+  def load_shown(ctx, "latest"), do: load_shown(ctx, {:latest, 0})
+
+  def load_shown(ctx, {:latest, _n} = ref),
+    do: ctx.root |> Store.root() |> Runs.load(ref) |> shown(ctx)
+
+  def load_shown(ctx, named) do
+    with {:ok, run} <- Runs.load(Store.root(ctx.root), named), do: {:ok, run, nil}
+  end
+
+  @doc "The latest scored run (`Runs.load_scored/1`), with the warning of `load_run/2`."
+  @spec load_scored(Task.ctx()) :: {:ok, Run.t()} | {:error, Error.t()}
+  def load_scored(ctx) do
+    with {:ok, run, _unfinished} <- ctx.root |> Store.root() |> Runs.load_scored() |> shown(ctx),
+         do: {:ok, run}
+  end
+
+  defp shown({:ok, run}, ctx), do: {:ok, run, warn_unfinished(ctx, run.id)}
+
+  defp shown(error, ctx) do
+    warn_unfinished(ctx, nil)
+    error
+  end
+
+  @doc """
+  Says on stderr, in every format, that a run later than the recorded ones left no result
+  (`Juggernaut.Store.Unfinished`), and that `shown` (a run id, or `nil` when there is none)
+  is used instead; returns that run, `nil` without one.
+  """
+  @spec warn_unfinished(Task.ctx(), String.t() | nil) :: Unfinished.t() | nil
+  def warn_unfinished(ctx, shown) do
+    unfinished = Unfinished.latest(Store.root(ctx.root))
+
+    if unfinished,
+      do: Mix.shell().error("warning: " <> View.Unfinished.message(unfinished, shown))
+
+    unfinished
+  end
 
   @doc """
   View options for `run`: `extra` (page, per page, ...) plus the configuration's

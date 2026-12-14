@@ -4,12 +4,11 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.CLI.Inputs
   alias Juggernaut.Config
   alias Juggernaut.Error
   alias Juggernaut.MutantId
   alias Juggernaut.Plan
-  alias Juggernaut.Store
-  alias Juggernaut.Store.Runs
   alias Juggernaut.Triage
 
   @behaviour Juggernaut.CLI.Task
@@ -79,7 +78,7 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   defp perform(:list, triage, ctx), do: list(triage, ctx)
 
   defp claim(id, reason, triage, ctx) do
-    with {:ok, run} <- latest_run(ctx.root),
+    with {:ok, run} <- latest_run(ctx),
          {:ok, mutant} <- find(run.mutants, id),
          {:ok, hash} <- current_hash(ctx.root, mutant),
          triage = Triage.claim(triage, mutant, hash, reason, actor(ctx.env), now()),
@@ -154,8 +153,8 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   defp acked(%{"ack" => %{"by" => by}}), do: ", acked by #{by}"
   defp acked(_entry), do: ""
 
-  defp latest_run(root) do
-    case Runs.load_scored(Store.root(root)) do
+  defp latest_run(ctx) do
+    case Inputs.load_scored(ctx) do
       {:ok, run} -> {:ok, run}
       {:error, _none} -> usage("there is no recorded run to triage; run mix juggernaut first")
     end

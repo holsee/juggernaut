@@ -44,9 +44,9 @@ defmodule Mix.Tasks.Juggernaut.Explain do
 
   @impl Juggernaut.CLI.Task
   def execute(opts, [id], ctx) do
-    with {:ok, run} <- Inputs.load_run(ctx, opts[:run]),
+    with {:ok, run, unfinished} <- Inputs.load_shown(ctx, opts[:run]),
          {:ok, mutant} <- View.find_mutant(run, id),
-         {:ok, view_opts} <- Inputs.view_options(ctx, run) do
+         {:ok, view_opts} <- Inputs.view_options(ctx, run, unfinished_run: unfinished) do
       Inputs.print(Explain.render(opts[:format], run, mutant, view_opts))
     end
   end

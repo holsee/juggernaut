@@ -28,8 +28,8 @@ defmodule Juggernaut.Report do
   def write(ctx, opts) do
     store = Store.root(ctx.root)
 
-    with {:ok, run} <- Inputs.load_run(ctx, Keyword.get(opts, :run, {:latest, 0})),
-         {:ok, options} <- Inputs.view_options(ctx, run) do
+    with {:ok, run, unfinished} <- Inputs.load_shown(ctx, Keyword.get(opts, :run, {:latest, 0})),
+         {:ok, options} <- Inputs.view_options(ctx, run, unfinished_run: unfinished) do
       data =
         Data.build(%{
           run: run,

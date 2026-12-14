@@ -29,6 +29,7 @@ defmodule Juggernaut.View.Survivors do
   alias Juggernaut.View.Human
   alias Juggernaut.View.JSON
   alias Juggernaut.View.Markdown
+  alias Juggernaut.View.Unfinished
 
   @type group_by :: :file | :module | :operator
   @type listing :: [group_by: group_by(), core_only: boolean()]
@@ -52,7 +53,8 @@ defmodule Juggernaut.View.Survivors do
     do_render(format, run, opts, {group_by, core_only})
   end
 
-  defp do_render(:github, run, opts, _listing), do: Github.render(run, opts)
+  defp do_render(:github, run, opts, _listing),
+    do: [github_warning(opts.unfinished_run, run), Github.render(run, opts)]
 
   defp do_render(format, run, opts, {group_by, _core_only} = listing) do
     survivors = View.survivors(run, opts)
@@ -100,22 +102,37 @@ defmodule Juggernaut.View.Survivors do
 
   defp format(:agent, run, listing, opts, {group_by, core_only}) do
     doc =
-      JSON.object([
-        {"format", 1},
-        {"kind", "survivors"},
-        {"run_id", run.id},
-        {"group_by", group_by},
-        {"core_only", core_only},
-        {"counts", counts(listing.listed)},
-        {"groups", Enum.map(listing.groups, &agent_group(&1, opts))},
-        {"page", page(listing.page, listing.next)}
-      ])
+      JSON.object(
+        [{"format", 1}, {"kind", "survivors"}, {"run_id", run.id}] ++
+          Unfinished.fields(opts.unfinished_run) ++
+          [
+            {"group_by", group_by},
+            {"core_only", core_only},
+            {"counts", counts(listing.listed)},
+            {"groups", Enum.map(listing.groups, &agent_group(&1, opts))},
+            {"page", page(listing.page, listing.next)}
+          ]
+      )
 
     [JSON.encode!(doc), ?\n]
   end
 
   defp format(:human, run, listing, opts, {group_by, _}), do: human(run, listing, opts, group_by)
-  defp format(:markdown, run, listing, _opts, {group_by, _}), do: markdown(run, listing, group_by)
+
+  defp format(:markdown, run, listing, opts, {group_by, _}),
+    do: [markdown(run, listing, group_by), markdown_warning(opts.unfinished_run, run)]
+
+  defp github_warning(nil, _run), do: []
+
+  defp github_warning(unfinished, run) do
+    message = Unfinished.message(unfinished, run.id)
+    ["::warning title=Juggernaut::", Github.escape_data(message), ?\n]
+  end
+
+  defp markdown_warning(nil, _run), do: []
+
+  defp markdown_warning(unfinished, run),
+    do: ["\n**Warning:** ", Unfinished.message(unfinished, run.id), ".\n"]
 
   defp counts(listed) do
     counts = Enum.frequencies_by(listed, &elem(&1, 2))

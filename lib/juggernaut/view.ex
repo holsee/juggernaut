@@ -45,7 +45,14 @@ defmodule Juggernaut.View do
       default: false,
       doc: "Stream: end with a `report` event holding the agent document."
     ],
-    ci: [type: :boolean, default: false, doc: "MTE `system.ci`."]
+    ci: [type: :boolean, default: false, doc: "MTE `system.ci`."],
+    unfinished_run: [
+      type: {:or, [{:in, [nil]}, {:map, :atom, :any}]},
+      default: nil,
+      doc:
+        "A later run that left no record (`Juggernaut.Store.Unfinished.latest/2`), for the " <>
+          "views of a recorded run."
+    ]
   ]
 
   @schema NimbleOptions.new!(@options_schema)
@@ -80,7 +87,8 @@ defmodule Juggernaut.View do
           test_files: [String.t()],
           ansi: boolean(),
           report: boolean(),
-          ci: boolean()
+          ci: boolean(),
+          unfinished_run: Juggernaut.Store.Unfinished.t() | nil
         }
 
   @typedoc "How a listed mutant is shown: survived, not covered, or a timeout scored as survived."
