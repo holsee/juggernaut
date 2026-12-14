@@ -247,13 +247,18 @@ defmodule Juggernaut.Server.ClientTest do
       ctx = %{ctx | env: FakeServerTask.env(self())}
       {path, flags} = with_output(ctx.root)
       client = Task.async(fn -> CLI.run(RunTask, ["wait" | flags], ctx) end)
-      assert_receive {:job, _job, ["wait"]}, 5_000
+      assert_receive {:job, job, ["wait"]}, 5_000
       Server.stop(server)
 
       assert Task.await(client) == 3
       assert {3, %{"category" => "server", "retry" => true} = error} = error_document(path)
       assert error["message"] == "the server stopped"
       assert shell(:error) == ["error: the server stopped", "category: server; a retry can help"]
+
+      # The job outlives its server: left waiting, it is drift in a mutation worker.
+      ref = Process.monitor(job)
+      send(job, :go)
+      assert_receive {:DOWN, ^ref, :process, ^job, _reason}, 5_000
     end
 
     @tag :capture_log
