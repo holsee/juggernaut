@@ -3,9 +3,10 @@ defmodule Juggernaut.Cache.Footprint do
   Function hashes, and the footprint a cached result rests on (design notes §7.3).
 
   A function's hash is the SHA-256 of its module's *context* (every module-body
-  expression that is not a function clause, a nested module or a documentation
-  attribute: `use`, `import`, `alias`, attributes, `defstruct`, ...) and all its clauses
-  in source order, as Sourceror parses them with every node's metadata stripped. So a
+  expression that is not read as a function clause or a nested module, nor is a
+  documentation attribute: `use`, `import`, `alias`, attributes, `defstruct`, a function
+  whose name is computed, ...; `Juggernaut.Mutator.ModuleScan`) and all its clauses in
+  source order, as Sourceror parses them with every node's metadata stripped. So a
   comment, a blank line or a layout change keeps the hash; an edit in the function, or in
   what its module gives it (an attribute it reads, an alias it calls through), changes it.
 

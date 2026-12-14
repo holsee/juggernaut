@@ -80,6 +80,35 @@ defmodule Juggernaut.Cache.FootprintTest do
     end
   end
 
+  # HOL-610: a recorded footprint stood after such an edit, so a cached kill did too.
+  test "an edit to code read as no clause and no module changes the functions around it" do
+    for {from, to} <- [
+          {"def unquote(name)(x), do: x + 1", "def unquote(name)(x), do: x + 2"},
+          {"defp unquote(name)(x) when x > 1, do: x", "defp unquote(name)(x) when x > 2, do: x"},
+          {"def unquote(head), do: 1", "def unquote(head), do: 2"},
+          {"def made(unquote_splicing(args)), do: 1", "def made(unquote_splicing(args)), do: 2"},
+          {"defmacro unquote(name)(), do: 1", "defmacro unquote(name)(), do: 2"},
+          {"defmodule :my_mod do\n def g, do: 1\n end",
+           "defmodule :my_mod do\n def g, do: 2\n end"},
+          {"defmodule unquote(name) do\n def g, do: 1\n end",
+           "defmodule unquote(name) do\n def g, do: 2\n end"},
+          {"defmodule __MODULE__.Foo do\n def g, do: 1\n end",
+           "defmodule __MODULE__.Foo do\n def g, do: 2\n end"},
+          {"defimpl P, for: [A, B] do\n def g(_), do: 1\n end",
+           "defimpl P, for: [A, B] do\n def g(_), do: 2\n end"},
+          {"defimpl P, for: __MODULE__.Foo do\n def g(_), do: 1\n end",
+           "defimpl P, for: __MODULE__.Foo do\n def g(_), do: 2\n end"}
+        ] do
+      [before, later] =
+        for code <- [from, to],
+            do: hashes("defmodule Shop do\n  def f(x), do: x\n  #{code}\nend\n")
+
+      # A function the source names, and one only the computed name gives.
+      for key <- ["Elixir.Shop|f/1", "Elixir.Shop|made/0", "#exports"],
+          do: refute({from, fun(before, key)} == {from, fun(later, key)})
+    end
+  end
+
   test "a function not written in the source resolves to its module's context" do
     hashes = hashes(@source)
 
@@ -167,6 +196,17 @@ defmodule Juggernaut.Cache.FootprintTest do
 
       # One of its functions changes: it falls.
       File.write!(Path.join(root, "lib/cart.ex"), String.replace(@source, "do: false", "do: nil"))
+      refute Footprint.stands?(recorded, current(root, recorded))
+    end
+
+    test "a recorded footprint falls when a function with a computed name changes",
+         %{root: root} do
+      source = "defmodule Shop.Cart do\n  def unquote(name)(x), do: x + 1\nend\n"
+      File.write!(Path.join(root, "lib/cart.ex"), source)
+      recorded = Footprint.record(root, [{"lib/cart.ex", Shop.Cart, :made, 1}])
+      assert Footprint.stands?(recorded, current(root, recorded))
+
+      File.write!(Path.join(root, "lib/cart.ex"), String.replace(source, "+ 1", "+ 2"))
       refute Footprint.stands?(recorded, current(root, recorded))
     end
 

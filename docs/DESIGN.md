@@ -971,8 +971,12 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
 `Juggernaut.Engine.Reuse`, `Juggernaut.Peer.Footprint`):
 
 - Function hash: SHA-256 of the function's module *context* (every module-body expression
-  that is not a function clause, a nested module or a doc attribute: `use`, `import`,
-  `alias`, attributes, `defstruct`) and all its clauses, Sourceror AST, metadata stripped.
+  that is not read as a function clause or a nested module, nor is a doc attribute: `use`,
+  `import`, `alias`, attributes, `defstruct`) and all its clauses, Sourceror AST, metadata
+  stripped. What `ModuleScan` reads as no clause (`def unquote(name)(x)`), as a wrong one
+  (`def unquote(head)`, `def f(unquote_splicing(args))`) or as no module (`defmodule
+  :my_mod`, `defimpl P, for: [A, B]`) is therefore context (0.6.0, HOL-610): before, it was
+  in no hash at all, and the computed function's own key resolved to a context without it.
   Rationale: a function reads `@attr` and calls through aliases, so an edit there must
   change its hash; comments and layout do not. A function the source does not write
   (`__struct__/0`, a default-argument arity, a schemata copy) resolves to its module's

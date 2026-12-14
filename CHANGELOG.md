@@ -241,6 +241,12 @@ two have a setting that keeps 0.5.2's behaviour. The
   results of the code and tests that build its struct. Reading the graph costs about a second, only in runs that
   write the cache; a run that cannot read it writes nothing and says why in
   `summary.cache_written`.
+- A cached result no longer outlives an edit to a function whose name is computed
+  (`def unquote(name)(x)`), or to the struct of a nested module with no plain name
+  (`defmodule __MODULE__.State`). The hashes it rests on left such code out, so a kill could
+  be reused after the edit that undid it; 0.5.2 has this fault too. The results that rest on
+  such a module are measured once more after the upgrade, and a triage or warm-safe claim on
+  a function of a module with such code lapses once and must be made again.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

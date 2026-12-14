@@ -40,6 +40,22 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
   end
   """
 
+  # HOL-610: code of A's file that A.big? rests on but that is read as no function. The
+  # change moves the limit, so a kill of `>` → `>=` no longer holds: `{case, files, the file
+  # changed, from, to}`.
+  @in_file [
+    {:computed_name,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         name = :limit
+         def unquote(name)(), do: 5
+         def big?(n), do: n > limit()
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"}
+  ]
+
   setup_all do
     root = FixtureProject.copy!("stale_cache", "stale_cache", git: true)
     cover = PoolHelpers.cover_root!("stale_cache")
@@ -60,6 +76,7 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
     }
 
     %{
+      in_file: Map.new(@in_file, &in_file(ctx, &1)),
       e3: e3(ctx),
       e4: e4(ctx),
       e7: e7(ctx),
@@ -70,6 +87,12 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
       e17: e17(ctx),
       e21: e21(ctx)
     }
+  end
+
+  defp in_file(ctx, {name, files, changed, from, to}) do
+    commit!(ctx.root, Map.put(files, "test/a_test.exs", @test_a), true)
+    edited = String.replace(files[changed], from, to)
+    {name, steps(ctx, fn -> commit!(ctx.root, %{changed => edited}) end)}
   end
 
   # A root document read while compiling, named as a string, with no @external_resource:
@@ -398,6 +421,13 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
     refute counts(first) == counts(truth)
     assert counts(cached) == counts(truth)
     assert {cached.code, cached.summary["verdict"]} == {truth.code, truth.summary["verdict"]}
+  end
+
+  for {name, _files, _changed, _from, _to} <- @in_file do
+    test "HOL-610: an edit to code outside the functions that ran is measured: #{name}",
+         %{in_file: runs} do
+      assert_truth(runs[unquote(name)])
+    end
   end
 
   test "C-1: a root document read while compiling recompiles the sandbox", %{e3: e3} do

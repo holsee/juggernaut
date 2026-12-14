@@ -251,6 +251,25 @@ defmodule Juggernaut.Mutator.WalkTest do
       assert ModuleScan.head_call({:unquote, [], [:g]}) == {:ok, :unquote, [:g]}
       assert ModuleScan.head_call(1) == :error
     end
+
+    test "the outer module comes first; only a clause after `@impl` implements a callback" do
+      source = """
+      defmodule M do
+        def f(x), do: x
+        @impl true
+        def g(x), do: x
+
+        defmodule N do
+          def h(x), do: x
+        end
+      end
+      """
+
+      assert [%{module: M, clauses: clauses}, %{module: M.N}] =
+               source |> Sourceror.parse_string!() |> ModuleScan.modules()
+
+      assert for(c <- clauses, do: {c.name, c.impl?}) == [f: false, g: true]
+    end
   end
 
   describe "operator helpers at run time" do
