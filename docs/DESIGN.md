@@ -135,7 +135,12 @@ already. No report is written:
 partial reports are a later feature. Not covered:
 - a stop before the task starts (Mix still compiling the project), which exits 0;
 - SIGINT (HOL-609), which `:os.set_signal/2` cannot trap: without a terminal the VM's break
-  menu reads the end of its input and exits 0 [M]. With `+Bd` SIGINT kills the VM (130) [M],
+  menu reads the end of its input and exits 0 [M]. With stdin held open the menu waits, the VM
+  stands still and SIGTERM does not end it [M]. Nothing in a Mix task helps: `set_signal` refuses
+  `sigint` [M], the handler is on or off from the VM's start (`+B`), it takes the place of an
+  inherited ignore [M], and the menu ends the VM from C, past every hook. A warning at each start without a
+  terminal was left out: every CI run and agent would get it for a signal that few send. What
+  the run leaves tells instead: an empty `--output` and its mark (§7.2) [M]. With `+Bd` SIGINT kills the VM (130) [M],
   but a VM that is process 1 of a container ignores it, as does one that inherits an ignored
   SIGINT (a script's background job) [M]; with `+Bi` every VM ignores it [M];
 - `mix juggernaut.install`, whose exit codes are Igniter's, not `CLI.main/2`'s;

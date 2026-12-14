@@ -66,6 +66,11 @@ in a server's queue, and one of Juggernaut 0.6.0 or older.
 **Stop a run with SIGTERM, not SIGINT.** Erlang gives a program no way to handle SIGINT
 (Ctrl-C, `kill -INT`): it opens the VM's break menu, and without a terminal the menu reads
 the end of its input and ends the run with status 0. Never read 0 after a SIGINT as a pass.
+Where something holds the input open (`docker run -i`, a pipe), the menu waits for an answer
+instead: the run stands still, SIGTERM does not end it either, and only SIGKILL does. No Mix
+task can change this for the VM it runs in. What the run leaves does tell: the `--output` file is
+empty, and the next task that reads the latest run [says that it left no
+result](#after-a-run-that-left-no-result).
 If something you do not control sends SIGINT, start the run with
 `ELIXIR_ERL_OPTIONS="+Bd"`: SIGINT then kills the VM, which a shell reports as 130. It
 does nothing to a VM that is process 1 of a container, or that a script started in the
