@@ -462,7 +462,7 @@ defmodule Juggernaut.Plan do
     with {:ok, %{added: added, renamed: renamed}} <- Git.changes(git, config.root, base),
          knowledge = Tested.knowledge(tests, index, renamed, facts(changed, config, compared)),
          lost = Enum.filter(tests, &(knowledge[&1].how == :unknown and &1 not in added)),
-         :ok <- require_index(config, Enum.map(lost, &{&1, knowledge[&1].gone})) do
+         :ok <- require_index(config, Enum.map(lost, &{&1, knowledge[&1]})) do
       # A new test cannot have weakened anything, so nothing is said of it. A rename's new
       # path is no new test.
       old = Enum.reject(tests, &(&1 in added and not is_map_key(renamed, &1)))
@@ -504,7 +504,8 @@ defmodule Juggernaut.Plan do
     {:error,
      Error.usage(
        "require_index: the coverage index does not know the changed test files " <>
-         Enum.map_join(tests, ", ", fn {test, gone} -> test <> ran_gone(gone) end) <>
+         Enum.map_join(tests, ", ", fn {test, known} -> test <> ran_gone(known.gone) end) <>
+         new_rules(Enum.any?(tests, fn {_test, known} -> known[:new_rules] end)) <>
          ", which existed at the base, so they would be followed by name, not by what " <>
          "they ran; only a --full run learns all a test covers: on the base, run mix " <>
          "juggernaut --full --max-mutants 1 (it stops after one mutant, so it exits 1); in " <>
@@ -521,6 +522,15 @@ defmodule Juggernaut.Plan do
 
   defp ran_gone(gone),
     do: " (when the index was built it ran #{Enum.join(gone, ", ")}, gone since)"
+
+  # Whether a whole run probed a test, but under other rules (HOL-461).
+  defp new_rules(true),
+    do: " (the config or the Juggernaut version has changed since the index was built)"
+
+  defp new_rules(_none), do: ""
+
+  defp why_unknown(followed),
+    do: ran_gone(Map.get(followed, :gone, [])) <> new_rules(followed[:new_rules])
 
   # The changed tests followed by name go in the scope, so the run warns of them and its
   # documents list them; a scope with none has no such key.
@@ -838,7 +848,7 @@ defmodule Juggernaut.Plan do
       message =
         if followed[:excluded],
           do: excluded_message(test, sources),
-          else: followed_message(test <> ran_gone(Map.get(followed, :gone, [])), sources)
+          else: followed_message(test <> why_unknown(followed), sources)
 
       %{
         code: :test_followed_by_name,

@@ -21,9 +21,8 @@ defmodule Juggernaut.Plan.Tested do
   or deleted is in its changed files (`knowledge/4`):
 
     * `:known` - a whole run probed the content the base has, with every test of it. So is a
-      rename whose old path
-      the index has seen (the old path, deleted, is a changed test too, and is judged by
-      its own contents).
+      rename whose old path the index has seen (the old path, deleted, is a changed test
+      too, and is judged by its own contents).
     * `:excluded` - one probed the content the base has, but ExUnit excluded some of its
       tests, so what only they covered was never seen.
     * `:older` - one probed another content than the current one, but not the base's; or
@@ -57,11 +56,13 @@ defmodule Juggernaut.Plan.Tested do
   What the coverage index says of a changed test: whether it knows what the test covered
   at the base (see the module doc), and all it was ever seen to cover. `gone`, for one it
   does not know: the source files that are gone, for which a content does not count.
+  `new_rules`: a whole run probed it, but under other rules.
   """
   @type knowledge :: %{
           required(:how) => :known | :excluded | :older | :unknown,
           required(:covered) => %{String.t() => :all | [String.t()]},
-          optional(:gone) => [String.t()]
+          optional(:gone) => [String.t()],
+          optional(:new_rules) => true
         }
   @typedoc """
   What `knowledge/4` asks of the project: a test's content hashes
@@ -104,10 +105,16 @@ defmodule Juggernaut.Plan.Tested do
     {marks, gone} = standing(Index.marks(known, facts.rules), facts)
 
     case how(test, marks, facts) do
-      :unknown -> %{how: other_rules(test, known, facts), gone: gone}
+      :unknown -> new_rules(%{how: other_rules(test, known, facts), gone: gone}, known, facts)
       :older -> %{how: :older, gone: gone}
       how -> %{how: how}
     end
+  end
+
+  defp new_rules(judged, known, facts) do
+    if Map.keys(known.whole) -- [facts.rules] == [],
+      do: judged,
+      else: Map.merge(judged, %{new_rules: true})
   end
 
   # The marks whose source files are all there, and the files the others miss.
@@ -166,7 +173,8 @@ defmodule Juggernaut.Plan.Tested do
   The test files among `tests` that are not `:known` (`knowledge/4`), each with the
   conventional source files it is followed by (`files/5` plans them whole): those `keep?`
   keeps, in the order of `paths`, or none (HOL-299); one that is `:excluded` says so, and
-  one whose source files are `gone` names them.
+  one whose source files are `gone` names them, and one probed under other rules has
+  `new_rules`.
   """
   @spec followed_by_name(
           [String.t()],
@@ -183,8 +191,11 @@ defmodule Juggernaut.Plan.Tested do
   end
 
   defp followed(followed, %{how: :excluded}), do: Map.merge(followed, %{excluded: true})
-  defp followed(followed, %{gone: [_ | _] = gone}), do: Map.merge(followed, %{gone: gone})
-  defp followed(followed, _known), do: followed
+
+  defp followed(followed, known) do
+    why = known |> Map.take([:gone, :new_rules]) |> Map.reject(&(&1 == {:gone, []}))
+    Map.merge(followed, why)
+  end
 
   # `{source, functions}` pairs: `:all`, or a list of function keys.
   defp covered(test, %{how: how, covered: covered}, config, test_paths) do

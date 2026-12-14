@@ -338,21 +338,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--require-index`. Only a `--full` run (outside the inner lane) knows a test whole now. A
   changed test whose content at the base none probed (but not one added since the base) is
   warned of on every run (`test_followed_by_name`) and followed by name too, as is one some
-  of whose tests ExUnit excluded. `mix juggernaut --full --max-mutants 1` on the base builds a whole index (it
-  exits 1, as incomplete). An index 0.5.2 wrote still reads, as one that is not whole.
+  of whose tests ExUnit excluded. `mix juggernaut --full --max-mutants 1` on the base
+  builds a whole index (it exits 1, as incomplete). An index 0.5.2 wrote still reads, as
+  one that is not whole.
 - A whole index no longer goes stale in silence. When a source file was moved on the base
   after the index was built, or `.juggernaut.exs` gained a path there, a test weakened
   since was followed to nothing in that code, and the gate passed with no warning, even
   under `--require-index`. Such a test is now warned of, or refused, as one the index does
   not know, and the message names the file that is gone. The same goes for any change to
   `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls` or `ignore_prefixes`, and for
-  another version of Juggernaut: build the whole index again on the base after one. A
-  branch that moves or deletes a source file itself, or changes those keys, is not refused.
+  another version of Juggernaut, and the message says so: build the whole index again on
+  the base after one. A branch that moves or deletes a source file itself, or changes those
+  keys, is not refused.
 - A `--full` run whose build left a mutant `unproven` no longer makes the coverage index
   whole: no probe sees which tests run such a mutant's code, so a test of it weakened later
   passed with no warning. The run says so and names the function (warning
-  `index_not_whole`). List the macro that stops it in `raw_calls`, or ignore the mutant, and
-  run it again.
+  `index_not_whole`). List the macro that stops it in `raw_calls`, or ignore the mutant,
+  and run it again.
 - `mix juggernaut.check` exits 1 for a mutant it could not decide (`unproven` or
   `pending`), and its line says so and why. It exited 0, which reads as killed. A mutant
   that does not compile (`compile_error`) still exits 0, as the gate does not score it,

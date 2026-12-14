@@ -89,14 +89,14 @@
   - The index knows a test only when a `--full` run probed it, and the index 0.5.2 wrote
     does not say which did. So after the upgrade each changed test is warned of
     (`test_followed_by_name`; not one added since the base) and followed by name too, until
-    you build a whole index once on the base: `mix juggernaut --full --max-mutants 1` (it exits 1, as incomplete). If
-    0.5.2 already probed a weakened test, delete `_build/juggernaut/coverage` first. Build
-    it again regularly, for example for each release: an index does not know code that an
-    unchanged test came to reach later, through source changes this checkout never probed,
-    and a test weakened there is not followed to it. Nor is any test followed to code that
-    runs only while the application starts, as in 0.5.2; a `--core` run that holds that
-    code, or a `--full` run, does catch it. See
-    [the coverage index](configuration.md#the-coverage-index).
+    you build a whole index once on the base: `mix juggernaut --full --max-mutants 1` (it
+    exits 1, as incomplete). If 0.5.2 already probed a weakened test, delete
+    `_build/juggernaut/coverage` first. Build it again regularly, for example for each
+    release: an index does not know code that an unchanged test came to reach later,
+    through source changes this checkout never probed, and a test weakened there is not
+    followed to it. Nor is any test followed to code that runs only while the application
+    starts, as in 0.5.2; a `--core` run that holds that code, or a `--full` run, does catch
+    it. See [the coverage index](configuration.md#the-coverage-index).
   - Build the whole index again on the base after a source file moved there, after a change
     to `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls` or `ignore_prefixes`, and
     after an upgrade of Juggernaut. Until then the changed tests it affects are warned of,
