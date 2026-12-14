@@ -252,11 +252,11 @@ defmodule Mix.Tasks.JuggernautRequestTest do
     end
 
     test "no variable that points git at another repository counts", %{tmp_dir: dir} do
-      repo(dir, ["report.json"])
+      repo(dir, ["reports/run.json"])
       other = Path.join(dir, "_other")
       File.mkdir_p!(other)
       git!(other, ~w(init -q))
-      path = Path.join(dir, "report.json")
+      path = Path.join(dir, "reports/run.json")
 
       for {name, value} <- [
             {"GIT_DIR", Path.join(other, ".git")},
