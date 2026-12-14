@@ -228,7 +228,7 @@ defmodule Mix.Tasks.Juggernaut do
          {:ok, owned} <- ensure_server(opts, ctx) do
       # The runs of a `--dry-run` write no document.
       output = if(opts[:dry_run], do: nil, else: opts[:output])
-      watch_loop(Map.get(ctx, :argv, []), ctx, config, output)
+      watch_loop(ctx.argv, ctx, config, output)
       stop_owned(owned)
     end
   end
