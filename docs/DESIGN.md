@@ -31,7 +31,9 @@ Non-goals (this version):
 - Post-expansion (abstract-form) mutation (I24), sampling or predictive selection
   (I27-I30), several mutants per VM (I33), sharding across machines (I26).
 - Equivalent-mutant detection (I22). Triage is manual and recorded.
-- Umbrella projects (Igniter refuses them; the runner exits 2 with a message).
+- Umbrella projects (Igniter refuses them; `Config.load/2` refuses an umbrella root, exit 2,
+  HOL-594. An app inside one cannot run in the sandbox: its `in_umbrella` deps and its
+  `../../config/config.exs` are not found from there, HOL-213).
 - Windows-host execution. Juggernaut runs where the project's tests run (for notbot:
   inside `bin/dev`).
 - A JSON-Schema validator dependency (deps:mutation-testing-elements).

@@ -137,7 +137,8 @@ defmodule Juggernaut.Config do
   """
   @spec load(Path.t(), %{String.t() => String.t()}) :: {:ok, t()} | {:error, Error.t()}
   def load(root, env \\ System.get_env()) do
-    with {:ok, opts, file, given} <- Loader.load(root),
+    with :ok <- check_umbrella(root),
+         {:ok, opts, file, given} <- Loader.load(root),
          :ok <- check_paths(root, opts[:paths]) do
       config =
         struct!(__MODULE__, [
@@ -176,7 +177,7 @@ defmodule Juggernaut.Config do
   """
   @spec project(Path.t()) :: %{test_paths: [String.t()], config_path: String.t()}
   def project(root) do
-    if Mix.Project.get() && Mix.Project.project_file() == Path.expand("mix.exs", root) do
+    if current_project?(root) do
       config = Mix.Project.config()
 
       %{
@@ -185,6 +186,24 @@ defmodule Juggernaut.Config do
       }
     else
       @project
+    end
+  end
+
+  defp current_project?(root),
+    do: Mix.Project.get() && Mix.Project.project_file() == Path.expand("mix.exs", root)
+
+  # An umbrella root compiles no code of its own, so there is nothing here to mutate (HOL-594).
+  defp check_umbrella(root) do
+    if current_project?(root) && Mix.Project.umbrella?() do
+      {:error,
+       Error.config(
+         "umbrella projects are not supported: this is an umbrella root (its mix.exs sets " <>
+           "apps_path), and running in one app of the umbrella does not work yet either. Run " <>
+           "Juggernaut in a Mix project of its own: an app moved out of the umbrella, which " <>
+           "the umbrella can then use as a path dependency"
+       )}
+    else
+      :ok
     end
   end
 

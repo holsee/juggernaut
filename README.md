@@ -115,6 +115,9 @@ Everything else works without Igniter: `.juggernaut.exs` is optional, and
 `mix juggernaut.install --agents` writes the agent guidance. The rest of the installer
 then says how to add Igniter and exits 2.
 
+Umbrella projects are not supported: a run in an umbrella root stops with exit 2, and one app
+of an umbrella cannot run on its own yet.
+
 Upgrading from an earlier version, or using a read-only path dependency: see the
 [upgrading guide](guides/upgrading.md).
 

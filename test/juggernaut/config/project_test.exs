@@ -7,8 +7,10 @@ defmodule Juggernaut.Config.ProjectTest do
   """
   use Juggernaut.UnitCase, async: false
 
+  alias Juggernaut.CLI.ExitCode
   alias Juggernaut.CLI.Inputs
   alias Juggernaut.Config
+  alias Juggernaut.Error
 
   @moduletag :tmp
 
@@ -70,6 +72,21 @@ defmodule Juggernaut.Config.ProjectTest do
              in_mix(spec, app, fn -> Config.load(other, %{}) end)
 
     assert config.project == %{test_paths: ["test"], config_path: "config/config.exs"}
+  end
+
+  test "an umbrella root is refused, exit 2, with what to do instead", %{tmp_dir: dir} do
+    # With and without lib/: the refusal comes before the check of the paths.
+    for paths? <- [true, false] do
+      root = Path.join(dir, "umbrella_#{paths?}")
+      app = mix_project(root, :jg_umbrella_demo, ~S|, apps_path: "apps"|)
+      unless paths?, do: File.rm_rf!(Path.join(root, "lib"))
+
+      assert {:error, %Error{type: :config} = error} = load_in(root, app)
+      assert ExitCode.of(error) == 2
+      assert error.message =~ "umbrella projects are not supported"
+      assert error.message =~ "in one app of the umbrella does not work yet"
+      assert error.message =~ "in a Mix project of its own"
+    end
   end
 
   test "the CLI's test files under :project are the Mix project's", %{tmp_dir: dir} do

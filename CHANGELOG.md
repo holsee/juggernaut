@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- A run in an umbrella root stops with exit 2 and a message that says umbrella projects are
+  not supported and what to do instead. It stopped before too, but mostly with
+  `:paths entry "lib" does not exist`, which named the wrong cause.
+
 ## [0.6.0] - 2026-12-16
 
 Most of these changes close a way for a run to pass when it should fail, so a project that
