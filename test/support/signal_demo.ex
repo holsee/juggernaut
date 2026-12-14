@@ -18,7 +18,7 @@ defmodule Mix.Tasks.SignalDemo do
   alias Juggernaut.Store.Lock
 
   @impl true
-  def cli, do: [options: [], positional: {1, 1}]
+  def cli, do: [options: [output: [type: :string]], positional: {1, 1}]
 
   @impl true
   def execute(_opts, ["done"], _ctx), do: :ok

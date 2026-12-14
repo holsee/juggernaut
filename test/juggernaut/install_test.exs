@@ -450,6 +450,8 @@ defmodule Juggernaut.InstallTest do
             "## Hand over",
             "`--output PATH` and name the",
             "replacing whatever an earlier run",
+            "no file, or an",
+            "| 143, 131 | stopped from outside",
             "durations_ms.wall",
             "JUGGERNAUT_ACTOR=agent:",
             "Exit 3 is never about the tests",

@@ -246,6 +246,41 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert Jason.decode!(json)["summary"]["verdict"] == "pass"
     end
 
+    # A run killed on the way (SIGKILL, the OOM killer) writes nothing: what an earlier run
+    # left must be gone before the config is read, the first thing that can take long.
+    test "the previous run's document is gone before the run starts", %{ctx: ctx} do
+      path = Path.join(ctx.root, "run.json")
+      seen = Path.join(ctx.root, "seen")
+      File.write!(path, "the previous run's document")
+
+      File.write!(Path.join(ctx.root, ".juggernaut.exs"), """
+      File.write!(#{inspect(seen)}, inspect(File.exists?(#{inspect(path)})))
+      []
+      """)
+
+      assert CLI.run(RunTask, ["--full", "--format", "agent", "--output", path], ctx) == 0
+      assert File.read!(seen) == "false"
+      assert Jason.decode!(File.read!(path))["summary"]["verdict"] == "pass"
+    end
+
+    test "a file that can be neither deleted nor emptied ends the run before it starts", %{
+      ctx: ctx
+    } do
+      File.write!(Path.join(ctx.root, ".juggernaut.exs"), "raise \"the config was read\"")
+      argv = ["--full", "--format", "agent", "--output", "/proc/sys/kernel/ostype"]
+      assert CLI.run(RunTask, argv, ctx) == 3
+
+      assert ["error: cannot write /proc/sys/kernel/ostype: " <> _, "category: filesystem; " <> _] =
+               errors()
+    end
+
+    test "--dry-run, which writes no document, leaves the file", %{ctx: ctx} do
+      path = Path.join(ctx.root, "run.json")
+      File.write!(path, "the previous run's document")
+      assert CLI.run(RunTask, ["--full", "--dry-run", "--output", path], ctx) == 0
+      assert File.read!(path) == "the previous run's document"
+    end
+
     test "an infrastructure error replaces the file with the error document", %{ctx: ctx} do
       path = Path.join(ctx.root, "run.json")
       File.write!(path, "the previous run's document")

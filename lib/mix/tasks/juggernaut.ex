@@ -101,7 +101,10 @@ defmodule Mix.Tasks.Juggernaut do
       output: [
         type: :string,
         value: "PATH",
-        doc: "Also write the document to PATH (the error, when the run ends in one)."
+        doc:
+          "Also write the document to PATH (the error, when the run ends in one). A file " <>
+            "there is deleted first (or emptied), so none, or an empty one, after a run means " <>
+            "it was killed: not a pass."
       ],
       strict_ignores: [type: :boolean, doc: "Ignore-comment warnings become exit 2."],
       require_index: [
@@ -294,6 +297,7 @@ defmodule Mix.Tasks.Juggernaut do
 
   defp standalone(opts, args, ctx) do
     with {:ok, scope} <- scope(opts, args),
+         :ok <- if(opts[:dry_run], do: :ok, else: clear_output(opts[:output])),
          {:ok, config} <- Config.load(ctx.root, ctx.env),
          :ok <- Config.check_env(config, ctx.env) do
       scope = lane_scope(scope, opts, config)
@@ -429,6 +433,30 @@ defmodule Mix.Tasks.Juggernaut do
   end
 
   @doc """
+  Removes the `--output` document an earlier run left, before this run starts: a run that
+  is killed writes none, and the old one must not be read as its result. Only a regular
+  file is removed; a directory, a device, a pipe or a symlink is left as it is. A file
+  that cannot be removed (one mounted into a container by itself) is emptied, and one that
+  cannot be emptied either is the infrastructure error of `write_output/2`. The side that
+  writes the file clears it: for a run attached to a server, the server. `rm` is the
+  removal, for tests.
+  """
+  @spec clear_output(Path.t() | nil, (Path.t() -> :ok | {:error, File.posix()})) ::
+          :ok | {:error, Error.t()}
+  def clear_output(path, rm \\ &File.rm/1)
+  def clear_output(nil, _rm), do: :ok
+
+  def clear_output(path, rm) do
+    with {:ok, %{type: :regular}} <- File.lstat(path),
+         {:error, reason} when reason != :enoent <- rm.(path),
+         {:error, reason} <- File.write(path, "") do
+      {:error, unwritable(path, reason)}
+    else
+      _none_left -> :ok
+    end
+  end
+
+  @doc """
   Writes the `--output` document (rendered by `render` only when there is a path), or
   returns the infrastructure error (exit 3) naming the path it could not write.
   """
@@ -441,13 +469,16 @@ defmodule Mix.Tasks.Juggernaut do
         :ok
 
       {:error, reason} ->
-        {:error,
-         Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{
-           category: "filesystem",
-           retry: false,
-           path: path
-         })}
+        {:error, unwritable(path, reason)}
     end
+  end
+
+  defp unwritable(path, reason) do
+    Error.infrastructure("cannot write #{path}: #{:file.format_error(reason)}", %{
+      category: "filesystem",
+      retry: false,
+      path: path
+    })
   end
 
   @doc """

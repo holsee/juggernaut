@@ -326,8 +326,13 @@ A usage, configuration or infrastructure error is a document of its own, on stdo
 cause and `retry` says whether running the same command again, with nothing changed, can
 help; any further keys of `error` are details, sorted by name. The message is also printed on stderr as
 `error: <message>`, so a caller that keeps only stderr still sees it. With `--output PATH`,
-`mix juggernaut` writes the same document to PATH, replacing what an earlier run left there,
-so a gate that reads the file rather than stdout sees the error too.
+`mix juggernaut` writes the same document to PATH, so a gate that reads the file rather than
+stdout sees the error too. The run deletes what an earlier run left at PATH before it starts
+(or empties it, where it cannot be deleted), and every run that ends by itself writes the
+file again: **no file, or an empty one, after a run means that the run was killed, which is
+not a pass**. Two cases keep the old file, so read the exit code as
+well: a command line that is refused (an unknown flag: exit 2, before PATH is known), and a
+PATH that is a symlink, which is never deleted.
 
 A plan larger than `plan_limit` is a `usage` error whose details are `estimate` (as in the
 dry run), `mutants`, `plan_limit` and `top_files` (`file`, `mutants`): narrow the scope,

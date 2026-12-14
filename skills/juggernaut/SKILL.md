@@ -256,4 +256,6 @@ due, or a run too large to make without asking.
 To hand over the document itself, run `mix juggernaut` with `--output PATH` and name the
 file. It holds the result in the requested format: the run document, or, when the run
 ended in an error (exit 2 or 3), the error document, replacing whatever an earlier run
-left there, so the file never shows a stale result.
+left there. The old file is deleted (or emptied) before the run starts: no file, or an
+empty one, after a run means that the run was killed, which is not a pass. Only a refused
+command line (an unknown flag, exit 2) leaves the old file, so read the exit code too.

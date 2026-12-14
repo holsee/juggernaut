@@ -158,6 +158,64 @@ defmodule Mix.Tasks.JuggernautRequestTest do
     assert RunTask.write_output(nil, fn -> raise "never rendered" end) == :ok
   end
 
+  describe "clear_output/1" do
+    test "removes the document an earlier run left", %{tmp_dir: dir} do
+      path = Path.join(dir, "out.json")
+      File.write!(path, "a pass")
+      assert RunTask.clear_output(path) == :ok
+      refute File.exists?(path)
+    end
+
+    test "a path with no file, and no path, are nothing to clear", %{tmp_dir: dir} do
+      assert RunTask.clear_output(Path.join(dir, "out.json")) == :ok
+      assert RunTask.clear_output(Path.join([dir, "missing", "out.json"])) == :ok
+      assert RunTask.clear_output(nil) == :ok
+    end
+
+    test "leaves a directory, a symlink with its target, and a device alone", %{tmp_dir: dir} do
+      target = Path.join(dir, "target.json")
+      link = Path.join(dir, "link.json")
+      File.write!(target, "a pass")
+      File.ln_s!(target, link)
+
+      for path <- [dir, link, "/dev/null"], do: assert(RunTask.clear_output(path) == :ok)
+
+      assert File.read_link!(link) == target
+      assert File.read!(target) == "a pass"
+      assert File.exists?("/dev/null")
+    end
+
+    # A single file mounted into a container can be written but not deleted (`:ebusy`).
+    test "a file that cannot be deleted is emptied", %{tmp_dir: dir} do
+      path = Path.join(dir, "out.json")
+      File.write!(path, "a pass")
+      assert RunTask.clear_output(path, fn ^path -> {:error, :ebusy} end) == :ok
+      assert File.read!(path) == ""
+    end
+
+    test "a file that goes away meanwhile is not created", %{tmp_dir: dir} do
+      path = Path.join(dir, "out.json")
+      File.write!(path, "a pass")
+
+      gone = fn ^path ->
+        File.rm!(path)
+        {:error, :enoent}
+      end
+
+      assert RunTask.clear_output(path, gone) == :ok
+      refute File.exists?(path)
+    end
+
+    # Read-only to everybody in a container, root included (a read-only mount).
+    test "a file that can be neither deleted nor emptied is the error the write would give" do
+      path = "/proc/sys/kernel/ostype"
+      assert {:error, %Error{} = error} = RunTask.clear_output(path)
+      assert error.message =~ "cannot write #{path}: "
+      assert {error.type, error.category, error.retry} == {:infrastructure, "filesystem", false}
+      assert error.details == %{path: path}
+    end
+  end
+
   test "scope/2: --since with no files is the changed clauses of every path" do
     assert RunTask.scope([since: "v1"], []) ==
              {:ok, %{kind: :since, ref: "v1", files: [], core: false}}

@@ -72,7 +72,11 @@ defmodule Juggernaut.CLI.StopVmTest do
        %{tmp_dir: dir} do
     File.mkdir_p!(Path.join(dir, "lib"))
     up(dir, main("serve"), "serving")
-    attached = "Juggernaut.CLI.main(Mix.Tasks.Juggernaut, [\"wait\"])"
+    # Its --output is the server's to delete and to write: the client leaves it alone.
+    output_file = Path.join(dir, "run.json")
+    File.write!(output_file, "the previous run's document")
+    argv = ["wait", "--output", output_file]
+    attached = "Juggernaut.CLI.main(Mix.Tasks.Juggernaut, #{inspect(argv)})"
 
     assert {143, output} = dir |> up(attached) |> ChildVm.stop("TERM")
 
@@ -80,6 +84,7 @@ defmodule Juggernaut.CLI.StopVmTest do
              "ready\nerror: mix juggernaut was stopped by SIGTERM (exit 143); the server it was " <>
                "attached to may still finish the run\n"
 
-    assert {:ok, %{"status" => %{"running" => "wait"}}} = Client.request(dir, "status", %{})
+    assert {:ok, %{"status" => %{"running" => "wait" <> _}}} = Client.request(dir, "status", %{})
+    assert File.read!(output_file) == "the previous run's document"
   end
 end

@@ -2,7 +2,8 @@ defmodule Juggernaut.Acceptance.StoppedRunTest do
   @moduledoc """
   A real `mix juggernaut` on `plain_lib`, stopped by SIGTERM while its mutants run, as
   `docker stop` or a cancelled job does: it exits 143 and never 0 (a pass), says that it
-  gave no verdict, releases the checkout lock, records no run and leaves no process.
+  gave no verdict, releases the checkout lock, records no run, leaves no process and no
+  `--output` file, so an earlier run's pass there is not read as this one's.
   """
   use Juggernaut.IntegrationCase, async: false
 
@@ -31,13 +32,15 @@ defmodule Juggernaut.Acceptance.StoppedRunTest do
     root = FixtureProject.copy!("plain_lib", "acceptance_stopped_run")
     File.write!(Path.join(root, "test/plain_lib/slow_test.exs"), @slow_test)
     store = Store.root(root)
+    output_file = Path.join(root, "run.json")
+    File.write!(output_file, ~s({"summary": {"verdict": "pass"}}))
 
     env = [
       {~c"MIX_ENV", ~c"test"},
       {~c"MIX_DEPS_PATH", String.to_charlist(Mix.Project.deps_path())}
     ]
 
-    argv = ~w(juggernaut --files lib/plain_lib/core.ex --workers 2 --no-server --no-cache --stream)
+    argv = ~w(juggernaut --files lib/plain_lib/core.ex --workers 2 --no-server --no-cache --stream --output run.json)
     vm = "mix" |> ChildVm.start(argv, cd: root, env: env) |> ChildVm.until(~s("status":"killed"))
 
     processes = ChildVm.descendants(vm)
@@ -49,6 +52,7 @@ defmodule Juggernaut.Acceptance.StoppedRunTest do
     refute output =~ ~s("event":"run_finished")
 
     refute File.exists?(Layout.lock_file(store))
+    refute File.exists?(output_file)
     assert History.read(store).records == []
     assert gone?(processes, 50), "still running: #{inspect(Enum.filter(processes, &alive?/1))}"
   end

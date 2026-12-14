@@ -193,6 +193,13 @@ two have a setting that keeps 0.5.2's behaviour. The
 
 ### Fixed
 
+- `mix juggernaut --output PATH` deletes the file at PATH before the run starts. Before, a
+  run that was killed (`docker stop`, the OOM killer) left the previous run's document
+  there, and a script that reads the file took its pass for this run's. Every run that ends
+  by itself still writes the file, an error included, so no file means that the run was
+  killed, which is not a pass. A file that cannot be deleted, such as one mounted into a
+  container by itself, is emptied; if that fails too the run ends with exit 3 before any
+  work starts. Only a regular file is deleted, and `--dry-run` deletes nothing.
 - A run attached to `mix juggernaut.server` that the server ended without a result (it was
   stopped, or the run crashed on it) gave exit 3 and one line on stderr at most: no error
   document on stdout in the `agent` and `json` formats, and nothing in `--output`, which
