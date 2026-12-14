@@ -50,17 +50,21 @@ defmodule Juggernaut.Engine.Checkout do
     :sha256 |> :crypto.hash([diff | untracked]) |> Base.encode16(case: :lower)
   end
 
-  @doc "Runs git with `args` in `root`, its stderr merged into the output."
-  @spec quiet([String.t()], Path.t()) :: {:ok, String.t()} | {:error, String.t()}
-  def quiet(args, root) do
+  @doc """
+  Runs git with `args` in `root`, its stderr merged into the output. `env` changes its
+  environment, as `System.cmd/3` takes it (`nil` unsets a variable).
+  """
+  @spec quiet([String.t()], Path.t(), [{String.t(), String.t() | nil}]) ::
+          {:ok, String.t()} | {:error, String.t()}
+  def quiet(args, root, env \\ []) do
     case System.find_executable("git") do
       nil -> {:error, "git is not installed"}
-      git -> quiet(git, args, root)
+      git -> run(git, args, cd: root, env: env, stderr_to_stdout: true)
     end
   end
 
-  defp quiet(git, args, root) do
-    case System.cmd(git, args, cd: root, stderr_to_stdout: true) do
+  defp run(git, args, opts) do
+    case System.cmd(git, args, opts) do
       {out, 0} -> {:ok, out}
       {out, _status} -> {:error, String.trim(out)}
     end

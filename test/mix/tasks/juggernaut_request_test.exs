@@ -230,6 +230,72 @@ defmodule Mix.Tasks.JuggernautRequestTest do
       assert File.read!(path) == ""
     end
 
+    # In a linked worktree git sets GIT_DIR for a hook, so git takes the directory it is asked
+    # in for the top of the work tree. The variables here are those of a real hook.
+    test "asks about the right file in a hook of a linked worktree", %{tmp_dir: dir} do
+      main = Path.join(dir, "main")
+      linked = Path.join(dir, "linked")
+      repo(main, ["reports/run.json", "other.json"])
+      git!(main, ["worktree", "add", "-q", "-b", "linked", linked])
+      put_hook_env(linked)
+      assert Path.basename(System.fetch_env!("GIT_DIR")) == "linked"
+
+      tracked = Path.join(linked, "reports/run.json")
+      assert RunTask.clear_output(tracked) == :ok
+      assert File.read!(tracked) == "a pass"
+
+      # A file of that name is tracked at the top, but not here.
+      untracked = Path.join(linked, "reports/other.json")
+      File.write!(untracked, "a pass")
+      assert RunTask.clear_output(untracked) == :ok
+      assert File.read!(untracked) == ""
+    end
+
+    test "no variable that points git at another repository counts", %{tmp_dir: dir} do
+      repo(dir, ["report.json"])
+      other = Path.join(dir, "_other")
+      File.mkdir_p!(other)
+      git!(other, ~w(init -q))
+      path = Path.join(dir, "report.json")
+
+      for {name, value} <- [
+            {"GIT_DIR", Path.join(other, ".git")},
+            {"GIT_WORK_TREE", other},
+            {"GIT_INDEX_FILE", Path.join(other, "index")}
+          ] do
+        put_env(name, value)
+        assert RunTask.clear_output(path) == :ok
+        assert {name, File.read!(path)} == {name, "a pass"}
+        System.delete_env(name)
+      end
+    end
+
+    @who ["-c", "user.email=t@t", "-c", "user.name=t"]
+
+    # Sets the GIT_ variables that a pre-commit hook of the worktree `dir` gets.
+    defp put_hook_env(dir) do
+      hooks = Path.join(dir, "_hooks")
+      File.mkdir_p!(hooks)
+      hook = Path.join(hooks, "pre-commit")
+      File.write!(hook, "#!/bin/sh\nenv | grep ^GIT_ > '#{hooks}/env'\n")
+      File.chmod!(hook, 0o755)
+      commit = ~w(commit -q --allow-empty -m hook)
+      git!(dir, @who ++ ["-c", "core.hooksPath=" <> hooks | commit])
+
+      for line <- hooks |> Path.join("env") |> File.read!() |> String.split("\n", trim: true) do
+        [name, value] = String.split(line, "=", parts: 2)
+        put_env(name, value)
+      end
+    end
+
+    defp put_env(name, value) do
+      before = System.get_env(name)
+      on_exit(fn -> System.put_env([{name, before}]) end)
+      System.put_env(name, value)
+    end
+
+    defp git!(dir, args), do: {:ok, _out} = Checkout.quiet(args, dir)
+
     defp repo(dir, reports) do
       for name <- ["mix.exs", "lib/a.ex" | reports] do
         path = Path.join(dir, name)
@@ -237,10 +303,8 @@ defmodule Mix.Tasks.JuggernautRequestTest do
         File.write!(path, if(name in reports, do: "a pass", else: ""))
       end
 
-      who = ["-c", "user.email=t@t", "-c", "user.name=t"]
-
-      for args <- [~w(init -q -b main), ~w(add .), who ++ ~w(commit -q -m init)],
-          do: {:ok, _out} = Checkout.quiet(args, dir)
+      for args <- [~w(init -q -b main), ~w(add .), @who ++ ~w(commit -q -m init)],
+          do: git!(dir, args)
 
       {:ok, config} = Config.load(dir, %{})
       config

@@ -467,11 +467,15 @@ defmodule Mix.Tasks.Juggernaut do
     end
   end
 
-  # Asked in the file's own directory, which may be another repository's than the project's.
-  # Without git, or outside a repository, nothing is tracked.
+  # Git sets these for a hook, GIT_DIR in a linked worktree only. With it, git would take the
+  # directory it is asked in for the top of the work tree.
+  @no_git_env [{"GIT_DIR", nil}, {"GIT_WORK_TREE", nil}, {"GIT_INDEX_FILE", nil}]
+
+  # Asked in the file's own directory, which may be another repository's than the project's
+  # and alone decides which one. Without git, or outside a repository, nothing is tracked.
   defp tracked?(path) do
     args = ["--literal-pathspecs", "ls-files", "--error-unmatch", "--", Path.basename(path)]
-    match?({:ok, _listed}, Checkout.quiet(args, Path.dirname(path)))
+    match?({:ok, _listed}, Checkout.quiet(args, Path.dirname(path), @no_git_env))
   end
 
   @doc """
