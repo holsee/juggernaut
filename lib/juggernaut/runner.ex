@@ -56,9 +56,10 @@ defmodule Juggernaut.Runner do
        reason says why, and it is not cached. As with two deaths by a signal from
        outside, the run is incomplete when it would fail with it counted as survived.
 
-  A mutant that loops inside code that runs once per VM (a set-up the run with no mutant
-  has already done there) can be scored survived, and one whose tests time out twice with
-  no mutant is `unproven` even if it loops: both err toward the safe side.
+  Any mutant of code that runs once per VM (a set-up the run with no mutant has already
+  done there), not only a loop, whose first run timed out can be scored survived, and one
+  whose tests time out twice with no mutant is `unproven` even if it loops: both err
+  toward the safe side.
 
   Dispatch stops early on `--max-mutants` (only the first N jobs are taken), `--budget`
   (no job starts once the budget is spent) and `--fail-fast` (no job starts once
@@ -165,7 +166,8 @@ defmodule Juggernaut.Runner do
   rests only on a timeout has its own control in every lane, and `Retime` judges it like
   with like (the mutant's boot and the control's are each the first job on a fresh VM): it
   stands when the control passed the tests it rests on, is `unproven` when the control
-  timed out too, and fails as any control does otherwise. One the slot's control covers
+  timed out too, and fails as any control does otherwise. (A boot that itself hangs ran no
+  tests: without `control?` it has no control, and stands.) One the slot's control covers
   is held for it as above.
 
   A job with `warm_first: true` is a boot-set mutant tried on a warm worker first,

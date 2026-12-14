@@ -281,12 +281,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `unproven` with origin `timeout`, never killed, even if it really loops; when they fail
   otherwise, it is a control that failed, as before (exit 3). A job that drifts, so that
   no worker stays warm, is compared like with like: the mutant and a run with no mutant,
-  each as the first job on a fresh worker. A boot-lane timeout kill is judged by
-  a control on a fresh boot, in every lane. The cost is one more run with no mutant
-  and one more run of the mutant for each timeout kill, so a mutant that loops pays its
-  deadline twice. A mutant that loops inside code that runs only once per VM can now be
-  scored survived, since the run with no mutant has already done that work: the error is
-  toward the safe side. Default timeouts are unchanged. No kill cached by an earlier
+  each as the first job on a fresh worker. A boot-lane timeout kill is judged by a
+  control on a fresh boot, in every lane, except a boot that itself hangs: in the inner
+  lane that one still stands with no control. The cost is one more run with no mutant and
+  one more run of the mutant for each timeout kill, so a mutant that loops pays its
+  deadline twice; the `inner` lane, which controls no other kill, pays it too. Any mutant
+  of code that runs only once per VM, not only a loop, whose first run timed out can now
+  be scored survived, since the run with no mutant has already done that work: the error
+  is toward the safe side. Default timeouts are unchanged. No kill cached by an earlier
   build is reused: the cache rests on Juggernaut's own code, so upgrading drops every
   cached result.
 - A condition whose match binds a variable a later read needs is no longer replaced
