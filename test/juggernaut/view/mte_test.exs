@@ -50,6 +50,7 @@ defmodule Juggernaut.View.MTETest do
              "unmatched_core" => [],
              "unscored_core" => [],
              "widened" => nil,
+             "followed_by_name" => [],
              "invalid_mutants" => []
            }
 
@@ -90,6 +91,20 @@ defmodule Juggernaut.View.MTETest do
     assert report["juggernaut"]["widened"] == %{"by" => ["mix.exs"], "core" => false}
     assert SchemaCheck.errors(@schema, report) == []
     assert Map.fetch!(report(run())["juggernaut"], "widened") == nil
+  end
+
+  # HOL-299: as the agent document does, it lists the changed tests followed by name.
+  test "the top-level object lists the changed tests followed by name" do
+    followed = [%{test: "test/a_test.exs", sources: ["lib/a.ex"]}]
+    scope = %{kind: :changed, ref: "main", files: [], followed_by_name: followed}
+    report = report(run(scope: scope))
+
+    assert report["juggernaut"]["followed_by_name"] == [
+             %{"test" => "test/a_test.exs", "sources" => ["lib/a.ex"]}
+           ]
+
+    assert report(run())["juggernaut"]["followed_by_name"] == []
+    assert SchemaCheck.errors(@schema, report) == []
   end
 
   test "a harness error's category and retry follow the mutant's other fields" do

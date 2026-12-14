@@ -31,6 +31,7 @@ defmodule Juggernaut.View.Markdown do
       warning(View.invalid_line(run, &"`#{&1}`")),
       note(View.limit_line(run)),
       widened(View.widened_line(run, &"`#{&1}`")),
+      warning(View.followed_by_name_line(run, &"`#{&1}`")),
       counts_table(summary),
       unproven(View.unproven(run)),
       failures(summary),

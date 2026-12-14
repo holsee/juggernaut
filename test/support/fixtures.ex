@@ -361,6 +361,31 @@ defmodule Juggernaut.Fixtures do
   end
 
   @doc """
+  `run/1` in a `changed` scope that followed changed tests by name (HOL-299): one by its
+  conventional source file, one by nothing. Only the `changed` scope follows tests.
+  """
+  @spec followed_run(keyword()) :: Run.t()
+  def followed_run(opts \\ []) do
+    run(
+      Keyword.merge(
+        [
+          scope: %{
+            kind: :changed,
+            ref: "main",
+            files: ["lib/demo/grant.ex", "lib/demo/client.ex"],
+            core: false,
+            followed_by_name: [
+              %{test: "test/demo/grant_test.exs", sources: ["lib/demo/grant.ex"]},
+              %{test: "test/demo/gone_test.exs", sources: []}
+            ]
+          }
+        ],
+        opts
+      )
+    )
+  end
+
+  @doc """
   A release run whose documents carry every value the agent output schema lists
   (`guides/agent-output.md`, HOL-205): each status, kill kind, selection, control and test
   lane; a harness error of each category, the control's with a failure (failing tests,

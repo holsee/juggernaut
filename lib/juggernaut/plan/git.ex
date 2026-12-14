@@ -81,6 +81,41 @@ defmodule Juggernaut.Plan.Git do
     end
   end
 
+  @doc """
+  Of the files changed since `base` (committed or not), relative to `root`: those `added`
+  since it (a rename's or a copy's new path included), and the old path of each rename by
+  its new path (`renamed`), so a test that existed at the base is told from a new one
+  (HOL-299).
+  """
+  @spec changes(runner(), Path.t(), String.t()) ::
+          {:ok, %{added: MapSet.t(String.t()), renamed: %{String.t() => String.t()}}}
+          | {:error, Error.t()}
+  def changes(runner, root, base) do
+    with {:ok, out} <-
+           git(
+             runner,
+             root,
+             ["diff", "--name-status", "-z", "--relative", "-M", base],
+             "cannot diff against #{base}"
+           ) do
+      {:ok, out |> lines() |> statuses([], [])}
+    end
+  end
+
+  # `--name-status -z`: a status, then its path, or for a rename or a copy (`R` or `C` and
+  # a score) its old and new paths.
+  defp statuses([<<?R, _score::binary>>, old, new | rest], added, renamed),
+    do: statuses(rest, [new | added], [{new, old} | renamed])
+
+  defp statuses([<<?C, _score::binary>>, _source, new | rest], added, renamed),
+    do: statuses(rest, [new | added], renamed)
+
+  defp statuses(["A", path | rest], added, renamed),
+    do: statuses(rest, [path | added], renamed)
+
+  defp statuses([_status, _path | rest], added, renamed), do: statuses(rest, added, renamed)
+  defp statuses([], added, renamed), do: %{added: MapSet.new(added), renamed: Map.new(renamed)}
+
   @doc "Untracked, not ignored files, relative to `root`."
   @spec untracked(runner(), Path.t()) :: {:ok, [String.t()]} | {:error, Error.t()}
   def untracked(runner, root) do

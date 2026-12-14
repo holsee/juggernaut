@@ -222,6 +222,24 @@ defmodule Juggernaut.View.AgentTest do
     assert Map.fetch!(doc["summary"]["scope"], "widened") == nil
   end
 
+  test "the scope lists the changed tests followed by name, [] when there are none" do
+    followed = [
+      %{test: "test/a_test.exs", sources: ["lib/a.ex"]},
+      %{test: "test/x_test.exs", sources: []}
+    ]
+
+    scope = %{kind: :changed, ref: "main", files: [], followed_by_name: followed}
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))
+
+    assert doc["summary"]["scope"]["followed_by_name"] == [
+             %{"test" => "test/a_test.exs", "sources" => ["lib/a.ex"]},
+             %{"test" => "test/x_test.exs", "sources" => []}
+           ]
+
+    doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(), [])))
+    assert doc["summary"]["scope"]["followed_by_name"] == []
+  end
+
   test "the summary counts the files mutated, whatever the scope" do
     for scope <- [%{kind: :full, ref: nil, files: []}, %{kind: :since, ref: "main", files: []}] do
       doc = Jason.decode!(IO.iodata_to_binary(Agent.render(run(scope: scope), [])))

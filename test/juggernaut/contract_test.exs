@@ -58,6 +58,7 @@ defmodule Juggernaut.ContractTest do
       invalid: Fixtures.invalid_run(3, version: "0.0.0-test", limits: 2),
       later: Fixtures.later_run(),
       loop: Fixtures.loop_run(),
+      followed: Fixtures.followed_run(version: "0.0.0-test"),
       rich: Fixtures.rich_run(version: "0.0.0-test")
     ]
   end

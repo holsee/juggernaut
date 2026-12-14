@@ -184,7 +184,8 @@ defmodule Juggernaut.View.Agent do
       {"core", Map.get(scope, :core, false)},
       {"unmatched_core", View.unmatched_core(run)},
       {"unscored_core", View.unscored_core(run)},
-      {"widened", View.widened(run)}
+      {"widened", View.widened(run)},
+      {"followed_by_name", View.followed_by_name_document(run)}
     ])
   end
 

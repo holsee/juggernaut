@@ -99,15 +99,17 @@ defmodule Juggernaut.Engine do
   # The inventory's warnings a run tells (HOL-176): a route that matched no call in a full
   # scan, core patterns that name nothing (under `unmatched_core: :warn`), exclude globs
   # that exclude nothing (HOL-186), `mutare:ignore` comments honoured through the default
-  # prefixes (HOL-217), and the files that widened a `--changed` scope to the core
-  # (HOL-212). Its ignore warnings stop it only under strict_ignores (`check_ignores/2`).
+  # prefixes (HOL-217), the files that widened a `--changed` scope to the core
+  # (HOL-212), and the changed tests the coverage index does not know, followed by name
+  # (HOL-299). Its ignore warnings stop it only under strict_ignores (`check_ignores/2`).
   @plan_warnings [
     :unused_route,
     :unmatched_core,
     :unused_exclude,
     :deprecated_ignore_prefix,
     :widened_to_core,
-    :not_widened
+    :not_widened,
+    :test_followed_by_name
   ]
 
   @typedoc """

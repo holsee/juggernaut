@@ -11,7 +11,9 @@ defmodule Juggernaut.Plan do
     * `:changed` - every `.ex` file under `paths` changed since the merge base of `base`
       (or the given ref) and `HEAD`, committed or not, plus untracked files, whole; and
       the functions that the test files changed since then covered when last probed
-      (`Juggernaut.Plan.Tested`), so a weakened test is caught; and the core's files
+      (`Juggernaut.Plan.Tested`), so a weakened test is caught; a changed test the
+      coverage index does not know is followed by name and kept in the scope's
+      `followed_by_name`, or, under `require_index`, a usage error; and the core's files
       (`core_files/1`; under `unmatched_core: :warn`, less any pattern that names nothing,
       which otherwise stops the run first) when a file that can weaken
       every test changed (`widens?/3`: test support, the config, `mix.exs`,
@@ -311,11 +313,13 @@ defmodule Juggernaut.Plan do
 
     with {:ok, base} <- Git.merge_base(git, config.root, ref),
          {:ok, changed} <- Git.changed_files(git, config.root, base),
-         {:ok, untracked} <- Git.untracked(git, config.root) do
+         {:ok, untracked} <- Git.untracked(git, config.root),
+         {:ok, tested, followed} <-
+           tested(changed, config, fn -> Git.changes(git, config.root, base) end, opts) do
       # `union/2` groups by path, so a file both changed and untracked is planned once.
       # juggernaut:ignore[operand_swap] order only: union/2 groups by path, resolve/3 sorts
       paths = Enum.filter(changed ++ untracked, &in_scope?(&1, config))
-      files = union(whole(paths), tested(changed, config, opts))
+      files = union(whole(paths), tested)
 
       configs = config_files(config)
       # juggernaut:ignore[operand_swap] order only: widen/3 sorts the names
@@ -326,7 +330,8 @@ defmodule Juggernaut.Plan do
       looked_at = Enum.filter(untracked, &(in_scope?(&1, config) or widens?(&1, config, configs)))
       # juggernaut:ignore[operand_swap] head_only?/4 asks only whether the two found anything
       base_is_head = head_only?(git, config.root, base, changed ++ looked_at)
-      {:ok, files, %{scope | ref: ref}, base_is_head, warnings}
+      scope = followed_by_name(%{scope | ref: ref}, followed)
+      {:ok, files, scope, base_is_head, warnings}
     end
   end
 
@@ -435,20 +440,53 @@ defmodule Juggernaut.Plan do
     end
   end
 
-  # The code the changed (edited or deleted) test files cover (`Juggernaut.Plan.Tested`).
-  # The coverage index is read only when a test file changed.
-  defp tested(changed, config, opts) do
+  # The code the changed (edited, deleted or added) test files cover
+  # (`Juggernaut.Plan.Tested`), and those the index does not know, followed by name
+  # (HOL-299). `require_index` refuses those of them that existed at the base: a test
+  # added since had no coverage to lose, and a rename's new path is followed by its old
+  # path's record when the index knows that. The coverage index, and what was added or
+  # renamed since the base (`changes`), are read only when a test file changed.
+  defp tested(changed, config, changes, opts) do
     test_paths = Config.test_paths(config)
+    keep? = &in_scope?(&1, config)
 
     case Tested.test_files(changed, test_paths) do
       [] ->
-        []
+        {:ok, [], []}
 
       tests ->
         index = Keyword.get_lazy(opts, :index, fn -> read_index(config.root) end)
-        Tested.files(tests, config, test_paths, index, &in_scope?(&1, config))
+
+        with {:ok, %{added: added, renamed: renamed}} <- changes.(),
+             followed = Tested.followed_by_name(tests, config, test_paths, index, keep?, renamed),
+             :ok <- require_index(config, Enum.reject(followed, &(&1.test in added))) do
+          {:ok, Tested.files(tests, config, test_paths, index, keep?, renamed), followed}
+        end
     end
   end
+
+  defp require_index(%Config{require_index: true}, [_ | _] = refused) do
+    tests = Enum.map(refused, & &1.test)
+
+    {:error,
+     Error.usage(
+       "require_index: the coverage index does not know the changed test files " <>
+         Enum.join(tests, ", ") <>
+         ", which existed at the base, so they would be followed by name, not by what " <>
+         "they ran; in CI, build and save the index (_build/juggernaut/coverage) at each " <>
+         "release tag, keyed by the tag, and have every other run restore the newest one " <>
+         "and never save it",
+       %{option: "require_index", tests: tests}
+     )}
+  end
+
+  defp require_index(_config, _followed), do: :ok
+
+  # The changed tests followed by name go in the scope, so the run warns of them and its
+  # documents list them; a scope with none has no such key.
+  defp followed_by_name(scope, []), do: scope
+  # juggernaut:ignore[map_keyword] a resolved scope has no followed_by_name yet
+  defp followed_by_name(scope, followed), do: Map.put(scope, :followed_by_name, followed)
 
   defp read_index(root), do: root |> Store.root() |> Layout.coverage_index_file() |> Index.read()
 
@@ -694,6 +732,7 @@ defmodule Juggernaut.Plan do
           Enum.flat_map(results, & &1.warnings) ++
           unused ++
           unmatched_core_warning(config) ++
+          followed_warnings(plan.scope) ++
           unused_exclude_warnings(config) ++ deprecated_prefix_warning(results, config)
     }
   end
@@ -751,6 +790,31 @@ defmodule Juggernaut.Plan do
       }
     end
   end
+
+  # One warning per changed test the index does not know (HOL-299).
+  defp followed_warnings(scope) do
+    for %{test: test, sources: sources} <- Map.get(scope, :followed_by_name, []) do
+      %{
+        code: :test_followed_by_name,
+        message: followed_message(test, sources),
+        file: test,
+        line: nil,
+        sources: sources
+      }
+    end
+  end
+
+  # What a changed test file the coverage index does not know was followed by (HOL-299):
+  # `sources`, its conventional source files, whole, or nothing when there are none.
+  defp followed_message(test, []),
+    do:
+      "the coverage index does not know the changed test #{test}, and no source file " <>
+        "has its name, so it is followed by nothing"
+
+  defp followed_message(test, sources),
+    do:
+      "the coverage index does not know the changed test #{test}, so it is followed by " <>
+        "name: #{Enum.join(sources, ", ")}, whole"
 
   # Under the default `unmatched_core: :error` a run stopped on such patterns before its
   # inventory (`check_core/2`, or `core_files/1` under `--core`), so only `:warn` looks

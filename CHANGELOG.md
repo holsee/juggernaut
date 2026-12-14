@@ -84,6 +84,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   format says so on stderr; please report it. It is `limit` when the build cannot
   include it by design (in a macro body, say): the human, markdown and GitHub summaries
   and stderr say so in one `Note`. Neither changes the exit code.
+- A changed test file the coverage index does not know, as in a fresh clone, is followed
+  by name (its conventional source file, whole, or nothing when no source file has its
+  name), and the run now says so: a `test_followed_by_name` warning for each such test on
+  stderr, in the stream and in the `--dry-run` plan, and the tests with what they were
+  followed by in `scope.followed_by_name` of the agent document, the `--format json`
+  report's `juggernaut` object and a `Warning` line of the human, markdown and GitHub
+  summaries. It was silent, so a gate that followed a weakened test by a guess, or not at
+  all, looked the same as one that followed what the test ran.
+- `mix juggernaut --require-index`, and `require_index: true` in `.juggernaut.exs`, refuse
+  such a test when it existed at the base (the index has lost its coverage, as when it is
+  stale): the run is a usage error (exit 2) naming the test files, and never falls back to
+  the name. A test added since the base had no coverage to lose, so it is still followed
+  by name and warned of, never refused, and a pull request that adds tests passes. A
+  renamed test whose old path the index knows is followed by that record, with no warning.
+  `--no-require-index` turns the option off for one run. `--since` follows no tests, so it
+  is unaffected. The option is off by default. The flag leaves the result cache alone;
+  setting the key edits `.juggernaut.exs`, which drops it, as any edit to that file does.
 
 ### Changed
 

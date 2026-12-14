@@ -258,6 +258,7 @@
     "unmatched_core": [],
     "unscored_core": [],
     "widened": null,
+    "followed_by_name": [],
     "invalid_mutants": []
   }
 }
