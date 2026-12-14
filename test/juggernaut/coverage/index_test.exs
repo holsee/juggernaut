@@ -151,6 +151,62 @@ defmodule Juggernaut.Coverage.IndexTest do
       assert Map.keys(record.functions["lib/a.ex"]) == [@f, @g]
     end
 
+    test "a record lists labels, sources and functions sorted and once each" do
+      mutant = fn key, file, module, fun ->
+        %{key: key, file: file, module: module, function: {fun, 1}}
+      end
+
+      site_mutants = %{
+        1 => [mutant.("kg", "lib/b.ex", B, :g)],
+        2 => [mutant.("kh", "lib/b.ex", B, :h)],
+        3 => [mutant.("kf", "lib/b.ex", B, :f)],
+        4 => [mutant.("kc", "lib/c.ex", C, :f)],
+        5 => [mutant.("ka", "lib/a.ex", A, :f)]
+      }
+
+      test = &{:test, {ATest, &1}}
+      # Site 9 has no mutant now.
+      hits = [{1, test.(:b)}, {1, test.(:c)}, {1, test.(:a)}, {1, test.(:a)}, {9, test.(:a)}]
+      hits = hits ++ for(site <- [2, 3, 4, 5, 3], do: {site, test.(:a)})
+
+      current = %{
+        globals: "g1",
+        sources: %{},
+        tests: %{"test/a_test.exs" => "ta"},
+        keys: %{"lib/b.ex" => ["kg", "kh", "kf", "kg2", "new"]},
+        # `h` is written by a macro, say, and no mutant is in lib/plain.ex.
+        functions: %{
+          "lib/b.ex" =>
+            Footprint.file("defmodule B do\n  def f(x), do: x\n  def g(x), do: x\nend\n"),
+          "lib/plain.ex" => Footprint.file("defmodule P do\n  def p, do: 1\nend\n")
+        },
+        key_functions: %{
+          "kf" => "Elixir.B|f/1",
+          "kg" => "Elixir.B|g/1",
+          "kg2" => "Elixir.B|g/1",
+          "kh" => "Elixir.B|h/1"
+        }
+      }
+
+      of_b = ["Elixir.B|f/1", "Elixir.B|g/1", "Elixir.B|h/1"]
+      result = %{hits: hits, us: 1}
+      record = Index.record(result, "test/a_test.exs", current, site_mutants)
+      assert record.hit_sources == ["lib/a.ex", "lib/b.ex", "lib/c.ex"]
+      assert record.hits["kg"] == for(name <- ~w(a b c), do: {:test, {"Elixir.ATest", name}})
+      assert record.hit_functions["lib/b.ex"] == of_b
+      assert record.site_functions == %{"lib/b.ex" => of_b}
+
+      # The hashes of every function written, run or with a mutant, by source file.
+      assert Map.keys(record.functions["lib/plain.ex"]) == ["Elixir.P|p/0"]
+      not_run = %{result | hits: []}
+      record = Index.record(not_run, "test/a_test.exs", current, site_mutants)
+      assert record.functions["lib/b.ex"] |> Map.keys() |> Enum.sort() == of_b
+
+      # Without the keys no function is known to have had a mutant.
+      without = Map.delete(current, :keys)
+      assert Index.record(result, "test/a_test.exs", without, site_mutants).site_functions == %{}
+    end
+
     test "an edit in one function re-probes only the test files that ran it" do
       index = probed(by_function(@a_v1, ["ka1", "ka2"]), [1, 2])
       edited = String.replace(@a_v1, "x * 2", "x * 3")
@@ -232,10 +288,11 @@ defmodule Juggernaut.Coverage.IndexTest do
       %{key: "b", file: "lib/a.ex"},
       %{key: "a", file: "lib/a.ex"},
       %{key: "a", file: "lib/a.ex"},
+      %{key: "c", file: "lib/a.ex"},
       %{key: "c", file: "lib/c.ex"}
     ]
 
-    assert Index.keys_by_source(mutants) == %{"lib/a.ex" => ["a", "b"], "lib/c.ex" => ["c"]}
+    assert Index.keys_by_source(mutants) == %{"lib/a.ex" => ["a", "b", "c"], "lib/c.ex" => ["c"]}
     assert Index.fingerprint(["a"]) != Index.fingerprint(["a", "b"])
   end
 
@@ -585,6 +642,12 @@ defmodule Juggernaut.Coverage.IndexTest do
 
     assert Index.current(root, ["test"], ["test/a_test.exs"], ["lib/a.ex"]).globals ==
              current.globals
+
+    # A file whose name starts with a dot is one of the others too.
+    write.("test/support/.fixture", "1")
+    dotted = Index.current(root, ["test"], ["test/a_test.exs"], ["lib/a.ex"]).globals
+    refute dotted == current.globals
+    File.rm!(Path.join(root, "test/support/.fixture"))
 
     write.("test/test_helper.exs", "ExUnit.start(exclude: [:slow])")
 

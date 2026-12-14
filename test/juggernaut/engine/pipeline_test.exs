@@ -1217,6 +1217,33 @@ end
       assert whole.() == %{}
     end
 
+    test "the warning of an index not whole names five functions and counts the rest",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      full = %{scope: %{kind: :full, ref: nil, files: []}, cache: false}
+
+      FakeHarness.script(
+        build: fn root, inputs, opts ->
+          {:ok, build} = FakeHarness.default_build(root, inputs, opts)
+          {stopped, good} = Enum.split_with(build.mutants, &(&1.file == "lib/op.ex"))
+          excluded = Enum.map(stopped, &%{mutant: &1, status: :unproven, reason: "why"})
+          {:ok, %{build | mutants: good, excluded: excluded}}
+        end
+      )
+
+      for {count, rest} <- [{5, ""}, {7, " and 2 more"}] do
+        functions = for n <- count..1//-1, do: "  def f#{n}(x), do: x + 1\n"
+        File.write!(Path.join(dir, "lib/op.ex"), "defmodule Op do\n#{functions}end\n")
+        assert {:ok, _run} = Engine.run(request(dir, config, full))
+
+        assert [message] =
+                 for({:warning, %{code: :index_not_whole, message: m}} <- events(), do: m)
+
+        named = Enum.map_join(1..5, ", ", &"Op.f#{&1}/1 in lib/op.ex")
+        assert message =~ "the build left mutants of #{named}#{rest} unproven"
+      end
+    end
+
     # A run the cache answers boots no pool, so it would never make the index whole.
     test "a full run probes for a whole index even when the cache has every result",
          %{tmp_dir: dir} do
