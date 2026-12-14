@@ -29,7 +29,12 @@ defmodule Juggernaut.Server.JobsTest do
     end
   end
 
+  setup {Juggernaut.TestProcesses, :reap_on_exit}
+
   setup %{tmp_dir: root} do
+    # The server is killed, not stopped, so it does not put the shell back itself.
+    shell = Mix.shell()
+    on_exit(fn -> Mix.shell(shell) end)
     File.mkdir_p!(Path.join(root, "lib"))
     %{root: root}
   end
@@ -45,7 +50,6 @@ defmodule Juggernaut.Server.JobsTest do
     ]
 
     {:ok, server} = Server.start(Keyword.merge(defaults, opts))
-    on_exit(fn -> Server.stop(server) end)
     server
   end
 

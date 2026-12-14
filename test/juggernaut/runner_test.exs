@@ -1123,10 +1123,8 @@ defmodule Juggernaut.RunnerTest do
     # Each boot waits until the test lets it finish, so two in flight prove two slots.
     boot_run = fn switch, opts ->
       send(test, {:started, switch, opts[:slot], self()})
-
-      receive do
-        :finish -> {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: switch}, nil)}
-      end
+      wait_for_finish(test)
+      {:ran, answer(%{only_test_ids: MapSet.new(opts[:tests]), switch: switch}, nil)}
     end
 
     jobs = for i <- 1..3, do: job("b#{i}", 10 + i, boot: [tests: [@a]])
@@ -1200,11 +1198,22 @@ defmodule Juggernaut.RunnerTest do
     assert {0, 2} in slot_list()
   end
 
+  test "a job that waits for the test ends with it" do
+    test = spawn(fn -> Process.sleep(:infinity) end)
+    {_waiting, ref} = spawn_monitor(fn -> wait_for_finish(test) end)
+    Process.exit(test, :kill)
+    assert_receive {:DOWN, ^ref, :process, _pid, :shutdown}
+  end
+
+  # Until the test says so, or is gone: a mutant that fails the test early leaves no job
+  # waiting.
   defp wait_for_finish(test) do
+    ref = Process.monitor(test)
     send(test, {:waiting, self()})
 
     receive do
-      :finish -> :ok
+      :finish -> Process.demonitor(ref, [:flush])
+      {:DOWN, ^ref, :process, ^test, _reason} -> exit(:shutdown)
     end
   end
 

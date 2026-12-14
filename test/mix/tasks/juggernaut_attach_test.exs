@@ -15,12 +15,14 @@ defmodule Mix.Tasks.JuggernautAttachTest do
 
   @moduletag :tmp
 
+  setup {Juggernaut.TestProcesses, :reap_on_exit}
+
   setup %{tmp_dir: root} do
     Mix.shell(Mix.Shell.Process)
     on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
     File.mkdir_p!(Path.join(root, "lib"))
 
-    {:ok, server} =
+    {:ok, _server} =
       Server.start(
         root: root,
         env: %{},
@@ -28,7 +30,6 @@ defmodule Mix.Tasks.JuggernautAttachTest do
         tasks: %{"run" => FakeServerTask, "check" => FakeServerTask}
       )
 
-    on_exit(fn -> Server.stop(server) end)
     test = self()
     %{ctx: %{env: FakeServerTask.env(test), root: root, progress: &send(test, {:progress, &1})}}
   end

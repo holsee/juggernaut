@@ -11,6 +11,8 @@ defmodule Juggernaut.Server.ClientTest do
   alias Mix.Tasks.Juggernaut, as: RunTask
   alias Mix.Tasks.Juggernaut.Check
 
+  setup {Juggernaut.TestProcesses, :reap_on_exit}
+
   setup %{tmp_dir: dir} do
     Mix.shell(Mix.Shell.Process)
     on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
@@ -126,7 +128,6 @@ defmodule Juggernaut.Server.ClientTest do
           tasks: %{"run" => FakeServerTask, "check" => FakeServerTask}
         )
 
-      on_exit(fn -> Server.stop(server) end)
       server
     end
 

@@ -23,6 +23,8 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
 
   @moduletag :tmp
 
+  setup {Juggernaut.TestProcesses, :reap_on_exit}
+
   setup %{tmp_dir: dir} do
     Mix.shell(Mix.Shell.Process)
     on_exit(fn -> Mix.shell(Mix.Shell.IO) end)

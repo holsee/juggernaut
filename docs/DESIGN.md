@@ -3245,7 +3245,10 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
   checkout, so `git` in a directory below it that is not a repository of its own fails
   rather than reading this one.
 - Every test asserts behaviour; no assertion-free tests. `start_supervised!/1` for
-  processes; no `Process.sleep/1` (monitor or `:sys.get_state/1`).
+  processes; no `Process.sleep/1` (monitor or `:sys.get_state/1`). A test module
+  that starts a `Juggernaut.Server` uses `setup {Juggernaut.TestProcesses, :reap_on_exit}`,
+  which kills what a test left without the help of the code under test: under a mutant
+  that breaks the server's stop, each leftover cost a worker's restart (HOL-607).
 - Quality bar per commit: `mix precommit` (format, compile `--warnings-as-errors`, credo
   `--strict`, the unit lane); before a merge, `mix gates` (the same with the whole suite
   under coverage, then CRAP ≤ 12, ideal 4). The compile also passes with
