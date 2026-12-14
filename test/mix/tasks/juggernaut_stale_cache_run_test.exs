@@ -65,7 +65,8 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
       e7: e7(ctx),
       e14: e14(ctx),
       docs: docs(ctx),
-      e8b: e8b(ctx),
+      once: stalls(ctx, 1),
+      e8b: stalls(ctx, 2),
       e17: e17(ctx),
       e21: e21(ctx)
     }
@@ -220,10 +221,11 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
     %{first: first, changelog: changelog, standards: standards, truth: truth}
   end
 
-  # Review C-2: only the `n + 2` mutant stalls, and only the first time, so its timeout
-  # kill does not repeat in the confirmation.
-  defp e8b(ctx) do
-    marker = Path.join(ctx.root, "_build/stalled")
+  # Only the `n + 2` mutant stalls, and only its first `times` runs. Once, it passes when
+  # it runs again after its tests ran with no mutant (HOL-473). Twice, that run times out
+  # too, and the kill does not repeat in the confirmation (review C-2, HOL-188).
+  defp stalls(ctx, times) do
+    marker = Path.join(ctx.root, "_build/stalled_#{times}")
     File.rm_rf!(marker)
 
     commit!(
@@ -237,12 +239,19 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
           test "f" do
             v = A.f(1)
 
-            if v == 3 and not File.exists?(#{inspect(marker)}) do
-              File.write!(#{inspect(marker)}, "stalled")
+            if v == 3 and stalled() < #{times} do
+              File.write!(#{inspect(marker)}, "x", [:append])
               Process.sleep(5_000)
             end
 
             assert v in [2, 3]
+          end
+
+          defp stalled do
+            case File.read(#{inspect(marker)}) do
+              {:ok, runs} -> byte_size(runs)
+              {:error, :enoent} -> 0
+            end
           end
         end
         """
@@ -433,6 +442,15 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
     # Not cached: the next run decides it afresh.
     assert e8b.second.summary["counts"]["reused"] == first["counts"]["mutants"] - 1
     refute e8b.second.summary["verdict"] == "pass"
+  end
+
+  test "HOL-473: a mutant that times out once and then passes survives, and the gate fails",
+       %{once: once} do
+    first = once.first.summary
+    assert first["counts"]["survived"] == 1 and first["counts"]["unproven"] == 0
+    assert once.first.code == 1 and first["verdict"] == "fail"
+    assert counts(once.second) == counts(once.first)
+    assert once.second.code == 1 and once.second.summary["verdict"] == "fail"
   end
 
   test "R2-1: a test-path file read while compiling recompiles the sandbox", %{e17: e17} do
