@@ -1347,20 +1347,26 @@ defmodule Juggernaut.PlanTest do
       scope = %{kind: :changed, ref: nil, files: []}
       index = seen([{"a", :some_tests}], [:g])
 
-      message = fn ->
+      message = fn config ->
         assert {:ok, plan} = Plan.resolve(config, scope, index: index)
         assert {:ok, %{warnings: warnings}} = Plan.inventory(plan, config, :gate)
         assert [%{message: message}] = for(%{code: :test_followed_by_name} = w <- warnings, do: w)
         message
       end
 
-      assert message.() ==
+      assert message.(config) ==
                "some tests of the changed test test/a_test.exs were excluded when the " <>
                  "coverage index was built, so it is followed by name too: lib/a.ex, whole"
 
+      two = %{config | paths: ["lib", "gates"]}
+      File.mkdir_p!(Path.join(dir, "gates"))
+      File.write!(Path.join(dir, "gates/a.ex"), "defmodule Gates.A do\nend\n")
+      assert message.(two) =~ "followed by name too: lib/a.ex, gates/a.ex, whole"
+      File.rm!(Path.join(dir, "gates/a.ex"))
+
       git!(dir, ["mv", "lib/a.ex", "lib/z.ex"])
 
-      assert message.() ==
+      assert message.(config) ==
                "some tests of the changed test test/a_test.exs were excluded when the " <>
                  "coverage index was built, and no source file has its name, so code only " <>
                  "they covered is not followed"
