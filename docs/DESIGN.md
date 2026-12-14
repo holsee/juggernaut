@@ -368,8 +368,9 @@ when the `--as` name or `JUGGERNAUT_ACTOR` starts with `agent`: the rule that ag
 never acknowledge is enforced, not only documented. `--list` prints one line per claim:
 id, state (`applies`, `unacked`, `lapsed`, `unmatched`, judged against the source now; a
 claim is `unacked` only by its recorded `core`), reason, `by` and the ack. `unmatched`
-(HOL-601) is a claim whose key no mutant has any more, as the config and the mutator are
-now: `--list` reads the config and mutates the claims' files to tell.
+(HOL-601) is a claim whose key no mutant has, as the code, the config and the mutator are
+now: `--list` reads the config and mutates the claims' files to tell. A claim in a file that
+does not parse is `lapsed`.
 A malformed triage file (not JSON, another format, an entry without `key`, `id`, `file`,
 `reason` or `function_hash`) is a config error, exit 2, for this task and for runs.
 
@@ -819,7 +820,6 @@ Elixir.Notbot.Approvals.Grant|check/2|c1|p2.0.1|relational:>=|r3fa9c1d2e4b5
   Sourceror ranges outside the operator) and a parenthesised node (whose replacement is
   wrapped in the same parentheses). Not corrected: an anonymous call such as
   `(fn x -> x end).(1)`, ranged from inside the callee's parentheses.
-
 - Columns (HOL-601, `Juggernaut.Columns`): counted in characters, so an emoji of several
   codepoints is one. The parser counts so in strings, sigils and quoted atoms, but by
   codepoint in names (`नाम`) and in a string that starts with a combining mark. On a line
@@ -828,6 +828,7 @@ Elixir.Notbot.Approvals.Grant|check/2|c1|p2.0.1|relational:>=|r3fa9c1d2e4b5
   a name and an emoji), or the same text stands twice between the two readings, the mutants
   there are not made and the run warns (`unclear_column`). The diff, the metamutant and the
   lifted functions all use this one place, so the edit made is the one shown.
+
 Short id (shown everywhere): `<Alias>.<fun>/<arity>:<operator>:<h7>`, where `Alias` is
 the module's last segment and `h7` the first 7 hex of SHA-256 of the canonical key.
 If two mutants of a run share `h7`, both get one more hex digit until unique

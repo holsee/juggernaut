@@ -708,15 +708,16 @@ defmodule Juggernaut.Plan do
 
   @doc """
   The mutants a run of the whole code base (outside the inner lane) plans in `files`, the
-  ignored ones included: none in a file it leaves out (outside `paths`, or excluded).
+  ignored ones included: none in a file it leaves out (outside `paths`, or excluded), nor in
+  one that does not parse.
   """
-  @spec mutants_in(Config.t(), [String.t()]) ::
-          {:ok, [Juggernaut.Mutant.t()]} | {:error, Error.t()}
+  @spec mutants_in(Config.t(), [String.t()]) :: [Juggernaut.Mutant.t()]
   def mutants_in(%Config{} = config, files) do
-    planned = for path <- sources(config), path in files, do: %{path: path, lines: :all}
-    plan = %{files: planned, scope: %{kind: :files}, warnings: []}
-
-    with {:ok, %{mutants: mutants}} <- inventory(plan, config, :gate), do: {:ok, mutants}
+    for path <- sources(config),
+        path in files,
+        {:ok, %{mutants: mutants}} <- [mutate_file(%{path: path, lines: :all}, config, :gate)],
+        mutant <- mutants,
+        do: mutant
   end
 
   defp mutate_file(%{path: path, lines: lines}, config, lane) do

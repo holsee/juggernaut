@@ -42,9 +42,10 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   an `--as` name or `JUGGERNAUT_ACTOR` starting with `agent` is refused.
 
   `--list` shows each claim with its state now: `applies`, `unacked` (core, waiting for
-  a human), `lapsed` (its function changed) or `unmatched` (no mutant has its key any more,
-  so a run has nothing to apply it to: claim the mutant again if it has a new id, and
-  revoke this claim). A run of the whole code base warns of unmatched claims too.
+  a human), `lapsed` (its function changed, or its file does not parse) or `unmatched` (no
+  mutant has its key any more, or the config leaves it out, so a run has nothing to apply it
+  to: claim the mutant again if it has a new id, and revoke this claim if it will not come
+  back). A run of the whole code base warns of unmatched claims too.
 
   ## Options
 
@@ -117,9 +118,9 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   defp unmatched(%Triage{entries: []}, _ctx), do: {:ok, []}
 
   defp unmatched(%Triage{entries: entries} = triage, ctx) do
-    with {:ok, config} <- Config.load(ctx.root, ctx.env),
-         {:ok, mutants} <- Plan.mutants_in(config, Enum.map(entries, & &1["file"])),
-         do: {:ok, Triage.unmatched(triage, mutants)}
+    with {:ok, config} <- Config.load(ctx.root, ctx.env) do
+      {:ok, Triage.unmatched(triage, Plan.mutants_in(config, Enum.map(entries, & &1["file"])))}
+    end
   end
 
   defp ack_hint(mutant) do

@@ -10,8 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - A run of the whole code base (`--full`, outside the inner lane) warns (code
-  `unmatched_claim`) of triage claims whose mutant no longer exists, and names them. No
-  report mentioned such a claim before.
+  `unmatched_claim`) of triage claims whose mutant no longer exists or is left out by the
+  config, and names them. No report mentioned such a claim before.
 
 ### Changed
 
@@ -37,8 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning (code `unclear_column`) that names the line: one after both a name and an emoji of
   this kind, and one whose text stands twice so close together that it may be the other.
 - `mix juggernaut.triage --list` shows a claim whose mutant no longer exists as
-  `unmatched`. It showed `applies`. To tell, it now reads `.juggernaut.exs`, so a config
-  error ends it with exit 2.
+  `unmatched`, also when the config leaves the mutant out. It showed `applies`. To tell, it
+  now reads `.juggernaut.exs`, so a config error ends it with exit 2.
 - The agent output guide, the README and the skill say that a survivor's `nearest_miss` is
   always `null` today. They told the reader to use it.
 

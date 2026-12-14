@@ -1254,8 +1254,9 @@ end
       assert [%{file: ".juggernaut.triage.json", line: nil, message: message}] = claim_warnings()
 
       assert message ==
-               "1 triage claim names a mutant that no longer exists (id-of-gone): claim the " <>
-                 "mutant again if it has a new id, and remove this one with " <>
+               "1 triage claim names a mutant that no longer exists, or the config leaves it " <>
+                 "out (id-of-gone): claim the mutant again if it has a new id, and remove a " <>
+                 "claim that is of no more use with " <>
                  "mix juggernaut.triage --revoke ID"
 
       claims!(dir, for(n <- 1..7, do: "gone#{n}"))
@@ -1263,8 +1264,8 @@ end
       assert [%{message: many}] = claim_warnings()
 
       assert many =~
-               "7 triage claims name mutants that no longer exist (id-of-gone1, id-of-gone2, " <>
-                 "id-of-gone3, id-of-gone4, id-of-gone5 and 2 more): "
+               "7 triage claims name mutants that no longer exist, or the config leaves them " <>
+                 "out (id-of-gone1, id-of-gone2, id-of-gone3, id-of-gone4, id-of-gone5 and 2 more): "
     end
 
     test "is not looked for in a run that plans less, nor on an ignored mutant",

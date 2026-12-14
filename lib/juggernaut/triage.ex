@@ -221,7 +221,7 @@ defmodule Juggernaut.Triage do
 
   @doc """
   The claims of `triage` whose key none of `mutants` has: the code is gone, or is mutated
-  otherwise now. `mutants` must be every mutant the claims could name, ignored ones
+  otherwise now, or the config leaves it out. `mutants` must be every mutant the claims could name, ignored ones
   included.
   """
   @spec unmatched(t(), [Mutant.t()]) :: [entry()]
@@ -243,15 +243,18 @@ defmodule Juggernaut.Triage do
 
         what =
           if match?([_one], claims),
-            do: "1 triage claim names a mutant that no longer exists",
-            else: "#{length(claims)} triage claims name mutants that no longer exist"
+            do:
+              "1 triage claim names a mutant that no longer exists, or the config leaves it out",
+            else:
+              "#{length(claims)} triage claims name mutants that no longer exist, or the " <>
+                "config leaves them out"
 
         [
           %{
             code: :unmatched_claim,
             message:
               "#{what} (#{Enum.map_join(shown, ", ", & &1["id"])}#{more}): claim the mutant " <>
-                "again if it has a new id, and remove this one with " <>
+                "again if it has a new id, and remove a claim that is of no more use with " <>
                 "mix juggernaut.triage --revoke ID",
             file: @file_name,
             line: nil

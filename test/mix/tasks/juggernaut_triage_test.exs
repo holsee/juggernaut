@@ -147,6 +147,19 @@ defmodule Mix.Tasks.JuggernautTriageTest do
     assert ["error: .juggernaut.exs: " <> _] = lines(:error)
   end
 
+  test "--list lists every claim when a file does not parse, that file's as lapsed", %{ctx: ctx} do
+    assert CLI.run(Task, ["0a91c3e", "--equivalent", "--reason", "cap"], ctx) == 0
+    assert CLI.run(Task, ["4be1c09", "--equivalent", "--reason", "same"], ctx) == 0
+    _ = lines(:info)
+
+    File.write!(Path.join(ctx.root, "lib/demo/client.ex"), "defmodule Demo do def f(, do: 1 end")
+    assert CLI.run(Task, ["--list"], ctx) == 0
+
+    assert [client, grant] = lines(:info)
+    assert client =~ "Client.backoff/1:integer:0a91c3e  lapsed  cap"
+    refute grant =~ "lapsed"
+  end
+
   test "no claims lists as such", %{ctx: ctx} do
     assert CLI.run(Task, ["--list"], ctx) == 0
     assert lines(:info) == ["no triage claims"]
