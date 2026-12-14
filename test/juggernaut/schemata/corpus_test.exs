@@ -29,6 +29,9 @@ defmodule Juggernaut.Schemata.CorpusTest do
     source |> Sourceror.parse_string!() |> ModuleScan.modules() |> Enum.map(& &1.module)
   end
 
+  # All of lib/ is parsed twice. Alone on two cores that takes 14 s, but 74 s beside the
+  # mutants of MutatorPropertyTest, which parse as much and more on the same cores.
+  @tag timeout: 300_000
   test "every metamutant parses and defines the modules of its file", %{units: units} do
     # A unit per scheduler at once: each metamutant is parsed twice.
     failures =
