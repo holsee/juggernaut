@@ -263,7 +263,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   for `if`, `unless`, `cond` and `with` conditions and for a connective's operand.
   Mutants that keep the match, such as `<` → `<=`, are still made, and so is a node
   whose bindings no later read needs: one that never leaves its `fn`, clause or `for`,
-  or that is shadowed or rebound first.
+  or that is shadowed or rebound first. A bitstring segment's type (`binary` in
+  `<<content::binary>> = x`) is not a binding, and a `for` over a bitstring of several
+  segments (`for <<r::8, g::8 <- bin>>`) binds each of them for its body.
 - A `for` written with a `do` block no longer has its option keys renamed: `for x <-
   xs, reduce: 0 do` became `juggernaut: 0`, and likewise `uniq:` and `into:`, which
   does not compile ("unsupported option :juggernaut given to for"), even when written

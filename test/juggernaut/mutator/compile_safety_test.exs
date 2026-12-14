@@ -186,6 +186,68 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       end
     end
 
+    test "a bitstring segment's type is no binding of the match" do
+      # Req's read_netrc/1 (utils.ex:606): `binary` is a type, not a name the match binds,
+      # so the clause is dropped although `binary` is nowhere bound.
+      code = """
+      defp read_netrc(path) when is_binary(path), do: File.read(path)
+
+      defp read_netrc(pid) when is_pid(pid) do
+        <<content::binary>> = IO.read(pid, :eof)
+        {:ok, content}
+      end
+
+      def body(x) do
+        _ = Enum.map(x, fn y -> y end)
+        <<head::binary-size(2), _rest::binary>> = x
+        head
+      end
+
+      def cond_only(x), do: if((<<_, _::binary>> = x) != "", do: 1, else: 0)
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+
+      assert Enum.any?(mutants, &match?({:clause_drop, "defp read_netrc(pid)" <> _, _}, &1))
+      assert {:return_value, "Enum.map(x, fn y -> y end)", "nil"} in mutants
+      assert {:conditional, ~S|(<<_, _::binary>> = x) != ""|, "true"} in mutants
+    end
+
+    test "a multi-segment bitstring generator binds every segment for its body" do
+      code = """
+      def pixels(bin) do
+        for <<r::8, g::8, b::8 <- bin>> do
+          r = div(r, 2)
+          {r, g, b}
+        end
+      end
+
+      def total(bin) do
+        Enum.sum(
+          for <<hi::4, lo::4 <- bin>> do
+            hi = hi * 10
+            hi + lo
+          end
+        )
+      end
+
+      def sized(bin) do
+        for <<n::8, v::size(n) <- bin>> do
+          n = n + v
+          n
+        end
+      end
+      """
+
+      assert failures(code) == []
+      mutants = offered(code)
+
+      for start <- ["for <<r::8", "Enum.sum(", "for <<n::8"] do
+        assert Enum.any?(mutants, &match?({:return_value, ^start <> _, "nil"}, &1)), start
+      end
+    end
+
     test "a match inside a clause never reaches the clause around it" do
       # A call whose block is clauses, as Jason's `bytecase`: the call is a return value.
       code = """
@@ -294,6 +356,14 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
 
       def underscored(x), do: if((_y = x) > 1, do: _y, else: 0)
 
+      def later_size(x, bin) do
+        r = if (n = x + 1) > 2, do: :a, else: :b
+        <<_skip::size(n), rest::binary>> = bin
+        {r, rest}
+      end
+
+      def mapped(xs, x), do: if((<<h, _::binary>> = x) != "", do: xs, else: [h])
+
       def with_bind(a) do
         with {:ok, b} <- a, (c = b * 2) > 1 do
           c
@@ -304,7 +374,13 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       assert failures(code) == []
       mutants = offered(code)
 
-      for condition <- ["(c = x + 1) > 2", "(_y = x) > 1", "(c = b * 2) > 1"] do
+      for condition <- [
+            "(c = x + 1) > 2",
+            "(_y = x) > 1",
+            "(c = b * 2) > 1",
+            "(n = x + 1) > 2",
+            ~S|(<<h, _::binary>> = x) != ""|
+          ] do
         refute Enum.any?(mutants, &match?({:conditional, ^condition, _}, &1)), condition
       end
     end

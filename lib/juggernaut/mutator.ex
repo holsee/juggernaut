@@ -291,11 +291,16 @@ defmodule Juggernaut.Mutator do
     |> elem(1)
   end
 
+  # A bitstring segment's type side (`binary` in `<<c::binary>>`, `n` in `size(n)`) binds
+  # nothing: only its value side is walked.
   defp pattern_vars(pattern) do
     pattern
     |> Macro.prewalk(MapSet.new(), fn
       {:^, _meta, _pinned}, acc ->
         {nil, acc}
+
+      {:"::", meta, [value, _type]}, acc ->
+        {{:"::", meta, [value]}, acc}
 
       {name, _meta, context} = var, acc when is_atom(name) and is_atom(context) and name != :_ ->
         {var, MapSet.put(acc, name)}

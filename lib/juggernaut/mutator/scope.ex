@@ -13,7 +13,8 @@ defmodule Juggernaut.Mutator.Scope do
       bindings on;
     * a `fn` clause, a `case`, `receive`, `try` and `with` `else` clause, a `cond` clause,
       a `do`/`else`/`after` block and a whole `for` or `with` keep theirs: a clause sees
-      its patterns', a `for` its generators' and filters', and a `with` its clauses';
+      its patterns', a `for` its generators' and filters' (a `<<>>` whose last segment is a
+      `<-` is a generator, whatever its segment count), and a `with` its clauses';
     * a `quote` reads only what it unquotes; a module attribute and a capture by name
       (`&name/1`) read nothing; a bitstring segment's type and size are reads, in a
       pattern too.
@@ -158,8 +159,8 @@ defmodule Juggernaut.Mutator.Scope do
         {:<-, _meta, [pattern, source]}, {env, reads} ->
           generator(pattern, source, env, reads)
 
-        {:<<>>, _meta, [{:<-, _m, [pattern, source]}]}, {env, reads} ->
-          generator(pattern, source, env, reads)
+        {:<<>>, _meta, _segments} = arg, {env, reads} ->
+          bitstring_generator(arg, env, reads)
 
         arg, {env, reads} ->
           if keywords?(arg),
@@ -168,6 +169,19 @@ defmodule Juggernaut.Mutator.Scope do
       end)
 
     reads
+  end
+
+  # A `<<>>` whose last segment is a `<-` is a generator, whatever its segment count: the
+  # `<-` holds that last segment, so the pattern is every segment, read in order (a size
+  # may use an earlier one). Any other `<<>>` is a filter.
+  defp bitstring_generator({:<<>>, meta, segments} = arg, env, reads) do
+    case Enum.split(segments, -1) do
+      {earlier, [{:<-, _m, [last, source]}]} ->
+        generator({:<<>>, meta, earlier ++ [last]}, source, env, reads)
+
+      _filter ->
+        expr(arg, env, reads)
+    end
   end
 
   defp generator(pattern, source, env, reads) do
