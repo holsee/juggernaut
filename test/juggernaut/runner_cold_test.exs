@@ -1,13 +1,15 @@
 defmodule Juggernaut.RunnerColdTest do
   @moduledoc """
-  A timeout kill on a cold worker (HOL-473). The first job on a fresh peer loads the
-  project's modules as it calls them, so a test timed by warm runs can pass its limits
-  there although the mutant changes nothing. The worker says which job was its peer's
-  first (`cold`); a kill that rests only on a timeout in such a run runs once more on
-  the worker, now warm, and that verdict stands.
+  A kill that rests only on a timeout (HOL-473). Code that sets itself up on first use
+  makes the first run of a test on a VM slower than any later one, and nothing about the
+  worker says which tests have paid that cost on its VM (the probe and the baseline split
+  the tests between workers, and other mutants' jobs run first). So such a kill runs
+  again on a worker where those tests have just passed with no mutant, and the second
+  verdict stands (`Juggernaut.Runner.Retime`).
 
-  The scripted worker here models a peer: a recycle, or a run past its deadline or
-  whose peer died, gives a fresh peer, whose first job is cold.
+  The scripted worker here models a VM: each first-use set-up is done once per VM and
+  kept for its life, and a run past its deadline, one that drifts and a recycle each give
+  a fresh VM. Every result names its VM and whether it was the first job there.
   """
   use Juggernaut.UnitCase, async: true
 
@@ -21,8 +23,6 @@ defmodule Juggernaut.RunnerColdTest do
     @b => %{file: "test/t_test.exs", line: 7}
   }
   @fp [{"lib/x.ex", X, :f, 1}]
-  # A cold run's footprint, told apart from a warm one's.
-  @cold_fp [{"lib/x.ex", X, :cold, 0}]
 
   defp job(opts \\ []) do
     Map.merge(
@@ -30,7 +30,7 @@ defmodule Juggernaut.RunnerColdTest do
         mutant: %Mutant{id: "m", key: "key-m", switch: 4, file: "lib/x.ex", core?: true},
         selection: :tests,
         reason: nil,
-        tests: [@a, @b],
+        tests: [@a],
         strike: nil,
         cost_ms: 1,
         timeout_ms: 1_000,
@@ -38,6 +38,11 @@ defmodule Juggernaut.RunnerColdTest do
       },
       Map.new(opts)
     )
+  end
+
+  defp other(id, switch, tests, opts \\ []) do
+    mutant = %Mutant{id: id, key: "key-" <> id, switch: switch, file: "lib/x.ex"}
+    job([mutant: mutant, tests: tests] ++ opts)
   end
 
   defp outcome(id, :passed), do: %{id: id, state: :passed, time_us: 2_000, failure: nil}
@@ -52,51 +57,75 @@ defmodule Juggernaut.RunnerColdTest do
       failure: %{kind: :error, exception: exception, message: inspect(exception)}
     }
 
-  # Every test of the request passes, but `@a` ends as `a_ends` (when it is not :passed,
-  # the run stops there).
-  defp ran(request, a_ends) do
-    outcomes =
-      for id <- Enum.sort(request.only_test_ids),
-          do: if(id == @a, do: outcome(id, a_ends), else: outcome(id, :passed))
+  # A run's result from each test's end, in order, stopping at the first that does not
+  # pass (`max_failures: 1`).
+  defp ran(ends) do
+    {outcomes, _stopped} =
+      Enum.reduce(ends, {[], false}, fn
+        _end, {outcomes, true} -> {outcomes, true}
+        {id, state}, {outcomes, false} -> {outcomes ++ [outcome(id, state)], state != :passed}
+      end)
 
     failed = Enum.count(outcomes, &(&1.state == :failed))
     %{status: :ok, outcomes: outcomes, counts: %{failed: failed}, drift: []}
   end
 
-  # A worker whose runs `fun.(request, peer)` answers, `peer` holding the boot (from 0)
-  # and whether the run is the peer's first (`cold`). Each request is sent to the test
-  # as `{:request, switch, cold, timeout_ms}`, each recycle as `{:recycle, reason}`.
-  defp worker(fun, opts \\ []) do
+  # The tests of a request, in order.
+  defp tests(request), do: Enum.sort(request.only_test_ids)
+
+  # A project whose tests `needs` each call code that sets itself up on first use (one
+  # set-up per key, done once per VM); the mutant changes nothing. A test whose set-up is
+  # not done on its VM times out within the normal limits (the set-up is then done), which
+  # ends the run, and passes with twice them.
+  defp slow(needs) do
+    fn request, done ->
+      {ends, done} =
+        Enum.reduce_while(tests(request), {[], done}, fn test, {ends, done} ->
+          key = needs[test]
+          ready? = key == nil or key in done or request.timeout_ms > 1_000
+          step(ready?, test, ends, MapSet.union(done, MapSet.new(List.wrap(key))))
+        end)
+
+      {ran(ends), done}
+    end
+  end
+
+  defp step(true, test, ends, done), do: {:cont, {ends ++ [{test, :passed}], done}}
+  defp step(false, test, ends, done), do: {:halt, {ends ++ [{test, :timed_out}], done}}
+
+  # A worker whose runs `behave.(request, done)` answers (`{result, done}`, `done` the
+  # set-ups done on the VM). A result past its deadline or with drift, and a recycle, give
+  # a fresh VM. Each request is sent to the test as `{:request, switch, tests, vm, cold,
+  # timeout_ms}`, each recycle as `{:recycle, reason}`.
+  defp worker(behave, opts \\ []) do
     test = self()
-    {:ok, peer} = Agent.start_link(fn -> %{boot: 0, fresh: true} end)
+    {:ok, peer} = Agent.start_link(fn -> %{vm: 0, jobs: 0, done: MapSet.new()} end)
 
     run_job = fn _pid, request, _deadline ->
-      %{boot: boot, fresh: cold} = Agent.get(peer, & &1)
-      send(test, {:request, request.switch, cold, request.timeout_ms})
-      result = fun.(request, %{boot: boot, cold: cold})
-      gone? = result.status in [:timeout, :down]
-      Agent.update(peer, &%{&1 | boot: &1.boot + if(gone?, do: 1, else: 0), fresh: gone?})
+      %{vm: vm, jobs: jobs, done: done} = Agent.get(peer, & &1)
+      cold = jobs == 0
+      send(test, {:request, request.switch, tests(request), vm, cold, request.timeout_ms})
+      {result, done} = behave.(request, done)
+      gone? = result.status in [:timeout, :down] or Map.get(result, :drift, []) != []
+
+      Agent.update(peer, &after_job(&1, gone?, done))
 
       footprint =
-        if request.footprint and result.status == :ok,
-          do: %{footprint: if(cold, do: @cold_fp, else: @fp)},
-          else: %{}
+        if request.footprint and result.status == :ok, do: %{footprint: @fp}, else: %{}
 
-      {:ok, result |> Map.merge(footprint) |> Map.put(:cold, cold)}
+      {:ok, result |> Map.merge(footprint) |> Map.merge(%{vm: vm, cold: cold})}
     end
 
     recycle = fn _pid, reason ->
       send(test, {:recycle, reason})
-      Agent.update(peer, &%{&1 | boot: &1.boot + 1, fresh: true})
+      Agent.update(peer, &after_job(&1, true, nil))
     end
 
     [run_job: run_job, recycle: recycle, inventory: @inventory] ++ opts
   end
 
-  # A mutant that changes nothing, on a host where every first run of a fresh peer
-  # passes the per-test timeout (`@a`, the first test to call the project).
-  defp slow_cold(request, %{cold: cold}),
-    do: ran(request, if(cold and request.timeout_ms <= 1_000, do: :timed_out, else: :passed))
+  defp after_job(peer, true, _done), do: %{vm: peer.vm + 1, jobs: 0, done: MapSet.new()}
+  defp after_job(peer, false, done), do: %{peer | jobs: peer.jobs + 1, done: done}
 
   defp run(jobs, opts) do
     outcome = Runner.run(jobs, [{1, :w1}], opts)
@@ -105,11 +134,14 @@ defmodule Juggernaut.RunnerColdTest do
 
   defp requests do
     receive do
-      {:request, switch, cold, timeout_ms} -> [{switch, cold, timeout_ms} | requests()]
+      {:request, switch, tests, vm, cold, timeout_ms} ->
+        [%{switch: switch, tests: tests, vm: vm, cold: cold, timeout_ms: timeout_ms} | requests()]
     after
       0 -> []
     end
   end
+
+  defp switches(requests), do: Enum.map(requests, & &1.switch)
 
   defp recycles do
     receive do
@@ -119,168 +151,327 @@ defmodule Juggernaut.RunnerColdTest do
     end
   end
 
-  describe "a timeout kill on the first job of a fresh worker" do
-    test "runs again on that worker, now warm; passing there, the mutant survived" do
-      {%{results: %{"m" => result}}, requests, recycles} = run([job()], worker(&slow_cold/2))
+  @lanes [[control?: true], [control?: true, footprint?: true], []]
 
-      assert requests == [{4, true, 1_000}, {4, false, 1_000}]
-      assert recycles == []
-      assert result.status == :survived
+  describe "a kill that rests only on a timeout runs again where its tests just passed" do
+    test "on a worker warm from another job whose tests never ran the set-up (review case 2)" do
+      for lane <- @lanes do
+        jobs = [other("first", 2, [@b]), job()]
+        {%{results: results}, requests, _recycles} = run(jobs, worker(slow(%{@a => :lib}), lane))
+
+        # `first` makes the worker warm without the set-up; `m` times out on it, then its
+        # tests pass with no mutant, then it passes on that VM.
+        assert switches(requests) == [2, 4, 0, 4], inspect(lane)
+        assert Enum.all?(requests, &(&1.vm == 0)), inspect(lane)
+        assert results["first"].status == :survived, inspect(lane)
+        assert results["m"].status == :survived, inspect(lane)
+      end
     end
 
-    test "failing an assertion warm, it is killed by that assertion" do
-      fun = fn request, %{cold: cold} ->
-        ran(request, if(cold, do: :timed_out, else: :failed))
+    test "after a reconfirmation's recycle (review case 2b)" do
+      jobs = [other("first", 2, [@b], fresh?: true), job()]
+
+      {%{results: results}, requests, recycles} =
+        run(jobs, worker(slow(%{@a => :lib}), control?: true))
+
+      assert recycles == ["a fresh worker to reconfirm"]
+      assert switches(requests) == [2, 4, 0, 4]
+      assert results["m"].status == :survived
+    end
+
+    test "as a worker's first job: the mutant runs again after its control" do
+      for lane <- @lanes do
+        {%{results: %{"m" => result}}, requests, recycles} =
+          run([job()], worker(slow(%{@a => :lib}), lane))
+
+        assert [
+                 %{switch: 4, cold: true, vm: 0},
+                 %{switch: 0, tests: [@a], vm: 0},
+                 %{switch: 4, vm: 0, timeout_ms: 1_000}
+               ] = requests
+
+        assert recycles == []
+        assert result.status == :survived, inspect(lane)
+      end
+    end
+
+    test "a mutant that loops times out again there: killed by the timeout" do
+      behave = fn
+        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
+        _mutant, done -> {ran([{@a, :timed_out}]), done}
       end
 
-      {%{results: %{"m" => result}}, requests, _recycles} = run([job()], worker(fun))
+      for lane <- [[control?: true], []] do
+        {%{results: %{"m" => result}}, requests, _recycles} = run([job()], worker(behave, lane))
 
-      assert [{4, true, _}, {4, false, _}] = requests
+        assert switches(requests) == [4, 0, 4]
+        assert %{status: :killed, kill_kind: :timeout, control: :passed} = result
+        assert result.killed_by.id == "test/t_test.exs:3"
+      end
+    end
+
+    test "failing an assertion there, it is killed by that assertion" do
+      behave = fn
+        %{switch: 0} = request, done ->
+          {ran(for t <- tests(request), do: {t, :passed}), done}
+
+        _mutant, done ->
+          if :seen in done,
+            do: {ran([{@a, :failed}]), done},
+            else: {ran([{@a, :timed_out}]), MapSet.put(done, :seen)}
+      end
+
+      {%{results: %{"m" => result}}, _requests, _recycles} = run([job()], worker(behave))
+
       assert result.status == :killed and result.kill_kind == :assertion
     end
 
-    test "timing out warm too (a mutant that loops), it is killed by the timeout" do
-      fun = fn request, _peer -> ran(request, :timed_out) end
-      {%{results: %{"m" => result}}, requests, _recycles} = run([job()], worker(fun))
+    test "past its deadline: the recycled worker passes the tests with no mutant first" do
+      behave = fn
+        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
+        _mutant, done -> {%{status: :timeout}, done}
+      end
 
-      assert [{4, true, _}, {4, false, _}] = requests
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job()], worker(behave, control?: true))
+
+      # The loop passes its deadline on VM 0, the tests pass on VM 1, and it loops there.
+      assert [%{switch: 4, vm: 0}, %{switch: 0, vm: 1}, %{switch: 4, vm: 1}] = requests
       assert result.status == :killed and result.kill_kind == :timeout
-      assert result.killed_by.id == "test/t_test.exs:3"
-    end
-
-    test "on a warm worker is not run again" do
-      fun = fn
-        %{switch: 1} = request, _peer -> ran(request, :passed)
-        request, _peer -> ran(request, :timed_out)
-      end
-
-      first = job(mutant: %{job().mutant | id: "w", key: "key-w", switch: 1})
-      {%{results: results}, requests, _recycles} = run([first, job()], worker(fun))
-
-      assert [{1, true, _}, {4, false, _}] = requests
-      assert results["w"].status == :survived
-      assert results["m"].status == :killed and results["m"].kill_kind == :timeout
-    end
-
-    test "past its deadline, the recycled worker is warmed by a run with no mutant first" do
-      fun = fn
-        %{switch: 4}, %{cold: true} -> %{status: :timeout}
-        request, _peer -> ran(request, :passed)
-      end
-
-      {%{results: %{"m" => result}}, requests, _recycles} = run([job()], worker(fun))
-
-      assert [{4, true, _}, {0, true, _}, {4, false, _}] = requests
-      assert result.status == :survived
-    end
-
-    test "cold again after the warming run, the kill is never scored: unproven" do
-      fun = fn
-        _request, %{cold: true} -> %{status: :timeout}
-        request, _peer -> ran(request, :passed)
-      end
-
-      {%{results: %{"m" => result}}, requests, _recycles} = run([job()], worker(fun))
-
-      assert [{4, true, _}, {0, true, _}, {4, true, _}] = requests
-      assert result.status == :unproven and result.origin == :timeout
-      assert result.reason =~ "only ever on a cold worker: the job passed its deadline"
-    end
-
-    test "cold again by a test's timeout, unproven names the test" do
-      fun = fn
-        %{switch: 4}, %{boot: 0} -> %{status: :timeout}
-        %{switch: 0}, _peer -> %{status: :timeout}
-        request, _peer -> ran(request, :timed_out)
-      end
-
-      {%{results: %{"m" => result}}, _requests, _recycles} = run([job()], worker(fun))
-
-      assert result.status == :unproven
-      assert result.reason =~ "only ever on a cold worker: test/t_test.exs:3 timed out"
     end
   end
 
-  # The two paths of the issue: a release-lane kill whose control recovers on a fresh
-  # worker, where the mutant runs again cold; and a reconfirmation, which recycles first.
-  # The first worker (boot 0) holds state that fails every test, mutant on or off.
-  describe "the paths of HOL-473" do
-    defp dirty_first(request, %{boot: 0}), do: ran(request, :failed)
-    defp dirty_first(request, peer), do: slow_cold(request, peer)
+  describe "amendment A: the timeout must fall on a test that passed with no mutant there" do
+    test "two tests, each with its own set-up: the whole job runs with no mutant, then it" do
+      job = job(tests: [@a, @b])
 
-    test "a control that recovers runs the mutant on a fresh worker: a cold timeout is rerun" do
-      {%{results: %{"m" => result}}, requests, recycles} =
-        run([job()], worker(&dirty_first/2, control?: true))
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job], worker(slow(%{@a => :one, @b => :two}), control?: true))
 
       assert [
-               "the control failed: " <> _,
-               "the control passed on a fresh worker: the mutant runs there again"
-             ] = recycles
-
-      assert List.last(requests) == {4, false, 1_000}
-      assert result.status == :survived
-    end
-
-    test "the same in a run that writes the cache" do
-      {%{results: %{"m" => result}, footprints: footprints}, _requests, _recycles} =
-        run([job()], worker(&dirty_first/2, control?: true, footprint?: true))
+               %{switch: 4, tests: [@a, @b]},
+               # The control replays what the kill ran: `@a` alone.
+               %{switch: 0, tests: [@a]},
+               # Then `@b` meets its own set-up with the mutant on.
+               %{switch: 4},
+               %{switch: 0, tests: [@a, @b]},
+               %{switch: 4}
+             ] = requests
 
       assert result.status == :survived
-      assert footprints == %{"m" => @fp}
     end
+  end
 
-    test "a reconfirmation's fresh worker: a cold timeout is rerun" do
-      for opts <- [[control?: true], [control?: true, footprint?: true], []] do
-        {%{results: %{"m" => result}}, requests, recycles} =
-          run([job(fresh?: true, selection: :reconfirm)], worker(&slow_cold/2, opts))
-
-        assert recycles == ["a fresh worker to reconfirm"], inspect(opts)
-        assert requests == [{4, true, 1_000}, {4, false, 1_000}], inspect(opts)
-        assert result.status == :survived, inspect(opts)
+  describe "amendment B: a run with no mutant that fails" do
+    test "by an assertion is a control that failed, as today (exit 3)" do
+      behave = fn
+        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :failed}), done}
+        _mutant, done -> {ran([{@a, :timed_out}]), done}
       end
+
+      for lane <- [[control?: true], []] do
+        {%{results: %{"m" => result}}, _requests, recycles} = run([job()], worker(behave, lane))
+
+        assert ["the control failed: " <> _] = recycles
+        assert %{status: :harness_error, control: :failed} = result
+        assert result.reason =~ "test fails without the mutant"
+      end
+    end
+
+    test "by a timeout leaves the mutant unproven, never killed" do
+      behave = fn
+        %{switch: 0}, done -> {%{status: :timeout}, done}
+        _mutant, done -> {ran([{@a, :timed_out}]), done}
+      end
+
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job()], worker(behave, control?: true))
+
+      assert switches(requests) == [4, 0]
+      assert result.status == :unproven and result.origin == :timeout
+      assert result.reason =~ "timed out with no mutant too"
+    end
+  end
+
+  describe "amendment C: a job that drifts after every run, so no VM stays warm" do
+    defp drifting(behave) do
+      fn request, done ->
+        {result, done} = behave.(request, done)
+        {Map.put(result, :drift, ["processes grew"]), done}
+      end
+    end
+
+    test "a real loop: the mutant, first on a fresh VM, times out where a fresh run passed" do
+      behave =
+        drifting(fn
+          %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
+          _mutant, done -> {ran([{@a, :timed_out}]), done}
+        end)
+
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job()], worker(behave, control?: true))
+
+      assert [
+               %{switch: 4, vm: 0, cold: true},
+               %{switch: 0, vm: 1, cold: true},
+               %{switch: 4, vm: 2, cold: true}
+             ] = requests
+
+      assert result.status == :killed and result.kill_kind == :timeout
+    end
+
+    test "a slow set-up: the fresh run with no mutant times out too, so it is unproven" do
+      {%{results: %{"m" => result}}, requests, _recycles} =
+        run([job()], worker(drifting(slow(%{@a => :lib})), control?: true))
+
+      assert switches(requests) == [4, 0]
+      assert result.status == :unproven and result.origin == :timeout
     end
   end
 
   describe "with the cache written (HOL-188)" do
-    # What the cache records is the result `on_result` is given and the outcome's
-    # footprint (`Juggernaut.Cache`); neither ever holds the cold kill.
-    test "a cold timeout kill is never handed on: only the warm run's verdict is" do
+    test "the kill is never handed on before its tests pass with no mutant: only the verdict" do
       test = self()
       on_result = fn {result, _job} -> send(test, {:on_result, result.status}) end
 
-      {%{results: %{"m" => result}, footprints: footprints}, requests, _recycles} =
-        run([job()], worker(&slow_cold/2, footprint?: true, on_result: on_result))
+      {%{results: %{"m" => result}, footprints: footprints}, _requests, _recycles} =
+        run(
+          [job()],
+          worker(slow(%{@a => :lib}), control?: true, footprint?: true, on_result: on_result)
+        )
 
-      assert [{4, true, _}, {4, false, _}] = requests
       assert result.status == :survived
       assert_received {:on_result, :survived}
       refute_received {:on_result, _other}
       assert footprints == %{"m" => @fp}
     end
 
-    test "a mutant that loops is confirmed after its warm run, and keeps its footprint" do
-      fun = fn request, _peer -> ran(request, :timed_out) end
+    test "a mutant that loops is confirmed after its second run, and keeps its footprint" do
+      behave = fn
+        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
+        _mutant, done -> {ran([{@a, :timed_out}]), done}
+      end
 
       {%{results: %{"m" => result}, footprints: footprints}, requests, _recycles} =
-        run([job()], worker(fun, footprint?: true))
+        run([job()], worker(behave, control?: true, footprint?: true))
 
-      # Cold, warm, then the confirmation with twice the limits.
-      assert [{4, true, 1_000}, {4, false, 1_000}, {4, false, 2_000}] = requests
+      assert [%{switch: 4}, %{switch: 0}, %{switch: 4}, %{switch: 4, timeout_ms: 2_000}] =
+               requests
+
       assert result.status == :killed and result.kill_kind == :timeout
       assert footprints == %{"m" => @fp}
     end
 
-    test "a warm timeout that passes with twice the limits is still unproven" do
-      fun = fn request, _peer ->
-        ran(request, if(request.timeout_ms <= 1_000, do: :timed_out, else: :passed))
+    test "a timeout that repeats but passes with twice the limits is still unproven" do
+      behave = fn
+        %{switch: 0} = request, done -> {ran(for t <- tests(request), do: {t, :passed}), done}
+        %{timeout_ms: 1_000}, done -> {ran([{@a, :timed_out}]), done}
+        _confirmation, done -> {ran([{@a, :passed}]), done}
       end
 
-      {%{results: %{"m" => result}, footprints: footprints}, requests, _recycles} =
-        run([job()], worker(fun, footprint?: true))
+      {%{results: %{"m" => result}, footprints: footprints}, _requests, _recycles} =
+        run([job()], worker(behave, control?: true, footprint?: true))
 
-      assert [{4, true, _}, {4, false, _}, {4, false, 2_000}] = requests
       assert result.status == :unproven and result.reason =~ "did not repeat"
       assert footprints == %{}
+    end
+  end
+
+  describe "the boot lane" do
+    # Each boot-lane run is the first job on a fresh VM, so the mutant's boot and its
+    # control's boot compare like with like.
+    defp boot_ran(ends), do: ran(ends) |> Map.put(:runs, [Enum.map(ends, &elem(&1, 0))])
+
+    # Runs `job` in the boot lane: its mutant's run ends as `mutant`, a run with no mutant
+    # as `control`. Gives the result and what each run with no mutant replayed (`nil` for
+    # the slot's control).
+    defp boot(job, mutant, control, control?) do
+      test = self()
+
+      boot_run = fn
+        0, opts ->
+          send(test, {:control, opts[:replay]})
+          {:ran, control}
+
+        _mutant, _opts ->
+          {:ran, mutant}
+      end
+
+      unused = worker(fn _request, done -> {ran([]), done} end)
+      opts = [control?: control?, boot_run: boot_run] ++ unused
+      %{results: %{"m" => result}} = Runner.run([job], [{:boot, 1}], opts)
+      {result, controls()}
+    end
+
+    defp controls do
+      receive do
+        {:control, replay} -> [replay | controls()]
+      after
+        0 -> []
+      end
+    end
+
+    # Its strike kills, so the gate's slot control does not cover it: its own does.
+    defp struck, do: job(selection: :boot, boot: [tests: [@a, @b], strike: [@a]])
+    # It ran the whole suite, as its slot's control does.
+    defp whole, do: job(selection: :boot, boot: [tests: [@a]])
+
+    @timed_out [{@a, :timed_out}]
+    @own [[[@a]]]
+    @slot [nil]
+
+    # In the gate and release lanes (true) and in the inner lane, which controls nothing else.
+    @lanes_and_controls [{:struck, true, @own}, {:struck, false, @own}] ++
+                          [{:whole, true, @slot}, {:whole, false, @own}]
+
+    defp boot_job(:struck), do: struck()
+    defp boot_job(:whole), do: whole()
+
+    test "a timeout kill stands when its control passed the test on a fresh boot" do
+      for {kind, control?, controls} = case <- @lanes_and_controls do
+        {result, ran} =
+          boot(boot_job(kind), boot_ran(@timed_out), boot_ran([{@a, :passed}]), control?)
+
+        assert ran == controls, inspect(case)
+
+        assert %{status: :killed, kill_kind: :timeout, control: :passed} = result,
+               inspect(case)
+      end
+    end
+
+    test "a control that times out on its fresh boot too leaves it unproven" do
+      for {kind, control?, _controls} = case <- @lanes_and_controls do
+        {result, _ran} =
+          boot(boot_job(kind), boot_ran(@timed_out), boot_ran(@timed_out), control?)
+
+        assert %{status: :unproven, origin: :timeout} = result, inspect(case)
+        assert result.reason =~ "timed out", inspect(case)
+        assert result.reason =~ "with no mutant too", inspect(case)
+      end
+    end
+
+    test "a control that fails otherwise is a harness error, as today" do
+      for {kind, control?, _controls} = case <- @lanes_and_controls do
+        {result, _ran} =
+          boot(boot_job(kind), boot_ran(@timed_out), boot_ran([{@a, :failed}]), control?)
+
+        assert %{status: :harness_error, control: :failed} = result, inspect(case)
+      end
+    end
+
+    test "a control that passed without the test the kill rests on leaves it unproven" do
+      {result, _ran} =
+        boot(struck(), boot_ran(@timed_out), boot_ran([{@b, :passed}]), true)
+
+      assert %{status: :unproven, origin: :timeout} = result
+      assert result.reason =~ "did not run in its control"
+    end
+
+    test "any other kill is a harness error when its control times out, as today" do
+      for job <- [struck(), whole()] do
+        {result, _ran} = boot(job, boot_ran([{@a, :failed}]), boot_ran(@timed_out), true)
+        assert %{status: :harness_error, control: :failed} = result
+      end
     end
   end
 end

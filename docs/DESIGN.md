@@ -660,8 +660,8 @@ removed within format 1; new keys may be added.
   no rule, as in 0.5.2. One left by deaths by signal is judged by `incomplete` instead.
   Origin (0.6.0, review D-3): the result says why in `origin`: `:build` (never ran; the only
   origin the rule `unproven` judges), `:signal` (two deaths by a signal from outside) or
-  `:timeout` (the timeout kill did not repeat when confirmed, or was only ever made cold:
-  HOL-473); the last two ran, and are judged
+  `:timeout` (the timeout kill did not repeat when confirmed, or never rested on a test that
+  passed with no mutant on its worker first: HOL-473); the last two ran, and are judged
   by `incomplete`. The rules key on `origin`, not on `signals`, so an unproven mutant with no
   signals is not taken for a build one. Stored in `mutants.ndjson`; a result recorded before
   0.6.0 reads `:signal` when it has `signals`, else `:build` (`Store.Codec`). The human summary has an
@@ -1136,19 +1136,40 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   test, not cached, and counted as a survivor by the `incomplete` rule, as the 0.5.2
   signal-death rule does (review C-2; C-8: a confirmation that cannot run says so the same
   way). A run that writes no cache runs no confirmation, so its timeout kills stand.
-- Cold timeouts (0.6.0, HOL-473): a peer's first job loads the project's modules as its
-  tests call them (one test: 103 ms warm, about 320 ms on a fresh VM), so a mutant that
-  changes nothing could pass a per-test timeout or the deadline there and be killed. A
-  worker's result says whether it was its peer's first job (`cold`). A kill only by a
-  timeout from such a run runs again on that worker, now warm, before the control and
-  the HOL-188 confirmation, and that verdict stands; past the deadline the worker was
-  recycled, so a run of the job's tests with every mutant off warms the new peer first.
-  Cold again, the kill is `unproven` (origin `:timeout`). The rerun is on the same
-  worker, so it costs one more run, and a mutant that loops is still a timeout kill. The
-  boot lane is never warm: each job boots its own peer, with the app started and the
-  tests loaded before any test runs, and with `control?` its kills stand only once the
-  slot's equally cold control has passed. Without `control?` (quick lane) a boot-lane
-  timeout kill is not rechecked.
+- Timeout kills (0.6.0, HOL-473): code that sets itself up on first use (a library's
+  cache, a lazy table, a dependency's modules loading; the project's own are loaded at
+  boot) makes a test's first run on a VM slower than any later one, so a mutant that
+  changes nothing could pass a per-test timeout or the deadline there and be killed.
+  Nothing about a worker says which tests have paid that cost on its VM: the probe and
+  the baseline split the tests between workers, and other mutants' jobs run first (a first
+  design asked whether the run was its VM's first job, and a review found the wrong PASS
+  with eight workers). So every kill that rests only on a timeout, in every lane, is settled by
+  `Juggernaut.Runner.Retime.next/1`, a pure function of what the job has seen, before the
+  HOL-188 confirmation:
+  - its tests run with every mutant off on the same worker (the kill's runs replayed, as a
+    control replays them; in the gate and release lanes this is the control), then the
+    mutant again there with the normal limits, and that verdict stands: passing, it
+    survived; an assertion kills it; a timeout kills it again, but only on a test that
+    passed with no mutant on that VM first (each worker result names its VM, `vm`);
+  - a timeout on another test (the replay stops where the kill did, so a later test can
+    meet its own set-up) runs the whole job with no mutant, then the mutant once more;
+    a third such timeout is `unproven` (origin `:timeout`);
+  - a run with no mutant that times out leaves it `unproven`; one that fails otherwise is
+    a control that failed, recovered on a fresh worker as any control is, else exit 3;
+  - where no VM stays warm (a job that drifts recycles its worker after every run), like
+    is compared with like: the mutant timing out as the first job on a fresh VM (`cold`)
+    on a test that a run with no mutant passed as the first job on another stands;
+  - a boot-lane kill is that already: its own control boots fresh with no mutant, in
+    every lane (the inner lane makes one for a timeout kill only), and it stands when
+    that control passed the tests it rests on, is `unproven` when the control timed out.
+    One the slot's control covers (gate and release lanes) is held for it: passing, it
+    stands; timing out, it is `unproven`; failing otherwise, it is a harness error (as any
+    other held kill is whenever that control does not pass).
+  The cost is one more run with no mutant and one more run of the mutant per timeout kill
+  (a looping mutant pays its deadline twice); a third pair at most when the second
+  timeout falls on another test. Accepted limit: a mutant that loops inside code that
+  runs once per VM can be scored survived, because the run with no mutant has already
+  done that work there; it errs toward the safe side.
 - Lookup happens after the probe (in `:probe`), not at mutate: "no new covering test" needs
   this run's coverage. So a run whose results are all reused still compiles, boots the
   pool and probes (incrementally); only jobs, controls and reconfirmations are saved.

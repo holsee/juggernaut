@@ -173,9 +173,9 @@ defmodule Juggernaut.Pool.Worker do
   (with `running` and `running_modules`, what the peer was still running, when it said:
   `Juggernaut.Peer.Runner.running/1`), or `%{status: :down, reason: reason, signal:
   signal}` when the peer died during the job: `signal` names the signal it died by
-  (`Juggernaut.Pool.Signal`), `nil` when it was none. Each result carries `cold`: true when
-  no job had finished on its peer before, so the peer loads the project's modules as the
-  job's tests call them and its timings run slower than warm ones (HOL-473).
+  (`Juggernaut.Pool.Signal`), `nil` when it was none. Each result names its peer (`vm`,
+  equal for runs on the same VM) and says whether no job had finished there before
+  (`cold`): the runner judges a timeout kill by them (HOL-473, `Juggernaut.Runner.Retime`).
   """
   @spec run(GenServer.server(), map(), pos_integer()) :: {:ok, map()} | {:error, Error.t()}
   def run(worker, job, deadline_ms),
@@ -253,9 +253,9 @@ defmodule Juggernaut.Pool.Worker do
   defp request(:ready, _from, state), do: {:reply, {:ok, state.info}, state}
 
   defp request({:run, job, deadline_ms}, from, state) do
-    cold? = state.peer != state.warm
+    {vm, cold?} = {state.peer, state.peer != state.warm}
     {result, state} = job(state, job, deadline_ms + state.opts.slack_ms)
-    result = Map.put(result, :cold, cold?)
+    result = Map.merge(result, %{vm: vm, cold: cold?})
     GenServer.reply(from, {:ok, result})
     {:noreply, after_job(state, result)}
   end

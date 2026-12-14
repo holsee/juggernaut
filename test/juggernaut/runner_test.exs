@@ -300,9 +300,10 @@ defmodule Juggernaut.RunnerTest do
     assert [_one] = requests()
   end
 
-  # HOL-272: a fresh worker loads the project's modules as its first run calls them, so a
-  # test timed by warm runs can pass its per-test timeout there once (the release lane's
-  # pipeline_test.exs:364: 103 ms warm, about 320 ms in a fresh VM).
+  # HOL-272: a fresh worker's first run pays for its dependencies' modules loading and any
+  # first-use set-up, so a test timed by warm runs can pass its per-test timeout there
+  # once (the release lane's pipeline_test.exs:364: 103 ms warm, about 320 ms in a fresh
+  # VM).
   test "a control that times out cold on the fresh worker runs once more there, now warm" do
     timed_out = fn id ->
       %{
@@ -437,7 +438,7 @@ defmodule Juggernaut.RunnerTest do
   test "a control that passes its deadline says so, and what it was running" do
     fun = fn
       %{switch: 0} -> %{status: :timeout, running: [@b], running_modules: [T]}
-      _mutant -> %{status: :timeout}
+      request -> answer(request, @a)
     end
 
     %{results: %{"m" => result}} =
@@ -500,7 +501,8 @@ defmodule Juggernaut.RunnerTest do
     %{results: %{"m" => result}} =
       Runner.run([job("m", 4)], [{1, :w1}], [control?: true] ++ scripted(fun))
 
-    assert [{:w1, 4, _}, {:w1, 0, [@a, @b]}] = requests()
+    # HOL-473: the mutant runs again once its tests have passed with no mutant.
+    assert [{:w1, 4, _}, {:w1, 0, [@a, @b]}, {:w1, 4, [@a, @b]}] = requests()
     assert result.kill_kind == :timeout and result.control == :passed
 
     assert Enum.map(result.tests, &{&1.id, &1.outcome}) ==
@@ -1236,11 +1238,14 @@ defmodule Juggernaut.RunnerTest do
     end
 
     test "a timeout kill or a harness error on a warm worker is deferred too" do
-      timeout = %{status: :timeout}
+      timeout = fn request ->
+        if request.switch == 0, do: answer(request, nil), else: %{status: :timeout}
+      end
+
       down = {:error, Error.infrastructure("worker 1 failed to boot (setup): db")}
 
       outcome =
-        Runner.run([warm("slow", 1)], [{1, :w1}], scripted(fn _ -> timeout end))
+        Runner.run([warm("slow", 1)], [{1, :w1}], scripted(timeout))
 
       assert %{status: :killed, kill_kind: :timeout} = outcome.deferred["slow"]
       assert outcome.results == %{}

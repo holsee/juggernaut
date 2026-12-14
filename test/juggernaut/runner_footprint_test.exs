@@ -219,7 +219,13 @@ defmodule Juggernaut.RunnerFootprintTest do
 
       assert outcome.results["m"].killed_by.file == "test/t_test.exs"
       assert outcome.footprints == %{}
-      assert limits() == [{1, 1_000, 2_000, true}, {1, 2_000, 4_000, false}]
+
+      assert limits() == [
+               {1, 1_000, 2_000, true},
+               {0, 1_000, 2_000, false},
+               {1, 1_000, 2_000, true},
+               {1, 2_000, 4_000, false}
+             ]
     end
 
     test "is cached when it times out again" do
@@ -232,7 +238,13 @@ defmodule Juggernaut.RunnerFootprintTest do
 
       assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
       assert outcome.footprints == %{"m" => [{"lib/x.ex", X, :f, 1}]}
-      assert limits() == [{1, 1_000, 2_000, true}, {1, 2_000, 4_000, false}]
+
+      assert limits() == [
+               {1, 1_000, 2_000, true},
+               {0, 1_000, 2_000, false},
+               {1, 1_000, 2_000, true},
+               {1, 2_000, 4_000, false}
+             ]
     end
 
     test "confirms the run that timed out, not the strike before it" do
@@ -261,14 +273,25 @@ defmodule Juggernaut.RunnerFootprintTest do
 
       assert outcome.results["m"].control == :passed
       assert outcome.footprints == %{"m" => [{"lib/x.ex", X, :f, 1}]}
-      assert [{1, 1_000, 2_000, true}, {0, _, _, false}, {1, 2_000, 4_000, false}] = limits()
+
+      assert [
+               {1, 1_000, 2_000, true},
+               {0, _, _, false},
+               {1, 1_000, 2_000, true},
+               {1, 2_000, 4_000, false}
+             ] = limits()
     end
 
     test "runs no confirmation when the run caches nothing" do
       outcome = Runner.run([job("m")], [{1, :w}], opts(nil, run_job: timing_out(&(&1 < 2_000))))
 
       assert %{status: :killed, kill_kind: :timeout} = outcome.results["m"]
-      assert limits() == [{1, 1_000, 2_000, false}]
+
+      assert limits() == [
+               {1, 1_000, 2_000, false},
+               {0, 1_000, 2_000, false},
+               {1, 1_000, 2_000, false}
+             ]
     end
 
     test "stays killed, not cached, when the confirmation kills it another way" do
@@ -279,7 +302,8 @@ defmodule Juggernaut.RunnerFootprintTest do
       run_job = fn pid, request, deadline ->
         :counters.add(calls, 1, 1)
 
-        if :counters.get(calls, 1) == 1,
+        # The kill, its run with no mutant and the mutant again (HOL-473), then this.
+        if :counters.get(calls, 1) <= 3,
           do: timeout.(pid, request, deadline),
           else: assertion.(pid, request, deadline)
       end
@@ -298,7 +322,8 @@ defmodule Juggernaut.RunnerFootprintTest do
       run_job = fn pid, request, deadline ->
         :counters.add(calls, 1, 1)
 
-        if :counters.get(calls, 1) == 1,
+        # The kill, its run with no mutant and the mutant again (HOL-473), then this.
+        if :counters.get(calls, 1) <= 3,
           do: timeout.(pid, request, deadline),
           else: {:ok, %{status: :harness_error, message: "the tests did not load"}}
       end
@@ -320,7 +345,8 @@ defmodule Juggernaut.RunnerFootprintTest do
       run_job = fn pid, request, deadline ->
         :counters.add(calls, 1, 1)
 
-        if :counters.get(calls, 1) == 1,
+        # The kill, its run with no mutant and the mutant again (HOL-473), then this.
+        if :counters.get(calls, 1) <= 3,
           do: timeout.(pid, request, deadline),
           else: {:error, Juggernaut.Error.infrastructure("gone", %{})}
       end

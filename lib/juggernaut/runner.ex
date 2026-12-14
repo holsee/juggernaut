@@ -16,36 +16,46 @@ defmodule Juggernaut.Runner do
        signal with the mutant on (F6: the OOM killer, CI, `pkill`) runs the job once
        more on its fresh worker (a boot-lane job boots again); dying by a signal again,
        `Juggernaut.Runner.Classify.died_twice/2` decides (a crash kill or `unproven`).
-       The result's `signals` lists those deaths. A kill only by a timeout (per test or
-       past the deadline) in a run that was its worker's first job (the result's
-       `cold`: the peer loads the project's modules as its tests call them, HOL-473)
-       runs once more on that worker, now warm, and that verdict stands: a mutant that
-       loops times out warm too. Past the deadline the worker was recycled, so a run of
-       the job's tests with every mutant off warms the new peer first; cold again, the
-       kill is never scored: the mutant is `unproven` (origin `timeout`). This holds for
-       every run of the mutant below too (3, 4's recovered run, a reconfirmation);
+       The result's `signals` lists those deaths;
     3. a survivor whose runs found state that earlier jobs left on the worker and the
        snapshot could not put back (the peer's `residue`: a protected ETS table's
        contents, a project server's state) recycles the worker and runs again; the fresh
        worker's verdict stands (a reconfirmation, already fresh, is never run again);
-    4. with `control?` (gate and release lanes), a kill is controlled: the job's runs
-       (strike, then rest) run again with the same tests and seed, so in the same order,
-       with every mutant off on the same worker, the last narrowed to the tests the kill's
-       run reported (`control_runs/1`). It passes: `control: :passed`. It fails: the
-       worker is recycled and
-       the control runs first on the fresh worker, before anything the mutant could
-       write. Failing there by ExUnit's per-test timeout, it runs once more on that
-       worker, now warm (a fresh worker loads the project's modules as its first run
-       calls them). Failing there: `harness_error` "test fails without the mutant",
+    4. a kill that rests only on a timeout (per test or past the deadline), in every
+       lane, is settled by `Juggernaut.Runner.Retime` (HOL-473): code that sets itself up
+       on first use makes a test's first run on a VM slower than any later one, and
+       nothing says which tests have paid that cost on a worker. Its tests run with
+       every mutant off on the same worker (as a control does; in the gate and release
+       lanes this is its control), then the mutant runs again there with the normal
+       limits, and that verdict stands, but a timeout again stands only on a test that
+       passed with no mutant on that VM first; else the whole job runs with no mutant
+       and the mutant once more, and a third such timeout is `unproven` (origin
+       `timeout`). A run with no mutant that times out leaves it `unproven`; one that
+       fails otherwise is a control that failed (below). Where no VM stays warm (the
+       job drifts after every run), a timeout as the first job on a fresh VM, on a test
+       a run with no mutant passed as the first job on another, stands;
+    5. with `control?` (gate and release lanes), any other kill is controlled: the job's
+       runs (strike, then rest) run again with the same tests and seed, so in the same
+       order, with every mutant off on the same worker, the last narrowed to the tests
+       the kill's run reported (`control_runs/1`). It passes: `control: :passed`. It
+       fails (or a timeout kill's run with no mutant fails otherwise): the worker is
+       recycled and the control runs first on the fresh worker, before anything the
+       mutant could write. Failing there by ExUnit's per-test timeout, it runs once more
+       on that worker, now warm (a fresh worker's first run pays for its dependencies'
+       modules loading and for any first-use set-up). Failing there: `harness_error` "test fails without the mutant",
        `control: :failed`. Passing: the worker is recycled again, the mutant runs on it
-       and that verdict stands (`:recovered`).
-    5. with `footprint?` (a run that writes the cache), a kill by ExUnit's per-test
-       timeout has its killing run made once more, mutant on, with twice the limits
-       (HOL-188). Timing out again, its footprint is kept. Passing, or failing to run,
-       the evidence disagrees with itself (a stall the mutant did not cause, or a
-       mutant that only slows its tests): the mutant is `unproven`, its reason says
-       why, and it is not cached. As with two deaths by a signal from outside, the run
-       is incomplete when it would fail with it counted as survived.
+       and that verdict stands (`:recovered`), settled as in 4 when it rests only on a
+       timeout.
+    6. with `footprint?` (a run that writes the cache), a kill by ExUnit's per-test
+       timeout that 4 let stand has its killing run made once more, mutant on, with
+       twice the limits (HOL-188). Timing out again, its footprint is kept. Passing, or
+       failing to run, the evidence disagrees with itself (a stall the mutant did not
+       cause, or a mutant that only slows its tests): the mutant is `unproven`, its
+       reason says why, and it is not cached. As with two deaths by a signal from
+       outside, the run is incomplete when it would fail with it counted as survived.
+
+  A mutant that loops inside code that runs once per VM (a set-up the run with no mutant
+  has already done there) can be scored survived: it errs toward the safe side.
 
   Dispatch stops early on `--max-mutants` (only the first N jobs are taken), `--budget`
   (no job starts once the budget is spent) and `--fail-fast` (no job starts once
@@ -63,6 +73,7 @@ defmodule Juggernaut.Runner do
   alias Juggernaut.Result
   alias Juggernaut.Runner.BootLane
   alias Juggernaut.Runner.Classify
+  alias Juggernaut.Runner.Retime
   alias Juggernaut.Runner.Schedule
   alias Juggernaut.TestRef
   alias Juggernaut.Verdict
@@ -138,7 +149,8 @@ defmodule Juggernaut.Runner do
   kill arrives (never in a slot with none), while the other slots go on. Each slot has
   its own database, which outlives the run, so a slot's control settles only that slot's
   kills. Passing, the slot's held kills and every later one are `control: :passed`;
-  failing, each of them is a `harness_error` with `control: :failed`, while survivors
+  failing, each of them is a `harness_error` with `control: :failed` (one that rests only on
+  a timeout is `unproven` when the control timed out), while survivors
   stand. The lane's control makes the suite's lane runs (its unit tests, then its
   integration tests: `Juggernaut.Runner.BootLane.lane_runs?/2`), so it covers a kill in
   either. A struck kill (its runs began with its strike, not with the lane runs) is not
@@ -146,7 +158,12 @@ defmodule Juggernaut.Runner do
   made again with switch 0 on a fresh boot in the same slot (`:boot_run` given
   `:replay`), since the lane's control never makes them and a test that needs an earlier
   test's state could fail first thing on a fresh boot; that control settles it the same
-  way. Without `control?` every boot-lane kill is `:skipped`.
+  way. Without `control?` every other boot-lane kill is `:skipped`. A boot-lane kill that
+  rests only on a timeout has its own control in every lane, and `Retime` judges it like
+  with like (the mutant's boot and the control's are each the first job on a fresh VM): it
+  stands when the control passed the tests it rests on, is `unproven` when the control
+  timed out too, and fails as any control does otherwise. One the slot's control covers
+  is held for it as above.
 
   A job with `warm_first: true` is a boot-set mutant tried on a warm worker first,
   controlled as any job's. Its result never settles the mutant: on a warm worker the app
@@ -231,7 +248,12 @@ defmodule Juggernaut.Runner do
 
   defp boot_baseline(job, {_index, slot}, opts) do
     boot = job.boot |> Keyword.delete(:strike) |> Keyword.put(:slot, slot)
-    baseline(opts[:boot_run].(0, boot), opts)
+    outcome = opts[:boot_run].(0, boot)
+
+    case {baseline(outcome, opts), boot_clean(outcome).result} do
+      {{:failed, reason}, :timed_out} -> {:timed_out, reason}
+      {verdict, _result} -> verdict
+    end
   end
 
   # A struck boot-lane kill (one whose runs were not the whole suite in one run: its
@@ -241,9 +263,20 @@ defmodule Juggernaut.Runner do
   # a fresh boot, in the same slot: that boot-lane outcome (`baseline/2` makes it the
   # verdict); nil when the lane's control covers the kill (or nothing is controlled). As a
   # warm job's control, its last run is narrowed to the tests the kill's run reported
-  # (`control_runs/1`).
-  defp struck_control(%{status: :killed}, {:ran, %{runs: runs} = result}, boot_opts, opts) do
-    if opts[:control?] and not BootLane.lane_runs?(runs, boot_opts) do
+  # (`control_runs/1`). In the inner lane, which controls nothing, a kill that rests only
+  # on a timeout has its own control too (HOL-473).
+  defp struck_control(
+         %{status: :killed} = verdict,
+         {:ran, %{runs: runs} = result},
+         boot_opts,
+         opts
+       ) do
+    wanted? =
+      if opts[:control?],
+        do: not BootLane.lane_runs?(runs, boot_opts),
+        else: timeout_kill?(verdict)
+
+    if wanted? do
       {earlier, [last]} = Enum.split(runs, -1)
       replay = control_runs(Enum.map(earlier, &{&1, nil}) ++ [{last, result}])
       opts[:boot_run].(0, Keyword.put(boot_opts, :replay, replay))
@@ -252,6 +285,56 @@ defmodule Juggernaut.Runner do
 
   defp struck_control(_verdict, _outcome, _boot_opts, _opts), do: nil
 
+  # A boot-lane kill's own control as its verdict. For a kill that rests only on a
+  # timeout, `Retime.next/1` decides as for a warm job: the mutant's boot and the
+  # control's are each the first job on a fresh VM, so like is compared with like. The
+  # kill stands when the tests it rests on passed in the control; a control that timed
+  # out leaves it `unproven`; one that failed otherwise fails as any control does.
+  defp boot_control(verdict, {:ran, result}, control_outcome, opts) do
+    case {timeout_kill?(verdict), boot_clean(control_outcome)} do
+      {true, %{result: :timed_out}} ->
+        {:unproven,
+         "the timeout kill could not be checked: its tests timed out on a fresh boot with " <>
+           "no mutant too"}
+
+      {true, %{result: :passed} = clean} ->
+        # The control's boot and the mutant's are each the first job on a fresh VM.
+        tests = result |> Map.get(:runs, []) |> List.last([])
+        mutant = %{vm: :mutant, cold: true, timed_out: timed_out_tests(verdict, tests, result)}
+
+        case Retime.next([{:clean, clean}, {:mutant, mutant}]) do
+          :stands ->
+            :passed
+
+          _rerun ->
+            {:unproven,
+             "the timeout kill could not be checked: the tests it rests on did not run in " <>
+               "its control"}
+        end
+
+      _other ->
+        baseline(control_outcome, opts)
+    end
+  end
+
+  defp boot_control(_verdict, _outcome, control_outcome, opts),
+    do: baseline(control_outcome, opts)
+
+  defp boot_clean({:ran, result}) do
+    case Classify.job(result) do
+      %{status: :survived} ->
+        %{passed: [{:control, true, Enum.concat(Map.get(result, :runs, []))}], result: :passed}
+
+      %{status: :killed, kill_kind: :timeout} ->
+        %{passed: [], result: :timed_out}
+
+      _failed ->
+        %{passed: [], result: :failed}
+    end
+  end
+
+  defp boot_clean(_outcome), do: %{passed: [], result: :failed}
+
   # The stage clocks of a boot that ran (`Juggernaut.Runner.BootLane`), as a list: none
   # for an outcome that did not boot or ran no control.
   defp boot_ms({:ran, %{boot_ms: clocks}}), do: [clocks]
@@ -259,6 +342,9 @@ defmodule Juggernaut.Runner do
 
   defp own_control(result, nil), do: result
   defp own_control(result, :passed), do: %{result | control: :passed}
+
+  defp own_control(result, {:unproven, reason}),
+    do: %{result | status: :unproven, origin: :timeout, reason: reason, control: nil}
 
   defp own_control(result, {:failed, reason}),
     do: control_failed_result(result, "the kill's own control failed: " <> reason)
@@ -285,6 +371,19 @@ defmodule Juggernaut.Runner do
   defp baseline_verdict(verdict, _inventory),
     do: {:failed, "the tests fail without the mutant: " <> verdict.reason}
 
+  # A slot's control that timed out cannot say whether a kill that rests only on a timeout
+  # came from the mutant, so it is never scored (HOL-473); it fails any other kill.
+  defp lane_timed_out(%Result{kill_kind: :timeout} = result, reason),
+    do:
+      own_control(
+        result,
+        {:unproven,
+         "the timeout kill could not be checked: the boot lane's control timed out with no " <>
+           "mutant too: " <> reason}
+      )
+
+  defp lane_timed_out(result, reason), do: lane_control_failed(result, reason)
+
   defp lane_control_failed(result, reason),
     do: control_failed_result(result, "the boot lane's control failed: " <> reason)
 
@@ -298,8 +397,8 @@ defmodule Juggernaut.Runner do
         reason: reason
     }
 
-  # A slot's control verdict: `:passed` or `{:failed, reason}`; the slot's held kills
-  # follow it.
+  # A slot's control verdict: `:passed`, `{:timed_out, reason}` or `{:failed, reason}`; the
+  # slot's held kills follow it.
   defp control_done(state, slot, verdict, opts) do
     {held, rest} = Map.pop(state.held, slot, [])
     state = %{state | control: Map.put(state.control, slot, verdict), held: rest}
@@ -522,6 +621,7 @@ defmodule Juggernaut.Runner do
       :passed -> put_result(state, job, %{result | control: :passed}, opts)
       :skipped -> put_result(state, job, %{result | control: :skipped}, opts)
       {:failed, reason} -> put_result(state, job, lane_control_failed(result, reason), opts)
+      {:timed_out, reason} -> put_result(state, job, lane_timed_out(result, reason), opts)
       :idle -> hold(state, slot, job, result, :wanted)
       wanted_or_pending -> hold(state, slot, job, result, wanted_or_pending)
     end
@@ -559,7 +659,7 @@ defmodule Juggernaut.Runner do
       end
 
     control_outcome = struck_control(verdict, outcome, boot_opts, opts)
-    control = control_outcome && baseline(control_outcome, opts)
+    control = control_outcome && boot_control(verdict, outcome, control_outcome, opts)
     result = build(job, worker, verdict, runs, nil, opts[:clock].() - started, opts)
     boots = Enum.flat_map(outcomes ++ [control_outcome], &boot_ms/1)
     {own_control(%{result | boots: boots}, control), true, nil}
@@ -707,58 +807,93 @@ defmodule Juggernaut.Runner do
     end)
   end
 
-  # The mutant's runs (`attempt/6`), made once more when they kill only by a timeout on a
-  # cold worker (HOL-473): the first job on a fresh peer loads the project's modules as it
-  # calls them, so a test timed by warm runs can pass its limits there although the
-  # mutant changes nothing. The worker is then warm (after a per-test timeout) or fresh
-  # again (past the deadline it was recycled: a run of the job's tests with every mutant
-  # off warms it first), and the mutant runs again there; that verdict stands. A mutant
-  # that loops times out warm too, so it is still a timeout kill. Cold again (the
-  # warming run passed its deadline too), the kill is never scored: the mutant is
-  # unproven.
+  # The mutant's runs (`attempt/6`): its verdict and the runs that settled it.
   defp run_mutant(job, pid, opts, strike) do
     {:ok, verdict, runs} = attempt(job, pid, opts, strike, @retries)
-
-    if cold_timeout?(verdict, runs),
-      do: warm_rerun(verdict, runs, job, pid, opts, strike),
-      else: {verdict, runs}
+    {verdict, runs}
   end
 
-  defp warm_rerun(verdict, runs, job, pid, opts, strike) do
-    if recycled?(runs), do: run_tests(job, pid, job.tests, 0, opts)
-    {:ok, again, again_runs} = attempt(job, pid, opts, strike, @retries)
-    again = died_before(again, verdict)
+  # A kill that rests only on a timeout (HOL-473) is settled by `Retime.next/1` from what
+  # its job has seen: runs of its tests with no mutant (the first is its control) and runs
+  # of the mutant again, on the same worker, until a timeout rests on tests that passed
+  # with no mutant on that VM first (the kill stands), the mutant gives another verdict
+  # (it stands), or nothing can show it (`unproven`). A run with no mutant that fails
+  # otherwise is a control that failed (`recovered/6`).
+  defp retimed(seen, verdict, runs, control, job, pid, opts) do
+    case Retime.next(seen) do
+      :stands ->
+        {verdict, runs, if(verdict.status == :killed, do: control)}
 
-    if cold_timeout?(again, again_runs),
-      do: {cold_unproven(again, opts[:inventory]), again_runs},
-      else: {again, again_runs}
+      :unproven ->
+        {timeout_unproven(verdict, seen, opts[:inventory]), runs, control}
+
+      :failed ->
+        recovered(verdict, runs, job, pid, opts, seen)
+
+      :mutant ->
+        {again, again_runs} = run_mutant(job, pid, opts, job.strike)
+        again = died_before(again, verdict)
+        seen = seen ++ [seen_mutant(again, again_runs)]
+        retimed(seen, again, again_runs, control, job, pid, opts)
+
+      {:clean, scope} ->
+        {clean, _failure} = clean(clean_runs(scope, runs, job), job, pid, opts)
+        control = if clean.result == :passed, do: control || :passed, else: control
+        retimed(seen ++ [{:clean, clean}], verdict, runs, control, job, pid, opts)
+    end
   end
 
-  # A kill by a timeout alone, in a run that was the first job on its peer: the last run
-  # settles the verdict, and an earlier stage that ran cold has warmed the peer for it.
-  defp cold_timeout?(%{status: :killed, kill_kind: :timeout}, runs),
-    do: match?({_tests, %{cold: true}}, List.last(runs))
+  defp timeout_kill?(verdict), do: match?(%{status: :killed, kill_kind: :timeout}, verdict)
 
-  defp cold_timeout?(_verdict, _runs), do: false
+  # What a run of the mutant shows `Retime`: its VM, whether it was the first job there,
+  # and the tests a timeout kill rests on (the test that timed out; past the deadline,
+  # what was still running, or every test of the run when the worker could not say).
+  defp seen_mutant(verdict, runs) do
+    {tests, result} = List.last(runs)
 
-  # Past its deadline, a run's worker recycles itself (`Worker.recycle_reason/1`).
-  defp recycled?(runs), do: match?({_tests, %{status: :timeout}}, List.last(runs))
+    {:mutant,
+     %{
+       vm: Map.get(result, :vm),
+       cold: Map.get(result, :cold, false),
+       timed_out: if(timeout_kill?(verdict), do: timed_out_tests(verdict, tests, result))
+     }}
+  end
 
-  defp cold_unproven(verdict, inventory) do
-    what =
-      case verdict.killed_by do
-        nil -> "the job passed its deadline"
-        test -> test_ref(test, inventory, nil, nil).id <> " timed out"
+  defp timed_out_tests(%{killed_by: {_module, _name} = test}, _tests, _result), do: [test]
+
+  defp timed_out_tests(_verdict, tests, result) do
+    case Map.get(result, :running, []) do
+      [] -> tests
+      running -> running
+    end
+  end
+
+  # The runs with no mutant `Retime` asks for: the kill's runs replayed as a control
+  # replays them, or the job's runs in full.
+  defp clean_runs(:kill, runs, _job), do: control_runs(runs)
+
+  defp clean_runs(:job, _runs, job) do
+    case Schedule.stages(job.tests, integration(job), job.strike) do
+      [] -> [job.tests]
+      stages -> stages
+    end
+  end
+
+  defp timeout_unproven(verdict, seen, inventory) do
+    reason =
+      case List.last(seen) do
+        {:clean, _clean} ->
+          "the timeout kill could not be checked: the job's tests timed out with no " <>
+            "mutant too, so no worker where they pass in time could be had"
+
+        {:mutant, %{timed_out: tests}} ->
+          "the timeout kill rests on " <>
+            Enum.map_join(tests, ", ", &failing_test(&1, inventory)) <>
+            ", which never passed with no mutant on the worker it timed out on, in " <>
+            "three runs of the mutant"
       end
 
-    %{
-      verdict
-      | status: :unproven,
-        origin: :timeout,
-        reason:
-          "the timeout kill was only ever on a cold worker: #{what} on the first job of a " <>
-            "fresh worker twice, so no warm run could confirm it"
-    }
+    %{verdict | status: :unproven, reason: reason, origin: :timeout}
   end
 
   # The mutant's run: the strike first, then the rest; retried on a harness error. A run
@@ -871,6 +1006,12 @@ defmodule Juggernaut.Runner do
     end
   end
 
+  # A kill that rests only on a timeout is settled by `retimed/7` in every lane: its first
+  # run with no mutant is its control. Any other kill is controlled in the gate and
+  # release lanes (`control?`).
+  defp control(%{status: :killed, kill_kind: :timeout} = verdict, runs, job, pid, opts),
+    do: retimed([seen_mutant(verdict, runs)], verdict, runs, nil, job, pid, opts)
+
   defp control(%{status: :killed} = verdict, runs, job, pid, opts) do
     if opts[:control?],
       do: controlled(verdict, runs, job, pid, opts),
@@ -879,40 +1020,50 @@ defmodule Juggernaut.Runner do
 
   defp control(verdict, runs, _job, _pid, _opts), do: {verdict, runs, nil}
 
-  # A control that fails on the worker the mutant just ran on may only see what the
-  # mutant left there (a wrong value in a memo), so it runs again first thing on a fresh
-  # worker. Failing there, the test fails without the mutant. Passing, the mutant runs
-  # once more on a fresh worker of its own (a kill on a worker that held earlier jobs'
-  # state may come from that state), and that verdict stands.
   defp controlled(verdict, runs, job, pid, opts) do
     case control_run(runs, job, pid, opts) do
-      :passed ->
-        {verdict, runs, :passed}
-
-      {:failed, _test, _result} ->
-        recycle!(pid, "the control failed: the job's tests fail without the mutant", opts)
-
-        case runs |> control_run(job, pid, opts) |> warm_again(runs, job, pid, opts) do
-          :passed ->
-            recycle!(
-              pid,
-              "the control passed on a fresh worker: the mutant runs there again",
-              opts
-            )
-
-            {again, again_runs} = run_mutant(job, pid, opts, nil)
-            {died_before(again, verdict), again_runs, :recovered}
-
-          {:failed, test, result} ->
-            {control_failed(verdict, test, result, opts[:inventory]), runs, :failed}
-        end
+      :passed -> {verdict, runs, :passed}
+      {:failed, _test, _result} -> recovered(verdict, runs, job, pid, opts, [])
     end
   end
 
-  # A fresh worker loads the project's modules as its first run calls them, so a test
-  # timed by warm runs can pass its per-test timeout there once (HOL-272). A control that
-  # fails there by that timeout runs once more on the same worker, now warm; only a
-  # second failure fails the control. A failure of any other kind stands.
+  # A control that fails on the worker the mutant just ran on may only see what the
+  # mutant left there (a wrong value in a memo), so it runs again first thing on a fresh
+  # worker. Failing there, the test fails without the mutant (exit 3). Passing, the
+  # mutant runs once more on a fresh worker of its own (a kill on a worker that held
+  # earlier jobs' state may come from that state), and that verdict stands, settled by
+  # `retimed/7` with what the job had `seen` when it rests only on a timeout.
+  defp recovered(verdict, runs, job, pid, opts, seen) do
+    recycle!(pid, "the control failed: the job's tests fail without the mutant", opts)
+
+    case runs |> control_run(job, pid, opts) |> warm_again(runs, job, pid, opts) do
+      :passed ->
+        recycle!(
+          pid,
+          "the control passed on a fresh worker: the mutant runs there again",
+          opts
+        )
+
+        {again, again_runs} = run_mutant(job, pid, opts, nil)
+        again = died_before(again, verdict)
+
+        if timeout_kill?(again) do
+          seen = seen ++ [seen_mutant(again, again_runs)]
+          retimed(seen, again, again_runs, :recovered, job, pid, opts)
+        else
+          {again, again_runs, :recovered}
+        end
+
+      {:failed, test, result} ->
+        {control_failed(verdict, test, result, opts[:inventory]), runs, :failed}
+    end
+  end
+
+  # A fresh worker's first run pays for its dependencies' modules loading and for any
+  # first-use set-up (the project's own modules are loaded at boot), so a test timed by
+  # warm runs can pass its per-test timeout there once (HOL-272). A control that fails
+  # there by that timeout runs once more on the same worker, now warm; only a second
+  # failure fails the control. A failure of any other kind stands.
   defp warm_again({:failed, _test, result} = failed, runs, job, pid, opts) do
     if timed_out?(result), do: control_run(runs, job, pid, opts), else: failed
   end
@@ -921,6 +1072,9 @@ defmodule Juggernaut.Runner do
 
   defp timed_out?(%{status: :ok} = result), do: Classify.job(result).kill_kind == :timeout
   defp timed_out?(_result), do: false
+
+  defp past_or_timed_out?(%{status: :timeout}), do: true
+  defp past_or_timed_out?(result), do: timed_out?(result)
 
   # The control's failure, recorded with the result: why the run failed without the
   # mutant (its failing tests and their failures, what it ran past its deadline, how its
@@ -1006,17 +1160,36 @@ defmodule Juggernaut.Runner do
   # run is narrowed to the tests the kill reported (`control_runs/1`). `:passed`, or
   # `{:failed, the first failing test or nil, the run's result}`.
   defp control_run(runs, job, pid, opts) do
-    runs
-    |> control_runs()
-    |> Enum.reduce_while(:passed, fn tests, :passed ->
+    case clean(control_runs(runs), job, pid, opts) do
+      {_clean, nil} -> :passed
+      {_clean, {test, result}} -> {:failed, test, result}
+    end
+  end
+
+  # Runs of `test_lists` with every mutant off, each made only when the one before passed:
+  # `{%{passed:, result:}, failure}` as `Retime` reads them (each run that passed, with
+  # its VM, whether it was the first job there and its tests; whether all passed, one
+  # timed out, per test or past its deadline, or one failed otherwise), and `failure`,
+  # `{the first failing test or nil, the run's result}` of the run that did not pass.
+  defp clean(test_lists, job, pid, opts) do
+    Enum.reduce_while(test_lists, {%{passed: [], result: :passed}, nil}, fn tests, {clean, nil} ->
       {_tests, result} = run_tests(job, pid, tests, 0, opts)
 
-      case result do
-        %{status: :ok, counts: %{failed: 0}} -> {:cont, :passed}
-        failed -> {:halt, {:failed, failed_test(failed), failed}}
+      case clean_result(result) do
+        :passed ->
+          run = {Map.get(result, :vm), Map.get(result, :cold, false), tests}
+          {:cont, {%{clean | passed: clean.passed ++ [run]}, nil}}
+
+        how ->
+          {:halt, {%{clean | result: how}, {failed_test(result), result}}}
       end
     end)
   end
+
+  defp clean_result(%{status: :ok, counts: %{failed: 0}}), do: :passed
+
+  defp clean_result(result),
+    do: if(past_or_timed_out?(result), do: :timed_out, else: :failed)
 
   @doc """
   The test lists a kill's control runs, in order, from the kill's runs (`{tests, result}`,

@@ -344,7 +344,7 @@ defmodule Juggernaut.Pool.FixtureTest do
     {pool, {:ok, _infos}} = pool(context, size: 1, templates: [{"JG_POOL_MODE", "hang"}])
     [{_, worker}] = Pool.workers(pool)
     # The peer is asked which tests it was running before it is stopped.
-    assert run!(worker, job([@mode]), 500) ==
+    assert Map.delete(run!(worker, job([@mode]), 500), :vm) ==
              %{
                status: :timeout,
                running: [@mode],
