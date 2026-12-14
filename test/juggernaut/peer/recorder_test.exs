@@ -189,8 +189,8 @@ defmodule Juggernaut.Peer.RecorderTest do
   defp orphan_call(server, site) do
     me = self()
 
-    middle =
-      spawn(fn ->
+    {middle, ref} =
+      spawn_monitor(fn ->
         spawn(fn ->
           receive(do: (:go -> GenServer.call(server, {:hit, site})))
           send(me, :called)
@@ -198,7 +198,6 @@ defmodule Juggernaut.Peer.RecorderTest do
         |> then(&send(me, {:caller, &1}))
       end)
 
-    ref = Process.monitor(middle)
     assert_receive {:caller, caller}
     assert_receive {:DOWN, ^ref, :process, ^middle, :normal}
     send(caller, :go)
