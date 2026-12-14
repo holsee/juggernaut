@@ -3,9 +3,12 @@
 - **0.5.2 to 0.6.0:** several changes can stop a run that passed on 0.5.2. Three are
   breaking. Two of those have an opt-out in `.juggernaut.exs`, `unmatched_core: :warn` and
   `unproven: :warn`; the third, a timeout kill that counts only when it repeats, has none.
-  The others fix a wrong PASS and have none either.
-  In detail:
-  - Breaking: a `core` pattern that names no `.ex` file under `paths` (less `exclude`) now stops
+  The others fix a wrong PASS and have none either. The breaking changes come first, then
+  what else can newly fail, then what to do once, then the rest.
+
+  **Breaking:**
+
+  - A `core` pattern that names no `.ex` file under `paths` (less `exclude`) now stops
     every run with exit 2 (category `config`; the error's `patterns` lists them), in every
     lane and scope. In 0.5.2 it was a warning, and the run went on with the code the
     pattern meant held to `changed`, not `core`: a typo such as `"lib/biling/**"` quietly
@@ -15,9 +18,9 @@
     on, set `unmatched_core: :warn` in `.juggernaut.exs`; it is the opt-out, as ESLint's
     `--no-error-on-unmatched-pattern` is. 0.5.2 rejects the key (`unknown options
     [:unmatched_core]`, exit 2), so add it in the same commit as the bump to 0.6.0, not
-    before. `--core` refuses such a pattern either way, as it did. An `exclude` glob that excludes nothing is only a warning (code
-    `unused_exclude`).
-  - Breaking: a core file with a mutant the build left `unproven` fails the new rule
+    before. `--core` refuses such a pattern either way, as it did. An `exclude` glob that
+    excludes nothing is only a warning (code `unused_exclude`).
+  - A core file with a mutant the build left `unproven` fails the new rule
     `unproven` (exit 1, verdict `fail`). In 0.5.2 such a mutant was only counted and warned
     of, so a core file could pass at 100% with code no test was shown to catch. A mutant
     is left `unproven` when poison isolation runs out of its compile budget, when its
@@ -26,26 +29,12 @@
     mutated: list it in `raw_calls` (see the
     [configuration guide](configuration.md#what-to-mutate)). To keep the 0.5.2 behaviour,
     add `unproven: :warn` to `.juggernaut.exs`. Mutants left `unproven` by a worker's
-    deaths by signal are judged as before (rule `incomplete`). The inner lane and `--fail-fast` still
-    run every mutant: they stop only on the results of mutants that ran, and the rule
-    `unproven` fails the run at the end. A tool reading the agent
+    deaths by signal are judged as before (rule `incomplete`). The inner lane and
+    `--fail-fast` still run every mutant: they stop only on the results of mutants that
+    ran, and the rule `unproven` fails the run at the end. A tool reading the agent
     document sees the rule `unproven` in `summary.failures`, and the human and Markdown
     summaries always show the unproven count.
-  - A mutant whose function cannot be lifted, or one left when the file does not compile
-    with every mutant off ("compile error outside its mutants"), is `unproven`, not
-    `compile_error`: nothing showed that it does not compile.
-  - `mix juggernaut.install` now writes the Ecto query macros by position (every
-    position but 0), so the query passed to `where(base(shop), [o], ...)` is mutated as
-    a piped one is. An existing `.juggernaut.exs` is kept; to take the new entries, copy
-    the `raw_calls` of the configuration guide's [example](configuration.md#an-example).
-    The whole entries an earlier installer wrote still work.
-  - `bisect` is now each function's budget, and the new optional `bisect_file` (default
-    128) caps those compiles for a whole file. 0.5.2's budget was 32 for the whole file,
-    so a file gets at least as many compiles as before. Past the cap, the file's mutants
-    not yet proven are `unproven`, never dropped.
-  - Each unproven mutant in `not_scored` and in a recorded run says why in `origin`:
-    `build`, `signal` or `timeout`. Only `build` fails the rule `unproven`.
-  - Breaking: a kill that rests only on a timeout (ExUnit's per-test timeout, or the job's
+  - A kill that rests only on a timeout (ExUnit's per-test timeout, or the job's
     deadline) counts only when it repeats, in every lane, the release lane included. No
     setting keeps 0.5.2's verdict. The mutant's tests run once with no mutant, on the same
     worker, and then the mutant runs again with the same limits. So a run that passed at
@@ -56,7 +45,7 @@
       kills it.
     - The mutant is `unproven` (origin `timeout`), and the run ends `incomplete` when the
       gate would fail with it counted as survived. Its tests timed out twice with no
-      mutant, or nothing else could show that the mutant was the cause. Or, in a run that
+      mutant, or nothing could show that the mutant was the cause. Or, in a run that
       writes the cache (the gate lane on a clean commit), which then confirms each kill by
       the per-test timeout with twice the limits, it passed there or that run could not be
       made. Run again on a quieter host, or raise `timeout` if the tests, or the mutant,
@@ -69,6 +58,76 @@
     timeout kill is a run with no mutant, which the gate and release lanes already made as
     its control, and a second run of the mutant, so a mutant that loops takes its timeout
     twice; a run that writes the cache adds the confirmation.
+
+  **What else can newly fail:**
+
+  - A commit that changes only test support, config, `mix.exs`, `mix.lock`,
+    `.juggernaut.exs` or `.gates.exs` now adds the core to the default `--changed` scope,
+    so a gate can newly fail on such a commit, or stop with exit 2; no configuration
+    changes (see "0.5 to 0.6: a change to test support, config or mix.exs widens
+    `--changed`" below).
+  - A weakened, deleted or renamed test now fails the default `--changed` gate on every
+    run, not only the first. In 0.5.2 a run replaced what the coverage index knew of the
+    test with what the weakened test covers, so running a failed gate again passed, and an
+    `inner` run or a `mix juggernaut.check` first had the same effect. The index now keeps
+    all a test was ever seen to cover. A gate that passed that way can fail: kill the
+    survivors, or restore the test.
+  - `mix juggernaut.check` exits 1, not 0, for a mutant it could not decide (`unproven` or
+    `pending`). A script that took exit 0 for a kill was wrong on those; read `reason`,
+    and check the mutant again when its worker died by a signal, or when its reason starts
+    "the timeout kill".
+
+  **Do once, after the upgrade:**
+
+  - Build a whole coverage index on the base: `mix juggernaut --full --max-mutants 1` (it
+    exits 1, as incomplete). The index knows a test only when a `--full` run probed it,
+    and the index 0.5.2 wrote does not say which did. Until you build one, each changed
+    test is warned of (`test_followed_by_name`; not one added since the base) and followed
+    by name too. If 0.5.2 already probed a weakened test, delete
+    `_build/juggernaut/coverage` first. Build it again:
+    - after a source file moved on the base, after a change to `paths`, `exclude`,
+      `operators`, `raw_calls`, `skip_calls` or `ignore_prefixes`, and after an upgrade of
+      Juggernaut: until then the changed tests it affects are warned of, or refused under
+      `--require-index`;
+    - regularly, for example for each release: an index does not know code that an
+      unchanged test came to reach later, through source changes this checkout never
+      probed, and a test weakened there is not followed to it.
+
+    Nor is any test followed to code that runs only while the application starts, as in
+    0.5.2; a `--core` run that holds that code, or a `--full` run, does catch it. See
+    [the coverage index](configuration.md#the-coverage-index).
+  - Run `mix juggernaut.install --agents` again: the `AGENTS.md` section and the agent
+    skill both changed. They say what `invalid_mutants` lists and what the exit codes of
+    `mix juggernaut.check` mean.
+  - Deprecated, not breaking: a `mutare:ignore` comment honoured only because the default
+    `ignore_prefixes` lists it now makes the run warn once (code
+    `deprecated_ignore_prefix`), never an error, under `strict_ignores` either. 1.0 drops
+    `mutare:ignore` from the default. Rename such comments to `juggernaut:ignore` with a
+    reason, or set `ignore_prefixes: ["juggernaut:ignore", "mutare:ignore"]` to keep them
+    and silence the warning.
+  - `mix juggernaut.install` now writes the Ecto query macros by position (every
+    position but 0), so the query passed to `where(base(shop), [o], ...)` is mutated as
+    a piped one is. An existing `.juggernaut.exs` is kept; to take the new entries, copy
+    the `raw_calls` of the configuration guide's [example](configuration.md#an-example).
+    The whole entries an earlier installer wrote still work.
+
+  **The rest:**
+
+  - New, and off by default: `--require-index` (`require_index: true` in `.juggernaut.exs`)
+    refuses a run with exit 2, instead of the warning, when no `--full` run probed any
+    content of a changed test but the current one. Use it in CI once the whole index is
+    restored there. 0.5.2 rejects the key, so add it in the same commit as the bump. The
+    agent document lists the tests warned of in the new `scope.followed_by_name`, each with
+    the file it was followed by, as does the `--format json` report.
+  - A mutant whose function cannot be lifted, or one left when the file does not compile
+    with every mutant off ("compile error outside its mutants"), is `unproven`, not
+    `compile_error`: nothing showed that it does not compile.
+  - `bisect` is now each function's budget, and the new optional `bisect_file` (default
+    128) caps those compiles for a whole file. 0.5.2's budget was 32 for the whole file,
+    so a file gets at least as many compiles as before. Past the cap, the file's mutants
+    not yet proven are `unproven`, never dropped.
+  - Each unproven mutant in `not_scored` and in a recorded run says why in `origin`:
+    `build`, `signal` or `timeout`. Only `build` fails the rule `unproven`.
   - A commit that changes a data file, a document the code or the tests name, `mix.lock`,
     a file under `config/` or `priv/`, or a file under the test paths other than a test
     file, or a run under another `cache_env` value, compiles the project in the sandbox
@@ -83,48 +142,7 @@
     may read it where no result sees it (an application's `start/2` at boot), as does one a
     test helper or a file under test support names: name it in the tests that read it
     instead to keep the rest.
-  - A commit that changes only test support, config, `mix.exs`, `mix.lock`,
-    `.juggernaut.exs` or `.gates.exs` now adds the core to the default `--changed` scope,
-    so a gate can newly fail on such a commit, or stop with exit 2; no configuration
-    changes (see "0.5 to 0.6: a change to test support, config or mix.exs widens
-    `--changed`" below).
-  - Deprecated, not breaking: a `mutare:ignore` comment honoured only because the default
-    `ignore_prefixes` lists it now makes the run warn once (code
-    `deprecated_ignore_prefix`), never an error, under `strict_ignores` either. 1.0 drops
-    `mutare:ignore` from the default. Rename such comments to `juggernaut:ignore` with a
-    reason, or set `ignore_prefixes: ["juggernaut:ignore", "mutare:ignore"]` to keep them
-    and silence the warning.
-  - A weakened, deleted or renamed test now fails the default `--changed` gate on every
-    run, not only the first. In 0.5.2 a run replaced what the coverage index knew of the
-    test with what the weakened test covers, so running a failed gate again passed, and an
-    `inner` run or a `mix juggernaut.check` first had the same effect. The index now keeps
-    all a test was ever seen to cover. A gate that passed that way can fail: kill the
-    survivors, or restore the test.
-  - The index knows a test only when a `--full` run probed it, and the index 0.5.2 wrote
-    does not say which did. So after the upgrade each changed test is warned of
-    (`test_followed_by_name`; not one added since the base) and followed by name too, until
-    you build a whole index once on the base: `mix juggernaut --full --max-mutants 1` (it
-    exits 1, as incomplete). If 0.5.2 already probed a weakened test, delete
-    `_build/juggernaut/coverage` first. Build it again regularly, for example for each
-    release: an index does not know code that an unchanged test came to reach later,
-    through source changes this checkout never probed, and a test weakened there is not
-    followed to it. Nor is any test followed to code that runs only while the application
-    starts, as in 0.5.2; a `--core` run that holds that code, or a `--full` run, does catch
-    it. See [the coverage index](configuration.md#the-coverage-index).
-  - Build the whole index again on the base after a source file moved there, after a change
-    to `paths`, `exclude`, `operators`, `raw_calls`, `skip_calls` or `ignore_prefixes`, and
-    after an upgrade of Juggernaut. Until then the changed tests it affects are warned of,
-    or refused under `--require-index`.
-  - New, and off by default: `--require-index` (`require_index: true` in `.juggernaut.exs`)
-    refuses such a run with exit 2, instead of the warning, when no `--full` run probed any
-    content of the changed test but the current one. Use it in CI once the whole index is
-    restored there. 0.5.2 rejects the key, so add it in the same commit as the bump. The
-    agent document lists the tests warned of in the new `scope.followed_by_name`, each with
-    the file it was followed by, as does the `--format json` report.
-  - `mix juggernaut.check` exits 1, not 0, for a mutant it could not decide (`unproven` or
-    `pending`). A script that took exit 0 for a kill was wrong on those; read `reason`,
-    and check the mutant again when its worker died by a signal or its timeout kill did
-    not repeat.
+
 - **0.5.1 to 0.5.2:** no configuration changes, but a `raw_calls` entry without positions
   mutates more, and the result cache rests on more files, so expect fewer reused results,
   and one key can now stop a run. In detail:
@@ -307,7 +325,7 @@ commits:
 - fakes in a path dependency inside the repository (`{:fakes, path: "fakes", only:
   :test}`);
 - data under `priv/` that tests read;
-- config reached through a symlink (HOL-301): a config directory or imported config file
+- config reached through a symlink: a config directory or imported config file
   that git names by its real path, not the configured one (`cfg -> config` with
   `config_path: "cfg/config.exs"`, or `config -> shared/cfg`).
 
