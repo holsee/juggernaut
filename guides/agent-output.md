@@ -117,17 +117,18 @@ survivors' counts and whether the thresholds fail on them too.
   it: run `--full`. `followed_by_name` lists each changed test file (`test`) the coverage
   index did not know (no `--full` run probed the content the base has, with every test of
   it, or a source file it ran then is gone from the base, or the config keys or the version
-  that decide what is mutated changed), so the `changed` scope followed it by its name, not only by what it was seen to run,
-  with the `sources` its name gave, whole (`test/a/b_test.exs` gives `lib/a/b.ex`; `[]`
-  when no source file has its name, so code it covered at the base may not have been
-  followed). Running again lists the same tests. It is `[]` when the index knew every
-  changed test, and in a `since` scope, which follows no tests. A renamed test whose old
-  path the index has seen is followed by that path and is not listed. Nor is a test added
-  since the base, which is followed by name too but cannot have weakened anything. Each run
-  also warns of them on stderr and in the stream; `--require-index` refuses the run instead
-  (exit 2) when no `--full` run probed any content of one of them but the current one, never
-  for a test added since. To build a whole index, run
-  `mix juggernaut --full --max-mutants 1` on the base (it exits 1, as incomplete).
+  that decide what is mutated changed), so the `changed` scope followed it by its name, not
+  only by what it was seen to run, with the `sources` its name gave, whole
+  (`test/a/b_test.exs` gives `lib/a/b.ex`; `[]` when no source file has its name, so code
+  it covered at the base may not have been followed). Running again lists the same tests.
+  It is `[]` when the index knew every changed test, and in a `since` scope, which follows
+  no tests. A renamed test whose old path the index has seen is followed by that path and
+  is not listed. Nor is a test added since the base, which is followed by name too but
+  cannot have weakened anything. Each run also warns of them on stderr and in the stream;
+  `--require-index` refuses the run instead (exit 2) when no `--full` run probed any
+  content of one of them but the current one, never for a test added since. To build a
+  whole index, run `mix juggernaut --full --max-mutants 1` on the base (it exits 1, as
+  incomplete).
 - `verdict` is `pass`, `fail`, `incomplete` or `error`, and `exit_code` the code the task
   exits with. `advisory` is `true` for the `inner` lane: a fast, partial check meant for the edit loop, not a gate (its exit codes are the same).
 - `error` is `null`, or for a run that ends with harness errors (exit 3) their `category`,
@@ -348,8 +349,9 @@ that names no source file; `unused_exclude`, an `exclude` glob that excludes no 
 `ignore_prefixes`; `widened_to_core` or `not_widened`, the files that widened a `changed`
 scope, sent before any check can stop the run; `test_followed_by_name`, a changed test file
 (but one added since the base) the coverage index does not know, its `file`, followed by
-name; `unscored_core`, the core files planned whole that scored no mutant, after the last mutant; `index_not_whole`, the
-functions the build left `unproven` mutants of, for which a `--full` run marks no test whole; or
+name; `unscored_core`, the core files planned whole that scored no mutant, after the last
+mutant; `index_not_whole`, the functions the build left `unproven` mutants of, for which a
+`--full` run marks no test whole; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.

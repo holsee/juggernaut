@@ -21,9 +21,8 @@ defmodule Juggernaut.Plan.Tested do
   or deleted is in its changed files (`knowledge/4`):
 
     * `:known` - a whole run probed the content the base has, with every test of it. So is a
-      rename whose old path
-      the index has seen (the old path, deleted, is a changed test too, and is judged by
-      its own contents).
+      rename whose old path the index has seen (the old path, deleted, is a changed test
+      too, and is judged by its own contents).
     * `:excluded` - one probed the content the base has, but ExUnit excluded some of its
       tests, so what only they covered was never seen.
     * `:older` - one probed another content than the current one, but not the base's; or
