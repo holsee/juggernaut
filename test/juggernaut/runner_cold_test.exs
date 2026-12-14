@@ -625,7 +625,8 @@ defmodule Juggernaut.RunnerColdTest do
     end
 
     # The run with no mutant fails on the first worker and passes on a fresh one. The mutant
-    # times out again on another, so its tests run there with no mutant before it counts.
+    # times out again on another, so its tests run there with no mutant before it counts: all
+    # of the job's, as after any second timeout. After a first one only `@a`, which ended it.
     test "after the run with no mutant recovered: what was seen before it still counts" do
       calls = :counters.new(1, [])
 
@@ -638,12 +639,13 @@ defmodule Juggernaut.RunnerColdTest do
       end
 
       {%{results: %{"m" => result}}, requests, recycles} =
-        run([job()], worker(behave, control?: true))
+        run([job(tests: [@a, @b])], worker(behave, control?: true))
 
       assert ["the control failed: " <> _, "the control passed on a fresh worker: " <> _] =
                recycles
 
       assert switch_and_vm(requests) == [{4, 0}, {0, 0}, {0, 1}, {4, 2}, {0, 2}, {4, 2}]
+      assert [_, %{tests: [@a]}, %{tests: [@a]}, _, %{tests: [@a, @b]}, _] = requests
       assert %{status: :killed, kill_kind: :timeout, control: :recovered} = result
     end
   end
