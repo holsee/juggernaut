@@ -188,7 +188,8 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
 
     test "a bitstring segment's type is no binding of the match" do
       # Req's read_netrc/1 (utils.ex:606): `binary` is a type, not a name the match binds,
-      # so the clause is dropped although `binary` is nowhere bound.
+      # so the clause can be dropped although `binary` is nowhere bound. Each mutant here
+      # drops such a match, and needs the `pattern_vars/1` half of the fix (Mutator).
       code = """
       defp read_netrc(path) when is_binary(path), do: File.read(path)
 
@@ -197,11 +198,7 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
         {:ok, content}
       end
 
-      def body(x) do
-        _ = Enum.map(x, fn y -> y end)
-        <<head::binary-size(2), _rest::binary>> = x
-        head
-      end
+      def length_of(x), do: String.length(<<content::binary-size(2), _rest::binary>> = x)
 
       def cond_only(x), do: if((<<_, _::binary>> = x) != "", do: 1, else: 0)
       """
@@ -210,17 +207,22 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       mutants = offered(code)
 
       assert Enum.any?(mutants, &match?({:clause_drop, "defp read_netrc(pid)" <> _, _}, &1))
-      assert {:return_value, "Enum.map(x, fn y -> y end)", "nil"} in mutants
+      length = "String.length(<<content::binary-size(2), _rest::binary>> = x)"
+      assert {:return_value, length, "nil"} in mutants
       assert {:conditional, ~S|(<<_, _::binary>> = x) != ""|, "true"} in mutants
     end
 
     test "a multi-segment bitstring generator binds every segment for its body" do
+      # `return_value` is offered only on a return path, so each `for` is inside the call
+      # returned. Each body rebinds a segment, which needs the generator half (Scope).
       code = """
       def pixels(bin) do
-        for <<r::8, g::8, b::8 <- bin>> do
-          r = div(r, 2)
-          {r, g, b}
-        end
+        Enum.reverse(
+          for <<r::8, g::8, b::8 <- bin>> do
+            r = div(r, 2)
+            {r, g, b}
+          end
+        )
       end
 
       def total(bin) do
@@ -233,17 +235,19 @@ defmodule Juggernaut.Mutator.CompileSafetyTest do
       end
 
       def sized(bin) do
-        for <<n::8, v::size(n) <- bin>> do
-          n = n + v
-          n
-        end
+        Enum.to_list(
+          for <<n::8, v::size(n) <- bin>> do
+            n = n + v
+            n
+          end
+        )
       end
       """
 
       assert failures(code) == []
       mutants = offered(code)
 
-      for start <- ["for <<r::8", "Enum.sum(", "for <<n::8"] do
+      for start <- ["Enum.reverse(", "Enum.sum(", "Enum.to_list("] do
         assert Enum.any?(mutants, &match?({:return_value, ^start <> _, "nil"}, &1)), start
       end
     end
