@@ -331,6 +331,16 @@ defmodule Juggernaut.InstallTest do
       assert section =~ "never an agent, acknowledges"
     end
 
+    # `mix juggernaut.check` exits 0 for a mutant that is not scored (`compile_error`, an
+    # ignored or equivalent one) and 1 for one it could not decide.
+    test "the section and the skill say what a check's exit codes mean" do
+      for {name, text} <- [section: Install.agents_section(), skill: Install.skill()] do
+        text = String.replace(text, ~r/\s+/, " ")
+        assert text =~ "exit 0: killed, or not scored", "#{name}"
+        assert text =~ "1: survived, or not decided", "#{name}"
+      end
+    end
+
     # HOL-196: the section, the skill and the README give one release command, the
     # scoped one, and name the wider form with its tradeoff, so they cannot drift apart.
     test "the section, the skill and the README give the same release command" do

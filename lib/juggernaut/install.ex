@@ -313,7 +313,8 @@ defmodule Juggernaut.Install do
       in `raw_calls` in `.juggernaut.exs`; in plain Elixir, report it as a Juggernaut bug.
       `limit` is a known limit. Neither is a survivor to kill, nor changes the exit code.
     - Kill a survivor with a test that tells the two versions apart, then run its `verify`
-      command (`mix juggernaut.check ID --format agent`; exit 0 is killed).
+      command (`mix juggernaut.check ID --format agent`). Its exit 0: killed, or not
+      scored (its `status` says which); 1: survived, or not decided (read its `reason`).
     - Exit codes: 0 passed, 1 gate failed or incomplete (a capped run is not a pass), 2
       usage or configuration error, 3 infrastructure error (not a verdict: report it, do
       not change tests for it).

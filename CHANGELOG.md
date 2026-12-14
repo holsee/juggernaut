@@ -344,7 +344,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `mix juggernaut.check` exits 1 for a mutant it could not decide (`unproven` or
   `pending`), and its line says so and why. It exited 0, which reads as killed. A mutant
   that does not compile (`compile_error`) still exits 0, as the gate does not score it,
-  but its line now says it was neither killed nor tested.
+  but its line now says it was neither killed nor tested. The agent section and the skill
+  that `mix juggernaut.install --agents` writes say what both codes mean.
 
 ## [0.5.2] - 2026-12-05
 

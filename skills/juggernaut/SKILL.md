@@ -168,8 +168,9 @@ fixed, so do not re-run it; act on it below and report it. By `category`:
 For each survivor (core first) read `diff`, `excerpt` (the function's source),
 `tests_ran` (ran with the mutant on and passed), `nearest_miss` and
 `suggested_test_file`. Write the test that tells the original from the mutant (the
-exact value, the boundary, the error raised), then run its `verify` command; exit 0
-means killed. Follow `page.next` until `page.more` is 0.
+exact value, the boundary, the error raised), then run its `verify` command. Its exit 0:
+killed, or not scored (its `status` says which); 1: survived, or not decided (read its
+`reason`). Follow `page.next` until `page.more` is 0.
 
 - `no_coverage`: no test reaches the code. Write one, or the code is dead.
 - `"status": "timeout"` (a survivor under `timeouts: :survived`): often a loop the
