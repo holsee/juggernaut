@@ -10,9 +10,10 @@ defmodule Juggernaut.View.Github do
   `::error` unless the gate passed (`::notice`). After it, each mutant killed only by
   integration tests (it counts as killed) is a `::notice` at its line, so a reviewer sees
   where no unit test catches the change, and each mutant the compiler rejected (an invalid
-  mutant, HOL-382: not scored, a mutator bug) is a `::warning` at its line; those the build
-  cannot include by design are one `Note` line of the summary. Values are escaped as the
-  Actions toolkit does: `%`, CR and LF in messages, and also `:` and `,` in properties.
+  mutant, HOL-382: not scored; a mutator bug, or a macro to list in `raw_calls`) is a
+  `::warning` at its line; those the build cannot include by design are one `Note` line
+  of the summary. Values are escaped as the Actions toolkit does: `%`, CR and LF in
+  messages, and also `:` and `,` in properties.
   Every survivor is printed; GitHub itself shows only a limited number of annotations per
   step, so the summary repeats the counts.
 
@@ -86,14 +87,16 @@ defmodule Juggernaut.View.Github do
     )
   end
 
-  # A mutant the compiler rejected (HOL-382): not scored, and a mutator bug.
+  # A mutant the compiler rejected (HOL-382): not scored; a mutator bug, or a macro whose
+  # own language was mutated, to list in `raw_calls`.
   defp invalid_warning({%Mutant{} = mutant, result}) do
     {line, column} = mutant.location.start
 
     message =
       "#{family(mutant)}: #{String.trim_trailing(mutant.diff)}\n" <>
         "the compiler rejected this mutant, so it was dropped and not scored; " <>
-        "it is a mutator bug to report: #{result.reason}"
+        "if it is in a macro's own language (an Ecto query), list the macro in raw_calls, " <>
+        "otherwise it is a mutator bug to report: #{result.reason}"
 
     command(
       "warning",

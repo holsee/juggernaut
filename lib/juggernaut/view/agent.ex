@@ -13,13 +13,14 @@ defmodule Juggernaut.View.Agent do
 
   After `not_scored`, `invalid_mutants` lists every mutant the build could not include
   (HOL-382), each also in `not_scored` with the status `compile_error`, and in no score:
-  its `cause` is `rejected` when the compiler rejected it (a mutator bug to report) or
-  `limit` when the build cannot include it by design (a macro body, say). Then
-  `integration_only` lists every mutant killed only by integration
-  tests (`Juggernaut.View.integration_only/2`), never paged: each `id`, `core`, `file`,
-  `line`, `function`, `operator`, `variant` and `killed_by` (the killing test's
-  `file:line`). They count as killed (`summary.counts.integration_only`); each is a place
-  where no unit test catches the change.
+  its `cause` is `rejected` when the compiler rejected it (in plain Elixir a mutator bug
+  to report; in a macro's own language, a macro to list in `raw_calls`) or `limit` when
+  the build cannot include it by design (a macro body, say). Then `integration_only` lists
+  every mutant killed only by integration tests (`Juggernaut.View.integration_only/2`),
+  never paged: each `id`, `core`, `file`, `line`, `function`, `operator`, `variant` and
+  `killed_by` (the killing test's `file:line`). They count as killed
+  (`summary.counts.integration_only`); each is a place where no unit test catches the
+  change.
 
   Options: see `Juggernaut.View`.
   """
@@ -217,9 +218,10 @@ defmodule Juggernaut.View.Agent do
   @doc """
   The invalid mutants of `run` (`View.invalid_mutants/1`, HOL-382) as the agent and JSON
   documents list them: `id`, `file`, `line`, `function`, `operator`, `variant`,
-  `original`, `replacement`, `cause` (`rejected`: the compiler rejected it, a mutator bug;
-  `limit`: the build cannot include it by design, `View.invalid_cause/1`) and `reason`
-  (the compiler's error, or the limit). Never paged or cut.
+  `original`, `replacement`, `cause` (`rejected`: the compiler rejected it, a mutator bug
+  or a macro for `raw_calls`; `limit`: the build cannot include it by design,
+  `View.invalid_cause/1`) and `reason` (the compiler's error, or the limit). Never paged
+  or cut.
   """
   @spec invalid_mutants(Run.t()) :: [Jason.OrderedObject.t()]
   def invalid_mutants(%Run{} = run) do

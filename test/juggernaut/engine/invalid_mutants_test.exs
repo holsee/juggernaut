@@ -146,7 +146,8 @@ defmodule Juggernaut.Engine.InvalidMutantsTest do
 
     assert human =~
              "1 invalid mutant was dropped: the compiler rejected it, so it is not scored; " <>
-               "it is a mutator bug to report: lib/invalid_demo.ex:2 relational"
+               "if it is in a macro's own language (an Ecto query), list the macro in raw_calls, " <>
+               "otherwise it is a mutator bug to report: lib/invalid_demo.ex:2 relational"
 
     assert human =~ "Note      #{length(limits)} mutants were left out, not scored"
 

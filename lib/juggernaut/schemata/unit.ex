@@ -203,7 +203,8 @@ defmodule Juggernaut.Schemata.Unit do
   Whether `reason`, an excluded mutant's, is a known limit of the build (HOL-382): a
   mutant it cannot include by design (in a macro body, in a default argument of a lifted
   function, in a clause or at a location not in the file, or in a file that does not
-  parse), not one the compiler rejected, which is a mutator bug.
+  parse), not one the compiler rejected, which is a mutator bug or, inside a macro's own
+  language, a macro to list in `raw_calls`.
   """
   @spec limit?(String.t() | nil) :: boolean()
   def limit?(reason), do: reason in [@in_default, @no_parse, @not_in_file | site_limits()]

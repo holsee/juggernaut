@@ -296,8 +296,10 @@ defmodule Juggernaut.View do
   @doc """
   The invalid mutants of `run` (HOL-382): those the build could not include
   (`compile_error`), each with its result, in the run's order. They are not scored. Each
-  has a cause (`invalid_cause/1`): the compiler rejected it, a mutator bug to report, or
-  the build cannot include it by design, a known limit (in a macro body, say).
+  has a cause (`invalid_cause/1`): the compiler rejected it (inside a macro's own language,
+  such as an Ecto query, the macro belongs in `raw_calls`; in plain Elixir it is a mutator
+  bug to report), or the build cannot include it by design, a known limit (in a macro
+  body, say).
   """
   @spec invalid_mutants(Run.t()) :: [{Mutant.t(), Result.t()}]
   def invalid_mutants(%Run{mutants: mutants, results: results}) do
@@ -308,7 +310,8 @@ defmodule Juggernaut.View do
 
   @doc """
   Why the build could not include an invalid mutant: `"rejected"`, the compiler rejected
-  it (a mutator bug), or `"limit"`, it cannot include it by design
+  it (in plain Elixir a mutator bug; in a macro's own language, a macro for `raw_calls`),
+  or `"limit"`, it cannot include it by design
   (`Juggernaut.Schemata.Unit.limit?/1`).
   """
   @spec invalid_cause(Result.t()) :: String.t()
@@ -317,7 +320,7 @@ defmodule Juggernaut.View do
 
   @doc """
   The invalid mutants of `run` that the compiler rejected (`invalid_cause/1`): each is a
-  mutator bug, so every view names it.
+  mutator bug or a macro to list in `raw_calls`, so every view names it.
   """
   @spec rejected_mutants(Run.t()) :: [{Mutant.t(), Result.t()}]
   def rejected_mutants(%Run{} = run),
@@ -346,18 +349,21 @@ defmodule Juggernaut.View do
 
   @doc """
   How many mutants the compiler rejected, and why that matters: `1 invalid mutant was
-  dropped: the compiler rejected it, so it is not scored; it is a mutator bug to report`.
+  dropped: the compiler rejected it, so it is not scored; if it is in a macro's own language
+  (an Ecto query), list the macro in raw_calls, otherwise it is a mutator bug to report`.
   """
   @spec invalid_count(pos_integer()) :: String.t()
   def invalid_count(1),
     do:
       "1 invalid mutant was dropped: the compiler rejected it, so it is not scored; " <>
-        "it is a mutator bug to report"
+        "if it is in a macro's own language (an Ecto query), list the macro in raw_calls, " <>
+        "otherwise it is a mutator bug to report"
 
   def invalid_count(n),
     do:
       "#{n} invalid mutants were dropped: the compiler rejected them, so they are not scored; " <>
-        "each is a mutator bug to report"
+        "if one is in a macro's own language (an Ecto query), list the macro in raw_calls, " <>
+        "otherwise each is a mutator bug to report"
 
   @doc """
   The one line that tells of the invalid mutants of `run` that the build cannot include

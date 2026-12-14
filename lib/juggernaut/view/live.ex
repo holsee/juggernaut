@@ -163,8 +163,9 @@ defmodule Juggernaut.View.Live do
   The stderr lines that end a run with invalid mutants (HOL-382), in every format. Those
   the compiler rejected: how many, then each one (the first ten) with its operator and the
   first line of the compiler's error; they were dropped, not scored, and each is a mutator
-  bug to report. Those the build cannot include by design: one note
-  (`View.limit_line/1`). Nothing for any other run.
+  bug to report, or, inside a macro's own language, a macro to list in `raw_calls`. Those
+  the build cannot include by design: one note (`View.limit_line/1`). Nothing for any
+  other run.
   """
   @spec invalid(Run.t()) :: output()
   def invalid(%Run{} = run) do

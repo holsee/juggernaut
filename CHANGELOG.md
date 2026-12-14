@@ -79,11 +79,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `id`, `file`, `line`, `function`, `operator`, `variant`, `original`, `replacement`,
   `cause` and `reason`. Each one is still in `not_scored` and in the JSON report's
   `files` as `CompileError`, as before. Its `cause` is `rejected` when the compiler
-  rejected it, a mutator bug: the human and markdown summaries have a `Warning` naming
-  each `file:line operator`, `--format github` puts a `::warning` at each, and every
-  format says so on stderr; please report it. It is `limit` when the build cannot
-  include it by design (in a macro body, say): the human, markdown and GitHub summaries
-  and stderr say so in one `Note`. Neither changes the exit code.
+  rejected it: the human and markdown summaries have a `Warning` naming each `file:line
+  operator`, `--format github` puts a `::warning` at each, and every format says so on
+  stderr. Inside a macro's own language, such as an Ecto query, it means the macro
+  belongs in `raw_calls`; in plain Elixir it is a mutator bug, so please report it. The
+  agent section `mix juggernaut.install` writes says the same. It is `limit` when the
+  build cannot include it by design (in a macro body, say): the human, markdown and GitHub
+  summaries and stderr say so in one `Note`. Neither changes the exit code.
 - A changed test file the coverage index does not know, as in a fresh clone, is followed
   by name (its conventional source file, whole, or nothing when no source file has its
   name), and the run now says so: a `test_followed_by_name` warning for each such test on

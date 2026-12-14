@@ -38,7 +38,8 @@ defmodule Juggernaut.View.InvalidMutantsTest do
   defp decode(iodata), do: iodata |> text() |> Jason.decode!()
 
   @line "1 invalid mutant was dropped: the compiler rejected it, so it is not scored; " <>
-          "it is a mutator bug to report: lib/demo/client.ex:122 integer"
+          "if it is in a macro's own language (an Ecto query), list the macro in raw_calls, " <>
+          "otherwise it is a mutator bug to report: lib/demo/client.ex:122 integer"
 
   @note "2 mutants were left out, not scored: the build cannot include them by design " <>
           "(a macro body, a default argument of a lifted function, or code it cannot " <>
@@ -113,7 +114,8 @@ defmodule Juggernaut.View.InvalidMutantsTest do
 
     assert markdown =~
              "**Warning:** 1 invalid mutant was dropped: the compiler rejected it, so it is " <>
-               "not scored; it is a mutator bug to report: `lib/demo/client.ex:122 integer`\n\n"
+               "not scored; if it is in a macro's own language (an Ecto query), list the macro in " <>
+               "raw_calls, otherwise it is a mutator bug to report: `lib/demo/client.ex:122 integer`\n\n"
 
     assert markdown =~ "**Note:** " <> @note <> "\n\n"
     refute text(Markdown.render(limits_only(), [])) =~ "mutator bug"
@@ -171,7 +173,8 @@ defmodule Juggernaut.View.InvalidMutantsTest do
 
     assert text(lines) ==
              "warning: 1 invalid mutant was dropped: the compiler rejected it, so it is " <>
-               "not scored; it is a mutator bug to report:\n" <>
+               "not scored; if it is in a macro's own language (an Ecto query), list the macro in " <>
+               "raw_calls, otherwise it is a mutator bug to report:\n" <>
                "  #{@id} at lib/demo/client.ex:122 integer: #{@reason}\n" <>
                "note: " <> @note <> "\n"
 
@@ -200,7 +203,8 @@ defmodule Juggernaut.View.InvalidMutantsTest do
              Github.escape_data(
                "integer:zero: #{String.trim_trailing(mutant.diff)}\n" <>
                  "the compiler rejected this mutant, so it was dropped and not scored; " <>
-                 "it is a mutator bug to report: #{@reason}"
+                 "if it is in a macro's own language (an Ecto query), list the macro in raw_calls, " <>
+                 "otherwise it is a mutator bug to report: #{@reason}"
              )
 
     for id <- @limit_ids, do: refute(output =~ "Invalid mutant " <> Github.escape_property(id))
