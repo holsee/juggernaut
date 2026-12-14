@@ -17,6 +17,7 @@ defmodule Juggernaut.Mutator.ScopeTest do
     assert reads?("def f(), do: x")
     refute reads?("def f(x), do: x")
     refute reads?("def f({:ok, [x]}), do: x")
+    refute reads?("def f(x, y), do: {x, y}")
     assert reads?("def f(y) when y > x, do: y")
     refute reads?("def f(x) when x > 0, do: x")
     refute reads?("def f(a) do\n  x = a\n  x\nend")
@@ -56,7 +57,9 @@ defmodule Juggernaut.Mutator.ScopeTest do
   test "quote reads only what it unquotes" do
     refute reads?("def f, do: quote(do: x)")
     assert reads?("def f, do: quote(do: unquote(x))")
+    refute reads?("def f, do: quote(do: g(x))")
     assert reads?("def f, do: quote(do: [unquote_splicing(x)])")
+    refute reads?("def f(x), do: quote(do: unquote(x))")
   end
 
   test "a module attribute and a capture by name read nothing; a capture's body does" do
@@ -77,6 +80,8 @@ defmodule Juggernaut.Mutator.ScopeTest do
     assert reads?("def f do\n  cond do\n    x > 0 -> 1\n    true -> 0\n  end\nend")
     refute reads?("def f(a) do\n  cond do\n    (x = a) > 0 -> x\n    true -> 0\n  end\nend")
     assert reads?("def f(a) do\n  cond do\n    (x = a) > 0 -> 1\n    true -> x\n  end\nend")
+    # No clause at all, which Elixir refuses: the block is read as the expression it is.
+    assert reads?("def f, do: cond(do: x)")
   end
 
   test "receive: a clause's pattern binds for its body; after's timeout is read" do
@@ -134,5 +139,17 @@ defmodule Juggernaut.Mutator.ScopeTest do
     assert reads?("def f(<<y::size(x)>>), do: y")
     refute reads?("def f(<<x::8, y::size(x)>>), do: y")
     refute reads?("def f(<<x::8>>), do: x")
+  end
+
+  test "replace puts a node at a path of the clause and leaves the rest" do
+    clause = Sourceror.parse_string!("def f(a), do: g(a, 1)")
+    {:def, _meta, [_head, [{_do, call}]]} = clause
+    assert Sourceror.to_string(call) == "g(a, 1)"
+
+    at = &Sourceror.to_string(Scope.replace(clause, &1, {:x, [], nil}))
+    assert at.([0]) == "def x, do: g(a, 1)"
+    assert at.([1, 0, 1]) == "def f(a), do: x"
+    assert at.([1, 0, 1, 1]) == "def f(a), do: g(a, x)"
+    assert at.([]) == "x"
   end
 end
