@@ -324,7 +324,8 @@ format, and a core file with one fails the gate (the rule `unproven`): a core sc
 rests on code no test was shown to catch. `unproven: :warn` only warns, as 0.5.2 did. The
 usual cause is a macro's own language being mutated, such as an Ecto query: list the macro
 in `raw_calls` (see the [configuration guide](guides/configuration.md#what-to-mutate)).
-A mutant is also unproven when its worker died by a signal twice (the OOM killer, a CI timeout, `pkill`); those can
+A mutant is also unproven when its worker died by a signal twice (the OOM killer, a CI timeout, `pkill`), or
+when a kill by ExUnit's per-test timeout did not repeat when it was confirmed; those can
 make the run incomplete (exit 1) when the run would fail with them counted as survived.
 
 Other flags: `--fail-fast`, `--max-mutants N` and `--budget 5m` (what is left is reported

@@ -288,7 +288,7 @@ old results again.
 
 Each run records a SHA-256 over the validated options (nested keyword lists sorted, so
 formatting and key order do not matter), Juggernaut's code, the Elixir and OTP versions
-and `mix.lock`. `plan_limit`, `unmatched_core`, `bisect`, `bisect_file` and `unproven` are left
+and `mix.lock`. `plan_limit`, `unmatched_core`, `require_index`, `bisect`, `bisect_file` and `unproven` are left
 out: they decide whether a run starts, which mutants are proven to compile, or whether
 unproven mutants fail the gate, not how a mutant is judged. A cached result is reused only
 under the same fingerprint, so changing the configuration, upgrading a dependency or upgrading

@@ -97,6 +97,12 @@
     runs only while the application starts, as in 0.5.2; a `--core` run that holds that
     code, or a `--full` run, does catch it. See
     [the coverage index](configuration.md#the-coverage-index).
+  - New, and off by default: `--require-index` (`require_index: true` in `.juggernaut.exs`)
+    refuses such a run with exit 2, instead of the warning, when no `--full` run probed any
+    content of the changed test but the current one. Use it in CI once the whole index is
+    restored there. 0.5.2 rejects the key, so add it in the same commit as the bump. The
+    agent document lists the tests warned of in the new `scope.followed_by_name`, each with
+    the file it was followed by, as does the `--format json` report.
   - `mix juggernaut.check` exits 1, not 0, for a mutant it could not decide (`unproven` or
     `pending`). A script that took exit 0 for a kill was wrong on those; read `reason`,
     and check the mutant again when its worker died by a signal or its timeout kill did

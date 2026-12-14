@@ -111,7 +111,7 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [--
                [--format human|agent|json|markdown|github] [--stream] [--fail-fast]
                [--max-mutants N] [--budget DURATION] [--workers N] [--no-cache]
                [--dry-run] [--seed N] [--watch] [--page N] [--per-page N] [--output PATH]
-               [--strict-ignores] [--no-server]
+               [--strict-ignores] [--require-index] [--no-server]
 ```
 
 | Flag | Default | Meaning |
@@ -137,6 +137,7 @@ mix juggernaut [--changed | --since REF | --full | --files PATH...] [--core] [--
 | `--page N`, `--per-page N` | 1, 20 | Pagination of survivors in `human`/`agent`/`markdown` output. Never a silent cap: the output says `N more, see --page 2`. |
 | `--output PATH` | | Also write the chosen format's document to PATH; when the run ends in an error (exit 2 or 3 after the options are read), the error in that format instead (the error document in `agent` and `json`, an `::error` annotation in `github`, the `error:` and `hint:` lines otherwise), replacing what an earlier run left there. |
 | `--strict-ignores` | config | Ignore warnings (§8.3) become exit 2 before any mutant runs. |
+| `--require-index` | config | Refuse (exit 2) a `--changed` run whose changed test existed at the base when no `--full` run probed any content of it but the current one (0.6.0; `seen` and `whole` in the coverage index, §10.5). `--no-require-index` turns the key off for one run. |
 | `--no-server` | off | Never attach to a running server. |
 | `--force-unlock` | off | Remove the checkout lock first, whoever holds it (§7.1), and say whose it was. For a run or server whose container was removed before its lock went stale. `mix juggernaut.server` takes it too. |
 
@@ -475,6 +476,7 @@ Every nested group has `default: []` so nested defaults fill in (deps:nimble_opt
 | `timeouts` | `:killed` \| `:survived` | How a `timeout` kill is scored. notbot: `:survived`. |
 | `unproven` | `:fail` \| `:warn` | `:fail` (0.6.0, HOL-182): each core file with a mutant the build left `unproven` (`origin: :build`) fails the rule `unproven`. `:warn`: counted and warned of only, as in 0.5.2. Not in the fingerprint: it judges the run, not a mutant. Editing it still drops the cache: a tracked `.juggernaut.exs` is a cache input (§7.3). |
 | `base` | string | Git ref for `--changed`. `JUGGERNAUT_BASE` overrides. Unresolvable: exit 2 (no silent fallback). |
+| `require_index` | boolean | `--require-index` for every run (0.6.0), default `false`: such a test is then followed by what the index has seen and by name, with a `test_followed_by_name` warning and an entry in `scope.followed_by_name`. Not in the fingerprint: it decides whether a run starts. |
 | `workers` | `:auto` or pos int | `:auto` = `min(8, max(1, div(System.schedulers_online(), worker_schedulers)))`. |
 | `worker_schedulers` | pos int | `+S` per worker. Also caps pools sized from `schedulers_online` (notbot: pool 4). |
 | `spares` | boolean | Parked spare VMs (D4, §10.5): a pool worker that has recycled keeps one, and each boot-lane slot keeps one, so a recycle or a boot-lane job skips the VM start and the project load. A parked VM holds no database connection. `false`: every boot starts a VM. |
@@ -502,7 +504,7 @@ Config fingerprint: SHA-256 over the validated config (canonical `term_to_binary
 sorted keyword), Juggernaut's version, Elixir/OTP versions and `mix.lock`. The
 `JUGGERNAUT_BASE` override is applied after fingerprinting: the base chooses which
 mutants run, not how one is judged, so it never invalidates cached results. `plan_limit`,
-`bisect` and `unproven` are left out of the fingerprint for the same reason, but that keeps
+`unmatched_core`, `require_index`, `bisect`, `bisect_file` and `unproven` are left out of the fingerprint for the same reason, but that keeps
 no cached result when one is edited: a tracked `.juggernaut.exs` is a cache input (§7.3,
 `cache_inputs`), so any edit of the file drops the cache (review D-2; so on 0.5.2 too).
 
