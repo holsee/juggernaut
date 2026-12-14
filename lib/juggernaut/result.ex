@@ -31,8 +31,8 @@ defmodule Juggernaut.Result do
   it never ran, and under `unproven: :fail` it fails the rule `unproven` in a core file;
   `:signal` - its worker died by a signal from outside twice; `:timeout` - the timeout kill
   did not repeat: a kill by ExUnit's per-test timeout passed, or could not run, when it
-  was confirmed with twice the limits, or every run that made it was its worker's first
-  job (HOL-473). The last two ran and may still be killed, so they are
+  was confirmed with twice the limits, or it never rested on a test that
+  passed with no mutant on its worker first (HOL-473). The last two ran and may still be killed, so they are
   judged by the rule `incomplete`.
   """
 

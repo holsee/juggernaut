@@ -11,8 +11,9 @@ defmodule Juggernaut.Acceptance.ColdStartTest do
   survivor is then reconfirmed on a fresh worker with `CalcTest` alone, which times out
   there while `Slow` sets itself up. Before the fix the three were scored killed by
   timeout (a selection miss), and the run passed with core 100%. Now such a kill runs
-  again on the same worker, warm, and the three survive: core 57.1%, exit 1, in the
-  release lane and in the gate lane, where the second run reads the cache.
+  again where its tests have just passed with no mutant, and the three survive: core
+  57.1%, exit 1, in the release lane and in the gate lane, where the second run reads
+  the cache. `ColdStartWorkersTest` is the same with several workers.
   """
   use Juggernaut.IntegrationCase, async: false
 

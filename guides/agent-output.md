@@ -235,8 +235,8 @@ mutated code), `file`, `suite`, `warm_first`, `boot` (a fresh boot of the app),
 - `origin` says why an `unproven` mutant was not decided (`null` for any other status):
   `build` (the build never proved it compiles, so it never ran; a core file with one
   fails the rule `unproven`), `signal` (its worker died by a signal from outside twice)
-  or `timeout` (the timeout kill did not repeat when confirmed, or was only ever made on a
-  worker's first job). The last two ran, and are
+  or `timeout` (the timeout kill did not repeat when confirmed, or never rested on a test that
+  passed with no mutant on its worker first). The last two ran, and are
   judged by the rule `incomplete`. `mix juggernaut.explain`, each mutant's `juggernaut`
   object in `--format json` and the HTML report (`mix juggernaut.report`) name it too. A
   stored result has it too; one recorded before 0.6.0 reads `signal` when it has

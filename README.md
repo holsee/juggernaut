@@ -256,7 +256,7 @@ mix juggernaut --since main --files lib/my_app/billing.ex   # only its clauses c
 mix juggernaut --lane release --core --since v0.3.0   # before a tag: the core, plus the clauses changed since it
 JUGGERNAUT_BASE=v0.3.0 mix juggernaut --lane release --core   # wider: the files changed since it whole, plus what changed tests cover
 JUGGERNAUT_BASE=v0.3.0 mix juggernaut --lane release --core --fail-on-empty   # the same, failing if it measured nothing
-mix juggernaut --lane inner             # fast, advisory: changed clauses, fail fast, no control re-runs
+mix juggernaut --lane inner             # fast, advisory: changed clauses, fail fast, only timeout kills controlled
 mix juggernaut --lane release --full    # everything, nothing reused
 mix juggernaut --dry-run --full         # list the mutants and estimate the time; run nothing
 ```
