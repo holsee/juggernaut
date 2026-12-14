@@ -259,6 +259,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   once (one of Juggernaut's own tests: 103 ms warm, about 320 ms in a fresh VM, and the
   release lane exited 3). Such a control now runs once more on that worker, warm; only a
   second failure is a harness error. Mutants' own verdicts are unchanged.
+- A mutant that changes nothing is no longer scored killed because its tests ran on a
+  cold worker. This affects a project whose code, or a library it uses, sets itself up
+  the first time it is called, in steps that each finish within a test's timeout but
+  together take longer: the first test to call it on a fresh worker timed out, so a
+  surviving mutant was counted as killed and the run could pass when it should fail. A
+  fresh worker also loads the project's modules as its tests call them, which adds to
+  that. It could happen in every lane, with the cache on or off: on a worker's first
+  job, when a control that recovers runs the mutant again on a fresh worker, and when a
+  core survivor is reconfirmed on one, where the kill read as "a selection miss". A gate
+  run then cached the kill, and later runs reused it. A
+  kill that rests only on a timeout from a worker's first job now runs once more on
+  that worker, now warm, and that result stands: it survives, is killed by what fails,
+  or, if it loops, is still killed by the timeout, for the cost of one more run. When the
+  run passed its deadline, the worker was recycled, so a run of the job's tests with no
+  mutant warms the new one first. If the mutant can only ever run cold (that warming run
+  passed its deadline too), it is `unproven` with origin `timeout`, never killed. The
+  boot lane is unchanged: each of its jobs boots fresh with the app started and the
+  tests loaded before any test runs, and in the gate and release lanes a kill there
+  stands only once its slot's control, booted just as fresh without the mutant, has
+  passed. Default timeouts are unchanged. No kill cached by an earlier build is reused:
+  the cache rests on Juggernaut's own code, so upgrading drops every cached result.
 - A condition whose match binds a variable a later read needs is no longer replaced
   whole. `for e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c}` with the filter made
   `true` or `false` left `c` undefined, a mutant that does not compile; the same held

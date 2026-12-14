@@ -220,7 +220,7 @@ defmodule Juggernaut.Pool.WorkerTest do
       worker = started(script(), slack_ms: 5)
       vm = vm_started()
 
-      assert Worker.run(worker, job, 1_000) == {:ok, @ok}
+      assert Worker.run(worker, job, 1_000) == {:ok, Map.put(@ok, :cold, true)}
       assert_receive {:vm, ^vm, {Runner, :run_job, [^job]}}, 5_000
       assert_receive {:vm_timeout, {Runner, :run_job}, 1_005}, 5_000
       refute_received {:vm, ^vm, {Footprint, :arm_apps, []}}
@@ -243,7 +243,8 @@ defmodule Juggernaut.Pool.WorkerTest do
       ref = Process.monitor(vm)
 
       assert Worker.run(worker, %{}, 20) ==
-               {:ok, %{status: :timeout, running: ["test slow"], running_modules: [Slow]}}
+               {:ok,
+                %{status: :timeout, running: ["test slow"], running_modules: [Slow], cold: true}}
 
       assert_receive {:vm_timeout, {Runner, :running}, 2_000}, 5_000
 
@@ -262,7 +263,7 @@ defmodule Juggernaut.Pool.WorkerTest do
       }
 
       worker = started(script(answers), slack_ms: 0)
-      assert Worker.run(worker, %{}, 20) == {:ok, %{status: :timeout}}
+      assert Worker.run(worker, %{}, 20) == {:ok, %{status: :timeout, cold: true}}
     end
 
     test "in a VM that dies is :down with the reason, and the worker boots again" do
@@ -275,17 +276,33 @@ defmodule Juggernaut.Pool.WorkerTest do
       assert %{boots: 2, recycles: [%{reason: "the peer died during the job: " <> ^reason}]} =
                Worker.stats(worker)
 
-      assert Worker.run(worker, %{}, 1_000) == {:ok, @ok}
+      assert Worker.run(worker, %{}, 1_000) == {:ok, Map.put(@ok, :cold, true)}
     end
 
     test "that drifts recycles the worker, naming the drift" do
       drifted = %{@ok | drift: ["processes grew", "ports grew"]}
       worker = started(script(%{{Runner, :run_job} => drifted}))
 
-      assert Worker.run(worker, %{}, 1_000) == {:ok, drifted}
+      assert Worker.run(worker, %{}, 1_000) == {:ok, Map.put(drifted, :cold, true)}
 
       assert %{recycles: [%{reason: "drift: processes grew; ports grew", after_job: 1}]} =
                Worker.stats(worker)
+    end
+
+    # HOL-473: the first job on a peer loads the project's modules as it calls them, so
+    # the runner reruns a timeout kill from such a job on the worker once warm.
+    test "says whether it was the first job on its peer (cold)" do
+      hang_once = in_turn([@ok, @ok, {:fake_vm, :hang}, @ok, @ok])
+      worker = started(script(%{{Runner, :run_job} => hang_once}), slack_ms: 0)
+
+      assert {:ok, %{cold: true}} = Worker.run(worker, %{}, 1_000)
+      assert {:ok, %{cold: false}} = Worker.run(worker, %{}, 1_000)
+      assert {:ok, %{status: :timeout, cold: false}} = Worker.run(worker, %{}, 50)
+      # Past its deadline the worker booted a fresh peer: its first job is cold again.
+      assert {:ok, %{status: :ok, cold: true}} = Worker.run(worker, %{}, 1_000)
+
+      assert Worker.recycle(worker, "asked") == :ok
+      assert {:ok, %{cold: true}} = Worker.run(worker, %{}, 1_000)
     end
   end
 

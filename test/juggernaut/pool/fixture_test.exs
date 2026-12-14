@@ -345,7 +345,12 @@ defmodule Juggernaut.Pool.FixtureTest do
     [{_, worker}] = Pool.workers(pool)
     # The peer is asked which tests it was running before it is stopped.
     assert run!(worker, job([@mode]), 500) ==
-             %{status: :timeout, running: [@mode], running_modules: [PlainLib.PoolModeTest]}
+             %{
+               status: :timeout,
+               running: [@mode],
+               running_modules: [PlainLib.PoolModeTest],
+               cold: true
+             }
 
     assert [%{reason: "the job passed its deadline"}] = Worker.stats(worker).recycles
     assert run!(worker, job(@core)).status == :ok

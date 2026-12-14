@@ -16,7 +16,14 @@ defmodule Juggernaut.Runner do
        signal with the mutant on (F6: the OOM killer, CI, `pkill`) runs the job once
        more on its fresh worker (a boot-lane job boots again); dying by a signal again,
        `Juggernaut.Runner.Classify.died_twice/2` decides (a crash kill or `unproven`).
-       The result's `signals` lists those deaths;
+       The result's `signals` lists those deaths. A kill only by a timeout (per test or
+       past the deadline) in a run that was its worker's first job (the result's
+       `cold`: the peer loads the project's modules as its tests call them, HOL-473)
+       runs once more on that worker, now warm, and that verdict stands: a mutant that
+       loops times out warm too. Past the deadline the worker was recycled, so a run of
+       the job's tests with every mutant off warms the new peer first; cold again, the
+       kill is never scored: the mutant is `unproven` (origin `timeout`). This holds for
+       every run of the mutant below too (3, 4's recovered run, a reconfirmation);
     3. a survivor whose runs found state that earlier jobs left on the worker and the
        snapshot could not put back (the peer's `residue`: a protected ETS table's
        contents, a project server's state) recycles the worker and runs again; the fresh
@@ -562,7 +569,7 @@ defmodule Juggernaut.Runner do
     started = opts[:clock].()
     fresh? = Map.get(job, :fresh?, false)
     if fresh?, do: recycle!(pid, "a fresh worker to reconfirm", opts)
-    {:ok, verdict, runs} = attempt(job, pid, opts, job.strike, @retries)
+    {verdict, runs} = run_mutant(job, pid, opts, job.strike)
     {verdict, runs} = cold_survivor(verdict, runs, job, pid, fresh?, opts)
     {verdict, runs, control} = control(verdict, runs, job, pid, opts)
 
@@ -681,7 +688,7 @@ defmodule Juggernaut.Runner do
 
       reasons ->
         recycle!(pid, "a survivor on a worker holding earlier jobs' state: " <> hd(reasons), opts)
-        {:ok, again, again_runs} = attempt(job, pid, opts, job.strike, @retries)
+        {again, again_runs} = run_mutant(job, pid, opts, job.strike)
         {died_before(again, verdict), again_runs}
     end
   end
@@ -698,6 +705,60 @@ defmodule Juggernaut.Runner do
     Enum.flat_map(runs, fn {_tests, result} ->
       Map.get(result, :residue, []) ++ Map.get(result, :lasting, [])
     end)
+  end
+
+  # The mutant's runs (`attempt/6`), made once more when they kill only by a timeout on a
+  # cold worker (HOL-473): the first job on a fresh peer loads the project's modules as it
+  # calls them, so a test timed by warm runs can pass its limits there although the
+  # mutant changes nothing. The worker is then warm (after a per-test timeout) or fresh
+  # again (past the deadline it was recycled: a run of the job's tests with every mutant
+  # off warms it first), and the mutant runs again there; that verdict stands. A mutant
+  # that loops times out warm too, so it is still a timeout kill. Cold again (the
+  # warming run passed its deadline too), the kill is never scored: the mutant is
+  # unproven.
+  defp run_mutant(job, pid, opts, strike) do
+    {:ok, verdict, runs} = attempt(job, pid, opts, strike, @retries)
+
+    if cold_timeout?(verdict, runs),
+      do: warm_rerun(verdict, runs, job, pid, opts, strike),
+      else: {verdict, runs}
+  end
+
+  defp warm_rerun(verdict, runs, job, pid, opts, strike) do
+    if recycled?(runs), do: run_tests(job, pid, job.tests, 0, opts)
+    {:ok, again, again_runs} = attempt(job, pid, opts, strike, @retries)
+    again = died_before(again, verdict)
+
+    if cold_timeout?(again, again_runs),
+      do: {cold_unproven(again, opts[:inventory]), again_runs},
+      else: {again, again_runs}
+  end
+
+  # A kill by a timeout alone, in a run that was the first job on its peer: the last run
+  # settles the verdict, and an earlier stage that ran cold has warmed the peer for it.
+  defp cold_timeout?(%{status: :killed, kill_kind: :timeout}, runs),
+    do: match?({_tests, %{cold: true}}, List.last(runs))
+
+  defp cold_timeout?(_verdict, _runs), do: false
+
+  # Past its deadline, a run's worker recycles itself (`Worker.recycle_reason/1`).
+  defp recycled?(runs), do: match?({_tests, %{status: :timeout}}, List.last(runs))
+
+  defp cold_unproven(verdict, inventory) do
+    what =
+      case verdict.killed_by do
+        nil -> "the job passed its deadline"
+        test -> test_ref(test, inventory, nil, nil).id <> " timed out"
+      end
+
+    %{
+      verdict
+      | status: :unproven,
+        origin: :timeout,
+        reason:
+          "the timeout kill was only ever on a cold worker: #{what} on the first job of a " <>
+            "fresh worker twice, so no warm run could confirm it"
+    }
   end
 
   # The mutant's run: the strike first, then the rest; retried on a harness error. A run
@@ -839,7 +900,7 @@ defmodule Juggernaut.Runner do
               opts
             )
 
-            {:ok, again, again_runs} = attempt(job, pid, opts, nil, @retries)
+            {again, again_runs} = run_mutant(job, pid, opts, nil)
             {died_before(again, verdict), again_runs, :recovered}
 
           {:failed, test, result} ->

@@ -223,11 +223,15 @@ defmodule Juggernaut.Config do
 
   @doc """
   The fingerprint of validated options and the contents of `mix.lock`, with Juggernaut's
-  code (`Juggernaut.code_id/0`, not its version), Elixir's and OTP's.
+  code (`code_id`, by default `Juggernaut.code_id/0`, not its version), Elixir's and
+  OTP's. The result cache's globals rest on it (`Juggernaut.Cache.globals/4`), so a build
+  of Juggernaut whose code differs in any module drops every result an earlier build
+  cached: a verdict that build scored is never replayed by one that scores differently
+  (HOL-473: a timeout kill on a cold worker).
   """
-  @spec fingerprint(keyword(), binary()) :: String.t()
-  def fingerprint(opts, lock) do
-    term = {canonical(opts), Juggernaut.code_id(), System.version(), System.otp_release(), lock}
+  @spec fingerprint(keyword(), binary(), String.t()) :: String.t()
+  def fingerprint(opts, lock, code_id \\ Juggernaut.code_id()) do
+    term = {canonical(opts), code_id, System.version(), System.otp_release(), lock}
 
     :sha256
     |> :crypto.hash(:erlang.term_to_binary(term, [:deterministic]))

@@ -303,6 +303,19 @@ defmodule Juggernaut.ConfigTest do
       refute a.fingerprint == c.fingerprint
     end
 
+    # HOL-473: a kill a build cached (0.5.2's, or an earlier 0.6.0 build's, scored on a
+    # cold worker) is never replayed by a build whose code differs: the cache's globals
+    # rest on this fingerprint (`Juggernaut.Cache.globals/4`), which drops it whole.
+    test "changes with Juggernaut's code, and is this build's by default" do
+      opts = [workers: 2]
+
+      assert Config.fingerprint(opts, "lock") ==
+               Config.fingerprint(opts, "lock", Juggernaut.code_id())
+
+      refute Config.fingerprint(opts, "lock", "0.5.2 code") ==
+               Config.fingerprint(opts, "lock", "0.6.0 code")
+    end
+
     test "changes with mix.lock, and not with the environment base override", %{tmp_dir: dir} do
       {:ok, a} = load(project(dir, "[]", "%{a: 1}\n"))
       {:ok, b} = load(project(dir, "[]", "%{a: 2}\n"))
