@@ -45,6 +45,12 @@ does nothing to a VM that is process 1 of a container, or that a script started 
 background: the run goes on, and SIGTERM still stops it. After either, the checkout lock
 stays, as after a SIGKILL.
 
+After a task that returned 0, signals work as they did before it. After any other exit code
+the VM is expected to end, so Juggernaut goes on answering them until it has. A VM that lives
+on after a failed run (IEx, or a task of your own that runs `mix juggernaut` and catches its
+exit) therefore ends with 143 or 131 on a later SIGTERM or SIGQUIT, with the line above, where
+Erlang would end it with 0.
+
 Juggernaut can answer a signal only once its task has started: a SIGTERM while Mix still
 compiles the project, before the task, ends the VM with Erlang's own status, 0. `mix
 juggernaut.install` is Igniter's task: none of these codes hold for it, and a SIGTERM ends
@@ -336,6 +342,8 @@ These cases keep the old file, so read the exit code as well:
 
 - a command line that is refused (an unknown flag: exit 2, before PATH is known);
 - `--dry-run`, which writes no document;
+- a `--watch` stopped before its first change: each change's run empties the file, not the
+  watch;
 - a PATH that is a symlink, a directory or a device;
 - a file that git tracks: emptying it would make a clean checkout look edited, so that no
   cached result is used. Do not commit the report. If you do, an old one stays there after
