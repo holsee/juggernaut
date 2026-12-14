@@ -362,8 +362,10 @@ exit 2); `--revoke` and
 `by` is `JUGGERNAUT_ACTOR` (trimmed; `null` when unset). `--ack` is refused (exit 2)
 when the `--as` name or `JUGGERNAUT_ACTOR` starts with `agent`: the rule that agents
 never acknowledge is enforced, not only documented. `--list` prints one line per claim:
-id, state (`applies`, `unacked`, `lapsed`, judged against the source now; the config is
-not read, so a claim is `unacked` only by its recorded `core`), reason, `by` and the ack.
+id, state (`applies`, `unacked`, `lapsed`, `unmatched`, judged against the source now; a
+claim is `unacked` only by its recorded `core`), reason, `by` and the ack. `unmatched`
+(HOL-601) is a claim whose key no mutant has any more, as the config and the mutator are
+now: `--list` reads the config and mutates the claims' files to tell.
 A malformed triage file (not JSON, another format, an entry without `key`, `id`, `file`,
 `reason` or `function_hash`) is a config error, exit 2, for this task and for runs.
 
@@ -722,7 +724,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `test_lane` (E1: `unit`, `integration`, or `null` but for a kill), `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
-| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1; `unmatched_core`: a core pattern that names no source file, every run under `unmatched_core: :warn`; `unused_route`: a `raw_calls` or `skip_calls` entry that matched no call, full scope only; both 0.5.2, HOL-176; `unused_exclude`: an `exclude` glob that excludes no source file, every run, 0.6.0, HOL-186; `deprecated_ignore_prefix`: `mutare:ignore` comments honoured through the default `ignore_prefixes`, every run, 0.6.0, HOL-217; `unscored_core`: the core files planned whole that scored no core mutant, every run, 0.6.0, HOL-185; `index_not_whole`: the functions the build left `unproven` mutants of, so a `--full` run marks no test whole in the coverage index, 0.6.0, HOL-461) |
+| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1; `unmatched_core`: a core pattern that names no source file, every run under `unmatched_core: :warn`; `unused_route`: a `raw_calls` or `skip_calls` entry that matched no call, full scope only; both 0.5.2, HOL-176; `unused_exclude`: an `exclude` glob that excludes no source file, every run, 0.6.0, HOL-186; `deprecated_ignore_prefix`: `mutare:ignore` comments honoured through the default `ignore_prefixes`, every run, 0.6.0, HOL-217; `unscored_core`: the core files planned whole that scored no core mutant, every run, 0.6.0, HOL-185; `index_not_whole`: the functions the build left `unproven` mutants of, so a `--full` run marks no test whole in the coverage index, 0.6.0, HOL-461; `unmatched_claim`: the triage claims whose key no mutant has, full scope outside the inner lane only, HOL-601) |
 | `run_finished` | `verdict`, `exit_code`, `error` (a harness error's kind, as `summary.error`; 0.5.2, HOL-195), `counts`, `durations_ms` |
 | `report` | with `--format agent`: the agent document as `document` (after `run_finished`) |
 
@@ -1438,6 +1440,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   result before compile (it is not compiled, like an ignored one) with the reason
   `equivalent (<by>): <reason>`; `unacked` and `lapsed` claims leave it to run. A mutant
   counts as core for a claim when it is core now or was when claimed.
+- HOL-601: a claim whose key no planned mutant has is in no `triage_claims`, which goes by
+  the run's mutants. A run of the whole code base (`--full`, outside the inner lane) warns
+  of such claims (`unmatched_claim`); a narrower run cannot tell.
 
 ### 7.5 Warm-safe declarations (`.juggernaut.warm_safe.json`, committed)
 

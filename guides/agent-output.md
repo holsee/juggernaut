@@ -459,7 +459,8 @@ scope, sent before any check can stop the run; `test_followed_by_name`, a change
 (but one added since the base) the coverage index does not know, its `file`, followed by
 name; `unscored_core`, the core files planned whole that scored no mutant, after the last
 mutant; `index_not_whole`, the functions the build left `unproven` mutants of, for which a
-`--full` run marks no test whole; or
+`--full` run marks no test whole; `unmatched_claim`, in a `--full` run outside the inner
+lane the triage claims whose mutant no longer exists; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.

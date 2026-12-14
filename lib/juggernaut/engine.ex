@@ -95,6 +95,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Telemetry
   alias Juggernaut.TestLanes
   alias Juggernaut.TestRef
+  alias Juggernaut.Triage
   alias Juggernaut.Verdict
   alias Juggernaut.View
   alias Juggernaut.WarmSafe
@@ -356,6 +357,7 @@ defmodule Juggernaut.Engine do
            phase(state, :mutate, fn -> inventory(plan, config, lane, request) end) do
       warnings = Enum.filter(inventory.warnings -- plan.warnings, &(&1.code in @plan_warnings))
       Enum.each(warnings, &request.on_event.({:warning, &1}))
+      Enum.each(claim_warnings(inventory, state), &request.on_event.({:warning, &1}))
       scope = plan.scope |> unmatched_core(warnings) |> widened(plan.warnings)
 
       {:ok,
@@ -369,6 +371,13 @@ defmodule Juggernaut.Engine do
     else
       {{:error, error}, _state} -> {:error, error}
     end
+  end
+
+  # HOL-601: only a run that plans every mutant can say that a claim names none.
+  defp claim_warnings(inventory, state) do
+    if whole?(state.request),
+      do: Triage.unmatched_warnings(state.reuse.triage, inventory.mutants),
+      else: []
   end
 
   # The core patterns that named nothing go in the run's scope, so its documents list them.

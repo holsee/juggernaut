@@ -4,8 +4,10 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   use Mix.Task
 
   alias Juggernaut.CLI
+  alias Juggernaut.Config
   alias Juggernaut.Error
   alias Juggernaut.MutantId
+  alias Juggernaut.Plan
   alias Juggernaut.Store
   alias Juggernaut.Store.Runs
   alias Juggernaut.Triage
@@ -40,7 +42,9 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   an `--as` name or `JUGGERNAUT_ACTOR` starting with `agent` is refused.
 
   `--list` shows each claim with its state now: `applies`, `unacked` (core, waiting for
-  a human) or `lapsed` (its function changed).
+  a human), `lapsed` (its function changed) or `unmatched` (no mutant has its key any more,
+  so a run has nothing to apply it to: claim the mutant again if it has a new id, and
+  revoke this claim). A run of the whole code base warns of unmatched claims too.
 
   ## Options
 
@@ -49,7 +53,8 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   ## Exit codes
 
     * 0 - recorded or listed
-    * 2 - unknown id, missing reason, an agent acknowledging, a malformed triage file, or
+    * 2 - unknown id, missing reason, an agent acknowledging, a malformed triage file or
+      config, or
       another usage error
   """
 
@@ -100,10 +105,21 @@ defmodule Mix.Tasks.Juggernaut.Triage do
   end
 
   defp list(triage, ctx) do
-    case listing(triage, ctx.root) do
-      [] -> info("no triage claims")
-      lines -> Enum.each(lines, &info/1)
+    with {:ok, unmatched} <- unmatched(triage, ctx) do
+      case listing(triage, ctx.root, unmatched) do
+        [] -> info("no triage claims")
+        lines -> Enum.each(lines, &info/1)
+      end
     end
+  end
+
+  # The claims no mutant of their files has the key of.
+  defp unmatched(%Triage{entries: []}, _ctx), do: {:ok, []}
+
+  defp unmatched(%Triage{entries: entries} = triage, ctx) do
+    with {:ok, config} <- Config.load(ctx.root, ctx.env),
+         {:ok, mutants} <- Plan.mutants_in(config, Enum.map(entries, & &1["file"])),
+         do: {:ok, Triage.unmatched(triage, mutants)}
   end
 
   defp ack_hint(mutant) do
@@ -113,14 +129,17 @@ defmodule Mix.Tasks.Juggernaut.Triage do
 
   @doc """
   One line per claim of `triage`: its id, its state against the project at `root` now
-  (`Juggernaut.Triage.state/3`), its reason, who claimed it and who acknowledged it.
+  (`Juggernaut.Triage.state/3`, or `unmatched` for one of `unmatched` that has not lapsed),
+  its reason, who claimed it and who acknowledged it.
   """
-  @spec listing(Triage.t(), Path.t()) :: [String.t()]
-  def listing(%Triage{entries: entries}, root) do
+  @spec listing(Triage.t(), Path.t(), [Triage.entry()]) :: [String.t()]
+  def listing(%Triage{entries: entries}, root, unmatched) do
     {lines, _cache} =
       Enum.map_reduce(entries, %{}, fn entry, cache ->
         {hash, cache} = Triage.key_hash(root, entry["file"], entry["key"], cache)
-        {line(entry, Triage.state(entry, hash, false)), cache}
+        state = Triage.state(entry, hash, false)
+        gone? = state != :lapsed and entry in unmatched
+        {line(entry, if(gone?, do: :unmatched, else: state)), cache}
       end)
 
     lines

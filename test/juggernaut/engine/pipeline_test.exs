@@ -25,6 +25,7 @@ defmodule Juggernaut.Engine.PipelineTest do
   alias Juggernaut.Store.Runs
   alias Juggernaut.Telemetry
   alias Juggernaut.TestRef
+  alias Juggernaut.Triage
   alias Juggernaut.WarmSafe
 
   @moduletag :tmp
@@ -1222,6 +1223,67 @@ end
 
     assert [:unmatched_core, :unused_exclude] =
              for({:warning, %{code: code}} <- events(), do: code)
+  end
+
+  # HOL-601: such a claim was in no report, as if it still applied.
+  describe "a triage claim whose key no mutant has" do
+    defp claims!(dir, keys) do
+      entries =
+        for key <- keys do
+          %{"key" => key, "id" => "id-of-#{key}", "file" => "lib/demo.ex", "reason" => "same"}
+          |> Map.put("function_hash", "h")
+        end
+
+      Triage.write(dir, %Triage{entries: entries})
+    end
+
+    defp claim_warnings,
+      do: for({:warning, %{code: :unmatched_claim} = warning} <- events(), do: warning)
+
+    @full %{kind: :full, ref: nil}
+
+    test "is warned of, and named, by a run of the whole code base", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, run} = Engine.run(request(dir, config, %{scope: @full}))
+      assert claim_warnings() == []
+
+      claims!(dir, ["gone", hd(run.mutants).key])
+      assert {:ok, _run} = Engine.run(request(dir, config, %{scope: @full}))
+
+      assert [%{file: ".juggernaut.triage.json", line: nil, message: message}] = claim_warnings()
+
+      assert message ==
+               "1 triage claim names a mutant that no longer exists (id-of-gone): claim the " <>
+                 "mutant again if it has a new id, and remove this one with " <>
+                 "mix juggernaut.triage --revoke ID"
+
+      claims!(dir, for(n <- 1..7, do: "gone#{n}"))
+      assert {:ok, _run} = Engine.run(request(dir, config, %{scope: @full}))
+      assert [%{message: many}] = claim_warnings()
+
+      assert many =~
+               "7 triage claims name mutants that no longer exist (id-of-gone1, id-of-gone2, " <>
+                 "id-of-gone3, id-of-gone4, id-of-gone5 and 2 more): "
+    end
+
+    test "is not looked for in a run that plans less, nor on an ignored mutant",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      claims!(dir, ["gone"])
+      assert {:ok, _run} = Engine.run(request(dir, config))
+      assert {:ok, _run} = Engine.run(request(dir, config, %{scope: @full, lane: :inner}))
+      assert claim_warnings() == []
+
+      ignored = "# juggernaut:ignore-file generated\n" <> @demo
+      File.write!(Path.join(dir, "lib/demo.ex"), ignored)
+      assert {:ok, run} = Engine.run(request(dir, config, %{scope: @full}))
+      _ = claim_warnings()
+      claims!(dir, [hd(run.mutants).key])
+      assert {:ok, _run} = Engine.run(request(dir, config, %{scope: @full}))
+      assert claim_warnings() == []
+    end
   end
 
   # HOL-186: by default such a pattern stops the run before anything runs, exit 2.

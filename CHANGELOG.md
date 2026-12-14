@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- A run of the whole code base (`--full`, outside the inner lane) warns (code
+  `unmatched_claim`) of triage claims whose mutant no longer exists, and names them. No
+  report mentioned such a claim before.
+
 ### Changed
 
 - A run in an umbrella root stops with exit 2 and a message that says umbrella projects are
@@ -22,6 +28,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `"👨‍👩‍👧"`) is cut out of the right place. Its columns were counted in codepoints
   where Elixir counts characters, so the mutant started too early, its diff was wrong, and
   it mostly did not compile and was left out of the score.
+- `mix juggernaut.triage --list` shows a claim whose mutant no longer exists as
+  `unmatched`. It showed `applies`. To tell, it now reads `.juggernaut.exs`, so a config
+  error ends it with exit 2.
 
 ## [0.6.0] - 2026-12-16
 

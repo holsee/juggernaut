@@ -4,6 +4,7 @@ defmodule Mix.Tasks.JuggernautTriageTest do
 
   alias Juggernaut.CLI
   alias Juggernaut.Fixtures
+  alias Juggernaut.Mutator
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Runs
@@ -18,15 +19,38 @@ defmodule Mix.Tasks.JuggernautTriageTest do
   end
   """
 
+  @client """
+  defmodule Demo.Client do
+    def backoff(n), do: n + 1
+  end
+  """
+
+  # The fixture run, its mutants on the two claimed lines named as the mutator names them
+  # in the files written here.
+  defp run do
+    keys = %{
+      "Grant.check/2:relational:4be1c09" => key("lib/demo/grant.ex", @grant, :relational),
+      "Client.backoff/1:integer:0a91c3e" => key("lib/demo/client.ex", @client, :integer)
+    }
+
+    run = Fixtures.run()
+    %{run | mutants: Enum.map(run.mutants, &%{&1 | key: Map.get(keys, &1.id, &1.key)})}
+  end
+
+  defp key(file, source, operator) do
+    {:ok, %{mutants: mutants}} = Mutator.mutate(file, source, Mutator.default_opts())
+    Enum.find(mutants, &(&1.operator == operator)).key
+  end
+
   setup %{tmp_dir: dir} do
     Mix.shell(Mix.Shell.Process)
     on_exit(fn -> Mix.shell(Mix.Shell.IO) end)
     File.mkdir_p!(Path.join(dir, "lib/demo"))
     File.write!(Path.join(dir, "lib/demo/grant.ex"), @grant)
-    File.write!(Path.join(dir, "lib/demo/client.ex"), "defmodule Demo.Client do\nend\n")
+    File.write!(Path.join(dir, "lib/demo/client.ex"), @client)
     store = Store.root(dir)
     {:ok, _layout} = Layout.ensure(store)
-    :ok = Runs.write(store, Fixtures.run())
+    :ok = Runs.write(store, run())
     %{ctx: %{env: %{"JUGGERNAUT_ACTOR" => "agent:builder-3"}, root: dir}}
   end
 
@@ -97,6 +121,30 @@ defmodule Mix.Tasks.JuggernautTriageTest do
     assert CLI.run(Task, ["--revoke", "4be1"], ctx) == 0
     assert lines(:info) == ["revoked the claim on Grant.check/2:relational:4be1c09"]
     assert [%{"id" => "Client.backoff/1:integer:0a91c3e"}] = entries(ctx.root)
+  end
+
+  # HOL-601: the function is as it was when claimed, but no mutant has the claim's key.
+  test "--list says when no mutant has a claim's key any more", %{ctx: ctx} do
+    assert CLI.run(Task, ["0a91c3e", "--equivalent", "--reason", "cap"], ctx) == 0
+    {:ok, %{entries: [entry]} = triage} = Triage.read(ctx.root)
+    :ok = Triage.write(ctx.root, %{triage | entries: [Map.update!(entry, "key", &(&1 <> "0"))]})
+    _ = lines(:info)
+
+    assert CLI.run(Task, ["--list"], ctx) == 0
+
+    assert lines(:info) == [
+             "Client.backoff/1:integer:0a91c3e  unmatched  cap  (by agent:builder-3)"
+           ]
+
+    # Nor does a run plan the mutants of a file the config leaves out.
+    :ok = Triage.write(ctx.root, %{triage | entries: [entry]})
+    File.write!(Path.join(ctx.root, ".juggernaut.exs"), ~s([exclude: ["lib/demo/client.ex"]]))
+    assert CLI.run(Task, ["--list"], ctx) == 0
+    assert ["Client.backoff/1:integer:0a91c3e  unmatched  " <> _] = lines(:info)
+
+    File.write!(Path.join(ctx.root, ".juggernaut.exs"), "[paths: []]")
+    assert CLI.run(Task, ["--list"], ctx) == 2
+    assert ["error: .juggernaut.exs: " <> _] = lines(:error)
   end
 
   test "no claims lists as such", %{ctx: ctx} do

@@ -12,6 +12,10 @@ defmodule Juggernaut.Triage do
       and the claim is surfaced in the summary;
     * `:applies` - the mutant is `equivalent`, not run and not scored.
 
+  A claim whose key no mutant has any more (`unmatched/2`) is in no state: no run has a
+  mutant to apply it to. A run of the whole code base warns of it
+  (`unmatched_warnings/2`).
+
   The file is sorted by key and pretty-printed with keys in a fixed order, so a claim's
   diff reads well in review. A claim made again for the same mutant replaces the old one
   and drops its acknowledgement.
@@ -213,6 +217,47 @@ defmodule Juggernaut.Triage do
       results: for({mutant, entry, :applies} <- claimed, do: equivalent(mutant, entry)),
       claims: Enum.map(claimed, &claim_map/1)
     }
+  end
+
+  @doc """
+  The claims of `triage` whose key none of `mutants` has: the code is gone, or is mutated
+  otherwise now. `mutants` must be every mutant the claims could name, ignored ones
+  included.
+  """
+  @spec unmatched(t(), [Mutant.t()]) :: [entry()]
+  def unmatched(%__MODULE__{entries: entries}, mutants) do
+    keys = MapSet.new(mutants, & &1.key)
+    Enum.reject(entries, &MapSet.member?(keys, &1["key"]))
+  end
+
+  @doc "The warning of a run whose `mutants` leave claims unmatched, naming the first five."
+  @spec unmatched_warnings(t(), [Mutant.t()]) :: [map()]
+  def unmatched_warnings(triage, mutants) do
+    case unmatched(triage, mutants) do
+      [] ->
+        []
+
+      claims ->
+        {shown, rest} = Enum.split(claims, 5)
+        more = if rest == [], do: "", else: " and #{length(rest)} more"
+
+        what =
+          if match?([_one], claims),
+            do: "1 triage claim names a mutant that no longer exists",
+            else: "#{length(claims)} triage claims name mutants that no longer exist"
+
+        [
+          %{
+            code: :unmatched_claim,
+            message:
+              "#{what} (#{Enum.map_join(shown, ", ", & &1["id"])}#{more}): claim the mutant " <>
+                "again if it has a new id, and remove this one with " <>
+                "mix juggernaut.triage --revoke ID",
+            file: @file_name,
+            line: nil
+          }
+        ]
+    end
   end
 
   defp equivalent(mutant, entry) do
