@@ -302,7 +302,7 @@ defmodule Juggernaut.Schemata.Compile do
   end
 
   @doc "Stops a compile server (its VM exits at the end of its input)."
-  @spec close(server()) :: :ok
+  @spec close(%{required(:port) => port() | nil, optional(:marker) => String.t()}) :: :ok
   # A server that could not start has no port: nil names no port to Port.info/1 either.
   def close(%{port: port}) do
     # juggernaut:ignore[if_condition] closing a port that is gone raises, which is answered alike
