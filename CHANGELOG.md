@@ -144,14 +144,16 @@ two have a setting that keeps 0.5.2's behaviour. The
 
   A mutant that needs a fresh boot is compared with one run with no mutant on a fresh boot
   of its own: it is killed if its test passed there, `unproven` if that timed out too.
-  A run that writes the cache then also confirms each kill by the per-test timeout, once,
+  A run that writes the cache then also confirms a kill by the per-test timeout, once,
   with twice the limits: one that passes there, or cannot run, is `unproven` too, and is
-  not cached. A mutant left `unproven` this way makes the run `incomplete` (exit 1) when
-  the gate would fail with it counted as survived: run again on a quieter host, or raise
-  `timeout`. Each reason says which it was. The cost for each timeout kill is a run with
-  no mutant (the gate and release lanes already made one, as its control) and a second
-  run of the mutant, so a mutant that loops takes its timeout twice; a run that writes
-  the cache adds the confirmation. See the [upgrading guide](guides/upgrading.md).
+  not cached. Two kinds of kill get no such confirmation: one of a mutant that needs a
+  fresh boot, and one found when a core survivor runs again on a fresh worker. A mutant
+  left `unproven` this way makes the run `incomplete` (exit 1) when the gate would fail
+  with it counted as survived: run again on a quieter host, or raise `timeout`. Each
+  reason says which it was. The cost for each timeout kill is a run with no mutant (the
+  gate and release lanes already made one, as its control) and a second run of the mutant,
+  so a mutant that loops takes its timeout twice; a run that writes the cache adds the
+  confirmation. See the [upgrading guide](guides/upgrading.md).
 - A mutant whose function cannot be lifted, and the mutants of a file that does not
   compile with every mutant off ("compile error outside its mutants"), are `unproven`, no
   longer `compile_error`: nothing showed that they do not compile.
@@ -283,9 +285,14 @@ two have a setting that keeps 0.5.2's behaviour. The
   timeout kill counts only when it repeats (see Changed). Known limits, both toward the
   safe side: a mutant of code that runs only once per VM, whose first run timed out, can be
   scored survived, since the run with no mutant has already done that work; and a mutant
-  that really loops is `unproven` when the set-up times out twice with no mutant. One gap
-  is left: a boot-lane mutant whose boot itself hangs is still killed with no control in the
-  `inner` lane. No kill cached by 0.5.2 is reused.
+  that really loops is `unproven` when the set-up times out twice with no mutant. Two gaps
+  are left. A mutant that needs a fresh boot, and whose boot itself hangs, is still killed
+  in the `inner` lane with no run to compare it with. And where such a set-up takes about
+  as long as the timeout, chance can still count a surviving mutant as killed: the mutant
+  comes out late, and the run with no mutant in time. This concerns a mutant that needs a
+  fresh boot, and tests that leave something behind on every run, so that each run starts
+  on a new worker, where no confirmation with twice the limits follows (see Changed). No
+  kill cached by 0.5.2 is reused.
 - A condition whose match binds a variable a later read needs is no longer replaced
   whole. `for e <- es, (c = Map.get(m, e, 0)) < 3, do: {e, c}` with the filter made
   `true` or `false` left `c` undefined, a mutant that does not compile; the same held

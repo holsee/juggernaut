@@ -46,10 +46,11 @@
     - The mutant is `unproven` (origin `timeout`), and the run ends `incomplete` when the
       gate would fail with it counted as survived. Its tests timed out twice with no
       mutant, or nothing could show that the mutant was the cause. Or, in a run that
-      writes the cache (the gate lane on a clean commit), which then confirms each kill by
-      the per-test timeout with twice the limits, it passed there or that run could not be
-      made. Run again on a quieter host, or raise `timeout` if the tests, or the mutant,
-      are only slow.
+      writes the cache (the gate lane on a clean commit), which then confirms a kill by the
+      per-test timeout with twice the limits (but not one of a mutant that needs a fresh
+      boot, nor one found when a core survivor runs again on a fresh worker), it passed
+      there or that run could not be made. Run again on a quieter host, or raise `timeout`
+      if the tests, or the mutant, are only slow.
 
     A mutant that needs a fresh boot is compared with one run with no mutant on a fresh
     boot of its own: killed if its test passed there, `unproven` if that timed out too.
