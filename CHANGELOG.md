@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+Most of these changes close a way for a run to pass when it should fail, so a project that
+passed on 0.5.2 can now fail. Three of them are breaking (see Changed): a `core` pattern
+that names no file stops the run, a core file with a mutant the build left `unproven` fails
+the gate, and a kill that rests only on a timeout counts only when it repeats. The first
+two have a setting that keeps 0.5.2's behaviour. The
+[upgrading guide](guides/upgrading.md) says what can newly fail and what to do once.
+
 ### Added
 
 - `mix juggernaut --fail-on-empty` fails (exit 1) a run that measured nothing: one that
@@ -266,7 +273,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   per-test timeout comes from warm runs can pass it there once (one of Juggernaut's own
   tests: 103 ms warm, about 320 ms in a fresh VM, and the release lane exited 3). Such a
   control now runs once more on that worker, warm; only a second failure is a harness
-  error. Mutants' own verdicts are unchanged.
+  error.
 - A mutant that changes nothing is no longer scored killed because a test timed out the
   first time it ran on a worker. This affects a project whose code, or a library it
   uses, sets itself up the first time it is called, and takes longer over it than a test's
