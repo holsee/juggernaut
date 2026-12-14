@@ -2625,7 +2625,9 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   connection attempt (a stale file is treated as no server); the client does not
   reconnect if the server stops mid-job (exit 3: since 0.5.0 `Client.attach/3` returns
   the error, category `server`, and the task reports it as any other, with the error
-  document on stdout in `agent` and `json` and in `--output`; a watch prints it and keeps
+  document on stdout in `agent` and `json` and in `--output`; since 0.6.0 also when the
+  server's own last frame says so, when the job crashed and when the token is refused, and
+  a run the server refuses before it is queued is written to `--output` by the server; a watch prints it and keeps
   watching); `--watch` queues runs of the inner
   lane's default scope (`--since base`), not of the exact changed files; a running job
   is not cancelled when its client disconnects (it may be mid-way through the pool; a

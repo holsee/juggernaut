@@ -82,10 +82,11 @@ defmodule Juggernaut.Server.Client do
 
   @doc """
   Runs `kind` (`run` or `check`) with `argv` on the server of `ctx.root`: `{:attached,
-  code}` with the job's exit code, `:none` when no server answers, or the infrastructure
-  error (exit 3, category `server`) when the connection drops, which the task reports
-  in its format like any other error: the error document on stdout in `agent` and `json`,
-  the lines on stderr, and `--output`.
+  code}` with the job's exit code, `:none` when no server answers, or an error, which the
+  task reports in its format like any other: the error document on stdout in `agent` and
+  `json`, the lines on stderr, and `--output`. It is an infrastructure error (exit 3,
+  category `server`) when the connection drops, the server stops or the job crashes, and
+  a usage error (exit 2) when the server refuses the request itself (a bad token).
   """
   @spec attach(String.t(), [String.t()], map()) ::
           {:attached, 0..3} | :none | {:error, Error.t()}
@@ -94,6 +95,7 @@ defmodule Juggernaut.Server.Client do
     Process.put(@attached, elsewhere?(ctx.root))
 
     case request(ctx.root, kind, fields, &print(&1, ctx)) do
+      {:ok, %{"error" => message, "exit" => code}} -> {:error, failed(message, code)}
       {:ok, %{"exit" => code}} -> {:attached, code}
       :none -> :none
       {:error, %Error{}} = error -> error
@@ -101,6 +103,11 @@ defmodule Juggernaut.Server.Client do
   after
     Process.delete(@attached)
   end
+
+  defp failed(message, 2), do: Error.usage(message)
+
+  defp failed(message, 3),
+    do: Error.infrastructure(message, %{category: "server", retry: true})
 
   @doc """
   Whether the process `pid` waits for a run of a server in another VM (`attach/3`), which
@@ -125,7 +132,7 @@ defmodule Juggernaut.Server.Client do
     end
   end
 
-  @doc "Shows one reply frame of a job: its output, its queue position or a refusal."
+  @doc "Shows one reply frame of a job: its output or its queue position."
   @spec print(map(), map()) :: :ok
   def print(%{"out" => "stdout", "data" => data}, _ctx),
     do: Mix.shell().info(String.trim_trailing(data, "\n"))
@@ -137,7 +144,6 @@ defmodule Juggernaut.Server.Client do
   def print(%{"queued" => n}, ctx),
     do: stderr(ctx, "juggernaut: queued on the server, #{n} ahead\n")
 
-  def print(%{"error" => message}, _ctx), do: Mix.shell().error("error: " <> message)
   def print(_frame, _ctx), do: :ok
 
   defp stderr(%{progress: progress}, text),

@@ -193,6 +193,12 @@ two have a setting that keeps 0.5.2's behaviour. The
 
 ### Fixed
 
+- A run attached to `mix juggernaut.server` that the server ended without a result (it was
+  stopped, or the run crashed on it) gave exit 3 and one line on stderr at most: no error
+  document on stdout in the `agent` and `json` formats, and nothing in `--output`, which
+  kept the previous run's document. The same held for a refused token (exit 2), and a run
+  refused by `refuse_env` or a bad config wrote no `--output` either. Each is now reported
+  as it is without a server.
 - A run that is stopped no longer exits 0, which means "gate passed". `docker stop`, a
   cancelled CI job, a service manager or `kill` sends SIGTERM, on which Erlang ends the VM
   with status 0, so a script that trusts the exit code took half a run for a pass. Every

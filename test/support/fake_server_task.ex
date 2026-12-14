@@ -19,7 +19,11 @@ defmodule Juggernaut.FakeServerTask do
   alias Juggernaut.CLI
   alias Juggernaut.Config
 
-  @cli [options: [format: CLI.format_option([:human, :agent, :json])], positional: {0, 3}]
+  # `output` is the client's (`mix juggernaut --output`); this task writes nothing there.
+  @cli [
+    options: [format: CLI.format_option([:human, :agent, :json]), output: [type: :string]],
+    positional: {0, 3}
+  ]
 
   @impl true
   def cli, do: @cli

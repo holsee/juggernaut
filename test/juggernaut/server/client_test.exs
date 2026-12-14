@@ -147,8 +147,8 @@ defmodule Juggernaut.Server.ClientTest do
       assert_received {:progress, "juggernaut: queued on the server, 3 ahead"}
       refute_received {:progress, _line}
 
-      assert Client.print(%{"error" => "refused"}, ctx) == :ok
-      assert shell(:error) == ["error: refused"]
+      # An error frame is the task's to report (`attach/3` returns it), in its format.
+      assert Client.print(%{"error" => "refused", "exit" => 2}, ctx) == :ok
       assert Client.print(%{"exit" => 0}, ctx) == :ok
       assert {shell(:info), shell(:error)} == {[], []}
     end
@@ -174,6 +174,70 @@ defmodule Juggernaut.Server.ClientTest do
       assert_received {:progress, "err"}
 
       assert Client.attach("check", ["exit", "2"], ctx) == {:attached, 2}
+    end
+
+    # Every way a run on the server ends by itself is told in the client's format and in
+    # its --output, so a file that is missing means that the run was killed.
+    defp error_document(path) do
+      assert [json] = shell(:info)
+      assert File.read!(path) == json <> "\n"
+      assert %{"kind" => "error", "exit_code" => code, "error" => error} = Jason.decode!(json)
+      {code, error}
+    end
+
+    defp with_output(root) do
+      path = Path.join(root, "run.json")
+      File.write!(path, "the previous run's document")
+      {path, ["--format", "agent", "--output", path]}
+    end
+
+    test "a server that stops during the run is an error document, --output included",
+         %{ctx: ctx} do
+      server = fake_server(ctx.root)
+      ctx = %{ctx | env: FakeServerTask.env(self())}
+      {path, flags} = with_output(ctx.root)
+      client = Task.async(fn -> CLI.run(RunTask, ["wait" | flags], ctx) end)
+      assert_receive {:job, _job, ["wait"]}, 5_000
+      Server.stop(server)
+
+      assert Task.await(client) == 3
+      assert {3, %{"category" => "server", "retry" => true} = error} = error_document(path)
+      assert error["message"] == "the server stopped"
+      assert shell(:error) == ["error: the server stopped", "category: server; a retry can help"]
+    end
+
+    @tag :capture_log
+    test "a job that crashes is an error document, --output included", %{ctx: ctx} do
+      fake_server(ctx.root)
+      ctx = %{ctx | env: FakeServerTask.env(self())}
+      {path, flags} = with_output(ctx.root)
+
+      assert CLI.run(RunTask, ["crash" | flags], ctx) == 3
+      assert {3, %{"category" => "server"} = error} = error_document(path)
+      assert error["message"] == "the run crashed on the server: :crashed"
+      assert ["error: the run crashed on the server: :crashed", "category: " <> _] = shell(:error)
+    end
+
+    test "a run the server refuses before it is queued writes --output too", %{ctx: ctx} do
+      File.mkdir_p!(Path.join(ctx.root, "lib"))
+      File.write!(Path.join(ctx.root, ".juggernaut.exs"), ~s([refuse_env: ["JG_SECRET"]]))
+      {path, flags} = with_output(ctx.root)
+      {:ok, server} = Server.start(root: ctx.root, env: %{}, idle_timeout_ms: 0)
+      on_exit(fn -> Server.stop(server) end)
+
+      assert CLI.run(RunTask, flags, %{ctx | env: %{"JG_SECRET" => "x"}}) == 2
+      assert {2, %{"message" => message}} = error_document(path)
+      assert message =~ "JG_SECRET"
+    end
+
+    test "a request with a bad token is a usage error in the client's format", %{ctx: ctx} do
+      fake_server(ctx.root)
+      {_address, token} = Server.files(ctx.root)
+      File.write!(token, "another")
+      {path, flags} = with_output(ctx.root)
+      assert CLI.run(RunTask, flags, ctx) == 2
+      assert {2, %{"type" => "usage", "message" => "invalid token"}} = error_document(path)
+      assert shell(:error) == ["error: invalid token"]
     end
 
     # What a stopped client says rests on this (`Juggernaut.CLI.Stop`): the server's VM

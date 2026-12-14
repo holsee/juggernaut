@@ -346,7 +346,7 @@ help until the cause is fixed`) on stderr, after the error and its hint. The cat
 | `compile` | `false` | the sandbox compile failed outside the mutants |
 | `sandbox` | `false` | git cannot list the checkout's files (for a worktree, its gitdir must be reachable), or a file operation was refused (`<caller> refused to touch <path>: <why>`: an empty or relative path, one outside the directory it may touch or reached through a link, or the working directory or above it); as a mutant's harness error, its job (or one beside it) removed or changed files the workers boot from (below) |
 | `filesystem` | `false` | a file or directory could not be written (`--output`, the store, the cache) |
-| `server` | `true` | the connection to `mix juggernaut.server` dropped, or the server stopped |
+| `server` | `true` | the connection to `mix juggernaut.server` dropped, the server stopped, or the run crashed on it |
 | `internal` | `false` | an exception in Juggernaut itself: please report it |
 | `usage`, `config` | `false` | exit 2 |
 

@@ -19,7 +19,9 @@ defmodule Juggernaut.Server.Protocol do
     * `{"out": "stdout" | "stderr", "data": text}` - output of the job, in order;
     * `{"exit": code}` - the job's exit code, the last frame;
     * `{"status": {...}}` - the answer to `status`;
-    * `{"error": message, "exit": code}` - a refused request (bad token, bad frame).
+    * `{"error": message, "exit": code}` - a run without a result of its own, which the
+      client reports: a refused request (bad token, bad frame; 2), or a server that
+      stopped or a job that crashed (3).
   """
 
   @version 1

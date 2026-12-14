@@ -63,6 +63,20 @@ defmodule Juggernaut.CLI do
     end
   end
 
+  @doc """
+  Reports `error` for a run of `task` with `argv` that was refused before it started (by
+  `Juggernaut.Server`), as the run itself would, `--output` included; returns the exit code.
+  """
+  @spec refuse(module(), [String.t()], %{String.t() => String.t()}, Error.t()) :: ExitCode.t()
+  def refuse(task, argv, env, error) do
+    spec = task.cli()
+
+    case Options.parse(argv, spec, env) do
+      {:ok, opts, _args} -> finish({:error, error}, task, opts)
+      _help_or_error -> report(error, Options.requested_format(argv, env, spec))
+    end
+  end
+
   # A task that raises has failed as a harness, not judged the code: exit 3, reported in
   # the requested format, so an agent never reads a crash as survivors (exit 1).
   defp execute(opts, task, args, ctx) do

@@ -31,8 +31,6 @@ defmodule Juggernaut.Server do
   use GenServer
 
   alias Juggernaut.CLI
-  alias Juggernaut.CLI.ExitCode
-  alias Juggernaut.CLI.Options
   alias Juggernaut.Config
   alias Juggernaut.Engine
   alias Juggernaut.Error
@@ -232,6 +230,9 @@ defmodule Juggernaut.Server do
       {:exit, code} ->
         reply(socket, %{"exit" => code})
 
+      {:crashed, message} ->
+        reply(socket, %{"error" => message, "exit" => 3})
+
       {:DOWN, ^ref, :process, _server, _reason} ->
         reply(socket, %{"error" => "the server stopped", "exit" => 3})
     end
@@ -319,7 +320,12 @@ defmodule Juggernaut.Server do
   defp forget_pool(state, _pid), do: state
 
   defp crashed(_client, :normal), do: :ok
-  defp crashed(client, _reason), do: send(client, {:exit, 3})
+
+  # The job had no chance to report it, so the client does.
+  defp crashed(client, reason) do
+    [first | _rest] = reason |> Exception.format_exit() |> String.split("\n")
+    send(client, {:crashed, "the run crashed on the server: " <> first})
+  end
 
   @impl GenServer
   def terminate(_reason, state) do
@@ -394,11 +400,10 @@ defmodule Juggernaut.Server do
     do: state.opts |> Map.get(:tasks, @tasks) |> Map.fetch!(request.request)
 
   defp report(client, error, task, request) do
-    format = Options.requested_format(request.argv, request.env, task.cli())
     Shell.sink(client)
-    CLI.report(error, format)
+    code = CLI.refuse(task, request.argv, request.env, error)
     Shell.sink(nil)
-    send(client, {:exit, ExitCode.of(error)})
+    send(client, {:exit, code})
   end
 
   # ---------------------------------------------------------------- pool
