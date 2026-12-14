@@ -16,6 +16,7 @@ defmodule Juggernaut.RunTest do
         )
 
       assert run.format == 1
+      assert Run.format() == run.format
       assert run.version == Juggernaut.version()
       assert run.elixir == System.version()
       assert run.otp == System.otp_release()

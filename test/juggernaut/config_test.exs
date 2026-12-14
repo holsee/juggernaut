@@ -286,6 +286,12 @@ defmodule Juggernaut.ConfigTest do
     end
   end
 
+  test "keys/0 lists the options, each a field of the config", %{tmp_dir: dir} do
+    {:ok, config} = load(project(dir, "[]"))
+    assert :paths in Config.keys() and :require_index in Config.keys()
+    assert Enum.reject(Config.keys(), &Map.has_key?(config, &1)) == []
+  end
+
   describe "fingerprint" do
     test "unchanged by formatting or key order, changed by values", %{tmp_dir: dir} do
       {:ok, a} = load(project(dir, "[workers: 2, cache: false]"))
@@ -301,6 +307,18 @@ defmodule Juggernaut.ConfigTest do
       {:ok, c} = load(project(dir, "[thresholds: [changed: 71, core: 100]]"))
       assert a.fingerprint == b.fingerprint
       refute a.fingerprint == c.fingerprint
+    end
+
+    test "reads a nested group whatever its key order, and a list of mixed routes as it is" do
+      print = &Config.fingerprint(&1, "lock", "code")
+      groups = [thresholds: [core: 100, changed: 70], timeout: [min_ms: 50, multiplier: 2.0]]
+      turned = for {key, group} <- Enum.reverse(groups), do: {key, Enum.reverse(group)}
+      assert print.(groups) == print.(turned)
+
+      # Routes with and without an arity make no keyword list.
+      mixed = [raw_calls: [{Query, :where}, {Query, :select, 2}]]
+      assert print.(mixed) == print.(mixed)
+      refute print.(mixed) == print.(raw_calls: [{Query, :where}, {Query, :select, 3}])
     end
 
     # HOL-473: a kill a build cached (0.5.2's, or an earlier 0.6.0 build's, scored on a
