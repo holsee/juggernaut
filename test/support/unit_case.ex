@@ -4,8 +4,9 @@ defmodule Juggernaut.UnitCase do
   options go to `ExUnit.Case`).
 
   A unit test runs in the test VM only: no fixture project, no pool of peers, no `mix`
-  in another OS process, no database. It runs in every lane (`mix test.unit`, the
-  precommit). The module is checked against the tag registry when it compiles
+  in another OS process, no database. (The `:child_vm` tests are the exception: what they
+  test is how a whole VM ends, so each starts a small one.) It runs
+  in every lane (`mix test.unit`, the precommit). The module is checked against the tag registry when it compiles
   (`Juggernaut.TestTags`), and the integration helpers refuse it at run time
   (`Juggernaut.TestCategory`). Tag a test `:tmp` for a fresh directory as `tmp_dir`
   (`Juggernaut.TestPaths.tmp_context/1`).

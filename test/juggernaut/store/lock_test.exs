@@ -39,6 +39,23 @@ defmodule Juggernaut.Store.LockTest do
     refute File.exists?(Layout.lock_file(dir))
   end
 
+  test "release_own removes a lock this OS process took, and no other", %{tmp_dir: dir} do
+    assert Lock.release_own(dir, opts([])) == :ok
+    {:ok, lock} = Lock.acquire(dir, "run-1", opts([]))
+
+    for other <- [[os_pid: "200"], [host: "crate"]] do
+      assert Lock.release_own(dir, opts(other)) == :ok
+      assert File.exists?(lock.path)
+    end
+
+    assert Lock.release_own(dir, opts([])) == :ok
+    refute File.exists?(lock.path)
+
+    File.write!(lock.path, "garbage")
+    assert Lock.release_own(dir, opts([])) == :ok
+    assert File.exists?(lock.path)
+  end
+
   test "a lock held by a live process on this host is exit 3 naming the holder", %{tmp_dir: dir} do
     {:ok, _} = Lock.acquire(dir, "run-1", opts([]))
 

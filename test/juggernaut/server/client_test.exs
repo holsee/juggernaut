@@ -176,6 +176,31 @@ defmodule Juggernaut.Server.ClientTest do
       assert Client.attach("check", ["exit", "2"], ctx) == {:attached, 2}
     end
 
+    # What a stopped client says rests on this (`Juggernaut.CLI.Stop`): the server's VM
+    # goes on with the run only when it is another VM.
+    test "attached?/1 is true while a run waits on a server of another VM", %{ctx: ctx} do
+      fake_server(ctx.root)
+      ctx = %{ctx | env: FakeServerTask.env(self())}
+      {address, _token} = Server.files(ctx.root)
+      own = File.read!(address)
+      other = own |> Jason.decode!() |> Map.put("os_pid", "1") |> Jason.encode!()
+
+      for {file, attached?} <- [{own, false}, {other, true}] do
+        File.write!(address, file)
+
+        client =
+          Task.async(fn ->
+            {Client.attach("run", ["wait"], ctx), Client.attached?(self())}
+          end)
+
+        assert_receive {:job, job, ["wait"]}, 5_000
+        assert Client.attached?(client.pid) == attached?
+        send(job, :go)
+        assert Task.await(client) == {{:attached, 0}, false}
+        refute Client.attached?(client.pid)
+      end
+    end
+
     test "an address file whose port is not a number, or whose token is gone, is no server",
          %{ctx: ctx} do
       {address, token} = Server.files(ctx.root)

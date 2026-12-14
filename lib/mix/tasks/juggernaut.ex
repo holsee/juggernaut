@@ -174,6 +174,7 @@ defmodule Mix.Tasks.Juggernaut do
     * 1 - the gate failed or is incomplete (survivors over a threshold, mutants left unrun)
     * 2 - usage or configuration error; nothing was scored
     * 3 - infrastructure or harness error; never a verdict
+    * 143, 131 - stopped by SIGTERM or SIGQUIT; never a verdict
   """
 
   @impl Mix.Task

@@ -68,6 +68,7 @@ defmodule Mix.Tasks.Juggernaut.Server do
     * 0 - stopped cleanly
     * 2 - a server is already running (its address is printed), or a usage error
     * 3 - the server could not start (the checkout lock is held, or it cannot listen)
+    * 143, 131 - stopped by SIGTERM or SIGQUIT; a client whose run it held exits 3
   """
 
   @impl Mix.Task

@@ -114,6 +114,10 @@ not start or stopped prints an error document (`kind: error`) with `exit_code`,
 | 1 | `fail`: `summary.failures` (rule `core`, `changed`, `no_coverage` or `unproven`: core mutants the build left unproven, never run, so no test was shown to catch the code they change; under `--fail-on-empty` also `empty`, nothing scored or a core file that scored no mutant, and `base`, a changed scope that compared HEAD with itself), or `incomplete` (rule `incomplete`): mutants left `pending`, or a rule that would fail with the mutants left unproven by a signal or a timeout counted as survived | kill the survivors; re-run an incomplete scope whole or narrower |
 | 2 | usage or configuration error: nothing was scored | fix the command or `.juggernaut.exs` (flags that cannot combine, a base ref that does not resolve, a `core` pattern that names no file, an ignore warning under `strict_ignores`) |
 | 3 | infrastructure or harness error | Exit 3 is never about the tests' strength: read `error.category`, `error.retry` and `error.message` (or `summary.error` and the `harness_error` entries in `not_scored`), act on them below, report it; never change tests or thresholds for it |
+| 143, 131 | stopped from outside (SIGTERM, SIGQUIT): no document and no verdict; stderr says which signal | never read it as a pass or a fail: find out what stopped it (a time limit, a cancelled job, `docker stop`), then run it again |
+
+Stop a run with SIGTERM, never SIGINT: without a terminal, SIGINT ends it with status 0,
+which is then not a pass.
 
 Every exit 3 says what kind it is and whether running the same command again, with
 nothing changed, can help: `error.category` and `error.retry` in an error document,

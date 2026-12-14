@@ -15,21 +15,30 @@ defmodule Juggernaut.CLI do
 
   alias Juggernaut.CLI.ExitCode
   alias Juggernaut.CLI.Options
+  alias Juggernaut.CLI.Stop
   alias Juggernaut.Error
   alias Juggernaut.View.Github
 
   @formats [:human, :agent, :json, :markdown, :github]
 
-  @doc "Runs `task` with `argv` and ends the Mix task with its exit code."
-  @spec main(module(), [String.t()]) :: :ok | no_return()
-  def main(task, argv) do
-    task
-    |> run(argv, %{
+  @doc """
+  Runs `task` with `argv` and ends the Mix task with its exit code; a SIGTERM or SIGQUIT
+  meanwhile ends the VM with 143 or 131 (`Juggernaut.CLI.Stop`, which takes `stop_opts`).
+  """
+  @spec main(module(), [String.t()], Stop.options()) :: :ok | no_return()
+  def main(task, argv, stop_opts \\ []) do
+    root = File.cwd!()
+
+    ctx = %{
       env: System.get_env(),
-      root: File.cwd!(),
+      root: root,
       ansi: IO.ANSI.enabled?(),
       tty: match?({:ok, _}, :io.columns(:standard_error))
-    })
+    }
+
+    task
+    |> Mix.Task.task_name()
+    |> Stop.guard(root, fn -> run(task, argv, ctx) end, stop_opts)
     |> ExitCode.halt()
   end
 

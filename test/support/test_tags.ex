@@ -27,6 +27,9 @@ defmodule Juggernaut.TestTags do
     compile_corpus:
       "compiles every mutant of a fixture file, one by one, which takes seconds: too slow to " <>
         "run for each mutant of a self-run",
+    child_vm:
+      "starts a VM of its own and ends it with a signal; left out of a self-run, where each " <>
+        "mutant would start them again",
     jg_boot_inventory: "a tag Juggernaut.Peer.Boot.inventory/2 is asserted to list",
     tmp: "a fresh directory under the system temp directory, as tmp_dir in the context",
     capture_log: "ExUnit: capture the log",

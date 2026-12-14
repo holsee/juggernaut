@@ -9,8 +9,10 @@ defmodule Juggernaut.CLI.ExitCode do
   | 1 | Gate failed or incomplete. |
   | 2 | Usage or configuration error. Nothing was scored. |
   | 3 | Infrastructure or harness error. Never a verdict. |
+  | 131, 143 | Stopped by SIGQUIT or SIGTERM (128 + the signal). Never a verdict. |
 
-  When several apply the precedence is 2, then 3, then 1, then 0.
+  When several of 0 to 3 apply the precedence is 2, then 3, then 1, then 0. A task never
+  returns 131 or 143: `Juggernaut.CLI.Stop` halts the VM with them.
   """
 
   alias Juggernaut.Error

@@ -95,6 +95,7 @@ All tasks share these rules:
 | 1 | Gate failed or incomplete. | survivors over a threshold, a NoCoverage under `no_coverage: :fail`, `--fail-fast` stop, `--budget` or `--max-mutants` left mutants unrun |
 | 2 | Usage or configuration error. Nothing was scored. | bad flag, invalid `.juggernaut.exs`, unknown id, unresolvable `base`, git unavailable for a diff scope, credential env refused, `--strict-ignores` with an ignore warning, source file that does not parse |
 | 3 | Infrastructure or harness error. Never a verdict. | lock held, an unwritable `--output` path, any exception a task raises (reported as `internal error:` in the requested format), worker boot failed after retries, flaky baseline, selected-tests count mismatch, peer call exception, control failed on a fresh worker, sandbox compile failed outside mutants |
+| 131, 143 | Stopped by SIGQUIT or SIGTERM. Never a verdict. | `docker stop`, a cancelled CI job, a service manager |
 
 Precedence when several apply: 2, then 3, then 1, then 0. A run with any `harness_error`
 mutant exits 3 even if other mutants survived; its survivors are still reported. Its
@@ -103,6 +104,30 @@ say so: `error: N mutants hit a harness error, so the run exits 3; ...`, then ea
 first ten (`  <id> at <file>:<line>: <first line of its reason>`, the rest counted), then
 `survivors: S survived, C with no coverage; ...` and whether the thresholds fail on them,
 so exit 3 never hides the survivors.
+
+Stopped by a signal (`CLI.Stop`, 0.6.0). The VM's own handlers (`erl_signal_handler`) end it
+with status 0 on SIGTERM (`init:stop/0`) and SIGQUIT (`erlang:halt/0`) [M], which here is
+"gate passed": `docker stop`, a cancelled job or a service manager turned half a run into a
+pass. `CLI.main/2` traps both while a task runs (`System.trap_signal/2`) and takes the traps
+away when it ends, so `mix do juggernaut, other` is unaffected. The VM's handler still runs
+after a trap that returns, so the trap halts the VM itself, in an `after`: 128 + the signal,
+as a port reports a death by signal (§10.7). Before that, within 2 s each, since `docker
+stop` allows ten: one stderr line, then `Store.Lock.release_own/1`, so a run in another
+container need not wait two heartbeats. The halt does not flush: a reader that stopped
+reading stdout would hold it up. The workers' VMs, busy ones too, are gone within 0.1 s, as
+their input closes [M]. A sandbox compile under way ends by itself when it is done, as after
+a SIGKILL. A run attached to a server is the server's, which goes on without its client:
+the client's line then says that the run may still finish, not that there is no verdict
+(`Server.Client.attached?/1`), and the lock, the server's, stays. No report is written:
+partial reports are a later feature. Not covered:
+- a stop before the task starts (Mix still compiling the project), which exits 0;
+- SIGINT (HOL-609), which `:os.set_signal/2` cannot trap: without a terminal the VM's break
+  menu reads the end of its input and exits 0 [M]. With `+Bd` SIGINT kills the VM (130) [M],
+  but a VM that is process 1 of a container ignores it, as does one that inherits an ignored
+  SIGINT (a script's background job) [M]; with `+Bi` every VM ignores it [M];
+- `mix juggernaut.install`, whose exit codes are Igniter's, not `CLI.main/2`'s;
+- SIGHUP ends the VM by the signal, 129 [M], and leaves the lock, as SIGKILL (137) does;
+- Windows, where signals cannot be trapped.
 
 ### `mix juggernaut`
 
@@ -383,7 +408,7 @@ watching optional (`--watch`). Flags: `--workers N`, `--idle-timeout DURATION` (
 `30m`; `0` = never), `--stop` (stop a running server), `--status`. Exit 0 on clean stop,
 2 if one is already running (prints its address), 3 when it cannot start (lock held,
 cannot listen); the pool boots with the first run, so a pool boot failure is that run's
-exit 3.
+exit 3. A server ended by SIGTERM exits 143, and a client whose run it held exits 3.
 
 ### `mix juggernaut.install` (Igniter)
 
@@ -2658,7 +2683,7 @@ Namespaces (one module per file, no nesting):
 | `Juggernaut` | Public API: `version/0` (E1); `run/1` and `check/2`, returning `{:ok, Run.t()} \| {:error, Juggernaut.Error.t()}`, arrive with the runner (before it they have nothing to do). | E1, E6 |
 | `Juggernaut.Error` | Exception struct `{type: :usage \| :config \| :infrastructure, message, details}`; maps to exit 2/2/3. | E1 |
 | `Juggernaut.Config`, `.Config.Schema`, `.Config.Loader`, `.Config.Mutare` | Load, validate, fingerprint; `.mutare.exs` import. | E1 |
-| `Juggernaut.CLI`, `.CLI.Task` (behaviour: `cli/0`, `execute/3`), `.CLI.Options`, `.CLI.ExitCode` | Shared argv parsing, `--help`, format selection, error reporting, exit mapping (`exit({:shutdown, code})`). | E1 |
+| `Juggernaut.CLI`, `.CLI.Task` (behaviour: `cli/0`, `execute/3`), `.CLI.Options`, `.CLI.ExitCode`, `.CLI.Stop` | Shared argv parsing, `--help`, format selection, error reporting, exit mapping (`exit({:shutdown, code})`), a stop by signal (143, 131). | E1 |
 | `Juggernaut.Install` | The installer's file edits as pure functions (config template, `.gitignore`, `AGENTS.md` section). | E1 |
 | `Juggernaut.Operators.Catalog` | The 47 family names and their categories; `operators:` and ignore filters are checked against it; E2's `Operators.Registry` registers exactly these names. | E1 |
 | `Mix.Tasks.Juggernaut*` | Thin: parse, call the API or a view, exit. No logic. | E1-V2, S1 |
@@ -2954,7 +2979,8 @@ which sends `{:juggernaut_telemetry, event, measurements, metadata}` to `pid`.
   helper then leaves out `:fixture` tests (they build fixture projects and pools of their
   own under shared build paths), `:source_corpus` tests (they read `lib/`, which in the
   sandbox holds metamutants, §10.3), the `:compile_corpus` test (it compiles hundreds of
-  mutants, seconds for each mutant it would run for) and `:harness` tests (the `Peer.*` and
+  mutants, seconds for each mutant it would run for), `:child_vm` tests (they start a VM each
+  and end it with a signal) and `:harness` tests (the `Peer.*` and
   schemata tests that set the switch, recorder and environment the worker runs on: a self-run probe
   failed on `recorder_test`'s "nothing is recorded" because the probe job itself was
   recording, and `schemata_test` sets and erases the switch, which turns the job's own

@@ -17,6 +17,7 @@ the rest. Strings are UTF-8 (invalid bytes are replaced with U+FFFD).
 | 1 | The gate failed (by default a core file with an `unproven` mutant fails it), or the run is incomplete (`--fail-fast`, `--budget` or `--max-mutants` left mutants unrun, or mutants left `unproven` by deaths by signal or by a timeout kill that did not repeat or could not be checked could fail it). |
 | 2 | Usage or configuration error. Nothing was scored. |
 | 3 | Infrastructure or harness error. Never a verdict about your tests. |
+| 143, 131 | Stopped from outside by SIGTERM (`docker stop`, a cancelled CI job, a service manager) or by SIGQUIT. Never a verdict. |
 
 When several apply, the precedence is 2, then 3, then 1, then 0: a run with any harness
 error exits 3 even when mutants survived, and its survivors are still reported. In every
@@ -26,6 +27,27 @@ survivors' counts and whether the thresholds fail on them too.
 
 Invalid mutants (`invalid_mutants`) never change the exit code: a run exits as it would
 without them.
+
+A stopped task prints one line on stderr (`error: mix juggernaut was stopped by SIGTERM and
+gave no verdict (exit 143)`), no document, and releases the checkout lock. It records no run,
+so `latest` in the other tasks still means the run before it: compare the `run_id`. Stopping
+a `mix juggernaut` that is attached to a server stops only the client: its line says that
+the server may still finish the run, which the server then records as any other. A process
+killed outright (SIGKILL, the OOM killer) exits 137 and prints nothing.
+
+**Stop a run with SIGTERM, not SIGINT.** Erlang gives a program no way to handle SIGINT
+(Ctrl-C, `kill -INT`): it opens the VM's break menu, and without a terminal the menu reads
+the end of its input and ends the run with status 0. Never read 0 after a SIGINT as a pass.
+If something you do not control sends SIGINT, start the run with
+`ELIXIR_ERL_OPTIONS="+Bd"`: SIGINT then kills the VM, which a shell reports as 130. It
+does nothing to a VM that is process 1 of a container, or that a script started in the
+background: the run goes on, and SIGTERM still stops it. After either, the checkout lock
+stays, as after a SIGKILL.
+
+Juggernaut can answer a signal only once its task has started: a SIGTERM while Mix still
+compiles the project, before the task, ends the VM with Erlang's own status, 0. `mix
+juggernaut.install` is Igniter's task: none of these codes hold for it, and a SIGTERM ends
+it with 0.
 
 ## A run (`mix juggernaut`)
 

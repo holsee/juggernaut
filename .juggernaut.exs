@@ -18,14 +18,14 @@
   # of 271 without coverage), and a mutant that did run would change the harness under its
   # own job. Their tests run unmutated in the test suite.
   exclude: ["lib/juggernaut/peer/**"],
-  # JUGGERNAUT_SELF_RUN makes test_helper.exs leave four groups out in workers: the
+  # JUGGERNAUT_SELF_RUN makes test_helper.exs leave five groups out in workers: the
   # :fixture tests build fixture projects and pools of their own under shared build paths,
   # so they neither fit a mutant job nor run safely on several workers at once; the
   # :source_corpus tests read lib/, which in the sandbox holds the metamutants (DESIGN.md
   # §10.3); the :harness tests set the switch, recorder and environment the worker itself
   # runs on, so they would turn mutants on and off under the job; the :compile_corpus test
   # compiles hundreds of mutants, 14 seconds for each mutant it runs for, and direct tests
-  # kill what it does.
+  # kill what it does; the :child_vm tests start a VM each and end it with a signal.
   env: [
     {"MIX_TEST_PARTITION", "${MIX_TEST_PARTITION}_jg{worker}"},
     {"JUGGERNAUT_SELF_RUN", "1"}

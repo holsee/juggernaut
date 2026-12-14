@@ -193,6 +193,13 @@ two have a setting that keeps 0.5.2's behaviour. The
 
 ### Fixed
 
+- A run that is stopped no longer exits 0, which means "gate passed". `docker stop`, a
+  cancelled CI job, a service manager or `kill` sends SIGTERM, on which Erlang ends the VM
+  with status 0, so a script that trusts the exit code took half a run for a pass. Every
+  `mix juggernaut` task but the installer now exits 143 on SIGTERM and 131 on SIGQUIT, says
+  on stderr that it was stopped and gave no verdict, and releases the checkout lock, so a
+  run in another container need not wait for it to go stale. On Windows, where signals
+  cannot be trapped, nothing changes.
 - The agent output guide's example run document lacked `scope.unmatched_core`, which
   every run document has.
 - The configuration guide said that changing `plan_limit`, `bisect` or `unproven` keeps

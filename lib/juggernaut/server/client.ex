@@ -15,6 +15,7 @@ defmodule Juggernaut.Server.Client do
   alias Juggernaut.Server.Protocol
 
   @connect_ms 2_000
+  @attached {__MODULE__, :attached}
 
   @typedoc "Where a server listens."
   @type address :: %{port: :inet.port_number(), token: String.t()}
@@ -90,11 +91,37 @@ defmodule Juggernaut.Server.Client do
           {:attached, 0..3} | :none | {:error, Error.t()}
   def attach(kind, argv, ctx) do
     fields = Map.put(Protocol.client_env(ctx.env), "argv", argv)
+    Process.put(@attached, elsewhere?(ctx.root))
 
     case request(ctx.root, kind, fields, &print(&1, ctx)) do
       {:ok, %{"exit" => code}} -> {:attached, code}
       :none -> :none
       {:error, %Error{}} = error -> error
+    end
+  after
+    Process.delete(@attached)
+  end
+
+  @doc """
+  Whether the process `pid` waits for a run of a server in another VM (`attach/3`), which
+  goes on when this VM ends. The server a `--watch` started itself is in its own VM.
+  """
+  @spec attached?(pid()) :: boolean()
+  def attached?(pid) do
+    case Process.info(pid, :dictionary) do
+      {:dictionary, dictionary} -> List.keyfind(dictionary, @attached, 0) == {@attached, true}
+      nil -> false
+    end
+  end
+
+  defp elsewhere?(root) do
+    {address, _token} = Server.files(root)
+
+    with {:ok, json} <- File.read(address),
+         {:ok, %{"os_pid" => os_pid}} <- Jason.decode(json) do
+      os_pid != System.pid()
+    else
+      _no_server -> false
     end
   end
 

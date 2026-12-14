@@ -154,9 +154,11 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert errors() == ["error: unknown option --bogus"]
     end
 
-    test "main/2 ends the Mix task with the exit code", %{ctx: _ctx} do
-      assert catch_exit(Explain.run(["--bogus"])) == {:shutdown, 2}
-      assert Explain.run(["--help"]) == :ok
+    # The signals stay untrapped: this is the test VM (`Juggernaut.CLI.Stop`).
+    test "main ends the Mix task with the exit code", %{ctx: _ctx} do
+      untrapped = [trap: fn _signal, _fun -> {:error, :not_sup} end]
+      assert catch_exit(CLI.main(Explain, ["--bogus"], untrapped)) == {:shutdown, 2}
+      assert CLI.main(Explain, ["--help"], untrapped) == :ok
     end
 
     test "an exception in a task is an infrastructure error (exit 3), never a verdict", %{

@@ -376,6 +376,22 @@ defmodule Juggernaut.Store.Lock do
   @spec release(t()) :: :ok
   def release(%{path: path} = lock), do: if_mine(lock, fn -> FileGuard.rm(path, guard(path)) end)
 
+  @doc """
+  Releases the lock under `root` if this OS process took it, whichever of its runs did: for
+  a VM about to halt, which has the store but not the lock (`Juggernaut.CLI.Stop`). Takes
+  `acquire/3`'s `:os_pid` and `:host`.
+  """
+  @spec release_own(Path.t(), keyword()) :: :ok
+  def release_own(root, opts \\ []) do
+    path = Layout.lock_file(root)
+    own = identity(opts)
+
+    case holder(path) do
+      %{"run_id" => run_id} -> release(Map.merge(own, %{path: path, run_id: run_id}))
+      _none -> :ok
+    end
+  end
+
   # Runs `fun` only when the lock file holds this holder's record; always `:ok`.
   defp if_mine(%{path: path} = lock, fun) do
     with {:ok, bytes} <- File.read(path),

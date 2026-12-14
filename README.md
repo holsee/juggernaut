@@ -361,6 +361,10 @@ line is the agent document). Machine formats write only their document to stdout
 | 1 | the gate failed, or the run is incomplete (mutants left unrun, or left unproven where the gate would fail with them survived) |
 | 2 | usage or configuration error: nothing was scored |
 | 3 | infrastructure or harness error: never a verdict |
+| 143, 131 | stopped by SIGTERM (`docker stop`, a cancelled job) or SIGQUIT: never a verdict |
+
+Stop a run with SIGTERM, not SIGINT: without a terminal, SIGINT ends it with status 0, which
+is then not a pass (see the [agent output guide](guides/agent-output.md)).
 
 ## Tasks
 
