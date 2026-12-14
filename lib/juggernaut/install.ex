@@ -38,9 +38,11 @@ defmodule Juggernaut.Install do
   @start "<!-- juggernaut:start -->"
   @stop "<!-- juggernaut:end -->"
 
-  # The `AGENTS.md` sections earlier releases wrote, byte for byte, each named after the
-  # first release that wrote it: a refresh replaces one of these, and refuses any other
-  # text between the markers (HOL-194). Add the current section here when it changes.
+  # The `AGENTS.md` sections earlier releases wrote, byte for byte, each named after a
+  # release that wrote it: a refresh replaces one of these, and refuses any other text
+  # between the markers (HOL-194). Add the current section here in the commit that releases
+  # it (`install_test.exs` fails without it); a file added here needs this module compiled
+  # again.
   @written_sources Path.wildcard(Path.expand("install/sections/*.md", __DIR__))
   for source <- @written_sources, do: @external_resource(source)
   @written_sections Enum.map(@written_sources, &File.read!/1)

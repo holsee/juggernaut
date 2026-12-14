@@ -159,7 +159,7 @@ defmodule Juggernaut.InstallTest do
 
   describe "agents/1" do
     # The sections earlier releases wrote, as they wrote them (HOL-194).
-    @written for version <- ~w(0.1.0 0.2.0 0.5.0),
+    @written for version <- ~w(0.1.0 0.2.0 0.5.0 0.5.2),
                  do: File.read!("lib/juggernaut/install/sections/#{version}.md")
 
     # notbrain's AGENTS.md before its 0.5.1 refresh: its own "Time in tests" section
@@ -191,6 +191,21 @@ defmodule Juggernaut.InstallTest do
         assert Install.agents(contents) ==
                  {:ok, "# Agents\n\n" <> Install.agents_section() <> "\nAfter.\n"}
       end
+    end
+
+    # `mix.exs` holds the last released version until a release commit changes it.
+    test "the last release's section is saved once it is not the current one" do
+      version = Mix.Project.config()[:version]
+      saved = "lib/juggernaut/install/sections"
+      texts = for file <- Path.wildcard(saved <> "/*.md"), do: File.read!(file)
+
+      assert Install.agents_section() in texts or File.exists?("#{saved}/#{version}.md"), """
+      The AGENTS.md section is not one that #{saved} holds, and neither is #{version}'s.
+      Without it, the installer refuses to refresh the section #{version} wrote. Save the
+      text v#{version} writes (`Juggernaut.Install.agents_section/0` at that tag, with no
+      newline at the end) as #{saved}/#{version}.md. In the commit that releases
+      #{version}, that is the current text.
+      """
     end
 
     test "only the first marked section is replaced; text after it is kept" do
