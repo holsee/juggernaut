@@ -78,6 +78,26 @@ defmodule Juggernaut.PlanTest do
       assert message =~ "lib/none.ex"
     end
 
+    test "--files plans each file once, sorted, and source files only",
+         %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}, {"lib/b.ex", @a}, {"lib/c.exs", ""}])
+      File.mkdir_p!(Path.join(dir, "lib/dir.ex"))
+      resolve = &Plan.resolve(config, %{kind: :files, ref: nil, files: &1})
+
+      assert {:ok, plan} = resolve.(["lib/b.ex", "lib/a.ex", "lib/*.ex"])
+      assert paths(plan) == ["lib/a.ex", "lib/b.ex"]
+
+      for name <- ["lib/c.exs", "lib/dir.ex"] do
+        assert {:error, %Error{type: :usage, details: %{file: ^name}}} = resolve.([name])
+      end
+    end
+
+    test "a file under two of paths is planned once", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a/b.ex", @a}], ~S|[paths: ["lib", "lib/a"]]|)
+      assert {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      assert paths(plan) == ["lib/a/b.ex"]
+    end
+
     test "a git failure is a usage error that says how to run without git", %{tmp_dir: dir} do
       config = project(dir, [{"lib/a.ex", @a}])
       no_git = fn _args, _root -> {:error, "git is not installed"} end
@@ -864,18 +884,59 @@ defmodule Juggernaut.PlanTest do
           {:ok, gate} = Plan.inventory(plan, config, :gate)
           {:ok, inner} = Plan.inventory(plan, config, :inner)
           count = &Enum.count(&1.mutants, fn m -> m.module == Demo.Core end)
-          {core, {count.(gate), count.(inner), inner}}
+          {core, {count.(gate), count.(inner), inner, gate}}
         end
 
-      {gate, inner, inventory} = counts[~S|["Demo.Core"]|]
+      {gate, inner, inventory, by_gate} = counts[~S|["Demo.Core"]|]
       assert gate == inner
       assert Enum.any?(inventory.mutants, &(&1.module == Demo.Core and &1.original == ~S|"x"|))
       # Outside core, the IO line is gone and one mutant per line is kept.
       refute Enum.any?(inventory.mutants, &(&1.module == Demo.Edge and &1.original == ~S|"z"|))
-      assert {^gate, ^gate, _inventory} = counts[~S|[Demo.Core]|]
+      # The gate leaves no call out as arid.
+      assert Enum.any?(by_gate.mutants, &(&1.module == Demo.Edge and &1.original == ~S|"z"|))
+      assert {^gate, ^gate, _inner, _gate} = counts[~S|[Demo.Core]|]
       # A file glob makes the whole file core, Demo.Edge too.
-      {_gate, _inner, by_file} = counts[~S|["lib/core.ex"]|]
+      {_count, _inner_count, by_file, _gate} = counts[~S|["lib/core.ex"]|]
       assert Enum.any?(by_file.mutants, &(&1.original == ~S|"z"|))
+    end
+
+    test "skip_calls holds in every lane, arid_calls in the inner lane alone", %{tmp_dir: dir} do
+      source = """
+      defmodule A do
+        def f(x) do
+          Audit.note("skipped")
+          Metrics.count("arid")
+          String.trim("kept" <> x)
+        end
+      end
+      """
+
+      config =
+        project(
+          dir,
+          [{"lib/a.ex", source}],
+          "[skip_calls: [{Audit, :note}], arid_calls: [{Metrics, :count}]]"
+        )
+
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+
+      for {lane, arid?} <- [gate: true, inner: false] do
+        {:ok, %{mutants: [_ | _] = mutants}} = Plan.inventory(plan, config, lane)
+        texts = Enum.map(mutants, & &1.original)
+        assert {lane, ~S|"arid"| in texts} == {lane, arid?}
+        refute ~S|"skipped"| in texts
+      end
+    end
+
+    test "a planned file that is gone stops the inventory with a usage error", %{tmp_dir: dir} do
+      config = project(dir, [{"lib/a.ex", @a}])
+      {:ok, plan} = Plan.resolve(config, %{kind: :full, ref: nil, files: []})
+      File.rm!(Path.join(dir, "lib/a.ex"))
+
+      assert {:error, %Error{type: :usage, details: %{file: "lib/a.ex"}} = error} =
+               Plan.inventory(plan, config, :gate)
+
+      assert error.message == "cannot read lib/a.ex: no such file or directory"
     end
 
     test "a file that does not parse stops the inventory with a usage error", %{tmp_dir: dir} do
@@ -1161,14 +1222,15 @@ defmodule Juggernaut.PlanTest do
                  "source file has its name, so code it covered at the base may not be followed"
     end
 
-    test "names every source a test is followed by, after the core warnings", %{tmp_dir: dir} do
+    test "names every source a test is followed by, between the core and exclude warnings",
+         %{tmp_dir: dir} do
       config =
         repo(dir, [
           {"lib/a.ex", @a},
           {"src/a.ex", @a},
           {"test/a_test.exs", "a"},
-          {".juggernaut.exs",
-           ~S|[paths: ["lib", "src"], core: ["Gone.*"], unmatched_core: :warn]|}
+          {".juggernaut.exs", ~S|[paths: ["lib", "src"], core: ["Gone.*"], unmatched_core: :warn,
+               exclude: ["lib/gone.ex"]]|}
         ])
 
       weaken!(dir, ["test/a_test.exs"])
@@ -1178,8 +1240,11 @@ defmodule Juggernaut.PlanTest do
 
       assert {:ok, inventory} = Plan.inventory(plan, config, :gate)
 
-      assert [%{code: :unmatched_core}, %{code: :test_followed_by_name} = followed] =
-               inventory.warnings
+      assert [
+               %{code: :unmatched_core},
+               %{code: :test_followed_by_name} = followed,
+               %{code: :unused_exclude}
+             ] = inventory.warnings
 
       assert followed.message ==
                "the coverage index does not know the changed test test/a_test.exs, so it " <>

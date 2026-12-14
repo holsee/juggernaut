@@ -123,3 +123,17 @@ defmodule Juggernaut.Plan.GitTest do
     end
   end
 end
+
+defmodule Juggernaut.Plan.GitMissingTest do
+  # PATH is the whole VM's, so nothing else may run beside this.
+  use Juggernaut.UnitCase, async: false
+
+  alias Juggernaut.Plan.Git
+
+  test "run/2 says that git is not installed" do
+    path = System.get_env("PATH")
+    on_exit(fn -> System.put_env("PATH", path) end)
+    System.put_env("PATH", "/nowhere")
+    assert Git.run(["status"], ".") == {:error, "git is not installed"}
+  end
+end
