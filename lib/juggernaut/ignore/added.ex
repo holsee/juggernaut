@@ -221,10 +221,9 @@ defmodule Juggernaut.Ignore.Added do
     same =
       for i <- 1..head//1, into: %{}, do: {i, i}
 
-    same =
-      for i <- 1..tail//1,
-          into: same,
-          do: {from + length(now_middle) + i - 1, from + length(was_middle) + i - 1}
+    # Once, not for each line of the tail: on a long file that took seconds.
+    {now_tail, was_tail} = {from + length(now_middle) - 1, from + length(was_middle) - 1}
+    same = for i <- 1..tail//1, into: same, do: {now_tail + i, was_tail + i}
 
     Map.merge(same, middle_pairs(was_middle, now_middle, from))
   end
