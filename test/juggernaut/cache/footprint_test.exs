@@ -516,4 +516,29 @@ defmodule Juggernaut.Cache.FootprintTest do
       assert Footprint.stands?(recorded, current(root, recorded))
     end
   end
+
+  # HOL-610, round 5: load code may call a module the test file defines (S2).
+  test "loads/1 keeps whole the helper modules of a test file with load code" do
+    nested =
+      "defmodule ZTest do\n  use ExUnit.Case\n\n  defmodule Limit do\n    def value, do: 5\n  end\n\n" <>
+        "  Application.put_env(:shop, :limit, Limit.value())\n\n  test \"z\", do: assert(true)\nend\n"
+
+    sibling =
+      "defmodule ZLimit do\n  def value, do: 5\nend\n\ndefmodule ZTest do\n  use ExUnit.Case\n\n" <>
+        "  Application.put_env(:shop, :limit, ZLimit.value())\n\n  test \"z\", do: assert(true)\nend\n"
+
+    for file <- [nested, sibling] do
+      refute Footprint.loads(file) == Footprint.loads(String.replace(file, "do: 5", "do: 10"))
+      # The test case module itself is not: its tests are in the footprints.
+      assert Footprint.loads(file) ==
+               Footprint.loads(String.replace(file, "assert(true)", "assert(1 == 1)"))
+    end
+
+    # No load code: a helper module counts in no digest.
+    plain =
+      "defmodule ZTest do\n  use ExUnit.Case\n\n  defmodule Limit do\n    def value, do: 5\n  end\n\n" <>
+        "  test \"z\", do: assert(Limit.value() == 5)\nend\n"
+
+    assert Footprint.loads(plain) == nil
+  end
 end

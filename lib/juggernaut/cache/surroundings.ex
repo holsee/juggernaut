@@ -90,7 +90,8 @@ defmodule Juggernaut.Cache.Surroundings do
   `doctest`, the tests (`test`, `property`), `setup`, `setup_all`, the functions it defines
   and attributes set to a constant (`@tag timeout: 1_000`) that no such code reads; and
   any code outside its modules. A comprehension (`for`, `Enum.each/2`) that only generates
-  tests counts by its generators and filters. It runs before any job, so it may change
+  tests counts by its generators and filters. When there is such code, every module the
+  file defines but its test cases counts whole too, as that code may call it. It runs before any job, so it may change
   what every job sees.
   """
   @spec loads(Macro.t()) :: [Macro.t()]
@@ -98,8 +99,38 @@ defmodule Juggernaut.Cache.Surroundings do
     items = ast |> exprs() |> Enum.flat_map(&loaded/1)
     code = for {:code, node} <- items, do: node
     read = reads(code, for({:constant, name, node} <- items, do: {name, node}))
+    kept = for item <- items, kept?(item, read), do: elem(item, tuple_size(item) - 1)
 
-    for item <- items, kept?(item, read), do: elem(item, tuple_size(item) - 1)
+    # Load code may call a module the file defines: each but its test cases, whole.
+    if code == [], do: kept, else: kept ++ helpers(ast)
+  end
+
+  defp helpers(ast) do
+    {_ast, modules} =
+      Macro.prewalk(ast, [], fn
+        {:defmodule, _meta, [_name, [{_key, body}]]} = node, acc ->
+          if test_case?(body), do: {node, acc}, else: {node, [node | acc]}
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    Enum.reverse(modules)
+  end
+
+  # A module whose body defines tests, or uses a case template (`use ExUnit.Case`,
+  # `use MyApp.DataCase`).
+  defp test_case?(body) do
+    Enum.any?(exprs(body), fn
+      {form, _meta, [_ | _]} when form in [:test, :property, :describe, :doctest] ->
+        true
+
+      {:use, _meta, [{:__aliases__, _m, parts} | _opts]} ->
+        parts |> List.last() |> Atom.to_string() |> String.ends_with?("Case")
+
+      _other ->
+        false
+    end)
   end
 
   defp kept?({:code, _node}, _read), do: true
