@@ -190,12 +190,23 @@ defmodule Juggernaut.ColumnsTest do
       end
     end
 
-    test "a written list or a parenthesized expression is still placed" do
-      for code <- [
-            ~S|def f(zqx, a, b), do: {zqx, [a, b], "zqz", x = (a + b), x}|,
-            ~S|def f(zqx, a), do: {zqx, "zqz", (a + 1) * 2, [zqy: a]}|
-          ],
-          do: assert([_ | _] = placed_as_ascii(code, [{"zqx", "की"}, {"zqy", "ठीक"}, {"zqz", "❤️"}]))
+    # A reading in parentheses or brackets misplaced these (`x <= 00`, `true0`, `(true)`).
+    test "a text alone or as a keyword key only is read for the node" do
+      placed_as_ascii(~S|def f(x, a) when a == "zqz" or x < 0, do: -a|, [{"zqz", "❤️"}])
+
+      placed_as_ascii(~S|def f(zqx, a), do: ((zqx + 1)) == "zqz" && ((a))|, [
+        {"zqx", "की"},
+        {"zqz", "❤️"}
+      ])
+    end
+
+    test "before the emoji, a written list, a keyword key and parentheses are placed" do
+      code = ~S|def f(zqx, a, b), do: {zqx, [a, b], x = (a + b), (a + 1) * 2, [zqy: a], "zqz", x}|
+      texts = [{"zqx", "की"}, {"zqy", "ठीक"}, {"zqz", "❤️"}]
+      placed = for {original, _replacement, _lines} <- placed_as_ascii(code, texts), do: original
+
+      for original <- ["[a, b]", "(a + b)", "(a + 1)", "[ठीक: a]", "ठीक:"],
+          do: assert(original in placed, original)
     end
 
     test "so is a removed pipe stage" do

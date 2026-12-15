@@ -91,64 +91,24 @@ defmodule Juggernaut.Columns do
   # Whether the text of `range` is `node`, with nothing before it.
   defp holds?(%{start: start, end: stop} = range, node, lines) when start < stop do
     text = slice(lines, range)
-
-    not String.starts_with?(text, [" ", "\t", ";"]) and
-      reads_as?(text, node, wrappers(lines, range))
+    not String.starts_with?(text, [" ", "\t", ";"]) and reads_as?(text, node)
   end
 
   defp holds?(_range, _node, _lines), do: false
 
-  # A clause (`x -> y`), a keyword key (`a:`) or a keyword list without brackets is no code
-  # of its own, so the text is read inside something too: inside brackets only when none
-  # stand around it already, as it is then the inside of a written list.
-  defp wrappers(lines, %{start: {l1, c1}, end: {l2, c2}}) do
-    before = Enum.take(lines, l1 - 1) ++ [String.slice(line(lines, l1), 0, c1 - 1)]
-    later = [rest(line(lines, l2), c2) | Enum.drop(lines, l2)]
-
-    if before |> Enum.join("\n") |> String.trim_trailing() |> String.ends_with?("[") and
-         later |> Enum.join("\n") |> String.trim_leading() |> String.starts_with?("]"),
-       do: [{"(", "\n)"}],
-       else: [{"(", "\n)"}, {"[", "\n]"}, {"[", " 0]"}]
-  end
-
-  # Text that is code of its own is the node itself, not an item of the list it writes.
-  defp reads_as?(text, node, wrappers) do
+  # The text parses to the node itself. A keyword key (`a:`) is no code of its own, so it
+  # is read as the key of a list.
+  defp reads_as?(text, node) do
     case Sourceror.parse_string(text) do
-      {:ok, parsed} ->
-        Enum.any?(itself(parsed), &same?(&1, node))
-
-      {:error, _reason} ->
-        Enum.any?(wrappers, &wrapped?(text, node, &1))
+      {:ok, parsed} -> Enum.any?(itself(parsed), &same?(&1, node))
+      {:error, _reason} -> key?(text, node)
     end
   end
 
-  defp wrapped?(text, node, {before, later}) do
-    case Sourceror.parse_string(before <> text <> later) do
-      {:ok, parsed} -> Enum.any?(inside(parsed), &same?(&1, node))
-      {:error, _reason} -> false
-    end
-  end
-
-  # A text in parentheses is the node only when the node is in them: `(a + 1)` in
-  # `f(a + 1)` is not `a + 1`.
-  defp same?(read, node), do: strip(read) == strip(node) and (parens?(node) or not parens?(read))
-
-  defp parens?({:__block__, meta, [one]}) when is_list(meta),
-    do: Keyword.has_key?(meta, :parens) or parens?(one)
-
-  defp parens?({_form, meta, _args}) when is_list(meta), do: Keyword.has_key?(meta, :parens)
-  defp parens?(_node), do: false
-
-  defp inside(parsed) do
-    case unblock(parsed) do
-      [{key, value} = pair] = list ->
-        if strip(value) == 0, do: [list, pair, key], else: [list, pair]
-
-      [one] = list ->
-        [list, one]
-
-      _other ->
-        itself(parsed)
+  defp key?(text, node) do
+    case Sourceror.parse_string("[" <> text <> " 0]") do
+      {:ok, {:__block__, _meta, [[{key, value}]]}} -> strip(value) == 0 and same?(key, node)
+      _other -> false
     end
   end
 
@@ -156,10 +116,12 @@ defmodule Juggernaut.Columns do
   defp itself({:not, _meta, [{:in, _m, _args} = one]} = parsed), do: [parsed, one]
   defp itself(parsed), do: [parsed]
 
-  defp unblock({:__block__, meta, [one]} = block) when is_list(meta),
-    do: if(Keyword.has_key?(meta, :parens), do: block, else: unblock(one))
+  # A text in parentheses is the node only when the node is in them: `(a + 1)` in
+  # `f(a + 1)` is not `a + 1`.
+  defp same?(read, node), do: strip(read) == strip(node) and (parens?(node) or not parens?(read))
 
-  defp unblock(other), do: other
+  defp parens?({_form, meta, _args}) when is_list(meta), do: Keyword.has_key?(meta, :parens)
+  defp parens?(_node), do: false
 
   # The code without its metadata and the blocks Sourceror puts around literals.
   defp strip({:__block__, _meta, [one]}), do: strip(one)
