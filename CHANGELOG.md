@@ -373,6 +373,11 @@ two have a setting that keeps 0.5.2's behaviour. The
   hook set through a computed `Module`, a `defdelegate` hook callback) kept the results,
   so a stale kill stood even on a cold run. Such files are rare: one of Juggernaut's 191
   test files and one of its 35 fixture test files is one. 0.5.2 has this fault too.
+- A file that a test file's load code names as a string or reads
+  (`File.read!("docs/limit.txt")`, a root `LIMIT.md`), from the root or the test file's
+  directory, is now an input of every result, as the code reading it runs before any job.
+  Before, a change to it kept the results of the jobs that did not run that test file, so
+  a stale kill stood even on a cold run. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

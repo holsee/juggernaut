@@ -962,6 +962,22 @@ defmodule Juggernaut.Cache.FootprintTest do
     end
   end
 
+  # HOL-610, round 7d, rule E: the strings the load code of a test file holds, the paths it
+  # may read; none from a test body, and none without load code.
+  test "load_names/1 gives the strings of a test file's load code, sorted" do
+    file = fn code ->
+      "defmodule ZTest do\n  use ExUnit.Case\n  #{code}\n  test \"t\", do: File.read!(\"test/body.txt\")\nend\n"
+    end
+
+    reads =
+      "Setup.put(File.read!(\"docs/b.txt\"), File.read!(\"LIMIT.md\"), File.read!(\"docs/b.txt\"))"
+
+    assert Footprint.load_names(file.(reads)) == ["LIMIT.md", "docs/b.txt"]
+    assert Footprint.load_names(file.("@tag :slow")) == []
+    assert Footprint.load_names("defmodule ZTest do\n  test \"t\", do: :ok\nend\n") == []
+    assert Footprint.load_names("defmodule (") == []
+  end
+
   # HOL-610, round 7b: a listing (`CompileInputs.listed/1`) rests on the names of the
   # files in its directory, not on their content. Round 7c: only on those with its
   # extension.

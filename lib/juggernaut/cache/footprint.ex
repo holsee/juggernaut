@@ -118,6 +118,29 @@ defmodule Juggernaut.Cache.Footprint do
     end
   end
 
+  @doc """
+  The strings the code `source` (a test file's text) runs as it loads holds
+  (`loads/1`), sorted: the paths of what it may read (HOL-610, round 7d, rule E). None when
+  it runs none, or does not parse.
+  """
+  @spec load_names(String.t()) :: [String.t()]
+  def load_names(source) do
+    case Sourceror.parse_string(source) do
+      {:ok, ast} -> ast |> Surroundings.loads() |> strings()
+      {:error, _reason} -> []
+    end
+  end
+
+  defp strings(code) do
+    {_code, strings} =
+      Macro.prewalk(code, [], fn
+        {:__block__, _meta, [string]} = node, acc when is_binary(string) -> {node, [string | acc]}
+        node, acc -> {node, acc}
+      end)
+
+    strings |> Enum.uniq() |> Enum.sort()
+  end
+
   defp add_module(info, acc) do
     name = Atom.to_string(info.module)
     context = info.context |> strip() |> digest()
