@@ -72,6 +72,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key that is there only then. `mix juggernaut.server`, and a `--watch` that starts its own
   server, warn of it as they start, `mix juggernaut.server --status` names it, and the
   server's runs say it too until one has.
+- Where neither `/proc` nor `kill` can say whether a process is alive (a Windows host), a
+  checkout lock left by another run on the same host is now refused with a message that
+  names `--force-unlock`, instead of ending in an internal error. The exit code is 3 either
+  way.
 
 ## [0.6.0] - 2026-12-16
 
