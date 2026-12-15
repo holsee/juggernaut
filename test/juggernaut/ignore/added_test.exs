@@ -47,6 +47,11 @@ defmodule Juggernaut.Ignore.AddedTest do
       assert added(was, "f(1)\ng(3) # juggernaut:ignore why\nh(3)\n") == [2]
       # A "#" in the code before it is kept.
       assert added(~s[f("#1")\n], ~s[f("#1") # juggernaut:ignore why\n]) == [1]
+      # The comment is cut at its own "#", not at the first or the last one before it.
+      assert added(
+               ~S[log("#{a} x") # juggernaut:ignore why] <> "\n",
+               ~S[log("#{b} x") # juggernaut:ignore why] <> "\n"
+             ) == [1]
     end
 
     test "one written since is new" do
