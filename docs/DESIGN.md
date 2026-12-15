@@ -2580,8 +2580,10 @@ start depends on more than that module's code; otherwise it recycles: a module l
 memory (`Mimic.copy/1`) whose beam changed, and a module a loaded test file depends on as
 the compile trace records it (§7.3): through its exports (a struct) on a code change, at
 compile time (a macro, a call as the file compiles, `doctest Mod`) on any change to its
-beam, docs included, as a doctest is built from them (`Peer.Reload.remember/2`). A
-changed test file recycles the workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
+beam, docs included, as a doctest is built from them (`Peer.Reload.remember/2`). A module
+added or deleted recycles it too: counting reads the modules of the application spec the
+worker loaded at start, so a new one would never be counted and a deleted one would stay
+loaded. A changed test file recycles the workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
 
 ## 11. Views
 
@@ -2690,7 +2692,9 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   worker loads the beams whose MD5 changed (`:code.soft_purge/1` then
   `:code.atomic_load/1`; old code still running, a changed module whose file ran as the
   worker started, a changed module loaded from memory, or one a loaded test file was
-  compiled against, docs included, recycles the worker, §10.9) and disarms call counting,
+  compiled against, docs included, or a change to the modules an application lists (one
+  added or deleted, as counting reads the spec loaded at start), recycles the worker,
+  §10.9) and disarms call counting,
   which arms again on the next measured job. The pool key also holds the sandbox build key
   (`_build/juggernaut.key`: files under `priv/`, git-ignored ones included, test data,
   in-repo path dependencies and `cache_env` values), so a change to what the start may

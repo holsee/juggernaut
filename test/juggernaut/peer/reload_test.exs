@@ -168,6 +168,73 @@ defmodule Juggernaut.Peer.ReloadTest do
     assert reason == "a module a test file compiled in changed: #{inspect(module)}"
   end
 
+  # HOL-610, round 6: the worker's application spec is the one it loaded at start, so a
+  # module added since would never be counted, and a deleted one would stay loaded.
+  test "an application whose module list changed under the root recycles the worker",
+       context do
+    %{root: root, ebin: ebin, module: module} = context
+    app = :"jg_reload_app_#{System.unique_integer([:positive])}"
+    dotapp = Path.join(ebin, "#{app}.app")
+
+    write_app = fn modules ->
+      spec = {:application, app, [vsn: ~c"0.1.0", modules: modules, applications: [:kernel]]}
+      File.write!(dotapp, :io_lib.format(~c"~p.~n", [spec]))
+    end
+
+    other = :"#{module}_other"
+    write_app.([module, other])
+    true = Code.prepend_path(ebin)
+    :ok = Application.load(app)
+
+    on_exit(fn ->
+      Application.unload(app)
+      Code.delete_path(ebin)
+    end)
+
+    load!(compile!(ebin, module, 1), module)
+    assert Reload.run(root, []) == {:ok, []}
+
+    # The same modules in another order: no change.
+    write_app.([other, module])
+    assert Reload.run(root, []) == {:ok, []}
+
+    # One added.
+    write_app.([module, other, :"#{module}_new"])
+
+    assert Reload.run(root, []) ==
+             {:recycle, "the modules of an application changed: #{inspect(app)}"}
+
+    # One deleted.
+    write_app.([module])
+
+    assert Reload.run(root, []) ==
+             {:recycle, "the modules of an application changed: #{inspect(app)}"}
+  end
+
+  test "an application outside the root is left alone", %{root: root} do
+    app = :"jg_reload_app_#{System.unique_integer([:positive])}"
+    elsewhere = Path.join(System.tmp_dir!(), "jg_reload_#{app}")
+    File.mkdir_p!(elsewhere)
+    dotapp = Path.join(elsewhere, "#{app}.app")
+
+    spec = fn modules ->
+      {:application, app, [vsn: ~c"0.1.0", modules: modules, applications: [:kernel]]}
+    end
+
+    File.write!(dotapp, :io_lib.format(~c"~p.~n", [spec.([])]))
+    true = Code.prepend_path(elsewhere)
+    :ok = Application.load(app)
+
+    on_exit(fn ->
+      Application.unload(app)
+      Code.delete_path(elsewhere)
+      File.rm_rf!(elsewhere)
+    end)
+
+    File.write!(dotapp, :io_lib.format(~c"~p.~n", [spec.([:jg_reload_none])]))
+    assert Reload.run(root, []) == {:ok, []}
+  end
+
   test "a module a test file uses through its exports recycles the worker on a code change",
        context do
     %{root: root, ebin: ebin, module: module} = context

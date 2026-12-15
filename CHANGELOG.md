@@ -321,6 +321,12 @@ two have a setting that keeps 0.5.2's behaviour. The
   file was compiled against changes: any change to a doctested module, a macro, or a
   module called as the file compiles, docs included, and a code change to a module whose
   struct a test builds. 0.5.2 has this fault too.
+- In the server's warm pool, a module added to `lib/` after the workers started was never
+  counted in the results that ran it, as the workers kept the module list of their start:
+  after an extract-module refactor, an edit to the new module reused kills it no longer
+  gave, and a run could pass where a fresh one fails. A deleted module stayed loaded, so
+  the run passed where a fresh one stops. A worker now boots again when the modules of an
+  application of the project change. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

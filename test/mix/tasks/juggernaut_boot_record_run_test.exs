@@ -119,6 +119,14 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   @doc_d2 String.replace(@doc_d, "      6\n", "      6\n\n      iex> D.double(0)\n      0\n")
 
   @plain_a "defmodule A do\n  def big?(n), do: n > 5\nend\n"
+  # A after an extract-module refactor: the comparison's left side goes through N.
+  @n_a "defmodule A do\n  def big?(n), do: N.id(n) > 5\nend\n"
+  @n1 "defmodule N do\n  def id(v), do: v\nend\n"
+  # N edited: 5 now reads as 4, so `n >= 5` and `n > 4` survive.
+  @n2 "defmodule N do\n  def id(v), do: if(v == 5, do: 4, else: v)\nend\n"
+  @scope_n ~s([core: ["lib/**"], exclude: ["lib/n.ex"]]\n)
+  # Kills every mutant of `n > 5`.
+  @gate_test "defmodule ATest do\n  use ExUnit.Case\n\n  test \"big?\" do\n    assert A.big?(11)\n    assert A.big?(6)\n    refute A.big?(5)\n    refute A.big?(4)\n  end\nend\n"
 
   # A test of A whose low point comes from `low`, with `head` in the module body: a low
   # point of 0 kills fewer of A's mutants than 5 does.
@@ -675,12 +683,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     |> Map.new(fn {name, files} ->
       commit!(ctx.root, start_files(ctx, files, mod: true), true)
 
-      # A run that ends in an error gives no summary: kept as the error, for its test.
-      try do
-        {name, run(ctx)}
-      rescue
-        error in ExUnit.AssertionError -> {name, {:error, error.message}}
-      end
+      {name, attempt(fn -> run(ctx) end)}
     end)
   end
 
@@ -815,7 +818,26 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
        %{
          "priv/seed.exs" => "Application.put_env(:stale_cache, :limit, 5)\n",
          "lib/a.ex" => @env_a
-       }, %{"priv/seed.exs" => "Application.put_env(:stale_cache, :limit, 10)\n"}}
+       }, %{"priv/seed.exs" => "Application.put_env(:stale_cache, :limit, 10)\n"}},
+      # HOL-610, round 6: a module added after the worker started, as an extract-module
+      # refactor adds one. Saved first unused; one save later A calls it; then it is edited.
+      {:new_module_two_saves, [],
+       %{"lib/a.ex" => @plain_a, ".juggernaut.exs" => @scope_n, "test/a_test.exs" => @gate_test},
+       [%{"lib/n.ex" => @n1}, %{"lib/a.ex" => @n_a}, %{"lib/n.ex" => @n2}]},
+      # Added and called in one save, out of scope.
+      {:new_module_gate, [],
+       %{"lib/a.ex" => @plain_a, ".juggernaut.exs" => @scope_n, "test/a_test.exs" => @gate_test},
+       [%{"lib/n.ex" => @n1, "lib/a.ex" => @n_a}, %{"lib/n.ex" => @n2}]},
+      # Added and called in one save, in scope.
+      {:new_module_all_gate, [], %{"lib/a.ex" => @plain_a, "test/a_test.exs" => @gate_test},
+       [%{"lib/n.ex" => @n1, "lib/a.ex" => @n_a}, %{"lib/n.ex" => @n2}]},
+      # A module deleted while A still calls it: a fresh run fails with every mutant off.
+      {:removed_module, [],
+       %{
+         "lib/old.ex" => "defmodule Old do\n  def limit, do: 5\nend\n",
+         "lib/a.ex" => "defmodule A do\n  def big?(n), do: n > Old.limit()\nend\n",
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/old.ex"]]\n)
+       }, %{"lib/old.ex" => :delete}}
     ]
   end
 
@@ -846,8 +868,17 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
 
     warm = Map.put(ctx, :pool, provider)
     first = run(warm)
-    commit!(ctx.root, edit)
-    edited = run(warm)
+
+    # An edit, or saves in turn, each run warm; the last run is the one compared.
+    edited =
+      edit
+      |> List.wrap()
+      |> Enum.map(fn step ->
+        commit!(ctx.root, step)
+        attempt(fn -> run(warm) end)
+      end)
+      |> List.last()
+
     {pool, _key} = Agent.get(agent, & &1)
     alive? = Process.alive?(pool)
     # The pool is linked to the agent, so it stops with it; the cold run waits for that.
@@ -856,7 +887,20 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     assert_receive {:DOWN, ^ref, :process, ^pool, _reason}, 60_000
 
     {name,
-     %{first: first, edited: edited, pool_alive?: alive?, cold: run(ctx), truth: truth(ctx)}}
+     %{
+       first: first,
+       edited: edited,
+       pool_alive?: alive?,
+       cold: attempt(fn -> run(ctx) end),
+       truth: attempt(fn -> truth(ctx) end)
+     }}
+  end
+
+  # A run that ends in an error gives no summary: kept as the error, for its test.
+  defp attempt(run) do
+    run.()
+  rescue
+    error in ExUnit.AssertionError -> {:error, error.message}
   end
 
   defp stop_pool(nil), do: :ok
@@ -904,8 +948,13 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
 
     for {file, text} <- files do
       path = Path.join(root, file)
-      File.mkdir_p!(Path.dirname(path))
-      File.write!(path, text)
+
+      if text == :delete do
+        File.rm!(path)
+      else
+        File.mkdir_p!(Path.dirname(path))
+        File.write!(path, text)
+      end
     end
 
     FixtureProject.git!(root, ["add", "-A"])
@@ -1042,6 +1091,19 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     assert summary["counts"]["killed"] > 0
   end
 
+  test "a module deleted under a warm pool is gone for the next run, as for a fresh one",
+       %{warm: warm} do
+    warm = warm[:removed_module]
+    assert warm.pool_alive?
+    assert %{code: 0} = warm.first
+
+    for run <- [warm.edited, warm.cold, warm.truth] do
+      assert {:error, message} = run
+      assert message =~ ~s("exit_code":3)
+      assert message =~ "Old.limit/0 is undefined"
+    end
+  end
+
   test "a new function in a doctested module measures every mutant again, and says why",
        %{doctest_new_function: runs} do
     assert runs.first.summary["cache_written"]["written"]
@@ -1072,7 +1134,10 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :macro,
         :struct_default,
         :compile_call,
-        :onload_warm
+        :onload_warm,
+        :new_module_two_saves,
+        :new_module_gate,
+        :new_module_all_gate
       ] do
     test "a warm pool whose start changed (#{name}) starts again, and records the truth",
          %{warm: warm} do

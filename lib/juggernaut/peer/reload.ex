@@ -19,7 +19,9 @@ defmodule Juggernaut.Peer.Reload do
   A worker built more than code at start when a test file was compiled against a changed
   module (a macro, a struct's defaults, a call as the file compiles, the docs a doctest
   was built from): the worker is recycled then too (`remember/2`), as hot loading would
-  keep the old test. So a warm worker measures what a fresh one would.
+  keep the old test. And it is recycled when the modules an application lists changed (a
+  module added or deleted), as the worker counts those of the spec it loaded at start. So
+  a warm worker measures what a fresh one would.
 
   Modules not loaded yet are left to the code server, which loads them from the sandbox
   on first use. This module runs inside workers and is never mutated.
@@ -45,17 +47,20 @@ defmodule Juggernaut.Peer.Reload do
 
     stale = stale(root)
 
-    case {copied(root), compiled_in(stale)} do
-      {[module | _], _compiled_in} ->
+    case {listed(root), copied(root), compiled_in(stale)} do
+      {app, _copied, _compiled_in} when app != nil ->
+        {:recycle, "the modules of an application changed: #{inspect(app)}"}
+
+      {nil, [module | _], _compiled_in} ->
         {:recycle, "a module loaded from memory changed: #{inspect(module)}"}
 
-      {[], [module | _]} ->
+      {nil, [], [module | _]} ->
         {:recycle, "a module a test file compiled in changed: #{inspect(module)}"}
 
-      {[], []} when stale == [] ->
+      {nil, [], []} when stale == [] ->
         {:ok, []}
 
-      {[], []} ->
+      {nil, [], []} ->
         started(stale, boot, root)
     end
   end
@@ -118,6 +123,23 @@ defmodule Juggernaut.Peer.Reload do
     else
       _gone -> nil
     end
+  end
+
+  # An application whose `.app` file under `root` lists other modules than the spec the
+  # worker loaded at start: `Juggernaut.Peer.Footprint` counts the modules of that spec, so
+  # a module added since would never be counted, and a deleted one would stay loaded.
+  defp listed(root) do
+    Enum.find_value(Application.loaded_applications(), fn {app, _description, _vsn} ->
+      with path when is_list(path) <- :code.where_is_file(~c"#{app}.app"),
+           true <- under?(List.to_string(path), root),
+           {:ok, [{:application, ^app, props}]} <- :file.consult(path),
+           false <-
+             Enum.sort(props[:modules] || []) == Enum.sort(Application.spec(app, :modules) || []) do
+        app
+      else
+        _same -> nil
+      end
+    end)
   end
 
   # The modules loaded from memory whose beam under `root` changed since `remember/1`.
