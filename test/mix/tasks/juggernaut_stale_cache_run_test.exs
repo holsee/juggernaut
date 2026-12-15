@@ -114,7 +114,9 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
        end
        """
      }, "lib/a.ex", "limit: 5", "limit: 10"},
-    {:derive,
+    # Seen through Inspect.A, which the source does not write: its key rests on the content
+    # of the file. The hashes test @derive itself (`Juggernaut.Cache.SurroundingsTest`).
+    {:derived_inspect,
      %{
        "lib/a.ex" => """
        defmodule A do
@@ -133,6 +135,18 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
        end
        """
      }, "lib/a.ex", "12345", "1234567890"},
+    # Round 2: a function added that the code finds by name, as LiveView finds
+    # `handle_params/3`.
+    {:added_function,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         def big?(n), do: n > limit()
+
+         defp limit, do: if(function_exported?(__MODULE__, :wide, 0), do: 10, else: 5)
+       end
+       """
+     }, "lib/a.ex", "  def big?", "  def wide, do: true\n\n  def big?"},
     {:struct_of_a_module_with_no_plain_name,
      %{
        "lib/b.ex" => """
@@ -180,7 +194,7 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
   end
 
   defp in_file(ctx, {name, files, changed, from, to}) do
-    commit!(ctx.root, Map.put(files, "test/a_test.exs", @test_a), true)
+    commit!(ctx.root, Map.put_new(files, "test/a_test.exs", @test_a), true)
     edited = String.replace(files[changed], from, to)
     {name, steps(ctx, fn -> commit!(ctx.root, %{changed => edited}) end)}
   end

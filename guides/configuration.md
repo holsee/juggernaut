@@ -265,18 +265,26 @@ with `@external_resource`. Juggernaut reads these from Mix (`mix xref graph`) an
 test files as they load, so a change to any of them drops the results that rest on it. A
 file reached only by an export dependency (a struct a test builds, a module it imports)
 counts by its exports, as Mix recompiles for them: its modules' attributes and struct, and
-its functions' names. An edit inside one of its function bodies keeps the results. A
-change to the implementations of a protocol (a `defimpl` added, removed or moved) drops
+its functions' names, and by the code around its functions (below). An edit inside one of
+its function bodies keeps the results, unless the file counts whole. A change to the implementations of a protocol (a `defimpl` added, removed or moved) drops
 every result, since dispatch is linked when protocols are consolidated, in no file a
 result rests on.
 
 Within one file, a result rests on the functions its tests ran and on the code around the
-file's functions: the attributes, the structs and `@derive` of every module in it. A doc or
-a typespec counts only in a module that can read it (`def help, do: @moduledoc`, a `use`, a
-compile hook, `Module.get_attribute`). So in a schema, a LiveView or a GenServer an edit to a
-doc, a spec or a type drops the results of the tests that ran code of that file. A file that
-defines more than one module (nested ones, `defimpl` and `defprotocol` count) or any macro
-counts whole: any edit to its code drops them. Comments and layout never count.
+file's functions, in source order: the attributes, the structs, `@derive`, and the name and
+arity of every function, though not its body. So adding or removing a function drops the
+results of the tests that ran code of that file (code can find a function by its name, as
+`function_exported?/3` and a LiveView's `handle_params/3` do), and so does moving a function
+past an attribute or a decorator. A doc or a typespec counts only in a module that can read
+it (`def help, do: @moduledoc`, a `use`, `Module.get_attribute`). So in a schema, a
+LiveView or a GenServer an edit to a doc, a spec or a type drops those results too. A file
+counts whole, so that any edit to its code drops them, when one of its functions can run
+while it compiles or loads: it defines more than one module (nested ones, `defimpl` and
+`defprotocol` count) or any macro; it has code outside its module other than `alias`,
+`import` and `require`; or its module has a compile hook (`@on_load`, `@before_compile`,
+`@after_compile`, `@after_verify`, `@on_definition`), inlines functions (`@compile` with
+`:inline`), or reads its own functions (`Module.get_definition/2`,
+`Module.definitions_in/1`, `Module.defines?/2`). Comments and layout never count.
 
 When a data file, a named document, a `cache_env` value, `mix.lock`, or a file under
 `config/`, under `priv/` or under the test paths (but a test file) changes, the sandbox
@@ -298,6 +306,16 @@ code would not give, and pass where a run without the cache fails:
   when the module has no `use` and no compile hook.
 - **A file that a module body reaches only through another module of its own file**
   (`@limit Limits.max()`, where `Limits` in the same file calls `Other.max()` of another).
+- **The body of a function that another file reads while the module compiles**, through a
+  `use` whose `__before_compile__` calls `Module.get_definition/2`: the names of the
+  functions count, their bodies do not.
+- **Code that reads its own line** (`__ENV__.line`, a stacktrace, a macro that keeps
+  `__CALLER__.line`): a comment or a blank line above it moves the line, and the results
+  stand.
+- **A sigil's delimiter and a heredoc's indentation** (`~s(a)` against `~s|a|`), which only
+  a sigil macro of your own or `Macro.to_string/1` can tell apart.
+- **`m.a` against `m.a()`**: the same code to the hash, though for a map without the key,
+  or a value that is not a map, they raise different errors.
 - **A module a test keeps in a module attribute** (`@subject Limit`, then
   `%@subject{}`): the compiler does not report it to the tracer as a module the test
   uses. Name the module where it is used instead.

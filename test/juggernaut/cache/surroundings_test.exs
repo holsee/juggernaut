@@ -40,6 +40,59 @@ defmodule Juggernaut.Cache.SurroundingsTest do
       assert around(source) == around(String.replace(source, "# Five.", "# 5.\n\n"))
 
       refute whole?("defimpl Size, for: Shop do\n  def f(x), do: x\nend\n")
+
+      for code <- [
+            "use GenServer",
+            "@compile {:no_warn_undefined, B}",
+            "def g, do: Module.concat(A, B)"
+          ],
+          do: refute(whole?(shop(code)), code)
+
+      for outside <- ["alias B\n", "import B\n", "require B\n", "alias B, as: C\n"],
+          do: refute(whole?(outside <> shop("")), outside)
+    end
+
+    # HOL-610, round 2: the names of its functions are read at run time
+    # (`function_exported?/3`, `__info__/1`, a LiveView's `handle_params/3`), and the order
+    # of its code decides what an attribute or a decorator applies to.
+    test "rests on the names of its functions and the order of its code" do
+      for {from, to} <- [
+            {"", "def g, do: 1"},
+            {"", "defp g, do: 1"},
+            {"def g, do: 1", "def g(a), do: a"},
+            {"def g, do: 1", "defp g, do: 1"},
+            {"@limit 10\n  def small(n), do: n < @limit\n  @limit 100",
+             "@limit 10\n  @limit 100\n  def small(n), do: n < @limit"},
+            {"def code(_), do: 0\n  for k <- [:a], do: def(code(unquote(k)), do: 1)",
+             "for k <- [:a], do: def(code(unquote(k)), do: 1)\n  def code(_), do: 0"},
+            {"@decorate :auth\n  def show(x), do: x\n  def delete(x), do: x",
+             "def show(x), do: x\n  @decorate :auth\n  def delete(x), do: x"}
+          ],
+          do: refute({to, around(shop(from))} == {to, around(shop(to))})
+    end
+
+    # HOL-610, round 2: a function of the module that runs while it compiles or loads.
+    test "is whole when a function of it can run as it compiles or loads" do
+      for code <- [
+            "@compile {:inline, g: 1}",
+            "@compile inline: [g: 1]",
+            "@compile [:debug_info, inline: [g: 1]]",
+            "if true, do: @compile({:inline, g: 1})",
+            "@on_load :f",
+            "@before_compile Hooks",
+            "@after_compile __MODULE__",
+            "@after_verify __MODULE__",
+            "@on_definition Hooks",
+            "@spec_of Module.get_definition(__MODULE__, {:f, 1})",
+            "@names Module.definitions_in(__MODULE__)",
+            "@f? Module.defines?(__MODULE__, {:f, 1})",
+            "def g, do: unquote(Module.definitions_in(__MODULE__, :def))"
+          ],
+          do: assert({code, whole?(shop(code))} == {code, true})
+
+      for {before, later} <- [{"IO.puts(1)\n", ""}, {"", "Shop.f(1)\n"}, {"l = 5\n", ""}],
+          do:
+            assert({before, later, whole?(before <> shop("") <> later)} == {before, later, true})
     end
 
     test "that does not parse rests on its content" do
@@ -73,6 +126,7 @@ defmodule Juggernaut.Cache.SurroundingsTest do
       for attribute <- @prose,
           code <- [
             "def help, do: #{attribute}",
+            "def help, do: #{attribute}()",
             "@help #{attribute}",
             "use GenServer",
             "if Code.ensure_loaded?(B), do: use(B)",
@@ -93,8 +147,9 @@ defmodule Juggernaut.Cache.SurroundingsTest do
           ],
           do: assert(edited?(attribute, code), attribute <> " " <> code)
 
-      # Reading one does not count another.
+      # Reading one does not count another, but an attribute whose value reads it does.
       refute edited?("@moduledoc", "def help, do: @doc")
+      assert edited?("@moduledoc", "@doc @moduledoc\n  def help, do: @doc")
     end
   end
 
@@ -116,6 +171,7 @@ defmodule Juggernaut.Cache.SurroundingsTest do
             ":\"Elixir.Module\".create(Line, nil, __ENV__)",
             "alias Module, as: M\n  M.create(Line, nil, __ENV__)",
             "import Module\n  create(Line, nil, __ENV__)",
+            "require Module, as: M\n  M.create(Line, nil, __ENV__)",
             "defmacro m, do: f(1)",
             "defmacrop m, do: 1",
             "defmacro unquote(name)(), do: 1",
@@ -153,7 +209,8 @@ defmodule Juggernaut.Cache.SurroundingsTest do
     end
 
     # Each was a cached kill that stood after the edit (the review of HOL-610).
-    @limits "defmodule A.Limits do\n  def max, do: 5\n  def all, do: [5, 7]\nend\n"
+    @limits "defmodule A.Limits do\n  def max, do: 5\n  def all, do: [5, 7]\n" <>
+              "  def __on_definition__(_e, _k, _n, _a, _g, _b), do: :ok\nend\n"
 
     for {name, code} <- [
           module_body: "defmodule A do\n  @l A.Limits.max()\nend",
@@ -183,8 +240,17 @@ defmodule Juggernaut.Cache.SurroundingsTest do
           on_definition: "defmodule A do\n  @on_definition A.Limits\nend"
         ] do
       test "an edit to a function another module runs is seen: #{name}" do
+        # The function each case runs as it compiles.
+        {from, to} =
+          case unquote(name) do
+            name when name in [:guard, :derive] -> {"[5, 7]", "[5, 8]"}
+            :on_definition -> {"_b), do: :ok", "_b), do: :seen"}
+            _max -> {"max, do: 5", "max, do: 10"}
+          end
+
         source = @limits <> unquote(code) <> "\n"
-        refute around(source) == around(String.replace(source, "max, do: 5", "max, do: 10"))
+        assert String.contains?(source, from)
+        refute around(source) == around(String.replace(source, from, to))
       end
     end
 

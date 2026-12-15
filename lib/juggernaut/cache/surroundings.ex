@@ -10,23 +10,34 @@ defmodule Juggernaut.Cache.Surroundings do
   (`Juggernaut.Cache.CompileInputs`, which has no edge from a file to itself) sees such an
   edit, so each file of a footprint rests on its surroundings too.
 
-  A file that defines more than one module, or any macro, rests on all its code, function
-  clauses included, as one module's functions can run while another compiles, in more ways
-  than names show. `defimpl`, `defprotocol` and `Module.create` count as modules, also inside
-  other code, and so does a module whose name cannot be read.
+  A file rests on all its code, function clauses included, when a function of it can run
+  while it compiles or loads, which happens in more ways than names show:
 
-  In a file of one module and no macro, no function of the file runs while it compiles. It
-  rests on its code but the function clauses: the module's context
-  (`Juggernaut.Mutator.ModuleScan`), the code outside it, and its documentation attributes.
-  Of these, `@derive`, `@behaviour` and the callbacks always count, as they generate code.
-  The others (`@doc`, `@spec`, `@type`, ...) count only where code of the module can read
-  them: it reads the attribute itself (`def help, do: @moduledoc`), it has a `use` or a
-  compile hook, or it reads its own definitions through `Module`. So an edit to a doc mostly
-  keeps the cached results. A macro or function of another file that reads them without a
-  `use` is not seen, nor is a test that reads the docs of a compiled module
-  (`Code.fetch_docs/1`).
+    * it defines more than one module (`defimpl`, `defprotocol` and `Module.create` count,
+      also inside other code, and so does a module whose name cannot be read), or any macro;
+    * it has code outside its module other than `alias`, `import` and `require`;
+    * its module has a compile hook attribute (`@on_load`, `@before_compile`,
+      `@after_compile`, `@after_verify`, `@on_definition`), inlines functions
+      (`@compile` with `:inline`, whose code is then copied into its callers and never
+      counted as run), or reads its own definitions (`Module.get_definition/2`,
+      `Module.definitions_in/1,2`, `Module.defines?/2,3`).
+
+  Any other file is one module whose functions run only once it is loaded. It rests on its
+  code in source order with each function clause stood in for by its kind, name and
+  arities: so on the names of its functions (read at run time by `function_exported?/3`,
+  `__info__/1`, a LiveView's `handle_params/3`), and on where a clause stands among the
+  attributes and the other code (an attribute set again, a decorator, a `for` that defines
+  clauses), but not on a function body. Of its documentation attributes, `@derive`,
+  `@behaviour` and the callbacks always count, as they generate code. The others (`@doc`,
+  `@spec`, `@type`, ...) count only where code of the module can read them: it reads the
+  attribute itself (`def help, do: @moduledoc`), it has a `use`, or it calls `Module`. So an
+  edit to a doc mostly keeps the cached results. A macro or function of another file that
+  reads them without a `use` is not seen, nor is a test that reads the docs of a compiled
+  module (`Code.fetch_docs/1`), nor the body of a function that another file's
+  `__before_compile__` reads through a `use`.
   """
 
+  alias Juggernaut.Mutator.AST
   alias Juggernaut.Mutator.ModuleScan
 
   # Documentation attributes that change nothing in the compiled functions unless read.
@@ -36,6 +47,9 @@ defmodule Juggernaut.Cache.Surroundings do
   @macros [:defmacro, :defmacrop]
   # Functions of `Module` that read no definition of the module being compiled.
   @names [:concat, :safe_concat, :split]
+  # Functions of `Module` that read the functions of the module being compiled.
+  @definitions [:get_definition, :definitions_in, :defines?]
+  @directives [:alias, :import, :require]
 
   @doc """
   The code around the functions of `ast`, whose modules are `infos`
@@ -46,15 +60,56 @@ defmodule Juggernaut.Cache.Surroundings do
   def of(ast, infos) do
     code =
       case {infos, found(ast, &defined/1)} do
-        {[info], [_its_defmodule]} ->
-          ModuleScan.outside(ast) ++ info.context ++ documentation(info)
-
-        _any_other ->
-          [ast]
+        {[info], [_its_defmodule]} -> skeleton(ast, info)
+        _any_other -> [ast]
       end
 
     Macro.prewalk(code, &unwrap/1)
   end
+
+  # The file in source order, each of the module's clauses stood in for by
+  # `[kind, name, arities]` (a list, which `Macro.prewalk/2` leaves alone), and the
+  # documentation attributes nothing reads left out; the whole file when it has code
+  # outside the module that could run a function of it.
+  defp skeleton(ast, info) do
+    if Enum.all?(ModuleScan.outside(ast), &match?({form, _m, _a} when form in @directives, &1)),
+      do: Enum.map(exprs(ast), &outline(&1, info)),
+      else: [ast]
+  end
+
+  defp outline({form, meta, args}, info) when form in [:defmodule, :defimpl] do
+    {args, [opts]} = Enum.split(args, -1)
+    {form, meta, args ++ [Enum.map(opts, &outline_body(&1, info))]}
+  end
+
+  defp outline(node, _info), do: node
+
+  defp outline_body({key, body}, info) do
+    if AST.literal_value(key) == {:ok, :do} do
+      clauses = Map.new(info.clauses, &{&1.node, &1})
+      docs = documentation(info)
+
+      {key,
+       for node <- exprs(body), not prose?(node, docs) do
+         case clauses do
+           %{^node => clause} -> [clause.kind, clause.name, ModuleScan.arities(clause)]
+           _other -> node
+         end
+       end}
+    else
+      {key, body}
+    end
+  end
+
+  defp outline_body(other, _info), do: other
+
+  defp prose?({:@, _meta, [{name, _m, _args}]} = node, docs),
+    do: name in @prose and node not in docs
+
+  defp prose?(_node, _docs), do: false
+
+  defp exprs({:__block__, _meta, exprs}) when is_list(exprs), do: exprs
+  defp exprs(node), do: [node]
 
   # A comment after the last expression of a body can put a block around it.
   defp unwrap({:__block__, _meta, [{_form, _m, _args} = one]}), do: unwrap(one)
@@ -66,8 +121,20 @@ defmodule Juggernaut.Cache.Surroundings do
   defp defined({:., _meta, [target, :create]}),
     do: if(elixir_module?(target), do: [:create], else: [])
 
+  defp defined({:., _meta, [target, name]}) when name in @definitions,
+    do: if(elixir_module?(target), do: [name], else: [])
+
   defp defined({name, _meta, [_ | _]}) when name in @modules or name in @macros, do: [name]
+  defp defined({:@, _meta, [{name, _m, [_value]}]}) when name in @hooks, do: [name]
+
+  defp defined({:@, _meta, [{:compile, _m, [value]}]}),
+    do: if(found(value, &inline/1) == [], do: [], else: [:inline])
+
   defp defined(node), do: if(module_renamed?(node), do: [:create], else: [])
+
+  defp inline(:inline), do: [:inline]
+  defp inline({:__block__, _meta, [:inline]}), do: [:inline]
+  defp inline(_node), do: []
 
   defp documentation(info) do
     code = [info.context, info.documentation, Enum.map(info.clauses, & &1.node)]
@@ -78,16 +145,17 @@ defmodule Juggernaut.Cache.Surroundings do
       else: Enum.reject(info.documentation, &(name(&1) in @prose and name(&1) not in read))
   end
 
-  # The attributes `node` can read: `@doc` with no value reads one, and a `use`, a compile
-  # hook and the functions of `Module` may read `:all`.
+  # The attributes `node` can read: `@doc` with no value (`@doc()` too) reads one, and a
+  # `use` and the functions of `Module` may read `:all`. A compile hook or `Module` called by
+  # another name makes the file whole (`defined/1`), so this is never asked of them.
   defp read({:use, _meta, [_ | _]}), do: [:all]
   defp read({:@, _meta, [{name, _m, context}]}) when is_atom(context), do: [name]
-  defp read({:@, _meta, [{name, _m, _value}]}) when name in @hooks, do: [:all]
+  defp read({:@, _meta, [{name, _m, []}]}), do: [name]
 
   defp read({:., _meta, [target, name]}) when name not in @names,
     do: if(elixir_module?(target), do: [:all], else: [])
 
-  defp read(node), do: if(module_renamed?(node), do: [:all], else: [])
+  defp read(_node), do: []
 
   # `alias Module, as: M`, `import Module`: its functions may be called by any name.
   defp module_renamed?({form, _meta, [target | _opts]}) when form in [:alias, :import, :require],

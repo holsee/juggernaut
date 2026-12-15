@@ -986,21 +986,32 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   does not either, as it has no edge from a file to itself. Each file with a function in
   the footprint, or recorded under `#exports`, is recorded under `#around` too: the hash of
   the code around the file's functions. Kept apart from the function hash, which triage and
-  warm-safe claims rest on, so that those claims do not lapse. In a file that defines more
-  than one module (`defimpl`, `defprotocol` and `Module.create` count, in any form and
-  place) or any macro, it is all the code of the file, metadata stripped: a function of one
-  module can run while another compiles, and finding that by name missed `unquote(Limits.max())`,
-  `require Limits, as: L` and more. The cost is small: 2 of the 208 files here count whole [M].
-  In a file of one module and no macro it is the module's context, the code
-  outside it, and its documentation attributes: `@derive`, `@behaviour`, `@callback`,
-  `@macrocallback` and `@optional_callbacks` always; `@doc`, `@moduledoc`, `@typedoc`,
-  `@spec`, `@type`, `@typep`, `@opaque` and `@impl` when the module reads the attribute, has
-  a `use` or a compile hook anywhere in it, or calls `Module` (but `concat`, `safe_concat`
-  and `split`), else not, as they then change no compiled function. (A changed `@derive` was
-  seen before too: the implementation it generates is a module the source does not define,
-  so its key is the whole file's.) Not seen: docs read at run time (`Code.fetch_docs/1`), a
-  documentation attribute that a macro or function of another file reads without a `use`,
-  and a file that a module body reaches only through another module of its own file.
+  warm-safe claims rest on, so that those claims do not lapse. It is all the code of the
+  file, metadata stripped, when a function of the file can run while it compiles or loads,
+  as found by form, never by name (finding it by name missed `unquote(Limits.max())`,
+  `require Limits, as: L` and more): the file defines more than one module (`defimpl`,
+  `defprotocol` and `Module.create` count, in any form and place) or any macro; it has code
+  outside its module but `alias`, `import` and `require`; or the module has a compile hook
+  attribute, `@compile` with `:inline` (the compiler copies such a function into its
+  callers, so it is never counted as run), or reads its own definitions
+  (`Module.get_definition`, `definitions_in`, `defines?`). The cost: 2 of the 208 files here count whole, and 72 of the 635 dependency files with a
+  function [M].
+  Any other file is one module, and its `#around` is the file in source order with each
+  function clause stood in for by `[kind, name, arities]`: the names of its functions,
+  which code reads at run time (`function_exported?/3`, `__info__/1`), and where each clause
+  stands among the attributes, decorators and `for`s, but no function body. Of its
+  documentation attributes, `@derive`, `@behaviour`, `@callback`, `@macrocallback` and
+  `@optional_callbacks` count always; `@doc`, `@moduledoc`, `@typedoc`, `@spec`, `@type`,
+  `@typep`, `@opaque` and `@impl` when the module reads the attribute, has a `use`, or
+  calls `Module` (but `concat`, `safe_concat` and `split`), else not, as they then change
+  no compiled function. (A changed `@derive` was seen before too: the implementation it
+  generates is a module the source does not define, so its key is the whole file's.) Not
+  seen: docs read at run time (`Code.fetch_docs/1`), a documentation attribute that a macro
+  or function of another file reads without a `use`, a function body that a
+  `__before_compile__` of another file reads, a file that a module body reaches only
+  through another module of its own file, line numbers, a sigil's delimiter, and `m.a`
+  against `m.a()` (keeping `no_parens` would change the hash of nearly every function once,
+  and every triage claim would lapse, for a case that changes only which error is raised).
 - The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
   result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,
   `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint

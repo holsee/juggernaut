@@ -251,11 +251,16 @@ two have a setting that keeps 0.5.2's behaviour. The
   another: the defaults of a nested struct (`%State{}`), a macro of the same file, a value
   another module of the file works out (`@limit Limits.max()`, `unquote(Limits.max())`), or
   a doc the code reads (`def help, do: @moduledoc`). Mix's graph, which has no edge from a
-  file to itself, does not show these. Two kinds of edit drop more cached results than
-  before. In a file that defines more than one module (`defimpl` and `defprotocol` count) or
-  any macro, every edit to its code drops the results of the tests that ran code of it. In a
-  module with a `use` (a schema, a LiveView, a GenServer) or a compile hook, so does an edit
-  to a doc, a spec or a type. A comment or the layout never does.
+  file to itself, does not show these. Three kinds of edit drop more cached results than
+  before. In a file that defines more than one module (`defimpl` and `defprotocol` count),
+  any macro, a compile hook, an inlined function or code outside its module, every edit to
+  its code drops the results of the tests that ran code of it. Adding, removing or moving a
+  function does too. In a module with a `use` (a schema, a LiveView, a GenServer), so does an
+  edit to a doc, a spec or a type. A comment or the layout never does.
+- A cached result no longer outlives a function added to or removed from a file it ran code
+  of (code can find one by name, as a LiveView finds `handle_params/3`), a function moved
+  past an attribute or a decorator, or an edit to an inlined function (`@compile {:inline,
+  ...}`) or to a function `@on_load` runs. 0.5.2 has these faults too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

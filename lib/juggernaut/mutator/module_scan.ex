@@ -147,7 +147,9 @@ defmodule Juggernaut.Mutator.ModuleScan do
     %{info | clauses: clauses, locals: locals, compile_time: Enum.reverse(info.compile_time)}
   end
 
-  defp arities(%{name: name, arity: arity, node: {_kind, _meta, [head | _rest]}}) do
+  @doc "The name and every arity of `clause`: one for each default argument it leaves out."
+  @spec arities(clause()) :: [{atom(), arity()}]
+  def arities(%{name: name, arity: arity, node: {_kind, _meta, [head | _rest]}}) do
     defaults = head |> head_args() |> Enum.count(&match?({:\\, _meta, _args}, &1))
     for n <- (arity - defaults)..arity//1, do: {name, n}
   end
