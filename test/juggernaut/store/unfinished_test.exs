@@ -64,6 +64,12 @@ defmodule Juggernaut.Store.UnfinishedTest do
       assert marks(dir) == []
     end
 
+    test "a recorded run leaves the mark of a run that started after it", %{tmp_dir: dir} do
+      killed(dir, @last)
+      Unfinished.track(dir, @next, fn -> recorded(dir, @next) end)
+      assert marks(dir) == [Layout.started_file(dir, @last)]
+    end
+
     test "a refused run leaves no mark, and keeps that of a run killed before it", %{tmp_dir: dir} do
       killed(dir, @next)
 
@@ -127,6 +133,33 @@ defmodule Juggernaut.Store.UnfinishedTest do
     test "counts a run of the same second as the latest recorded one", %{tmp_dir: dir} do
       killed(dir, "20261123T150102Z-0001")
       assert %{run_id: "20261123T150102Z-0001"} = Unfinished.latest(dir)
+    end
+
+    test "reads the time of its id field by field", %{tmp_dir: dir} do
+      killed(dir, "20261124T090807Z-0d0d")
+      assert %{started_at: "2026-11-24T09:08:07Z"} = Unfinished.latest(dir)
+    end
+
+    test "passes over a run between two recorded ones", %{tmp_dir: dir} do
+      recorded(dir, @last)
+      killed(dir, @next)
+      assert Unfinished.latest(dir) == nil
+    end
+
+    test "a lock it cannot read may still be held by its run", %{tmp_dir: dir} do
+      {:ok, _lock} = Lock.acquire(dir, @next)
+      killed(dir, @next)
+      dead = [alive?: fn _pid -> false end]
+
+      File.write!(Layout.lock_file(dir), "not a record")
+      assert %{state: :unknown} = Unfinished.latest(dir, dead)
+
+      File.rm!(Layout.lock_file(dir))
+      File.mkdir!(Layout.lock_file(dir))
+      assert %{state: :unknown} = Unfinished.latest(dir, dead)
+
+      File.rmdir!(Layout.lock_file(dir))
+      assert %{state: :stopped} = Unfinished.latest(dir, dead)
     end
 
     test "says stopped once the lock it ran under is gone, or another's", %{tmp_dir: dir} do

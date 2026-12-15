@@ -209,6 +209,13 @@ defmodule Juggernaut.StoreTest do
       assert {:ok, {:moved, old}} = Layout.ensure(linked, ~U[2026-11-23 15:00:00Z])
       assert Layout.moved_index({:moved, old}) == index_file(old)
 
+      # Every file of coverage/ itself: an index or a warm file that is a link is not.
+      linked_file = Path.join([dir, "linked-file", "juggernaut"])
+      index!(linked_file)
+      File.write!(Path.join(dir, "warm.etf"), "")
+      File.ln_s!(Path.join(dir, "warm.etf"), Layout.coverage_warm_file(linked_file))
+      refute Layout.adoptable?(linked_file)
+
       # Root may write anywhere, so what cannot be written is asked of a stat.
       locked = Path.join([dir, "locked", "juggernaut"])
       index!(locked)
