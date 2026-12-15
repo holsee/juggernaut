@@ -5,6 +5,7 @@ defmodule Mix.Tasks.JuggernautAdviseTest do
   alias Juggernaut.Cache.Footprint
   alias Juggernaut.CLI
   alias Juggernaut.Config
+  alias Juggernaut.Coverage.Index
   alias Juggernaut.Fixtures
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
@@ -141,7 +142,7 @@ defmodule Mix.Tasks.JuggernautAdviseTest do
       record!(ctx.root, :killed, :survived)
       assert declare(ctx) == 2
       assert [error] = lines(:error)
-      assert error =~ "#{@name} is not warm-safe: 1 of 1 warm/fresh pairs disagreed"
+      assert error =~ "error: #{@name} is not warm-safe: 1 of 1 warm/fresh pairs disagreed"
       assert error =~ "#{@backoff} warm killed, fresh survived"
     end
 
@@ -205,7 +206,10 @@ defmodule Mix.Tasks.JuggernautAdviseTest do
     test "a core declaration waits for a person's ack; an agent cannot give it", %{ctx: ctx} do
       assert declare(ctx) == 0
       assert [_declared, hint] = lines(:info)
-      assert hint =~ "mix juggernaut.advise --ack #{@name} --as NAME"
+
+      assert hint ==
+               "core code: the declaration changes nothing until a person runs " <>
+                 "mix juggernaut.advise --ack #{@name} --as NAME"
 
       assert CLI.run(Task, ["--declarations"], ctx) == 0
       assert [listing] = lines(:info)
@@ -219,7 +223,7 @@ defmodule Mix.Tasks.JuggernautAdviseTest do
 
       assert CLI.run(Task, ["--ack", @name, "--as", "holsee"], ctx) == 0
       assert [%{"ack" => %{"by" => "holsee"}}] = entries(ctx.root)
-      _ = lines(:info)
+      assert lines(:info) == ["acknowledged the warm-safe declaration on #{@name} as holsee"]
       assert CLI.run(Task, ["--declarations"], ctx) == 0
       assert [listing] = lines(:info)
       assert listing =~ "applies" and listing =~ "acked by holsee"
@@ -263,6 +267,144 @@ defmodule Mix.Tasks.JuggernautAdviseTest do
 
       assert {:ok, [@backoff]} =
                Task.sample(run, ["Elixir.Demo.Client|backoff/1"], 3, 9, ctx.root)
+    end
+  end
+
+  describe "exactly" do
+    # Every mutant of the fixture run in the boot set.
+    defp all_boot(root) do
+      run = Fixtures.run()
+
+      run = %{
+        run
+        | results: Map.new(run.results, fn {id, r} -> {id, %{r | selection: :boot}} end)
+      }
+
+      :ok = Runs.write(Store.root(root), run)
+      run
+    end
+
+    # A coverage index in which only `ids` are reached by a test.
+    defp index!(root, run, ids) do
+      hits =
+        for m <- run.mutants,
+            m.id in ids,
+            into: %{},
+            do: {m.key, [{:test, {"Elixir.DemoTest", "test a"}}]}
+
+      index = %Index{globals: "g", files: %{"test/demo_test.exs" => %{hits: hits}}}
+      :ok = Index.write(Layout.coverage_index_file(Store.root(root)), index)
+    end
+
+    test "action/2 takes an option given as false as not given" do
+      assert Task.action([verify: false, declarations: nil], []) == {:ok, {:advise, []}}
+    end
+
+    test "integration/2 keeps the default with no integration lane, and trims a given tag",
+         %{ctx: ctx} do
+      {:ok, config} = Config.load(ctx.root, %{})
+      lanes = Map.put(config, :test_lanes, unit: [tags: [:unit]])
+
+      assert Task.integration(lanes, []) == %{
+               tags: ["integration"],
+               paths: ["test/integration/**"]
+             }
+
+      assert Task.integration(config, integration_tag: [" :db "]).tags == ["db"]
+    end
+
+    test "sample/5 picks by seed per function, functions in order", %{ctx: ctx} do
+      run = all_boot(ctx.root)
+      client = "Client.backoff/1:integer:0a91c3e Client.log/1:string:e3f40b2"
+
+      assert Task.sample(run, [], 1, 1, ctx.root) ==
+               {:ok,
+                String.split(
+                  client <>
+                    " Client.retry/2:return_value:5c2d7e1 Grant.check/2:relational:4be1c09"
+                )}
+
+      assert Task.sample(run, [], 1, 5, ctx.root) ==
+               {:ok,
+                String.split(
+                  client <> " Client.retry/2:integer:77ab012 Grant.check/2:boolean:91aa0e2"
+                )}
+
+      assert Task.sample(run, [], 5, 1, ctx.root) ==
+               {:ok,
+                String.split(
+                  client <>
+                    " Client.retry/2:return_value:5c2d7e1 Client.retry/2:integer:77ab012" <>
+                    " Grant.check/2:relational:4be1c09 Grant.check/2:boolean:91aa0e2"
+                )}
+    end
+
+    test "sample/5 takes only the mutants a test reaches when there is an index", %{ctx: ctx} do
+      run = all_boot(ctx.root)
+      index!(ctx.root, run, [@backoff, "Grant.check/2:boolean:91aa0e2"])
+
+      assert Task.sample(run, [], 5, 1, ctx.root) ==
+               {:ok, [@backoff, "Grant.check/2:boolean:91aa0e2"]}
+
+      only_boot = %{run | results: Map.update!(run.results, @backoff, &%{&1 | selection: :tests})}
+
+      assert Task.sample(only_boot, [], 5, 1, ctx.root) ==
+               {:ok, ["Grant.check/2:boolean:91aa0e2"]}
+    end
+
+    test "--verify samples every function by default and runs the check, printing its phases",
+         %{ctx: ctx} do
+      all_boot(ctx.root)
+      ctx = Map.put(ctx, :progress, &send(self(), {:progress, &1}))
+      assert CLI.run(Task, ~w(--verify --seed 4), ctx) == 2
+      assert [error] = lines(:error)
+      assert error =~ ~s(no source file matches "lib/demo/grant.ex")
+
+      phases = for {:progress, line} <- Process.info(self(), :messages) |> elem(1), do: line
+      assert [prepare, plan | _] = phases
+      assert prepare =~ ~r/\Aphase prepare \d+ ms\z/
+      assert plan =~ ~r/\Aphase plan \d+ ms\z/
+    end
+
+    test "the refusals, word for word", %{ctx: ctx} do
+      record!(ctx.root, :killed, :survived)
+      assert declare(ctx) == 2
+
+      assert lines(:error) == [
+               "error: #{@name} is not warm-safe: 1 of 1 warm/fresh pairs disagreed (" <>
+                 "#{@backoff} warm killed, fresh survived)"
+             ]
+
+      File.write!(Path.join(ctx.root, "lib/demo/client.ex"), String.replace(@client, "10", "11"))
+      assert declare(ctx) == 2
+
+      assert lines(:error) == [
+               "error: no warm/fresh pair for #{@name} at its current code: " <>
+                 "run mix juggernaut.advise --verify --function #{@name}"
+             ]
+    end
+
+    test "a declaration's reason is trimmed, its time is to the second, and an unknown author is said",
+         %{ctx: ctx} do
+      record!(ctx.root, :survived, :survived)
+      args = ["--warm-safe", @name, "--reason", "  constants  "]
+      assert CLI.run(Task, args, %{ctx | env: %{"JUGGERNAUT_ACTOR" => "holsee"}}) == 0
+
+      assert lines(:info) == [
+               "declared #{@name} warm-safe on 1 agreeing warm/fresh pairs: constants"
+             ]
+
+      assert [entry] = entries(ctx.root)
+      assert entry["reason"] == "constants"
+      assert entry["at"] =~ ~r/\A\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\z/
+
+      {:ok, declarations} = WarmSafe.read(ctx.root)
+      :ok = WarmSafe.write(ctx.root, %{declarations | entries: [Map.delete(entry, "by")]})
+      assert CLI.run(Task, ["--declarations"], ctx) == 0
+      assert lines(:info) == ["#{@name}  applies  constants  (by unknown)"]
+
+      assert CLI.run(Task, ["--revoke", @name], ctx) == 0
+      assert lines(:info) == ["revoked the warm-safe declaration on #{@name}"]
     end
   end
 end
