@@ -45,8 +45,16 @@ defmodule Juggernaut.Peer.SwitchTest do
     assert Enum.map(Recorder.finish_job(), &elem(&1, 0)) == [4, 9]
   end
 
-  test "a probe hit with no recorder is dropped, not raised" do
-    Recorder.disarm()
+  test "a probe hit in a job whose hit table is gone is dropped, not raised" do
+    on_exit(&Recorder.disarm/0)
+    Recorder.start_job(self(), [])
+    # The table dies with the process that holds it.
+    holder = :persistent_term.get({Recorder, :holder})
+    ref = Process.monitor(holder)
+    Process.exit(holder, :kill)
+    assert_receive {:DOWN, ^ref, :process, ^holder, :killed}
+    assert :ets.whereis(:juggernaut_coverage) == :undefined
+
     Switch.set(Switch.probe())
     assert Switch.site(3, 1) == 0
   end
