@@ -1587,9 +1587,13 @@ commit of the latest scored `--full` run in the history (for `--files` also one 
 `argv`). The lines of the two versions are paired by `List.myers_difference/2` on their
 trimmed text, each ignore comment at the end of a line cut off first, at the column where
 the parser found its `#` (0.6.1 review: a reworded one was named as new; round 2: found by
-its prefix's text, the prefix in a string before it could hide an edit of the code); a
-comment is new when a code line it covers had no pair, or its pair was not covered for an
-operator it names. A `-file` comment is compared by its filter alone. What it
+its prefix's text, the prefix in a string before it could hide an edit of the code). The
+parser counts that column in code points after an identifier or unquoted atom and in
+graphemes in a string; where it misses the `#` (a non-ASCII identifier whose graphemes
+are several code points), the line is kept whole: a reworded comment there is named
+again, an edit is never hidden. A comment is new when a code line it covers had no pair,
+or its pair was not covered for an operator it names. A `-file` comment is compared by
+its filter alone. What it
 compared with is `new_ignores_since`, nil when there was nothing. The comparison decides a
 report, never the run: one that fails (git cannot show a file, anything raises) leaves it nil
 with a `new_ignores_not_compared` warning, and a compared version that is not valid UTF-8

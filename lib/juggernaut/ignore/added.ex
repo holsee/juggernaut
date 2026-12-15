@@ -20,7 +20,10 @@ defmodule Juggernaut.Ignore.Added do
   text, so a comment that only moved with its code is not new, and one moved to other code
   is. Neither is one whose reason or prefix changed, or whose filter got narrower, on a line
   of its own or at the end of a line (that comment is cut off its line before the lines
-  are paired). A line
+  are paired, at the column the parser gives). On a line where that column misses the
+  `#` (after a non-ASCII identifier whose graphemes are several code points:
+  `Juggernaut.Ignore.Directive`), the line is kept whole, so such a comment reworded at
+  the end of a line is named as new; an edit of the code is still seen. A line
   edited since, or written inside a region, is code it did not cover before. A `-file`
   comment covers the file whatever is written in it later, so it is new once. A comment that
   covers nothing is never new: the run warns that it ignores nothing.
