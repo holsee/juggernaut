@@ -433,6 +433,7 @@ defmodule Juggernaut.Peer.Boot do
       # Taken first: what follows calls `module_info/1` of every module, which did not run
       # as the app started.
       started = boot_footprint(acc.opts.switch)
+      :ok = CompileTrace.doctests(modules)
       root = File.cwd!()
       app = Keyword.fetch!(acc.project, :app)
       sources = CompileTrace.sources(List.wrap(Application.spec(app, :modules)), root)

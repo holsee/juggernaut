@@ -259,6 +259,11 @@ two have a setting that keeps 0.5.2's behaviour. The
   removing a clause next to the others of its function does not. In a module with a `use`
   (a schema, a LiveView, a GenServer), so does an edit to a doc, a spec or a type. A
   comment or the layout never does.
+- A cached result no longer outlives an edit to a doctest example. `doctest MyMod` builds
+  its tests from `MyMod`'s docs as the test file compiles, yet a `@doc` is in no hash, so
+  changing or removing an example kept a kill the new example no longer makes. Any change
+  to `MyMod`'s file now drops the results of the tests of the file that doctests it, and
+  only those. 0.5.2 has this fault too.
 - A cached result no longer outlives a function added to or removed from a file it ran code
   of (code can find one by name, as a LiveView finds `handle_params/3`), a function moved
   past an attribute or a decorator, or an edit to an inlined function (`@compile {:inline,

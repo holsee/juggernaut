@@ -15,7 +15,10 @@ defmodule Juggernaut.Peer.CompileTrace do
     * `"compile"`: a macro (remote or imported) and a function called outside any
       function (in the module body, an attribute);
     * `"export"`: a struct expanded anywhere, and a module named outside any function
-      (`doctest Mod`, `@subject Mod`);
+      (`@subject Mod`);
+
+  a module the file doctests (`doctest Mod`) is a `"compile"` reference too
+  (`doctests/1`), as its tests are built from Mod's docs;
 
   and the external resources of each module it defines. `collected/2` gives them as a
   `Juggernaut.Cache.CompileInputs` graph, by file relative to the root.
@@ -75,6 +78,23 @@ defmodule Juggernaut.Peer.CompileTrace do
   end
 
   def trace(_event, _env), do: :ok
+
+  @doc """
+  Records, for each test of the loaded test `modules` that `doctest Mod` made (ExUnit tags
+  it `doctest: Mod`), Mod as a `"compile"` reference of the test's file: the doctests are
+  built from Mod's docs as the file compiles, so any change to Mod's file, a doc example
+  included, changes them. The tracer sees only that the file names Mod.
+  """
+  @spec doctests([module()]) :: :ok
+  def doctests(modules) do
+    for module <- modules,
+        function_exported?(module, :__ex_unit__, 0),
+        %ExUnit.Test{tags: %{doctest: doctested, file: file}} <- module.__ex_unit__().tests,
+        is_atom(doctested),
+        do: :ets.insert(@table, {file, {:compile, doctested}})
+
+    :ok
+  end
 
   defp put(env, module, kind) when is_atom(module) do
     :ets.insert(@table, {env.file, {kind, module}})

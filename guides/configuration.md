@@ -315,8 +315,9 @@ code would not give, and pass where a run without the cache fails:
 - **A file read while compiling without `@external_resource`**, unless it is one of the
   `cache_inputs` or a document named as a string. Mix does not know of it either (it does
   not recompile when the file changes): declare it with `@external_resource`.
-- **The docs of a compiled module** (`Code.fetch_docs/1`): an edit to a `@doc` keeps the
-  results, also of a test that reads the docs at run time.
+- **The docs of a compiled module read at run time** (`Code.fetch_docs/1` in a test): an edit
+  to a `@doc` keeps the results. A doctest is seen: `doctest MyMod` makes every change to
+  `MyMod`'s file, an example included, drop the results of the tests of that test file.
 - **A doc, a spec or a type that a macro or a function of another file reads while the module
   compiles** (an imported macro that calls `Module.get_attribute(__MODULE__, :moduledoc)`),
   when the module has no `use` and no compile hook.

@@ -97,4 +97,35 @@ defmodule Juggernaut.Peer.CompileTraceTest do
     sources = CompileTrace.sources([CompileInputs, Enum], root)
     assert sources == %{CompileInputs => "lib/juggernaut/cache/compile_inputs.ex"}
   end
+
+  # HOL-610, round 4: `doctest Mod` builds its tests from Mod's docs as the test file
+  # compiles, so any change to Mod's file (an example edited, removed) changes the tests.
+  test "a module a test file doctests is a whole compile-time input of it", %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    file = Path.join(dir, "test/d_test.exs")
+
+    tests = [
+      %ExUnit.Test{
+        name: :"doctest Inputs.new/8 (1)",
+        tags: %{file: file, doctest: Juggernaut.Cache.Inputs}
+      },
+      %ExUnit.Test{name: :"test other", tags: %{file: file}}
+    ]
+
+    {:module, module, _binary, _term} =
+      Module.create(
+        :"JgTraceDoc#{n}",
+        quote(do: def(__ex_unit__, do: %ExUnit.TestModule{tests: unquote(Macro.escape(tests))})),
+        Macro.Env.location(__ENV__)
+      )
+
+    tracers = CompileTrace.start()
+    CompileTrace.stop(tracers)
+    assert CompileTrace.doctests([module]) == :ok
+
+    assert CompileTrace.collected(dir, @sources) == %{
+             graph: %{"test/d_test.exs" => %{"lib/juggernaut/cache/inputs.ex" => "compile"}},
+             externals: %{}
+           }
+  end
 end
