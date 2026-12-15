@@ -284,7 +284,8 @@ while it compiles or loads: it defines more than one module (nested ones, `defim
 `import` and `require`; or its module has a compile hook (`@on_load`, `@before_compile`,
 `@after_compile`, `@after_verify`, `@on_definition`, also set by `Module.put_attribute/3`, or
 by it with a name that is not written out), inlines functions (`@compile` with `:inline`, or
-with a value worked out as it compiles, such as `@compile @opts` or `@compile Opts.fast()`), or reads its own functions (`Module.get_definition/2`,
+with a value worked out as it compiles, such as `@compile @opts` or `@compile
+Opts.fast()`), or reads its own functions (`Module.get_definition/2`,
 `Module.definitions_in/1`, `Module.defines?/2`). Comments and layout never count.
 
 Every result also rests on the code that ran as the workers started: what a
@@ -294,13 +295,21 @@ files run as they load, with the files compiled into that code, the functions `@
 runs and what they call. Juggernaut keeps a record of it beside the cache
 (`_build/juggernaut/cache/results/inputs.json`). Any edit to a file of it drops every
 cached result, unless the edit is inside a function of the file that did not run (or adds
-or removes a clause of one). The modules a test file uses as it loads are part of it: a
-struct it builds as `%Cart{}`, a module it imports. So a new field of an Ecto schema that
-a test builds that way drops every result. The miss is named in
+or removes a clause of one) and the file does not count whole. A file of it that counts
+whole (see above: a nested module, a macro, a hook) drops them on any edit to its code; a
+file compiled into that code, or one with an `@on_load` function, drops them on any
+change, a comment included. A module that the test helper compiles again (`Mimic.copy/1`)
+counts as run, every function of it. The modules a test file uses as it loads are part of
+it: a struct it builds as `%Cart{}`, a module it imports, a module it doctests. So a new
+field of an Ecto schema that a test builds that way drops every result, and so does a new
+function in a doctested module. A new module whose struct a test builds as it loads (a
+new schema with its test) changes what ran at start too: the run that adds it keeps the
+older results, and the next run measures them again. The miss is named in
 `summary.reused.miss.globals` (`the code that ran as the workers started changed:
-lib/my_app/application.ex`). What a test file runs as it loads outside its tests (a call
-in its module body, `@data Setup.load()`) counts also when the cache answers every job and
-no worker starts (`what the test files run as they load changed: test/setup_test.exs`).
+lib/my_app/application.ex`, `the last run that wrote the cache started it over, ...`).
+What a test file runs as it loads outside its tests (a call in its module body, `@data
+Setup.load()`) counts also when the cache answers every job and no worker starts (`what
+the test files run as they load changed: test/setup_test.exs`).
 
 When a data file, a named document, a `cache_env` value, `mix.lock`, or a file under
 `config/`, under `priv/` or under the test paths (but a test file) changes, the sandbox

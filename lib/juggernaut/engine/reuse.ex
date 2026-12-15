@@ -30,12 +30,16 @@ defmodule Juggernaut.Engine.Reuse do
   sees what it did. A run records it beside the cache, hashed as a footprint is (the
   functions that ran, the code around them in their files, the files compiled into them,
   and every file with a function `@on_load` runs), and the next run's globals take it only
-  while it stands: any edit to one of those files, but inside a function of it that did
-  not run, drops every cached result. They hold what each test file runs as it loads,
-  outside its tests, too (`Juggernaut.Cache.Footprint.loads/1`), as no worker starts when
-  the cache answers every job. A run whose workers ran other code as they started writes
-  its results under new globals, without those of the runs before, and says why for the
-  next run (`Juggernaut.Cache.Inputs.restarted/2`).
+  while it stands: any edit to one of those files drops every cached result, unless the
+  edit is inside a function of the file that did not run and the file does not count
+  whole. A file that counts whole drops them on any edit to its code, a compile-time input
+  or an `@on_load` file on any change, a comment included; a module the test helper
+  compiles again (`Mimic.copy/1`) counts as run, every function of it. They hold what
+  each test file runs as it loads, outside its tests, too
+  (`Juggernaut.Cache.Footprint.loads/1`), as no worker starts when the cache answers every
+  job. A run whose workers ran other code as they started writes its results under new
+  globals, without those of the runs before, and says why for the next run
+  (`Juggernaut.Cache.Inputs.restarted/2`).
   """
 
   alias Juggernaut.Cache

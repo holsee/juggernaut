@@ -268,8 +268,9 @@ two have a setting that keeps 0.5.2's behaviour. The
 - A cached result no longer outlives a function added to or removed from a file it ran code
   of (code can find one by name, as a LiveView finds `handle_params/3`), a function moved
   past an attribute or a decorator, or an edit to an inlined function (`@compile {:inline,
-  ...}`), to a function `@on_load` runs, to an anonymous function made outside the job, or
-  to a default argument. 0.5.2 has these faults too.
+  ...}`), to a function `@on_load` runs, to an anonymous function made outside the job (also
+  in a function `defoverridable` renamed), or to a default argument. 0.5.2 has these faults
+  too.
 - A cached result no longer outlives an edit to code that ran as the workers started: the
   application's `start/2`, a GenServer's `init/1`, a closure made then, code under `paths`
   that a `worker_setup` step (the test alias's `run priv/seeds.exs`) runs, or that the test
@@ -280,10 +281,15 @@ two have a setting that keeps 0.5.2's behaviour. The
   run, every function of it. What a test file runs as it loads, outside its tests (a call
   in its module body, an attribute set by a call), counts even when the cache answers
   every job and no worker starts. Such code runs in no job, yet every job sees what it
-  did; 0.5.2 has this fault too. The cost: any edit to a file whose code ran at start,
-  but one inside a function of it that did not run, measures every mutant again; the
-  modules a test file uses as it loads (a struct it builds as `%Cart{}`, a module it
-  imports) are among them, so a new field of such a struct does too.
+  did; 0.5.2 has this fault too. The cost: any edit to a file whose code ran at start
+  measures every mutant again, unless it is inside a function of the file that did not run
+  and the file does not count whole; a file that counts whole does on any edit to its code,
+  and a file compiled into that code or one with an `@on_load` function on any change, a
+  comment included. The modules a test file uses as it loads (a struct it builds as
+  `%Cart{}`, a module it imports, a module it doctests) are among them, so a new field of
+  such a struct, or a new function in a doctested module, does too; a new module whose
+  struct a test builds as it loads (a new schema with its test) makes the run after the
+  one that adds it measure every mutant again.
   `summary.reused.miss.globals` names the files (`the code that ran as the workers started
   changed: lib/my_app/application.ex`, `what the test files run as they load changed:
   test/my_app/setup_test.exs`).
