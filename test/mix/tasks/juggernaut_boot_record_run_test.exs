@@ -24,6 +24,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   alias Juggernaut.Pool
   alias Juggernaut.PoolHelpers
   alias Juggernaut.Sandbox
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
 
   @test_a """
   defmodule ATest do
@@ -393,7 +395,25 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
          "lib/server.ex",
          "  def handle_call(:get",
          "  def handle_call(:put, _from, state), do: {:reply, :ok, state}\n\n  def handle_call(:get"
-       ), 0}
+       ), 0},
+      # HOL-610, round 5: the doctests of D rest on D's file and what D compiles in, not on
+      # a module D calls when it runs, which no job ran.
+      {:doctest_reach,
+       two
+       |> Map.merge(
+         doctested(
+           String.replace(
+             @doc_d,
+             "  def double(n)",
+             "  def other, do: E.unused()\n\n  def double(n)"
+           ),
+           "doctest D"
+         )
+       )
+       |> Map.merge(%{
+         "lib/e.ex" => "defmodule E do\n  def unused, do: :e\nend\n",
+         ".juggernaut.exs" => ~s([core: ["lib/d.ex", "lib/a.ex"]]\n)
+       }), &edited(&1, "lib/e.ex", "do: :e", "do: :f"), 0}
     ]
   end
 
@@ -793,6 +813,9 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
 
   defp warm_case(ctx, {name, opts, files, edit}) do
     commit!(ctx.root, start_files(ctx, files, opts), true)
+    # The cases share one copy: a coverage index an earlier case left is not probed again
+    # after a doc-only change (filed apart from HOL-610), so each warm case starts with none.
+    File.rm_rf!(Layout.coverage_index_file(Store.root(ctx.root)))
     {:ok, agent} = Agent.start(fn -> nil end)
 
     # A new pool when the key changes, as `Juggernaut.Server` starts one.
@@ -958,7 +981,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :function_added_elsewhere,
         :attribute_added_elsewhere,
         :clause_added_to_a_server,
-        :doc_edit_of_a_doctested_module
+        :doc_edit_of_a_doctested_module,
+        :doctest_reach
       ] do
     test "an edit to nothing that ran keeps the results it does not touch: #{name}",
          %{kept: kept} do
