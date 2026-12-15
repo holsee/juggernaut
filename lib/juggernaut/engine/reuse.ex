@@ -751,20 +751,29 @@ defmodule Juggernaut.Engine.Reuse do
         do: {path, hash}
   end
 
+  # A path the user cannot read (a root-owned directory of mode 700) is an entry of its own
+  # rather than a crash: a change in whether it can be read is then a miss that names it.
   defp named_hash(root, path) do
     full = Path.expand(path, root)
 
     cond do
       File.regular?(full) ->
-        [Footprint.sha(File.read!(full))]
+        [readable(File.read(full))]
 
       File.dir?(full) and String.starts_with?(full, Path.expand(root) <> "/") ->
-        [full |> File.ls!() |> Enum.sort() |> Enum.join(<<0>>) |> Footprint.sha()]
+        [readable(listing(full))]
 
       true ->
         []
     end
   end
+
+  defp listing(dir),
+    do: with({:ok, names} <- File.ls(dir), do: {:ok, names |> Enum.sort() |> Enum.join(<<0>>)})
+
+  defp readable({:ok, content}), do: Footprint.sha(content)
+  # juggernaut:ignore[string] the label only: the entry still changes with readability
+  defp readable({:error, reason}), do: Footprint.sha("unreadable: #{inspect(reason)}")
 
   defp with_loads(data, []), do: data
 

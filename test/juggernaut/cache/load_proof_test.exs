@@ -99,6 +99,10 @@ defmodule Juggernaut.Cache.LoadProofTest do
       {"alias Ext.Lim, as: L\n  L.x()", "alias Ext.Lim, as: L\n  L.x()\n  alias ZTest.Sib, as: L"},
     realias_before:
       {"alias Ext.Lim, as: L\n  L.x()", "alias ZTest.Sib, as: L\n  alias Ext.Lim, as: L\n  L.x()"},
+    # Round 7e follow-up: an alias or a require with two `as:` options, which Elixir
+    # compiles, is not followed.
+    duplicate_as: {"alias Enum, as: E\n  E.count([])", "alias Enum, as: E, as: F\n  E.count([])"},
+    duplicate_require_as: {"require Logger, as: L", "require Logger, as: L, as: M"},
     realias_same:
       {"alias Ext.Lim, as: L\n  alias Ext.Lim, as: L\n  L.x()",
        "alias Ext.Lim, as: L\n  alias Ext.Max, as: L\n  L.x()"},

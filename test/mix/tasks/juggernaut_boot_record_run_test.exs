@@ -237,6 +237,21 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     "defmodule ZTest do\n  use ExUnit.Case\n\n" <> body <> "end\n"
   end
 
+  defp alias_as_twice_test(limit) do
+    """
+    defmodule ZTest do
+      use ExUnit.Case
+      alias Enum, as: E, as: F
+
+      Application.put_env(:stale_cache, :limit, E.max([#{limit}]))
+
+      test "z" do
+        assert E.count([1]) == 1
+      end
+    end
+    """
+  end
+
   defp sibling_use_test(limit, directive \\ "use ZTest.Setup") do
     """
     defmodule ZTest.Setup do
@@ -491,6 +506,9 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
        fn _files -> %{"test/z_test.exs" => put_test(10, :unquote)} end},
       {:setup_unquote_put, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => put_test(5, :setup)},
        fn _files -> %{"test/z_test.exs" => put_test(10, :setup)} end},
+      # Round 7e follow-up: an alias given `as:` twice, which Elixir compiles, is no crash.
+      {:alias_as_twice, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => alias_as_twice_test(5)},
+       fn _files -> %{"test/z_test.exs" => alias_as_twice_test(10)} end},
       # HOL-610, round 4: a doctest is built from the docs of the module it names.
       # The edited example, `double(0)`, kills fewer of its mutants than `double(3)` does.
       {:doctest_example_changed, [], doctested(@doc_d, "doctest D"),
@@ -1290,6 +1308,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :test_name_put,
         :unquote_put,
         :setup_unquote_put,
+        :alias_as_twice,
         :doctest_example_changed,
         :doctest_example_removed,
         :doctest_moduledoc,

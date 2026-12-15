@@ -37,8 +37,8 @@ defmodule Juggernaut.Cache.LoadProof do
       `&__MODULE__.f/1`, `&f/1`) or as `__MODULE__`, but the module being compiled given
       to a function of `Module` (`Module.put_attribute(__MODULE__, ...)`), which has no
       function to call yet;
-    * an alias name bound more than once, and an alias of a name made by code (`alias
-      __MODULE__, as: M`).
+    * an alias name bound more than once, an alias of a name made by code (`alias
+      __MODULE__, as: M`), and an `alias` or a `require` given `as:` twice.
 
   A field of a variable or an attribute (`c.n`, `@cfg.t`) is data, not a call.
   """
@@ -86,7 +86,10 @@ defmodule Juggernaut.Cache.LoadProof do
     }
 
     checked = Macro.prewalk([code | fragments(ast)], &unaliased/1)
-    Enum.uniq(rebound(code) ++ Enum.reverse(found(checked, &denied(&1, context))))
+
+    Enum.uniq(
+      rebound(code) ++ found(code, &twice/1) ++ Enum.reverse(found(checked, &denied(&1, context)))
+    )
   end
 
   @doc """
@@ -369,12 +372,23 @@ defmodule Juggernaut.Cache.LoadProof do
 
   defp target(_node), do: []
 
+  # The name an `as:` gives; the first, should there be more (`twice/1` denies those).
   defp as(opts) do
     case for({key, {:__aliases__, _m, [as]}} <- opts, literal(key) == :as, do: as) do
-      [as] -> as
+      [as | _more] -> as
       [] -> nil
     end
   end
+
+  # An `alias` or a `require` given `as:` twice, which Elixir compiles: which name it binds
+  # is not followed (round 7e follow-up).
+  defp twice({form, _meta, [_target, opts]}) when form in [:alias, :require] and is_list(opts),
+    do: if(Enum.count(opts, &as_option?/1) > 1, do: [{:twice_as, form}], else: [])
+
+  defp twice(_node), do: []
+
+  defp as_option?({key, _value}), do: literal(key) == :as
+  defp as_option?(_option), do: false
 
   defp aliased_as([], _as), do: []
   defp aliased_as(parts, nil), do: [{List.last(parts), parts}]
