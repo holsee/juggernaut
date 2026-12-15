@@ -13,12 +13,16 @@ defmodule Juggernaut.FakeServerTask do
       and the job's `worker_opts`, and sends the test `{:pool, answer}`;
     * `ctx` - sends the test `{:ctx, ctx}`, without its functions.
     * `tell` - calls `ctx.index_told`, as a run does once it warned of a moved index;
+    * `linked-crash RUN_ID` - marks the run `RUN_ID` started (`Juggernaut.Store.Unfinished`)
+      and dies of a linked process's crash, which no catch in the job sees.
   """
 
   @behaviour Juggernaut.CLI.Task
 
   alias Juggernaut.CLI
   alias Juggernaut.Config
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Unfinished
 
   # `output` is the client's (`mix juggernaut --output`); this task writes nothing there. A
   # watch adds `--lane`.
@@ -83,6 +87,13 @@ defmodule Juggernaut.FakeServerTask do
   defp act(["tell"], ctx, _test) do
     ctx.index_told.()
     :ok
+  end
+
+  defp act(["linked-crash", run_id], ctx, _test) do
+    Unfinished.track(Store.root(ctx.root), run_id, fn ->
+      spawn_link(fn -> exit(:boom) end)
+      Process.sleep(:infinity)
+    end)
   end
 
   defp act(["ctx"], ctx, test) do

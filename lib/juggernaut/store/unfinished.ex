@@ -67,9 +67,32 @@ defmodule Juggernaut.Store.Unfinished do
     end
   end
 
-  defp mark(root, run_id, ended?) do
-    contents = %{"format" => @format, "lock" => Lock.holder_run(root), "ended" => ended?}
+  @doc """
+  Marks ended every run marked under the lock `lock_run_id` that its mark says still runs.
+  A warm server calls it when a job died of a linked process's crash, which no catch in the
+  job sees: it runs one job at a time, so nothing under its lock is still going on.
+  """
+  @spec ended(Path.t(), String.t()) :: :ok
+  def ended(root, lock_run_id) do
+    for id <- marked(root),
+        {:ok, %{"lock" => ^lock_run_id} = mark} <- [
+          Store.read_json(Layout.started_file(root, id))
+        ],
+        mark["ended"] != true,
+        do: write_mark(root, id, Map.put(mark, "ended", true))
 
+    :ok
+  end
+
+  defp mark(root, run_id, ended?),
+    do:
+      write_mark(root, run_id, %{
+        "format" => @format,
+        "lock" => Lock.holder_run(root),
+        "ended" => ended?
+      })
+
+  defp write_mark(root, run_id, contents) do
     # A store that is not prepared would be moved aside for the file put into it.
     with :ok <- Layout.check(root),
          do:

@@ -47,7 +47,9 @@ defmodule Juggernaut.Server do
   (`Juggernaut.Store.Layout.moved_index/1`) under `"index_moved_aside"` (HOL-320). The jobs
   get that index in their context (`:index_moved_aside`), with `:index_told` to call once a
   run has warned of it, until one has: a job that ends before its run warns (a usage error,
-  a config error, a crash) leaves it to the next.
+  a config error, a crash) leaves it to the next. A job that dies abnormally leaves the
+  marks of its run ended (`Juggernaut.Store.Unfinished.ended/2`): the server runs one job at
+  a time, so nothing under its lock is still going on.
   """
 
   use GenServer
@@ -65,6 +67,7 @@ defmodule Juggernaut.Server do
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
   alias Juggernaut.Store.Lock
+  alias Juggernaut.Store.Unfinished
 
   @tasks %{"run" => Mix.Tasks.Juggernaut, "check" => Mix.Tasks.Juggernaut.Check}
 
@@ -309,6 +312,8 @@ defmodule Juggernaut.Server do
 
   @impl GenServer
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{job: %{ref: ref} = job} = state) do
+    # The mark first: a client that hears its job crashed may read the latest run next.
+    unfinished(state, reason)
     crashed(job.client, reason)
     state = %{state | job: nil, queue: Queue.done(state.queue), jobs: state.jobs + 1}
     {:noreply, state |> dispatch() |> arm_idle()}
@@ -346,6 +351,10 @@ defmodule Juggernaut.Server do
   # A pool that exits (stopped, or its workers failing past the restart limit) is gone.
   defp forget_pool(%{pool: %{pid: pid}} = state, pid), do: %{state | pool: nil}
   defp forget_pool(state, _pid), do: state
+
+  # A job killed by a linked process ran no catch of its own, so its mark still says it runs.
+  defp unfinished(_state, :normal), do: :ok
+  defp unfinished(state, _reason), do: Unfinished.ended(Store.root(state.root), state.lock.run_id)
 
   defp crashed(_client, :normal), do: :ok
 

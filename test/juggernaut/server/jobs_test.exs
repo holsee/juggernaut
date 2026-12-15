@@ -16,6 +16,7 @@ defmodule Juggernaut.Server.JobsTest do
   alias Juggernaut.Server.Protocol
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
+  alias Juggernaut.Store.Unfinished
 
   @moduletag :tmp
 
@@ -138,6 +139,16 @@ defmodule Juggernaut.Server.JobsTest do
     assert_received {:ctx, ctx}
     refute Map.has_key?(ctx, :index_moved_aside)
     assert Server.status(server)["index_moved_aside"] == index
+  end
+
+  # HOL-608 review: a job killed by a linked process runs no catch of its own; the server,
+  # which runs one job at a time, ends its mark, or every read task says it still runs.
+  test "a job killed by a linked process leaves a mark that says it was stopped", %{root: root} do
+    start(root)
+    store = Store.root(root)
+    id = "20261124T090000Z-0b0b"
+    assert {{:ok, %{"exit" => 3}}, _frames} = request(root, ["linked-crash", id])
+    assert %{run_id: ^id, state: :stopped} = Unfinished.latest(store)
   end
 
   test "a job sees the client's variables over the server's, and the server's options",

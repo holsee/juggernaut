@@ -97,6 +97,22 @@ defmodule Juggernaut.Store.UnfinishedTest do
       assert %{run_id: @last, state: :stopped} = Unfinished.latest(dir)
     end
 
+    test "ended/2 ends the marks of the runs under one lock, and only those", %{tmp_dir: dir} do
+      {:ok, lock} = Lock.acquire(dir, "server-1")
+      killed(dir, @next)
+      Lock.release(lock)
+      {:ok, other} = Lock.acquire(dir, "server-2")
+      killed(dir, @last)
+
+      assert Unfinished.ended(dir, "server-1") == :ok
+
+      assert %{"ended" => true, "lock" => "server-1"} =
+               Jason.decode!(File.read!(Layout.started_file(dir, @next)))
+
+      assert %{"ended" => false} = Jason.decode!(File.read!(Layout.started_file(dir, @last)))
+      Lock.release(other)
+    end
+
     test "a store that is not prepared, or cannot be written, does not stop the run", %{
       tmp_dir: dir
     } do
