@@ -138,7 +138,7 @@ defmodule Juggernaut.ColumnsTest do
       assert {_originals, [{:unclear_column, 3}]} = families(code, [:arithmetic, :integer])
 
       assert [%{message: message}] = mutate(module(code), families: [:arithmetic]).warnings
-      assert message =~ "mutants on this line are left out"
+      assert message =~ "some mutants on this line are left out:"
 
       # What stands before the emoji is in place, and so is the next line.
       code = "def f(नाम, a) do\n  {नाम, a + 1, \"❤️\",\n   a + 2}\nend"
@@ -152,6 +152,50 @@ defmodule Juggernaut.ColumnsTest do
 
       assert Enum.uniq(originals) -- ["1"] == []
       assert {["1" | _], []} = families("def f(नमस्ते), do: {नमस्ते, 1}", [:integer])
+    end
+
+    # Each mutant of `code` with the texts put in is one the ASCII code has there too; the
+    # others are left out, with the warning.
+    defp placed_as_ascii(code, texts) do
+      put = fn text ->
+        Enum.reduce(texts, text, fn {a, t}, acc -> String.replace(acc, a, t) end)
+      end
+
+      {ascii, _rendered, _reasons, []} = made(module(code))
+
+      in_place =
+        for {original, replacement, lines} <- ascii,
+            do: {put.(original), put.(replacement), Enum.map(lines, put)}
+
+      {changes, _rendered, _reasons, unclear} = made(module(put.(code)))
+      assert changes -- in_place == []
+      assert unclear == if(changes == in_place, do: [], else: [2])
+      changes
+    end
+
+    test "so is a list or an expression read inside its brackets or its parentheses" do
+      # The text inside `[...]` reads as a keyword list without brackets, and `(a + 1)` as
+      # `a + 1`: neither is where the parser put them.
+      for code <- [
+            ~S|def f(zqx, a, b), do: {"zqz", [zqy: a - b]}|,
+            ~S|def f(zqx, a, b), do: {"zqz", [1], a - b}|,
+            ~S|def f(zqx, a), do: {"zqz", to_string(a + 1)}|,
+            ~S|def f(zqx, a), do: {zqx, "zqz", to_string(a + 1)}|,
+            ~S|def f(zqx, a), do: {"zqz" <> to_string(a + 1), zqx}|
+          ] do
+        changes = placed_as_ascii(code, [{"zqx", "की"}, {"zqy", "ठीक"}, {"zqz", "❤️"}])
+
+        for {_original, _replacement, lines} <- changes,
+            do: refute(Enum.any?(lines, &(&1 =~ ~r/\[\[\]\]|to_stringa/)))
+      end
+    end
+
+    test "a written list or a parenthesized expression is still placed" do
+      for code <- [
+            ~S|def f(zqx, a, b), do: {zqx, [a, b], "zqz", x = (a + b), x}|,
+            ~S|def f(zqx, a), do: {zqx, "zqz", (a + 1) * 2, [zqy: a]}|
+          ],
+          do: assert([_ | _] = placed_as_ascii(code, [{"zqx", "की"}, {"zqy", "ठीक"}, {"zqz", "❤️"}]))
     end
 
     test "so is a removed pipe stage" do

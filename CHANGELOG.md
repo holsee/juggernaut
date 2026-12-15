@@ -35,7 +35,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   letters take several codepoints (Hindi, Thai), where mutants were mostly right, they still
   are, and more of them compile. Two kinds of mutant on such lines are left out, with a
   warning (code `unclear_column`) that names the line: one after both a name and an emoji of
-  this kind, and one whose text stands twice so close together that it may be the other.
+  this kind whose place the text does not settle, and one whose text stands twice so close
+  together that it may be the other. Text in parentheses or in brackets settles nothing: the
+  `(a + 1)` of `f(a + 1)` is not the `a + 1` there, nor the `1` of `[1]` the list.
 - `mix juggernaut.triage --list` shows a claim whose mutant no longer exists as
   `unmatched`, also when the config leaves the mutant out. It showed `applies`. To tell, it
   now reads `.juggernaut.exs`, so a config error ends it with exit 2.

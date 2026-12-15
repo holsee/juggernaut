@@ -140,7 +140,7 @@ defmodule Juggernaut.Mutator do
     %{
       code: :unclear_column,
       message:
-        "mutants on this line are left out: it has characters of several codepoints, after " <>
+        "some mutants on this line are left out: it has characters of several codepoints, after " <>
           "which the parser's columns do not say where the code is; write what is mutated on " <>
           "a line of its own to have it tested",
       line: line
