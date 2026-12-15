@@ -54,6 +54,28 @@ defmodule Juggernaut.Ignore.AddedTest do
              ) == [1]
     end
 
+    test "one at the end of its line is found where it starts, not by its prefix's text" do
+      # The prefix in a string before it: an edit of the code is still seen.
+      assert added(
+               ~S[f(1)] <> "\n" <> ~S[log("# juggernaut:ignore #{a}") # juggernaut:ignore why],
+               ~S[f(1)] <> "\n" <> ~S[log("# juggernaut:ignore #{b}") # juggernaut:ignore why]
+             ) == [2]
+
+      # The prefix in a string with no "#" before it: a reworded reason is still not new.
+      assert added(
+               ~s[f(1)\nlog("juggernaut:ignore", 1) # juggernaut:ignore why\n],
+               ~s[f(1)\nlog("juggernaut:ignore", 1) # juggernaut:ignore another\n]
+             ) == []
+
+      # Characters of more than one byte or code point before it: the parser counts
+      # graphemes (an "e" with a combining accent, a flag).
+      for code <- [~s[f("é #ü")], ~s[f("é #ü")], ~s[f("🇬🇧 #ü")]] do
+        was = code <> " # juggernaut:ignore why\n"
+        assert added(was, code <> " # mutare:ignore\n") == [], code
+        assert added(was, String.replace(code, "ü", "ö") <> " # mutare:ignore\n") == [1], code
+      end
+    end
+
     test "one written since is new" do
       assert added("f(1)\ng(2)\n", "f(1)\n# juggernaut:ignore why\ng(2)\n") == [2]
       assert added("f(1)\ng(2)\n", "f(1) # juggernaut:ignore why\ng(2)\n") == [1]

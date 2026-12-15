@@ -62,6 +62,7 @@ defmodule Juggernaut.Ignore.ParseTest do
                  prefix: "mutare:ignore",
                  scope: :line,
                  comment_line: 1,
+                 comment_column: 7,
                  first: 1,
                  reason: "after code"
                ),
@@ -69,6 +70,7 @@ defmodule Juggernaut.Ignore.ParseTest do
                  prefix: "mutare:ignore",
                  scope: :line,
                  comment_line: 2,
+                 comment_column: 1,
                  first: 4,
                  reason: "on its own line"
                ),
@@ -76,6 +78,7 @@ defmodule Juggernaut.Ignore.ParseTest do
                  prefix: "mutare:ignore",
                  scope: :line,
                  comment_line: 5,
+                 comment_column: 1,
                  first: nil,
                  reason: "before a blank line"
                ),
@@ -83,12 +86,14 @@ defmodule Juggernaut.Ignore.ParseTest do
                  prefix: "mutare:ignore",
                  scope: :file,
                  comment_line: 8,
+                 comment_column: 1,
                  reason: "whole file"
                ),
                directive(
                  prefix: "mutare:ignore",
                  scope: :region,
                  comment_line: 9,
+                 comment_column: 11,
                  first: 9,
                  last: 11,
                  reason: "region"

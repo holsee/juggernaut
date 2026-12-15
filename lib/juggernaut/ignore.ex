@@ -157,6 +157,7 @@ defmodule Juggernaut.Ignore do
       prefix: token.prefix,
       scope: if(token.scope == :start, do: :region, else: token.scope),
       comment_line: token.comment.line,
+      comment_column: Map.get(token.comment, :column),
       first: first,
       last: last,
       filter: filter,

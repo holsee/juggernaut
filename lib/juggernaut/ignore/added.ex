@@ -181,9 +181,10 @@ defmodule Juggernaut.Ignore.Added do
   # filters decide whether it is new.
   defp uncommented(lines, directives) do
     trailing =
-      for %Directive{scope: :line, first: line, comment_line: line, prefix: prefix} <- directives,
+      for %Directive{scope: :line, first: line, comment_line: line, comment_column: column} <-
+            directives,
           into: %{},
-          do: {line, prefix}
+          do: {line, column}
 
     if trailing == %{} do
       lines
@@ -194,15 +195,14 @@ defmodule Juggernaut.Ignore.Added do
     end
   end
 
-  # The line up to the `#` that opens the comment holding `prefix`.
+  # The line up to the `#` at `column`, where the parser found the comment: never a `#` or
+  # the prefix's text in a string before it. A line whose character there is not a `#` is
+  # kept whole, which may over-report and never hides an edit.
   defp cut(text, nil), do: text
 
-  defp cut(text, prefix) do
-    with {at, _length} <- :binary.match(text, prefix),
-         [_ | _] = hashes <- :binary.matches(binary_part(text, 0, at), "#") do
-      {hash, _length} = List.last(hashes)
-      binary_part(text, 0, hash)
-    else
+  defp cut(text, column) do
+    case String.split_at(text, column - 1) do
+      {code, "#" <> _comment} -> code
       _no_comment -> text
     end
   end

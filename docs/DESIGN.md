@@ -1585,9 +1585,11 @@ the parsed comments of the planned files, not their mutants (a `--since` run mak
 unchanged clause), with those at the base of a `--changed` or `--since` run, else at the
 commit of the latest scored `--full` run in the history (for `--files` also one of the same
 `argv`). The lines of the two versions are paired by `List.myers_difference/2` on their
-trimmed text, each ignore comment at the end of a line cut off first (0.6.1 review: a
-reworded one was named as new); a comment is new when a code line it covers had no pair, or its pair was not
-covered for an operator it names. A `-file` comment is compared by its filter alone. What it
+trimmed text, each ignore comment at the end of a line cut off first, at the column where
+the parser found its `#` (0.6.1 review: a reworded one was named as new; round 2: found by
+its prefix's text, the prefix in a string before it could hide an edit of the code); a
+comment is new when a code line it covers had no pair, or its pair was not covered for an
+operator it names. A `-file` comment is compared by its filter alone. What it
 compared with is `new_ignores_since`, nil when there was nothing. The comparison decides a
 report, never the run: one that fails (git cannot show a file, anything raises) leaves it nil
 with a `new_ignores_not_compared` warning, and a compared version that is not valid UTF-8
