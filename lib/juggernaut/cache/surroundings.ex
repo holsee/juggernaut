@@ -48,6 +48,10 @@ defmodule Juggernaut.Cache.Surroundings do
   @macros [:defmacro, :defmacrop]
   # Functions of `Module` that read no definition of the module being compiled.
   @names [:concat, :safe_concat, :split]
+  # The compile hooks that run code of the module itself as it compiles.
+  @compile_hooks [:before_compile, :after_compile, :after_verify, :on_definition]
+  # What generates tests or sets them up: no helper module is looked for inside.
+  @tests [:test, :property, :setup, :setup_all]
   # Functions of `Module` that read the functions of the module being compiled.
   @definitions [:get_definition, :definitions_in, :defines?]
   @directives [:alias, :import, :require]
@@ -97,8 +101,10 @@ defmodule Juggernaut.Cache.Surroundings do
   such code reads; and any code outside its modules. A comprehension (`for`,
   `Enum.each/2`, piped or not) that only generates tests counts by its generators and
   filters (each clause by the patterns and guards of its own clause of the function
-  `Enum.each/2` calls). When there is such code, every module the file defines but its
-  test cases counts whole too, as that code may call it. It runs before any job, so it may change what every job sees.
+  `Enum.each/2` calls). A module the file defines but its test cases (and not inside a
+  test or a setup) counts whole too when such code runs outside it, as that code may call
+  it; so does a module with a compile hook (`@after_compile`), which runs its own code as
+  it compiles. It runs before any job, so it may change what every job sees.
   """
   @spec loads(Macro.t()) :: [Macro.t()]
   def loads(ast) do
@@ -114,21 +120,46 @@ defmodule Juggernaut.Cache.Surroundings do
 
     kept = for item <- items, kept?(item, read), do: elem(item, tuple_size(item) - 1)
 
-    # Load code may call a module the file defines: each but its test cases, whole.
-    if code == [], do: kept, else: kept ++ helpers(ast)
+    # Load code may call a module the file defines: each but its test cases, whole, when
+    # load code runs outside it (its own body cannot call its functions). A module with a
+    # compile hook runs its own code as it compiles: whole too.
+    kept ++ Enum.filter(modules(ast), &(hooked?(&1) or (helper?(&1) and outside?(ast, &1))))
   end
 
-  defp helpers(ast) do
+  # The modules `ast` defines, but none inside a test or a setup.
+  defp modules(ast) do
     {_ast, modules} =
       Macro.prewalk(ast, [], fn
-        {:defmodule, _meta, [_name, [{_key, body}]]} = node, acc ->
-          if test_case?(body), do: {node, acc}, else: {node, [node | acc]}
+        {form, _meta, [_ | _]}, acc when form in @tests ->
+          {:ok, acc}
+
+        {:defmodule, _meta, [_name, [{_key, _body}]]} = node, acc ->
+          {node, [node | acc]}
 
         node, acc ->
           {node, acc}
       end)
 
     Enum.reverse(modules)
+  end
+
+  defp helper?({:defmodule, _meta, [_name, [{_key, body}]]}), do: not test_case?(body)
+
+  defp hooked?({:defmodule, _meta, [_name, [{_key, body}]]}),
+    do:
+      Enum.any?(
+        exprs(body),
+        &match?({:@, _m, [{hook, _m2, [_]}]} when hook in @compile_hooks, &1)
+      )
+
+  # Whether load code runs in `ast` outside `module`, which is put out of the way as a form
+  # that runs nothing as it loads.
+  defp outside?(ast, module) do
+    ast
+    |> Macro.prewalk(fn node -> if node == module, do: {:def, [], []}, else: node end)
+    |> exprs()
+    |> Enum.flat_map(&loaded/1)
+    |> Enum.any?(&match?({:code, _node}, &1))
   end
 
   # A module whose body defines tests, or uses a case template (`use ExUnit.Case`,

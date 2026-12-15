@@ -633,4 +633,53 @@ defmodule Juggernaut.Cache.FootprintTest do
     refute Footprint.loads(file.(moved.("Setup.wide!()", ":ok"))) ==
              Footprint.loads(file.(moved.(":ok", "Setup.wide!()")))
   end
+
+  # HOL-610, round 6: a helper counts whole only when load code outside it may call it (S3).
+  test "loads/1 keeps a helper whole only when load code runs outside it" do
+    point = fn y, fields ->
+      "defmodule BTest do\n  use ExUnit.Case\n\n  defmodule Point do\n    defstruct #{fields}\n" <>
+        "    def new(x), do: %Point{x: x, y: #{y}}\n  end\n\n" <>
+        "  test \"double\", do: assert(B.double(Point.new(2).x) == 4)\nend\n"
+    end
+
+    # Its own struct is load code, but only the struct counts, not its functions.
+    assert is_binary(Footprint.loads(point.(0, "[:x, :y]")))
+    assert Footprint.loads(point.(0, "[:x, :y]")) == Footprint.loads(point.(1, "[:x, :y]"))
+    refute Footprint.loads(point.(0, "[:x, :y]")) == Footprint.loads(point.(0, "[:x, :y, :z]"))
+
+    # Load code inside the helper and outside it, calling it: the helper is whole.
+    self = fn v ->
+      "defmodule ZTest do\n  use ExUnit.Case\n\n  defmodule Setup do\n    def limit, do: #{v}\n" <>
+        "    Application.put_env(:shop, :seen, true)\n  end\n\n" <>
+        "  Application.put_env(:shop, :limit, Setup.limit())\n\n  test \"z\", do: assert(true)\nend\n"
+    end
+
+    refute Footprint.loads(self.(5)) == Footprint.loads(self.(10))
+  end
+
+  # HOL-610, round 6: the helper search stops at tests (nit 2), and a test module with a
+  # compile hook counts whole (nit 3).
+  test "loads/1 looks for helpers outside tests, and keeps a module with a compile hook whole" do
+    inside =
+      "defmodule ZTest do\n  use ExUnit.Case\n\n  Setup.wide!()\n\n" <>
+        "  test \"z\" do\n    defmodule Inner do\n      def v, do: 5\n    end\n\n    assert Inner.v() == 5\n  end\nend\n"
+
+    assert Footprint.loads(inside) ==
+             Footprint.loads(String.replace(inside, "def v, do: 5", "def v, do: 6"))
+
+    for hook <- [
+          "@after_compile __MODULE__",
+          "@before_compile __MODULE__",
+          "@on_definition __MODULE__"
+        ] do
+      file = fn v ->
+        "defmodule ZTest do\n  use ExUnit.Case\n\n  #{hook}\n" <>
+          "  def __after_compile__(_env, _bytecode), do: Application.put_env(:shop, :limit, #{v})\n\n" <>
+          "  test \"z\", do: assert(true)\nend\n"
+      end
+
+      assert {hook, is_binary(Footprint.loads(file.(5)))} == {hook, true}
+      refute {hook, Footprint.loads(file.(5))} == {hook, Footprint.loads(file.(10))}
+    end
+  end
 end

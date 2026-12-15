@@ -284,7 +284,8 @@ two have a setting that keeps 0.5.2's behaviour. The
   A module of the project that the test helper compiles again (`Mimic.copy/1`) counts as
   run, every function of it. What a test file runs as it loads, outside its tests (a call
   in its module body, an attribute set by a call or read through `Module.get_attribute/2`,
-  and a helper module of the file that such code may call), counts even when the cache
+  a helper module of the file that such code may call, and a module of the file with a
+  compile hook such as `@after_compile`), counts even when the cache
   answers every job and no worker starts. Such code runs in no job, yet every job sees what
   it did; 0.5.2 has this fault too. The cost: any edit to a file whose code ran at start
   measures every mutant again, unless it is inside a function of the file that did not run
