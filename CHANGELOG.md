@@ -110,10 +110,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   so each comment of that file is named.
 - "the baseline drifts on a fresh worker" now names the test file that leaves the state
   behind: the shard's test modules run again one at a time on a fresh worker, and the
-  message ends with "test/x_test.exs (XTest) left it: new processes (1): ...", or says
-  that no module did alone. A module is named only when its tests pass alone as they did
-  in the shard and it leaves some of what the shard left. It named only every module of
-  the shard. Still exit 3.
+  message ends with "test/x_test.exs (XTest) left it: new processes (1): ...". A module
+  is named only when its tests pass alone as they did in the shard and it leaves some of
+  what the shard left; failing that, the first such module that left state of the same
+  kind ("left state of the same kind: ...", as for a process registered under a name
+  made unique per run); failing that, the message says that no module, run alone with
+  its tests passing, left the same state. It named only every module of the shard.
+  Still exit 3.
 - A boot-lane control whose worker is killed by a signal (SIGKILL from the OOM killer, a
   SIGTERM) now fails naming the signal: "the control's worker died by SIGKILL: …", a
   harness error of category `control` that a retry can help, exit 3. It gave a harness

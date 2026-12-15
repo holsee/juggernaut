@@ -227,8 +227,12 @@ defmodule Juggernaut.Pool.BaselineTest do
 
     @leak "registered names drifted: added [:rf_leak], removed []"
 
-    # The shard [A, B, C] drifts twice with `@leak`; then A, B and C run alone in turn.
-    defp search(b_alone) do
+    # The shard [A, B, C] drifts twice with `shard_drift`; then A, B and C run alone in turn.
+    defp search(
+           b_alone,
+           c_alone \\ result([passed({CTest, :t3})], %{drift: [@leak]}),
+           shard_drift \\ [@leak]
+         ) do
       shard = [{ATest, :t1}, {BTest, :t2}, {CTest, :t3}]
 
       inventory =
@@ -238,15 +242,15 @@ defmodule Juggernaut.Pool.BaselineTest do
         fake_worker([
           {:ok,
            result([passed({ATest, :t1}), passed({BTest, :t2}), passed({CTest, :t3})], %{
-             drift: [@leak]
+             drift: shard_drift
            })},
           {:ok,
            result([passed({ATest, :t1}), passed({BTest, :t2}), passed({CTest, :t3})], %{
-             drift: [@leak]
+             drift: shard_drift
            })},
           {:ok, result([passed({ATest, :t1})])},
           {:ok, b_alone},
-          {:ok, result([passed({CTest, :t3})], %{drift: [@leak]})}
+          {:ok, c_alone}
         ])
 
       assert {:error, %Juggernaut.Error{message: message}} =
@@ -335,6 +339,53 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert length(asked_ids()) == 4
     end
 
+    @uniq "registered names drifted: added [:rd_uniq_531], removed []"
+    @grew "processes grew: 107 after boot, 108 now"
+
+    test "a module that left a name of its own run, of the shard's kind, is named by kind (R4)" do
+      # A process registered under System.unique_integer: another name alone than in the shard.
+      b_drift = ["registered names drifted: added [:rd_uniq_1298], removed []", @grew]
+      b_alone = result([passed({BTest, :t2})], %{drift: b_drift})
+      c_alone = result([passed({CTest, :t3})])
+
+      assert search(b_alone, c_alone, [@uniq, @grew]) =~
+               ". Run on a fresh worker one test module at a time, test/BTest.exs (BTest) " <>
+                 "left state of the same kind: " <> Enum.join(b_drift, "; ")
+
+      # No run more than the search by name: each module once.
+      assert length(asked_ids()) == 5
+    end
+
+    test "a module that left the shard's very name is named by it before one of its kind (R3)" do
+      b_alone =
+        result([passed({BTest, :t2})], %{
+          drift: ["registered names drifted: added [:rd_uniq_1298], removed []", @grew]
+        })
+
+      c_alone = result([passed({CTest, :t3})], %{drift: [@uniq, @grew]})
+
+      assert search(b_alone, c_alone, [@uniq, @grew]) =~
+               "test/CTest.exs (CTest) left it: " <> @uniq
+    end
+
+    test "a module whose tests fail alone is not named by kind either" do
+      b_alone =
+        result([failed({BTest, :t2})], %{
+          drift: ["registered names drifted: added [:rd_uniq_1298], removed []"]
+        })
+
+      message = search(b_alone, result([passed({CTest, :t3})]), [@uniq])
+      refute message =~ "(BTest) left"
+      assert message =~ "no module, run alone with its tests passing, left the same state"
+    end
+
+    test "a module that left state of another kind is not named by kind" do
+      b_alone = result([passed({BTest, :t2})], %{drift: ["ports grew: 1 after boot, 2 now"]})
+      message = search(b_alone, result([passed({CTest, :t3})]), [@uniq])
+      refute message =~ "(BTest) left"
+      assert message =~ "no module, run alone with its tests passing, left the same state"
+    end
+
     test "drift again on the fresh worker names the test file that leaves it (HOL-216)" do
       drift = ["new processes (1): Finch.Pool"]
       inventory = %{{BTest, :t2} => %{file: "test/b_test.exs"}}
@@ -410,8 +461,8 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert message ==
                "the baseline drifts on a fresh worker: worker 1, after the 2 tests of " <>
                  "[ATest, BTest]: registered names drifted: added [:x]. Run on a fresh " <>
-                 "worker one test module at a time, none left it: it comes from several " <>
-                 "together"
+                 "worker one test module at a time, no module, run alone with its tests " <>
+                 "passing, left the same state"
     end
 
     test "a first run that drifted and recycled the worker is named in the summary" do

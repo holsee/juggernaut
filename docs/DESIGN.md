@@ -2183,12 +2183,18 @@ Baseline and probe:
   (registered names, named tables, modules) when the shard's drift added any, else a kind
   of state (processes, ETS tables, the tree). The message adds "Run on a fresh worker one
   test module at a time, test/x_test.exs (XTest) left it: <its drift>" (the file from the
-  inventory the engine passes), or "none left it: it comes from several together". 0.6.1
+  inventory the engine passes). When no module left some of it, the search names the
+  first one, with its tests passing as in the shard, that left state of the same kind
+  ("... left state of the same kind: <its drift>"), from the drifts it has kept, with no
+  run more: a process registered under `System.unique_integer` has another name alone
+  than in the shard (R4 of the 0.6.1 review's second round). When none did either, it
+  says "no module, run alone with its tests passing, left the same state". 0.6.1
   review: the first version named the first module that drifted alone, also one whose
   tests failed alone and leaked on their failure path (R1), or one whose state another
-  module of the shard removes (R2). The search stops at a run that says nothing (then the
-  message is as before), and costs at most one more run of the shard, on a run that
-  fails anyway.
+  module of the shard removes (R2); the second said "it comes from several together"
+  where one module had left a name unique to its run. The search stops at a run that
+  says nothing (then the message is as before), and costs at most one more run of the
+  shard, on a run that fails anyway.
 - Probe (`Juggernaut.Coverage.Probe`, E5): one job per test file (its runnable tests,
   switch `-1`, `max_failures: :infinity`). HOL-600 (0.6.1): the files wait in one queue,
   longest first by the time each took when it was last probed (the index record's `us`,
