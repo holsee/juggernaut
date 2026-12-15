@@ -76,7 +76,7 @@ defmodule Juggernaut.View.MarkdownTest do
              "
 
 **Warning:** the store was not one this Juggernaut can read or adopt, so " <>
-               "it was moved aside with its coverage index, `#{old}`, which this run did not use"
+               "it was moved aside with its coverage index, `#{old}`, which is not used"
   end
 
   test "a run with harness errors says so under the verdict line" do

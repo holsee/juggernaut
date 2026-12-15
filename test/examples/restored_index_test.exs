@@ -135,7 +135,7 @@ defmodule Juggernaut.Examples.RestoredIndexTest do
       assert [%{"message" => message}] = warnings(run, "index_moved_aside")
 
       assert message =~
-               "moved aside with its coverage index, #{run.index}, which this run did not use"
+               "moved aside with its coverage index, #{run.index}, which is not used"
     end
   end
 

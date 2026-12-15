@@ -143,9 +143,9 @@ defmodule Juggernaut.ViewTest do
 
       assert View.index_moved_aside_line(moved, &"`#{&1}`") ==
                "the store was not one this Juggernaut can read or adopt, so it was moved " <>
-                 "aside with its coverage index, `#{old}`, which this run did not use: changed " <>
-                 "tests are followed by name and every test file is probed again (a store " <>
-                 "that holds coverage/ alone, with an index this Juggernaut reads, is kept)"
+                 "aside with its coverage index, `#{old}`, which is not used: changed tests are " <>
+                 "followed by name and every test file is probed again (see Restoring the " <>
+                 "coverage index in CI, in the configuration guide)"
 
       assert View.index_moved_aside_line(old) == View.index_moved_aside_line(moved)
     end

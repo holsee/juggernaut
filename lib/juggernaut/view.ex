@@ -491,9 +491,9 @@ defmodule Juggernaut.View do
 
   def index_moved_aside_line(path, name) do
     "the store was not one this Juggernaut can read or adopt, so it was moved aside with " <>
-      "its coverage index, #{name.(path)}, which this run did not use: changed tests are " <>
-      "followed by name and every test file is probed again (a store that holds coverage/ " <>
-      "alone, with an index this Juggernaut reads, is kept)"
+      "its coverage index, #{name.(path)}, which is not used: changed tests are followed by " <>
+      "name and every test file is probed again (see Restoring the coverage index in CI, in " <>
+      "the configuration guide)"
   end
 
   @doc """

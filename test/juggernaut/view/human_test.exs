@@ -91,7 +91,7 @@ defmodule Juggernaut.View.HumanTest do
     assert output =~
              "
 Warning   the store was not one this Juggernaut can read or adopt, so it was " <>
-               "moved aside with its coverage index, #{old}, which this run did not use"
+               "moved aside with its coverage index, #{old}, which is not used"
 
     refute text(Human.summary(run(), @opts)) =~ "
 Warning"
