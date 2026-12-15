@@ -23,10 +23,17 @@ defmodule Juggernaut.Server do
   memory (`Mimic.copy/1`), or is one a test file was compiled against (a macro, a struct, a
   doctested module, docs included), when a module of the project was added or deleted, and
   when a file a test file read as it compiled changed (a document it doctests, an
-  `@external_resource`), so a warm run measures what a fresh one would. An edit that adds
-  or removes a mutant renumbers the mutants of the later files of the run: their workers
-  boot again when one of them ran as they started or a test file was compiled against it,
-  and the recycle says `renumbered`.
+  `@external_resource`), so a warm run measures what a fresh one would, but for two known
+  gaps: a module moved to another file with its code unchanged, and an edit to a persisted
+  attribute (one read through `__info__(:attributes)`). An edit that adds or removes a
+  mutant renumbers the mutants of the later files of the run: their workers boot again when
+  one of them ran as they started or a test file was compiled against it, and the recycle
+  says `renumbered`.
+
+  A run on the pool booted for its request writes the cache as a cold run does. A run on a
+  pool reused from an earlier request (`--watch` included) reads the cache and never writes
+  it, nor the coverage index: `cache_written` says `a warm run does not write the cache`.
+  Its verdict is for the edit loop; a gate decision comes from a cold run, as in CI.
 
   Options of `start_link/1`: `:root` (required), `:env` (`System.get_env/0`),
   `:idle_timeout_ms` (default 30 minutes; 0 never), `:workers` (pool size; default from

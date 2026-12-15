@@ -380,6 +380,14 @@ code would not give, and pass where a run without the cache fails:
   templates (`${NAME}` as written), but not the values they take from the shell, and no
   other variable. A test or config file that reads `System.get_env/1` gives the same key
   whatever the variable holds, unless the variable is listed in `cache_env`.
+- **Project code that `config/runtime.exs` calls** (`config :my_app, limit:
+  MyApp.Limits.max()`): it runs before Juggernaut starts counting what ran as the workers
+  started, so an edit to that function's body keeps the results. A change to
+  `config/runtime.exs` itself is seen.
+- **A new document that a `doctest_file` wildcard matches** (`for doc <-
+  Path.wildcard("docs/*.md"), do: doctest_file(doc)`): the documents a test file read are
+  inputs, but a new one is only in the inputs of the runs after it. The run that adds it
+  can only miss kills its examples make, so only a cached survivor can be stale.
 
 After such a change, `--lane release` gives a verdict from scratch: the release lane
 neither reads nor writes the cache. To drop the old results for later runs too, delete

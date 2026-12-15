@@ -2601,6 +2601,17 @@ module keeps what its start or its test files were built from, and HOL-610's rou
 review measured wrong warm results without the recycle. Load the
 metamutants of one compile unit with `:code.atomic_load/1`.
 
+A warm run reads the cache and never writes it (HOL-610 round 7): a reload recycles on
+what it can see, and the round 6 review found two more routes it does not: a module moved
+to another file with its code unchanged, and an edit to a persisted attribute (one read
+through `__info__(:attributes)`). Rather than chase each route, a run
+whose workers did not all boot fresh for it (a pool reused from an earlier request, so any
+run where a worker was hot loaded) writes no result, no coverage index and no warm record,
+and says so in `cache_written` (`a warm run does not write the cache`). A pool the server
+booted for the request writes as a cold run does. A wrong warm verdict then lasts only for
+the edit loop: the gate decision comes from a cold run (CI), which a warm run cannot
+poison.
+
 ## 11. Views
 
 All views read the structs of §14 (from the store or a live run); none reads engine
@@ -2686,6 +2697,11 @@ internals.
 - `--watch`: polls mtimes under `paths`, `test_paths` and `config/` every 500 ms
   (no new dependency), debounces 300 ms, and queues an inner-lane run of the changed
   clauses.
+- A run on the pool booted for its request writes the cache as a cold run does; a run on a
+  pool reused from an earlier request reads it and never writes it (§10.9). A warm verdict
+  is for the edit loop; a gate decision comes from a cold run (CI). Known warm-only gaps: a
+  module moved to another file with its code unchanged, and an edit to a persisted
+  attribute.
 
 S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 
