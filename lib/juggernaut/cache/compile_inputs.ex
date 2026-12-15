@@ -25,7 +25,8 @@ defmodule Juggernaut.Cache.CompileInputs do
     * a `runtime` dependency does not count: the footprint hashes what runs.
 
   The external resources of the file and of each of those files count too. For a test
-  file, so do the names of the files in the directory of each of them (`listed/1`): a
+  file, so do the names of the files with its extension in the directory of each of them
+  (`listed/1`): a
   document added there may be one it doctests (`for f <- Path.wildcard("docs/*.md"), do:
   doctest_file(f)`), which is in no input of the run before.
 
@@ -157,14 +158,15 @@ defmodule Juggernaut.Cache.CompileInputs do
 
   @doc """
   `externals`, the files a test file read as it compiled (named from the root), with the
-  directory of each as a listing: its path with a trailing `/` (`"docs/"`), which
-  `Juggernaut.Cache.Footprint` reads as the sorted names of the files in it, not their
-  content. A document added to or removed from that directory then changes the test
-  file's inputs, as a `doctest_file` over a wildcard picks it up (HOL-610).
+  directory of each as a listing: the directory and the file's extension as a pattern
+  (`"docs/*.md"`), which `Juggernaut.Cache.Footprint` reads as the sorted names of the
+  files in it with that extension, not their content. A document added to or removed
+  from that directory then changes the test file's inputs, as a `doctest_file` over a
+  wildcard picks it up, and another kind of file there (a crash dump) does not (HOL-610).
   """
   @spec listed([file()]) :: [file()]
   def listed(externals) do
-    listings = for file <- externals, do: Path.dirname(file) <> "/"
+    listings = for file <- externals, do: Path.dirname(file) <> "/*" <> Path.extname(file)
     Enum.uniq(externals ++ listings)
   end
 

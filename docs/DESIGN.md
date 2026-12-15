@@ -1061,14 +1061,18 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   when the cache answers every job, no worker starts, so the boot record alone would miss a
   new test file whose body changes global state; it holds each constant such code reads
   (also through `Module.get_attribute/2`), every module the file defines but its test cases
-  when such code runs outside it (a helper it may call; none inside a test or a setup), and
-  a module of the file with a compile hook (`@after_compile`). A test file counts whole
-  (HOL-610 round 7b) when any module of it has a compile hook of any form (`@on_load`, a
-  hook set by `Module.put_attribute/3`, a hook naming another module of the file), when
-  its modules `use`, `import` or `require` one another, or when it imports `Module`: the
-  narrower rules do not read the code such a file reaches as it loads, and the round 6
-  review found stale cold kills through each. Such files are rare (none of Juggernaut's
-  191 test files or its 35 fixture test files); one loses reuse on any edit to it. Only `test`, `property`,
+  when such code runs outside it (a helper it may call; none inside a test or a setup). A
+  test file counts whole (HOL-610 rounds 7b and 7c) when any module of it has a compile
+  hook of any form (`@on_load`, a hook set by `Module.put_attribute/3`), defines a macro
+  (a `use`, `require` or `import` of a sibling matters at load only through its macros),
+  or defines a hook callback by its default name (`__after_compile__/2`, which a hook a
+  project macro sets may call); when it names `Module` other than as the module of a direct
+  call (`alias Module, as: M`, `apply(Module, ...)`, `m = Module`); or when its modules
+  `use`, `import` or `require` one another. The narrower rules do not read the code such a
+  file reaches as it loads, and the round 6 and 7 reviews found stale cold kills through
+  each way of naming a sibling or `Module`; these rules do not depend on the naming. Such
+  files are rare (one of Juggernaut's 191 test files, which defines a `defmacrop`, and none of
+  its 35 fixture test files); one loses reuse on any edit to it. Only `test`, `property`,
   `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count as tests: a
   library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) is load code, so an
   edit to its body measures every mutant again. On the server's warm pool, a changed
@@ -1213,8 +1217,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   the module body, and a module named in the body count as `compile`/`export`, `doctest
   Mod` as `doctest` (Mod's file whole, with its own compile-time inputs), the document
   `doctest_file` reads (tagged with its path, which a wildcard or an attribute may build)
-  as an external resource of the file, with the names in its directory (a listing,
-  `CompileInputs.listed/1`, HOL-610 round 7b: a document a wildcard newly picks up), a struct expansion anywhere as `export`, a call inside a test as
+  as an external resource of the file, with the names of the files with its extension in its
+  directory (a listing, `CompileInputs.listed/1`, HOL-610 rounds 7b and 7c: a document a
+  wildcard newly picks up), a struct expansion anywhere as `export`, a call inside a test as
   nothing (the footprint has it). Not traced: a module alias kept in a test's module
   attribute (`@subject Mod`), which the compiler reports inside `__info__/1`.
   Considered and rejected: the md5 of each footprint module's beam (the spike the issue
@@ -2616,9 +2621,10 @@ review measured wrong warm results without the recycle. Load the
 metamutants of one compile unit with `:code.atomic_load/1`.
 
 A warm run reads the cache and never writes it (HOL-610 round 7): a reload recycles on
-what it can see, and the round 6 review found two more routes it does not: a module moved
-to another file with its code unchanged, and an edit to a persisted attribute (one read
-through `__info__(:attributes)`). Rather than chase each route, a run
+what it can see, and the round 6 and 7 reviews found routes it does not: a module moved
+to another file with its code unchanged, an edit to a persisted attribute (one read
+through `__info__(:attributes)`), project code that `config/runtime.exs` calls (HOL-629)
+and a document a `doctest_file` wildcard newly matches. Rather than chase each route, a run
 whose workers did not all boot fresh for it (a pool reused from an earlier request, so any
 run where a worker was hot loaded) writes no result, no coverage index and no warm record,
 and says so in `cache_written` (`a warm run does not write the cache`). A pool the server
@@ -2713,9 +2719,10 @@ internals.
   clauses.
 - A run on the pool booted for its request writes the cache as a cold run does; a run on a
   pool reused from an earlier request reads it and never writes it (§10.9). A warm verdict
-  is for the edit loop; a gate decision comes from a cold run (CI). Known warm-only gaps: a
-  module moved to another file with its code unchanged, and an edit to a persisted
-  attribute.
+  is for the edit loop; a gate decision comes from a cold run (CI). Known warm-only gaps
+  include a module moved to another file with its code unchanged, an edit to a persisted
+  attribute, project code that `config/runtime.exs` calls, and a document a `doctest_file`
+  wildcard newly matches. A `--watch` run is in the inner lane, which only reads anyway.
 
 S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 

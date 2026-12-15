@@ -319,9 +319,12 @@ job and no worker starts (`what the test files run as they load changed:
 test/setup_test.exs`). A test file counts whole, so that any edit to it, the body of a
 test included, drops every result, when any module of it has a compile hook (`@on_load`,
 `@before_compile`, `@after_compile`, `@after_verify`, `@on_definition`, also set by
-`Module.put_attribute/3`), when its modules `use`, `import` or `require` one another, or
-when it imports `Module`: such code runs as the file loads where no narrower rule reads
-it. Only
+`Module.put_attribute/3`), defines a macro, or defines a hook callback by its default name
+(`__after_compile__/2`, `__on_definition__/6`, `__after_verify__/1`); when it names
+`Module` other than in a direct call such as `Module.put_attribute(...)` (`alias Module,
+as: M`, `apply(Module, ...)`, `m = Module`); or when its modules `use`, `import` or
+`require` one another, however written: such code runs as the file loads where no
+narrower rule reads it. Only
 `test`, `property`, `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count
 as tests: a library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) counts as
 load code, so an edit to the body of such a test measures every mutant again.
@@ -344,8 +347,11 @@ code would not give, and pass where a run without the cache fails:
   `MyMod`'s file, an example included, drop the results of the tests of that test file, and
   a warm server worker boots again. A document a test file doctests with `doctest_file` is
   an input of that test file's results, so an edit to it is seen too, and so are the names
-  of the files in its directory: a document added there, which a wildcard picks up, is
-  seen as well.
+  of the files with its extension in its directory: a document added there, which a
+  wildcard picks up, is seen as well (see the last item of this list for where it is not).
+  A newly failing example in a new document is reported only by a run that probes the
+  test file again (delete `_build/juggernaut/coverage`, or run `--full`): until then a run
+  may exit 1 where a fresh one exits 3.
 - **A doc, a spec or a type that a macro or a function of another file reads while the module
   compiles** (an imported macro that calls `Module.get_attribute(__MODULE__, :moduledoc)`),
   when the module has no `use` and no compile hook.
@@ -354,9 +360,12 @@ code would not give, and pass where a run without the cache fails:
 - **The body of a function that another file reads while the module compiles**, through a
   `use` whose `__before_compile__` calls `Module.get_definition/2`: the names of the
   functions count, their bodies do not.
-- **A compile hook or an inline that a `use` or an imported macro sets** (a `__using__`
-  that puts `@on_load`, `@on_definition` or `@compile {:inline, ...}`): it is not in the
-  file's source, so the file does not count whole. An edit to an inlined function keeps
+- **A compile hook with a function of its own name, or an inline, that a `use` or an
+  imported macro sets** (a `__using__` that puts `@on_definition {__MODULE__, :track}` or
+  `@compile {:inline, ...}`): it is not in the file's source, so the file does not count
+  whole. In a test file, a hook that calls its callback by the default name is seen: the
+  file defines that callback (`def __after_compile__(env, bytecode)`) and counts whole for
+  it. An edit to an inlined function keeps
   the results of the tests that ran its callers, and an edit to a function body that such
   an `@on_definition` hook reads keeps the results that rest on what the hook made.
 - **Code that newly runs at start because it is found at run time**: a `start/2` that
@@ -392,9 +401,14 @@ code would not give, and pass where a run without the cache fails:
   MyApp.Limits.max()`): it runs before Juggernaut starts counting what ran as the workers
   started, so an edit to that function's body keeps the results. A change to
   `config/runtime.exs` itself is seen.
+- **A document that a `doctest_file` wildcard newly matches in a directory where the test
+  file doctests no document yet** (a new subdirectory under `docs/**/*.md`, or the
+  wildcard's first match): only the directories of the documents it read are listed. Only a
+  cached survivor can be stale, as the new examples can only add kills.
 
-After such a change, `--lane release` gives a verdict from scratch: the release lane
-neither reads nor writes the cache. To drop the old results for later runs too, delete
+After such a change, `--lane release` gives a verdict without the result cache: the release
+lane neither reads nor writes it. It still reads the coverage index (`_build/juggernaut/coverage`)
+to choose which tests run for each mutant; delete that too for a verdict from scratch. To drop the old results for later runs too, delete
 `_build/juggernaut/cache`. `--no-cache` is not enough for that: like the release lane,
 it neither reads nor writes the cache, so the next run that uses the cache reuses the
 old results again.

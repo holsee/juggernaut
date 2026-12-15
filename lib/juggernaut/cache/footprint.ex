@@ -209,20 +209,32 @@ defmodule Juggernaut.Cache.Footprint do
     end
   end
 
-  # A path with a trailing `/` is a directory's listing (`CompileInputs.listed/1`): the
-  # sorted names of the files in it, not their content.
+  # A path whose name is `*` and an extension is a directory's listing
+  # (`CompileInputs.listed/1`): the sorted names of the files in it with that extension,
+  # not their content.
   defp read(root, file) do
-    if String.ends_with?(file, "/") do
-      with {:ok, names} <- File.ls(Path.join(root, file)),
-           do: {:ok, names |> Enum.sort() |> Enum.join("\n")}
-    else
-      File.read(Path.join(root, file))
+    case listing(file) do
+      {dir, ext} ->
+        with {:ok, names} <- File.ls(Path.join(root, dir)),
+             do:
+               {:ok,
+                names |> Enum.filter(&(Path.extname(&1) == ext)) |> Enum.sort() |> Enum.join("\n")}
+
+      nil ->
+        File.read(Path.join(root, file))
+    end
+  end
+
+  defp listing(file) do
+    case Path.basename(file) do
+      "*" <> ext -> {Path.dirname(file), ext}
+      _name -> nil
     end
   end
 
   # A listing is not code: it rests on its content alone.
   defp hashes(file, source) do
-    if String.ends_with?(file, "/") do
+    if listing(file) do
       sha = sha(source)
       %{sha: sha, around: "file:" <> sha, functions: %{}, modules: %{}}
     else

@@ -193,11 +193,11 @@ defmodule Juggernaut.Cache.CompileInputsTest do
   # `doctest_file` over a wildcard picks it up, changes its inputs.
   test "listed/1 adds the directory of each file a test file read, as a listing" do
     assert CompileInputs.listed(["docs/d.md", "docs/e.md", "INTRO.md"]) ==
-             ["docs/d.md", "docs/e.md", "INTRO.md", "docs/", "./"]
+             ["docs/d.md", "docs/e.md", "INTRO.md", "docs/*.md", "./*.md"]
 
     inputs =
       CompileInputs.new(%{}, %{"test/d_test.exs" => CompileInputs.listed(["docs/d.md"])})
 
-    assert CompileInputs.of(inputs, ["test/d_test.exs"]) == {["docs/", "docs/d.md"], []}
+    assert CompileInputs.of(inputs, ["test/d_test.exs"]) == {["docs/*.md", "docs/d.md"], []}
   end
 end

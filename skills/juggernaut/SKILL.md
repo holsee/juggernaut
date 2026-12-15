@@ -74,13 +74,17 @@ every selected test.
 
 - In a long session keep `mix juggernaut --watch` (the inner lane on every save) or
   `mix juggernaut.server` running; runs attach to its warm pool and skip the pool boot.
+  A run on a reused warm pool is for the edit loop, not a verdict: its `summary.cache_written`
+  says `a warm run does not write the cache`. Take a handover or merge verdict from a cold
+  run: stop the server first (`mix juggernaut.server --stop`), or take it from CI.
 - After adding a test, `mix juggernaut.check ID` re-runs that mutant alone: do not run
   the whole file again for each test. Exit 1 is a survivor or a mutant that was not
   decided (`unproven`, `pending`): read its `status` and `reason`. `compile_error` exits
   0 but is not a kill: the mutant does not compile, so no test ran against it.
 - One run at a time per checkout (a lock) and per shared database. A second run exits
   3 with `checkout lock held`: wait. `--force-unlock` only when the holder is gone.
-- The result cache is written only by a gate run on a clean, committed tree. The inner
+- The result cache is written only by a gate run on a clean, committed tree, except one on
+  a reused server pool (`a warm run does not write the cache`). The inner
   lane and a gate run on a dirty tree read it but never write it; the release lane and
   `--no-cache` neither read nor write it; a fresh clone has none. With the default
   `cache_inputs: :tracked`, a change to a tracked file outside the Elixir sources, the
@@ -239,7 +243,8 @@ Juggernaut's version), so it is slower.
 - Run `--full`, or any whole-tree run, or pass `--size-ok`, unless a person asked for it.
 - Run two mutation jobs at once on one checkout or one shared database.
 - Take exit 3 as a verdict about the tests, or an inner-lane, `--since` or capped run as
-  the gate's verdict.
+  the gate's verdict, or a run whose `cache_written.reason` is `a warm run does not
+  write the cache` (a reused server pool) as a handover or merge verdict.
 - Declare code warm-safe (`--warm-safe`), acknowledge a declaration or a triage claim
   (`--ack`), or edit `.juggernaut.warm_safe.json` or the acks in
   `.juggernaut.triage.json`. These are a person's decisions, and the tools refuse an

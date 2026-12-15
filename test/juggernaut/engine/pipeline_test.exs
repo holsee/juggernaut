@@ -1514,10 +1514,18 @@ end
       assert cold.summary.counts.reused == 0
       assert cold.summary.cache_written.written
 
-      # It still reads.
+      # It still reads, and writes neither the coverage index nor the warm record: the
+      # cold run wrote both, and a reused pool's run, which probes, would write them again.
+      index = Layout.coverage_index_file(Store.root(dir))
+      warm_record = Layout.coverage_warm_file(Store.root(dir))
+      assert File.exists?(index) and File.exists?(warm_record)
+      File.rm!(index)
+      File.rm!(warm_record)
       FakeHarness.script()
       {:ok, read} = Engine.run(request(dir, config, %{pool: fn _ -> {:ok, :warm, :reused} end}))
       assert read.summary.counts.reused == length(cold.mutants)
+      refute File.exists?(index)
+      refute File.exists?(warm_record)
     end
 
     test "a run on a pool booted fresh for it writes as a cold run does", %{tmp_dir: dir} do

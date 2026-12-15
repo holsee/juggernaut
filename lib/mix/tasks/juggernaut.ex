@@ -164,7 +164,10 @@ defmodule Mix.Tasks.Juggernaut do
   Machine formats write only their document to stdout.
 
   When `mix juggernaut.server` is running for this checkout the run is sent to it and
-  uses its warm pool (unless `--no-server`); the output and exit code are the same.
+  uses its warm pool (unless `--no-server`); the output and exit code are those of a
+  standalone run, but for the known warm gaps on a pool reused from an earlier request
+  (`mix help juggernaut.server`), whose run also writes no cache: take a gate verdict from
+  a cold run.
   `--watch` starts the server if none is running and runs the inner lane on every saved
   change under `paths`, `test_paths` and `config/` until interrupted.
 
