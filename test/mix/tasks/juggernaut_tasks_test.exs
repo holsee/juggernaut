@@ -664,6 +664,57 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert Map.fetch!(document, "error") == nil
     end
 
+    test "check --format json is the MTE report of the named mutants, with no newline",
+         %{ctx: _ctx} do
+      alias Juggernaut.View.MTE
+      run = Fixtures.run()
+      checked = %{mutants: run.mutants, results: run.results}
+      text = Check.report(:json, checked, :survived)
+
+      refute String.ends_with?(text, "\n")
+      document = Jason.decode!(text)
+      assert %{"lane" => "gate", "scope" => "files", "base" => nil} = document["config"]
+
+      files = run.mutants |> Enum.map(& &1.file) |> Enum.uniq() |> Enum.sort()
+      assert [_, _ | _] = files
+      assert Map.keys(document["files"]) == files
+
+      statuses =
+        for {_file, %{"mutants" => mutants}} <- document["files"],
+            mutant <- mutants,
+            into: %{},
+            do: {mutant["id"], mutant["status"]}
+
+      assert statuses == Map.new(run.mutants, &{&1.id, MTE.status(run.results[&1.id])})
+    end
+
+    test "check names the test that killed a mutant, and only when one did", %{ctx: _ctx} do
+      run = Fixtures.run()
+
+      mutant =
+        Enum.find(run.mutants, &match?(%{status: :killed, killed_by: %{}}, run.results[&1.id]))
+
+      result = run.results[mutant.id]
+      checked = %{mutants: [mutant], results: run.results}
+
+      assert Check.report(:human, checked) ==
+               "#{mutant.id}: killed (#{result.kill_kind}) by #{result.killed_by.id}\nexit 0"
+
+      results = %{run.results | mutant.id => %{result | killed_by: nil}}
+
+      assert Check.report(:human, %{checked | results: results}) ==
+               "#{mutant.id}: killed (#{result.kill_kind})\nexit 0"
+    end
+
+    test "check's agent document puts survivor after the fields of each mutant", %{ctx: _ctx} do
+      run = Fixtures.run()
+      checked = %{mutants: Enum.take(run.mutants, 1), results: run.results}
+
+      document = Jason.decode!(Check.report(:agent, checked), objects: :ordered_objects)
+      [%Jason.OrderedObject{values: [{"id", _} | _] = values}] = document["mutants"]
+      assert {"survivor", _} = List.last(values)
+    end
+
     test "scope/2 reads the scope flags and positional files", %{ctx: _ctx} do
       alias Mix.Tasks.Juggernaut, as: Task
       scope = &{:ok, Map.merge(%{ref: nil, files: [], core: false}, &1)}
