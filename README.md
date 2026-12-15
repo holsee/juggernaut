@@ -425,6 +425,14 @@ mutants of the files after it in the run, so a worker whose start ran one of tho
 or whose test files were compiled against one, boots again too; the recycle says
 `renumbered`.
 
+A warm run reads the cache and never writes it: a run on a pool reused from an earlier
+request, `--watch` included, reports `cache_written` false with the reason `a warm run
+does not write the cache`, and only the run that booted the pool writes as a cold run
+does. Its verdict is for the edit loop; take a gate decision from a cold run, as CI makes.
+Two changes are known to give a warm run a result a fresh one would not: a module moved to
+another file with its code unchanged, and an edit to a persisted attribute (one read
+through `__info__(:attributes)`).
+
 ## Use with an AI agent
 
 Juggernaut ships an [agent skill](https://github.com/holsee/juggernaut/blob/main/skills/juggernaut/SKILL.md) that tells a coding agent

@@ -184,6 +184,14 @@ two have a setting that keeps 0.5.2's behaviour. The
   guide's example now does. The code that builds a query is mutated whether it is piped
   in or written in the brackets (`where(base(shop), [o], o.paid)`), where a whole entry
   kept it as written. An existing `.juggernaut.exs` is kept as it is.
+- A run on a pool of `mix juggernaut.server` reused from an earlier request (`--watch`
+  included) reads the cache and no longer writes it, nor the coverage index:
+  `cache_written` says `a warm run does not write the cache`. A warm worker can still
+  measure on state from its start that no reload sees (two known cases: a module moved to
+  another file with its code unchanged, and an edit to a persisted attribute), and a
+  cached result from it would then be reused by every later run, cold ones included. A
+  warm verdict is for the edit loop; take a gate decision from a cold run, as in CI. The
+  run that boots the pool writes as a cold run does.
 
 ### Deprecated
 
@@ -343,9 +351,20 @@ two have a setting that keeps 0.5.2's behaviour. The
 - A Markdown file a test file doctests with `doctest_file` on a path built as it loads
   (`for f <- Path.wildcard("docs/*.md"), do: doctest_file(f)`, or an attribute) is now an
   input of that file's results, so an edited example measures them again instead of
-  reusing kills the old example gave. In the server's warm pool, a worker boots again when
-  such a file, or an `@external_resource` of a test file, changes, as its tests were built
-  from the old one. 0.5.2 has this fault too.
+  reusing kills the old example gave. The names of the files in its directory count too,
+  so a document added there, which a wildcard picks up, measures them again instead of
+  keeping survivors its examples would kill; an edit to another file of that directory
+  does not count. In the server's warm pool, a worker boots again when such a file, or an
+  `@external_resource` of a test file, changes, as its tests were built from the old one.
+  0.5.2 has this fault too.
+- A test file counts whole, so that any edit to it, a test included, measures every
+  mutant again, when any module of it has a compile hook (`@on_load`, `@before_compile`,
+  `@after_compile`, `@after_verify`, `@on_definition`, also set by
+  `Module.put_attribute/3`), when its modules `use`, `import` or `require` one another, or
+  when it imports `Module`. Before, an edit to the code such a file runs as it loads (the
+  body of a test module's `@on_load` function, a hook in another module of the file, a
+  sibling's `__using__`) kept the results, so a stale kill stood even on a cold run. Such
+  files are rare: none of Juggernaut's own test files is one. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

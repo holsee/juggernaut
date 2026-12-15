@@ -23,10 +23,17 @@ defmodule Juggernaut.Server do
   memory (`Mimic.copy/1`), or is one a test file was compiled against (a macro, a struct, a
   doctested module, docs included), when a module of the project was added or deleted, and
   when a file a test file read as it compiled changed (a document it doctests, an
-  `@external_resource`), so a warm run measures what a fresh one would. An edit that adds
-  or removes a mutant renumbers the mutants of the later files of the run: their workers
-  boot again when one of them ran as they started or a test file was compiled against it,
-  and the recycle says `renumbered`.
+  `@external_resource`), so a warm run measures what a fresh one would, but for two known
+  gaps: a module moved to another file with its code unchanged, and an edit to a persisted
+  attribute (one read through `__info__(:attributes)`). An edit that adds or removes a
+  mutant renumbers the mutants of the later files of the run: their workers boot again when
+  one of them ran as they started or a test file was compiled against it, and the recycle
+  says `renumbered`.
+
+  A run on the pool booted for its request writes the cache as a cold run does. A run on a
+  pool reused from an earlier request (`--watch` included) reads the cache and never writes
+  it, nor the coverage index: `cache_written` says `a warm run does not write the cache`.
+  Its verdict is for the edit loop; a gate decision comes from a cold run, as in CI.
 
   Options of `start_link/1`: `:root` (required), `:env` (`System.get_env/0`),
   `:idle_timeout_ms` (default 30 minutes; 0 never), `:workers` (pool size; default from
@@ -286,7 +293,7 @@ defmodule Juggernaut.Server do
 
   def handle_call({:pool, request}, _from, state) do
     case pool(state, request) do
-      {:ok, pool, state} -> {:reply, {:ok, pool.pid}, %{state | pool: pool}}
+      {:ok, pool, booted, state} -> {:reply, {:ok, pool.pid, booted}, %{state | pool: pool}}
       {:error, error, state} -> {:reply, {:error, error}, state}
     end
   end
@@ -423,7 +430,7 @@ defmodule Juggernaut.Server do
     key = pool_key(request)
 
     case state.pool do
-      %{key: ^key} = pool -> {:ok, pool, state}
+      %{key: ^key} = pool -> {:ok, pool, :reused, state}
       old -> start_pool(%{state | pool: stop_pool(old)}, request, key)
     end
   end
@@ -432,7 +439,7 @@ defmodule Juggernaut.Server do
     # One peer's room in the connection budget is kept for the boot lane's worker.
     with {:ok, opts} <- Engine.pool_options(request, 1),
          {:ok, pid} <- Pool.start_link(opts) do
-      {:ok, %{pid: pid, key: key, size: opts[:size]}, %{state | pools: state.pools + 1}}
+      {:ok, %{pid: pid, key: key, size: opts[:size]}, :fresh, %{state | pools: state.pools + 1}}
     else
       {:error, %Error{} = error} ->
         {:error, error, state}

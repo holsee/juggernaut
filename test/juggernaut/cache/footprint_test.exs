@@ -727,4 +727,93 @@ defmodule Juggernaut.Cache.FootprintTest do
       refute {form, Footprint.loads(file.(form, 5))} == {form, Footprint.loads(file.(form, 6))}
     end
   end
+
+  # HOL-610, round 7b: what such a file runs as it loads is reached in ways no narrower
+  # rule reads, so it counts whole: an edit anywhere in it, a test included, is seen.
+  test "loads/1 counts whole a test file with a compile hook or whose modules use one another" do
+    test_case = "defmodule ZTest do\n  use ExUnit.Case\n"
+    tests = "\n  test \"z\", do: assert(true)\nend\n"
+    put = fn v -> "Application.put_env(:shop, :limit, #{v})" end
+
+    files = [
+      on_load:
+        &(test_case <>
+            "  @on_load :limit\n  def limit do\n    #{put.(&1)}\n    :ok\n  end\n" <> tests),
+      put_attribute:
+        &(test_case <>
+            "  Module.put_attribute(__MODULE__, :after_compile, __MODULE__)\n" <>
+            "  def __after_compile__(_env, _bytecode), do: #{put.(&1)}\n" <> tests),
+      piped_put_attribute:
+        &(test_case <>
+            "  __MODULE__ |> Module.put_attribute(:after_compile, __MODULE__)\n" <>
+            "  def __after_compile__(_env, _bytecode), do: #{put.(&1)}\n" <> tests),
+      sibling_after_compile:
+        &("defmodule ZTest.Hook do\n  def __after_compile__(_env, _bytecode), do: #{put.(&1)}\nend\n\n" <>
+            test_case <> "  @after_compile ZTest.Hook\n" <> tests),
+      sibling_before_compile:
+        &("defmodule ZTest.Gen do\n  defmacro __before_compile__(_env) do\n    #{put.(&1)}\n" <>
+            "    nil\n  end\nend\n\n" <> test_case <> "  @before_compile ZTest.Gen\n" <> tests),
+      sibling_on_definition:
+        &("defmodule ZTest.Def do\n  def on_def(_env, _kind, _name, _args, _guards, _body), do: " <>
+            "#{put.(&1)}\nend\n\n" <>
+            test_case <> "  @on_definition {ZTest.Def, :on_def}\n  def helper, do: 1\n" <> tests),
+      sibling_use:
+        &("defmodule ZTest.Setup do\n  defmacro __using__(_opts) do\n    #{put.(&1)}\n" <>
+            "    quote do: :ok\n  end\nend\n\n" <> test_case <> "  use ZTest.Setup\n" <> tests),
+      nested_use:
+        &(test_case <>
+            "  defmodule Setup do\n    defmacro __using__(_opts) do\n      #{put.(&1)}\n" <>
+            "      quote do: :ok\n    end\n  end\n\n  defmodule Inner do\n    use Setup\n  end\n" <>
+            tests),
+      sibling_import:
+        &("defmodule ZTest.Limits do\n  defmacro limit, do: #{&1}\nend\n\n" <>
+            test_case <> "  import ZTest.Limits\n  @tag limit: 1\n" <> tests),
+      sibling_require:
+        &("defmodule ZTest.Limits do\n  defmacro limit, do: #{&1}\nend\n\n" <>
+            test_case <> "  require ZTest.Limits\n" <> tests),
+      import_module:
+        &(test_case <>
+            "  import Module, only: [get_attribute: 2]\n  @limit #{&1}\n" <>
+            "  Application.put_env(:shop, :limit, get_attribute(__MODULE__, :limit))\n" <> tests)
+    ]
+
+    for {form, file} <- files do
+      assert {form, is_binary(Footprint.loads(file.(5)))} == {form, true}
+      refute {form, Footprint.loads(file.(5))} == {form, Footprint.loads(file.(10))}
+      # Whole: an edit to a test is seen too.
+      refute {form, Footprint.loads(file.(5))} ==
+               {form, Footprint.loads(String.replace(file.(5), "assert(true)", "assert(1 == 1)"))}
+    end
+
+    # A file of none of these keeps its narrow digest: a test edit is not seen, and a
+    # `use`, `import` or `require` of a module of another file does not make it whole.
+    plain =
+      "defmodule ZTest do\n  use ExUnit.Case\n  use Shop.Setup\n  import Shop.Limits\n" <>
+        "  require Logger\n  @moduletag :slow\n" <> tests
+
+    assert Footprint.loads(plain) == nil
+    assert Footprint.loads(String.replace(plain, "assert(true)", "assert(1 == 1)")) == nil
+  end
+
+  # HOL-610, round 7b: a listing (`CompileInputs.listed/1`) rests on the names of the
+  # files in its directory, not on their content.
+  @tag :tmp
+  test "a directory listing rests on the names in it, not their content", %{tmp_dir: root} do
+    File.mkdir_p!(Path.join(root, "docs"))
+    File.write!(Path.join(root, "docs/d.md"), "iex> 1 + 1\n2\n")
+    recorded = Footprint.recorded(Footprint.scan(root, ["docs/"]), [], ["docs/"])
+    assert Map.keys(recorded) == ["docs/"]
+    assert Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+
+    File.write!(Path.join(root, "docs/d.md"), "iex> 1 + 2\n3\n")
+    assert Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+
+    File.write!(Path.join(root, "docs/e.md"), "iex> 2 + 2\n4\n")
+    refute Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+
+    File.rm!(Path.join(root, "docs/e.md"))
+    assert Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+    File.rm!(Path.join(root, "docs/d.md"))
+    refute Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+  end
 end

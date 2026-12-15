@@ -125,6 +125,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   # N edited: 5 now reads as 4, so `n >= 5` and `n > 4` survive.
   @n2 "defmodule N do\n  def id(v), do: if(v == 5, do: 4, else: v)\nend\n"
   @scope_n ~s([core: ["lib/**"], exclude: ["lib/n.ex"]]\n)
+  # N reads a persisted attribute of its own at run time: 0 there reads as 4.
+  @n_attr0 "defmodule N do\n  Module.register_attribute(__MODULE__, :tweak, persist: true)\n  @tweak 0\n\n  def id(v), do: if(v == hd(__MODULE__.__info__(:attributes)[:tweak]), do: 4, else: v)\nend\n"
   # Kills every mutant of `n > 5`.
   @gate_test "defmodule ATest do\n  use ExUnit.Case\n\n  test \"big?\" do\n    assert A.big?(11)\n    assert A.big?(6)\n    refute A.big?(5)\n    refute A.big?(4)\n  end\nend\n"
 
@@ -139,6 +141,46 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       test "big?" do
         assert A.big?(11)
         refute A.big?(#{low})
+      end
+    end
+    """
+  end
+
+  # A test file whose own module sets the limit `A` reads in an `@on_load` function.
+  defp on_load_test(limit) do
+    """
+    defmodule ZTest do
+      use ExUnit.Case
+      @on_load :limit
+
+      def limit do
+        Application.put_env(:stale_cache, :limit, #{limit})
+        :ok
+      end
+
+      test "z" do
+        assert true
+      end
+    end
+    """
+  end
+
+  # A test file whose test module uses another module of the file, which sets the limit.
+  defp sibling_use_test(limit) do
+    """
+    defmodule ZTest.Setup do
+      defmacro __using__(_opts) do
+        Application.put_env(:stale_cache, :limit, #{limit})
+        quote do: :ok
+      end
+    end
+
+    defmodule ZTest do
+      use ExUnit.Case
+      use ZTest.Setup
+
+      test "z" do
+        assert true
       end
     end
     """
@@ -346,6 +388,14 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
            """
          }
        end},
+      # HOL-610, round 7b: a test module's own `@on_load` function sets the limit as the
+      # test file loads; its body is edited.
+      {:test_module_on_load, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => on_load_test(5)},
+       fn _files -> %{"test/z_test.exs" => on_load_test(10)} end},
+      # Another module of the test file sets it in its `__using__`, which runs as the test
+      # module that uses it compiles.
+      {:test_sibling_use, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => sibling_use_test(5)},
+       fn _files -> %{"test/z_test.exs" => sibling_use_test(10)} end},
       # HOL-610, round 4: a doctest is built from the docs of the module it names.
       # The edited example, `double(0)`, kills fewer of its mutants than `double(3)` does.
       {:doctest_example_changed, [], doctested(@doc_d, "doctest D"),
@@ -380,7 +430,21 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
        ), &weaker_example(&1, "docs/d.md")},
       {:doctest_file_attr, [],
        doctested_file("docs/d.md", "@docs Path.join(\"docs\", \"d.md\")\n  doctest_file @docs"),
-       &weaker_example(&1, "docs/d.md")}
+       &weaker_example(&1, "docs/d.md")},
+      # HOL-610, round 7b: a document added where a wildcard picks it up, with examples
+      # that kill mutants of D.big?/1 the first document left alive.
+      {:doctest_file_new_doc, [],
+       %{
+         "lib/a.ex" => @plain_a,
+         "lib/d.ex" =>
+           "defmodule D do\n  def double(n), do: n * 2\n  def big?(n), do: n > 5\nend\n",
+         "docs/d.md" => "# D\n\n```elixir\niex> D.double(2)\n4\niex> D.big?(10)\ntrue\n```\n",
+         "test/d_test.exs" =>
+           "defmodule DTest do\n  use ExUnit.Case\n  for f <- Path.wildcard(\"docs/*.md\"), do: doctest_file(f)\n  test \"t\", do: assert(true)\nend\n"
+       },
+       fn _files ->
+         %{"docs/e.md" => "# E\n\n```elixir\niex> D.big?(5)\nfalse\niex> D.big?(6)\ntrue\n```\n"}
+       end}
     ]
   end
 
@@ -885,7 +949,29 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
        ), weaker_example(doctested_file("docs/d.md", ""), "docs/d.md")},
       {:doctest_file_attr, [],
        doctested_file("docs/d.md", "@docs Path.join(\"docs\", \"d.md\")\n  doctest_file @docs"),
-       weaker_example(doctested_file("docs/d.md", ""), "docs/d.md")}
+       weaker_example(doctested_file("docs/d.md", ""), "docs/d.md")},
+      # HOL-610, round 7: N moved out of lib/a.ex, its code unchanged, then edited. A warm
+      # worker keeps N loaded from the old file.
+      {:moved_module, [],
+       %{
+         "lib/a.ex" => @n_a <> "\n" <> @n1,
+         "test/a_test.exs" => @gate_test
+       }, [%{"lib/a.ex" => @n_a, "lib/n.ex" => @n1}, %{"lib/n.ex" => @n2}]},
+      # A persisted attribute edited, the code unchanged: the beam's md5 is the same.
+      {:persisted_attr, [],
+       %{
+         "lib/a.ex" => @n_a,
+         "lib/n.ex" => @n_attr0,
+         ".juggernaut.exs" => @scope_n,
+         "test/a_test.exs" => @gate_test
+       }, %{"lib/n.ex" => String.replace(@n_attr0, "@tweak 0", "@tweak 5")}},
+      # A `doctest` tag no doctest made (`@tag doctest: 1`): the boot must not crash.
+      {:doctest_tag, [],
+       %{
+         "lib/a.ex" => @plain_a,
+         "test/a_test.exs" =>
+           String.replace(@gate_test, "  test \"big?\"", "  @tag doctest: 1\n  test \"big?\"")
+       }, %{"lib/a.ex" => String.replace(@plain_a, "def big?", "# edited\n  def big?")}}
     ]
   end
 
@@ -901,14 +987,14 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       Agent.get_and_update(
         agent,
         fn
-          {pid, ^key} ->
-            {{:ok, pid}, {pid, key}}
+          {pid, ^key, _fresh} ->
+            {{:ok, pid, :reused}, {pid, key, :reused}}
 
           old ->
             stop_pool(old)
             {:ok, opts} = Engine.pool_options(request, 1)
             {:ok, pid} = Pool.start_link(opts)
-            {{:ok, pid}, {pid, key}}
+            {{:ok, pid, :fresh}, {pid, key, :fresh}}
         end,
         :infinity
       )
@@ -927,7 +1013,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       end)
       |> List.last()
 
-    {pool, _key} = Agent.get(agent, & &1)
+    {pool, _key, provided} = Agent.get(agent, & &1)
     alive? = Process.alive?(pool)
     # The pool is linked to the agent, so it stops with it; the cold run waits for that.
     ref = Process.monitor(pool)
@@ -939,6 +1025,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
        first: first,
        edited: edited,
        pool_alive?: alive?,
+       provided: provided,
        cold: attempt(fn -> run(ctx) end),
        truth: attempt(fn -> truth(ctx) end)
      }}
@@ -953,7 +1040,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
 
   defp stop_pool(nil), do: :ok
 
-  defp stop_pool({pid, _key}) do
+  defp stop_pool({pid, _key, _provided}) do
     ref = Process.monitor(pid)
     Process.unlink(pid)
     Supervisor.stop(pid, :shutdown)
@@ -1069,6 +1156,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :setup_task,
         :setup_starts_app,
         :test_file_body,
+        :test_module_on_load,
+        :test_sibling_use,
         :doctest_example_changed,
         :doctest_example_removed,
         :doctest_moduledoc,
@@ -1076,7 +1165,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :doctest_import,
         :doctest_file_named,
         :doctest_file_wild,
-        :doctest_file_attr
+        :doctest_file_attr,
+        :doctest_file_new_doc
       ] do
     test "an edit to what ran as the workers started is measured: #{name}", %{cases: cases} do
       assert_truth(cases[unquote(name)])
@@ -1203,6 +1293,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
          %{warm: warm} do
       warm = warm[unquote(name)]
       assert warm.pool_alive?
+      assert_writes(warm)
       assert counts(warm.edited) == counts(warm.truth)
       assert counts(warm.cold) == counts(warm.truth)
 
@@ -1210,6 +1301,41 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
                {warm.truth.code, warm.truth.summary["verdict"]}
 
       refute counts(warm.first) == counts(warm.truth)
+    end
+  end
+
+  # HOL-610, round 7: a warm run reads the cache and never writes it; a pool booted fresh
+  # for a run writes as a cold run does. Each run's write is that of its pool.
+  defp assert_writes(warm) do
+    assert warm.first.summary["cache_written"]["written"]
+
+    case warm.provided do
+      :reused ->
+        assert warm.edited.summary["cache_written"] == %{
+                 "entries" => 0,
+                 "reason" => "a warm run does not write the cache",
+                 "written" => false
+               }
+
+      :fresh ->
+        refute warm.edited.summary["cache_written"]["reason"] ==
+                 "a warm run does not write the cache"
+    end
+  end
+
+  # Routes a warm worker still measures on old state (a module moved between files with its
+  # code unchanged, a persisted attribute edited), and a tag no doctest made: the warm run
+  # writes nothing, so the cold run after it gives the truth.
+  for name <- [:moved_module, :persisted_attr, :doctest_tag] do
+    test "a warm run that may measure on old state writes nothing (#{name})", %{warm: warm} do
+      warm = warm[unquote(name)]
+      assert warm.pool_alive?
+      assert warm.provided == :reused
+      assert_writes(warm)
+      assert counts(warm.cold) == counts(warm.truth)
+
+      assert {warm.cold.code, warm.cold.summary["verdict"]} ==
+               {warm.truth.code, warm.truth.summary["verdict"]}
     end
   end
 end

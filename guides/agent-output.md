@@ -241,7 +241,9 @@ it with 0.
   inner lane only reads, the release lane and `--no-cache` neither read nor write,
   `uncommitted changes in ...` (when the run started, or during it), `HEAD moved during the
   run`, `no new result to record`, `every result came from the cache`, `no mutant job ran,
-  so there was nothing to record`, `the compile-time inputs could not be read: ...`, `the
+  so there was nothing to record`, `a warm run does not write the cache` (a run on a
+  server's pool reused from an earlier request, `--watch` included; a gate verdict comes
+  from a cold run), `the compile-time inputs could not be read: ...`, `the
   code that ran as the workers started could not be measured` (a worker that could not
   count it), or `the run ended with an error`. `null` for a run recorded before 0.5.0.
 

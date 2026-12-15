@@ -203,9 +203,30 @@ defmodule Juggernaut.Cache.Footprint do
   end
 
   defp scan_file(root, file) do
-    case File.read(Path.join(root, file)) do
-      {:ok, source} -> file(source)
+    case read(root, file) do
+      {:ok, source} -> hashes(file, source)
       {:error, _reason} -> nil
+    end
+  end
+
+  # A path with a trailing `/` is a directory's listing (`CompileInputs.listed/1`): the
+  # sorted names of the files in it, not their content.
+  defp read(root, file) do
+    if String.ends_with?(file, "/") do
+      with {:ok, names} <- File.ls(Path.join(root, file)),
+           do: {:ok, names |> Enum.sort() |> Enum.join("\n")}
+    else
+      File.read(Path.join(root, file))
+    end
+  end
+
+  # A listing is not code: it rests on its content alone.
+  defp hashes(file, source) do
+    if String.ends_with?(file, "/") do
+      sha = sha(source)
+      %{sha: sha, around: "file:" <> sha, functions: %{}, modules: %{}}
+    else
+      file(source)
     end
   end
 
@@ -265,10 +286,10 @@ defmodule Juggernaut.Cache.Footprint do
   end
 
   defp current_file(root, file, shas) do
-    case File.read(Path.join(root, file)) do
+    case read(root, file) do
       {:ok, source} ->
         sha = sha(source)
-        hashes = if Enum.all?(shas, &(&1 == sha)), do: nil, else: file(source)
+        hashes = if Enum.all?(shas, &(&1 == sha)), do: nil, else: hashes(file, source)
         %{sha: sha, hashes: hashes}
 
       {:error, _reason} ->

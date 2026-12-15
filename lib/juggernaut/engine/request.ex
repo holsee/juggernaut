@@ -40,7 +40,7 @@ defmodule Juggernaut.Engine.Request do
     pool: [
       type: {:fun, 1},
       doc:
-        "The server's warm pool: called with the request, returns `{:ok, pool}`; never stopped."
+        "The server's warm pool: called with the request, returns `{:ok, pool, :fresh}` for a pool booted for it, `{:ok, pool, :reused}` (or `{:ok, pool}`) for one reused, which does not write the cache; never stopped."
     ],
     lock?: [type: :boolean, doc: "Take the checkout lock (true; the server holds it itself)."],
     warm_safe: [

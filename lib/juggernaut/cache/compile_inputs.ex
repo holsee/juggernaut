@@ -24,7 +24,10 @@ defmodule Juggernaut.Cache.CompileInputs do
       run is in the footprint;
     * a `runtime` dependency does not count: the footprint hashes what runs.
 
-  The external resources of the file and of each of those files count too.
+  The external resources of the file and of each of those files count too. For a test
+  file, so do the names of the files in the directory of each of them (`listed/1`): a
+  document added there may be one it doctests (`for f <- Path.wildcard("docs/*.md"), do:
+  doctest_file(f)`), which is in no input of the run before.
 
   The graph of the project's own files is Mix's (`mix xref graph --format json`, since
   Elixir 1.19); the test files, which Mix does not compile, have theirs traced as they
@@ -150,6 +153,19 @@ defmodule Juggernaut.Cache.CompileInputs do
       {_to, "runtime"}, acc ->
         acc
     end)
+  end
+
+  @doc """
+  `externals`, the files a test file read as it compiled (named from the root), with the
+  directory of each as a listing: its path with a trailing `/` (`"docs/"`), which
+  `Juggernaut.Cache.Footprint` reads as the sorted names of the files in it, not their
+  content. A document added to or removed from that directory then changes the test
+  file's inputs, as a `doctest_file` over a wildcard picks it up (HOL-610).
+  """
+  @spec listed([file()]) :: [file()]
+  def listed(externals) do
+    listings = for file <- externals, do: Path.dirname(file) <> "/"
+    Enum.uniq(externals ++ listings)
   end
 
   @doc """

@@ -223,19 +223,20 @@ defmodule Juggernaut.Server.JobsTest do
          %{root: root} do
       server = start(root)
       request(root, ["pool"])
-      assert_received {:pool, {:ok, pool}}
+      # Booted for this job: its run writes the cache as a cold run does.
+      assert_received {:pool, {:ok, pool, :fresh}}
       assert %{"pool" => %{"workers" => workers}, "pools" => 1} = Server.status(server)
       # The server's two, or fewer where this VM has fewer schedulers.
       assert workers in 1..2
 
       request(root, ["pool"])
-      assert_received {:pool, {:ok, ^pool}}
+      assert_received {:pool, {:ok, ^pool, :reused}}
       assert %{"pools" => 1} = Server.status(server)
 
       File.write!(Path.join(root, "mix.exs"), "# changed\n")
       ref = Process.monitor(pool)
       request(root, ["pool"])
-      assert_received {:pool, {:ok, fresh}}
+      assert_received {:pool, {:ok, fresh, :fresh}}
       refute fresh == pool
       assert_receive {:DOWN, ^ref, :process, ^pool, _reason}, 5_000
       assert %{"pools" => 2} = Server.status(server)
@@ -244,13 +245,13 @@ defmodule Juggernaut.Server.JobsTest do
     test "the server's size is the pool's, within the config's", %{root: root} do
       one = start(root, workers: 1)
       request(root, ["pool"])
-      assert_received {:pool, {:ok, _pool}}
+      assert_received {:pool, {:ok, _pool, :fresh}}
       assert %{"pool" => %{"workers" => 1}} = Server.status(one)
       Server.stop(one)
 
       server = start(root, workers: nil)
       request(root, ["pool"])
-      assert_received {:pool, {:ok, _pool}}
+      assert_received {:pool, {:ok, _pool, :fresh}}
       assert %{"pool" => %{"workers" => workers}} = Server.status(server)
       assert workers > 0
     end
@@ -260,13 +261,13 @@ defmodule Juggernaut.Server.JobsTest do
     test "a pool that exits is forgotten, and the next job boots another", %{root: root} do
       server = start(root)
       request(root, ["pool"])
-      assert_received {:pool, {:ok, pool}}
+      assert_received {:pool, {:ok, pool, :fresh}}
 
       Process.exit(pool, :kill)
       :ok = wait_for(fn -> Server.status(server)["pool"] == nil end)
 
       request(root, ["pool"])
-      assert_received {:pool, {:ok, again}}
+      assert_received {:pool, {:ok, again, :fresh}}
       refute again == pool
     end
 
@@ -293,7 +294,7 @@ defmodule Juggernaut.Server.JobsTest do
     test "is stopped with the server", %{root: root} do
       server = start(root)
       request(root, ["pool"])
-      assert_received {:pool, {:ok, pool}}
+      assert_received {:pool, {:ok, pool, :fresh}}
       ref = Process.monitor(pool)
 
       Server.stop(server)

@@ -107,9 +107,73 @@ defmodule Juggernaut.Cache.Surroundings do
   test or a setup) counts whole too when such code runs outside it, as that code may call
   it; so does a module with a compile hook (`@after_compile`), which runs its own code as
   it compiles. It runs before any job, so it may change what every job sees.
+
+  A file counts whole, all of it, when any module of it has a compile hook (`@on_load`,
+  `@before_compile`, `@after_compile`, `@after_verify`, `@on_definition`, also set by
+  `Module.put_attribute/3`), when one of its modules is named by a `use`, an `import` or a
+  `require` in it, or when it imports `Module`: such load code runs where the rules above
+  do not read it.
   """
   @spec loads(Macro.t()) :: [Macro.t()]
   def loads(ast) do
+    if whole_load?(ast), do: [ast], else: narrow_loads(ast)
+  end
+
+  # HOL-610, round 7b: a test file runs code at load in ways the narrower rules below do
+  # not read when any module of it has a compile hook (an `@on_load` function, a hook set
+  # by `Module.put_attribute/3`, a hook in another module of the file), when its modules
+  # `use`, `import` or `require` one another (a `__using__` runs as the user compiles), or
+  # when it imports `Module` (whose functions then read attributes by a bare name). Such a
+  # file counts whole.
+  defp whole_load?(ast) do
+    Enum.any?(found(ast, &defined/1), &(&1 in @hooks)) or
+      Enum.any?(found(ast, &directed/1), &(&1 == [:Module] or own_module?(&1, ast)))
+  end
+
+  # The module each `use`, `import` and `require` names, as alias parts.
+  defp directed({form, _meta, [{:__aliases__, _m, parts} | _opts]})
+       when form in [:use, :import, :require],
+       do: [Enum.filter(parts, &is_atom/1)]
+
+  defp directed(_node), do: []
+
+  # Whether `parts` names a module `ast` defines: by its full name, or by the end of it, as
+  # a module nested in another is named where it is aliased.
+  defp own_module?([], _ast), do: false
+
+  defp own_module?(parts, ast),
+    do: Enum.any?(own_modules(ast), &(Enum.take(&1, -length(parts)) == parts))
+
+  defp own_modules(ast) do
+    {_ast, {_scope, names}} =
+      Macro.traverse(
+        ast,
+        {[], []},
+        fn
+          {:defmodule, _meta, [{:__aliases__, _m, parts} | _body]} = node, {scope, names} ->
+            name = scope_name(scope) ++ Enum.filter(parts, &is_atom/1)
+            {node, {[name | scope], [name | names]}}
+
+          node, acc ->
+            {node, acc}
+        end,
+        fn
+          {:defmodule, _meta, [{:__aliases__, _m, _parts} | _body]} = node,
+          {[_ | scope], names} ->
+            {node, {scope, names}}
+
+          node, acc ->
+            {node, acc}
+        end
+      )
+
+    names
+  end
+
+  defp scope_name([name | _outer]), do: name
+  defp scope_name([]), do: []
+
+  defp narrow_loads(ast) do
     items = ast |> exprs() |> Enum.flat_map(&loaded/1)
     code = for {:code, node} <- items, do: node
     constants = for {:constant, name, node} <- items, do: {name, node}
@@ -206,7 +270,10 @@ defmodule Juggernaut.Cache.Surroundings do
   defp loaded({:@, _meta, [{name, _m, [value]}]} = node),
     do: if(constant?(value), do: [{:constant, name, node}], else: [{:code, node}])
 
-  defp loaded({:for, _meta, [_ | _] = args} = node) do
+  defp loaded(node), do: loaded_call(node)
+
+  # A comprehension or an `Enum.each/2` that may generate tests; any other call is code.
+  defp loaded_call({:for, _meta, [_ | _] = args} = node) do
     case List.last(args) do
       [{key, body}] ->
         if AST.literal_value(key) == {:ok, :do},
@@ -218,18 +285,18 @@ defmodule Juggernaut.Cache.Surroundings do
     end
   end
 
-  defp loaded(
+  defp loaded_call(
          {{:., _meta, [{:__aliases__, _m, [:Enum]}, :each]}, _m2, [enum, {:fn, _m3, clauses}]}
        ),
        do: each(enum, clauses)
 
-  defp loaded(
+  defp loaded_call(
          {:|>, _meta,
           [enum, {{:., _m, [{:__aliases__, _m2, [:Enum]}, :each]}, _m3, [{:fn, _m4, clauses}]}]}
        ),
        do: each(enum, clauses)
 
-  defp loaded(node), do: [{:code, node}]
+  defp loaded_call(node), do: [{:code, node}]
 
   # `Enum.each/2` over a function that may generate tests: each clause's patterns and
   # guards are heads of its body, as a comprehension's generators and filters are. Clause
@@ -357,29 +424,35 @@ defmodule Juggernaut.Cache.Surroundings do
   # What `node` defines: a module or a macro, in any form that could.
   defp defined({:., _meta, [_target, name]}) when name in @modules or name in @macros, do: [name]
 
-  defp defined({{:., _meta, [target, :put_attribute]}, _m, [_module, name, _value]}),
+  defp defined(node), do: module_call(node)
+
+  # A call to `Module` that defines a module or sets an attribute the compiler reads.
+  defp module_call({{:., _meta, [target, :put_attribute]}, _m, [_module, name, _value]}),
     do: if(elixir_module?(target), do: put(name), else: [])
 
   # `__MODULE__ |> Module.put_attribute(name, value)`: the name is the first argument.
-  defp defined(
+  defp module_call(
          {:|>, _meta, [_module, {{:., _m, [target, :put_attribute]}, _m2, [name | _value]}]}
        ),
        do: if(elixir_module?(target), do: put(name), else: [])
 
-  defp defined({:., _meta, [target, :create]}),
+  defp module_call({:., _meta, [target, :create]}),
     do: if(elixir_module?(target), do: [:create], else: [])
 
-  defp defined({:., _meta, [target, name]}) when name in @definitions,
+  defp module_call({:., _meta, [target, name]}) when name in @definitions,
     do: if(elixir_module?(target), do: [name], else: [])
 
-  defp defined({name, _meta, [_ | _]}) when name in @modules or name in @macros, do: [name]
-  defp defined({:@, _meta, [{name, _m, [_value]}]}) when name in @hooks, do: [name]
+  defp module_call(node), do: declared(node)
+
+  # A module, a macro or a hook declared by name, or `:inline` in `@compile`.
+  defp declared({name, _meta, [_ | _]}) when name in @modules or name in @macros, do: [name]
+  defp declared({:@, _meta, [{name, _m, [_value]}]}) when name in @hooks, do: [name]
 
   # A value that is not a constant (`@compile Opts.fast()`) may hold `:inline`.
-  defp defined({:@, _meta, [{:compile, _m, [value]}]}),
+  defp declared({:@, _meta, [{:compile, _m, [value]}]}),
     do: if(found(value, &inline/1) == [] and constant?(value), do: [], else: [:inline])
 
-  defp defined(node), do: if(module_renamed?(node), do: [:create], else: [])
+  defp declared(node), do: if(module_renamed?(node), do: [:create], else: [])
 
   # `Module.put_attribute/3` of a hook, of `:compile` (which may inline), or of a name not
   # written as a literal, which may be either (and so `:on_load`).

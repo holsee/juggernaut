@@ -96,6 +96,7 @@ defmodule Juggernaut.Engine do
 
   @progress {__MODULE__, :progress}
   @boot_reason "it runs while the app starts or the tests load"
+  @warm_unwritten %{written: false, entries: 0, reason: "a warm run does not write the cache"}
   # The inventory's warnings a run tells (HOL-176): a route that matched no call in a full
   # scan, core patterns that name nothing (under `unmatched_core: :warn`), exclude globs
   # that exclude nothing (HOL-186), `mutare:ignore` comments honoured through the default
@@ -692,8 +693,17 @@ defmodule Juggernaut.Engine do
     end
   end
 
+  # A pool the server booted for this request is used as a cold run's is: its workers
+  # loaded this build when they booted. A pool reused from an earlier request is warm: its
+  # workers reload the beams this build changed, and the run does not write the cache
+  # (`cache_phase/2`).
   defp pool_run(build, %{request: %{pool: provider}} = state) when is_function(provider, 1) do
-    with {:ok, pool} <- provider.(state.request), do: with_pool(pool, build, state, :warm)
+    case provider.(state.request) do
+      {:ok, pool, :fresh} -> with_pool(pool, build, state, :fresh)
+      {:ok, pool, :reused} -> with_pool(pool, build, state, :warm)
+      {:ok, pool} -> with_pool(pool, build, state, :warm)
+      {:error, _error} = error -> error
+    end
   end
 
   defp pool_run(build, state) do
@@ -747,18 +757,19 @@ defmodule Juggernaut.Engine do
     with {:ok, infos} <- booted,
          workers = harness.workers(pool),
          seen = seen_recycles(harness, workers),
-         {:ok, plan, state} <- probe(build, workers, infos, state) do
+         {:ok, plan, state} <- probe(build, workers, infos, state, temperature) do
       state = %{state | run: %{state.run | workers: length(workers)}}
       {state, main} = phase_with_state(state, :mutants, &run_jobs(plan, workers, &1))
       recycles = new_recycles(harness, workers, seen)
       Enum.each(recycles, &notify_recycle(state, &1))
-      live = if temperature == :warm, do: length(workers), else: 0
+      live = if temperature == :cold, do: 0, else: length(workers)
 
       outcome = %{
         plan: plan,
         main: main,
         recycles: recycles,
         live: live,
+        warm: temperature == :warm,
         tests: test_inputs(infos),
         boot: boot_footprint(infos)
       }
@@ -767,13 +778,13 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  defp ready(harness, pool, :cold), do: harness.await(pool)
-
   defp ready(harness, pool, :warm) do
     with {:ok, _infos} <- harness.await(pool),
          :ok <- reload_all(harness, harness.workers(pool)),
          do: harness.await(pool)
   end
+
+  defp ready(harness, pool, _cold_or_fresh), do: harness.await(pool)
 
   defp reload_all(harness, workers) do
     Enum.reduce_while(workers, :ok, fn {_index, pid}, :ok ->
@@ -794,8 +805,9 @@ defmodule Juggernaut.Engine do
     end)
   end
 
-  # Coverage, the cache lookup, then the baseline over every test the jobs will run.
-  defp probe(build, workers, infos, state) do
+  # Coverage, the cache lookup, then the baseline over every test the jobs will run. A warm
+  # run reads the coverage index and the warm record and writes neither (`cache_phase/2`).
+  defp probe(build, workers, infos, state, temperature) do
     info = infos |> Enum.min_by(&elem(&1, 0)) |> elem(1)
     index_file = Layout.coverage_index_file(state.store)
 
@@ -804,8 +816,8 @@ defmodule Juggernaut.Engine do
         current = current_hashes(build, info, state.request)
 
         with {:ok, coverage} <- coverage(build, workers, info, current, index_file, state.request),
-             :ok <- Index.write(index_file, coverage.index),
-             :ok <- write_warm(build, info, state) do
+             :ok <- write_index(index_file, coverage.index, temperature),
+             :ok <- write_warm(build, info, state, temperature) do
           baseline(build, coverage, workers, info, current, state)
         end
       end)
@@ -817,9 +829,13 @@ defmodule Juggernaut.Engine do
   end
 
   # What this run's pool told it, for a later run the cache answers whole (HOL-132).
-  defp write_warm(_build, _info, %{warm_fingerprint: nil}), do: :ok
+  defp write_index(_index_file, _index, :warm), do: :ok
+  defp write_index(index_file, index, _cold_or_fresh), do: Index.write(index_file, index)
 
-  defp write_warm(build, info, state) do
+  defp write_warm(_build, _info, _state, :warm), do: :ok
+  defp write_warm(_build, _info, %{warm_fingerprint: nil}, _temperature), do: :ok
+
+  defp write_warm(build, info, state, _cold_or_fresh) do
     site_mutants = Coverage.site_mutants(build.sites, build.mutants)
 
     record = %{
@@ -1147,11 +1163,17 @@ defmodule Juggernaut.Engine do
   # status over the project, seconds on a large tree: E6-3 found it in no phase) and the
   # write, when the check passes.
   defp cache_phase(state, outcome) do
-    case cache_ctx(state, outcome) do
-      nil ->
+    case {cache_ctx(state, outcome), Map.get(outcome, :warm, false)} do
+      {nil, _warm} ->
         {:ok, %{state | cache_written: unwritten(state)}}
 
-      ctx ->
+      # A warm run's workers may measure on state their boot left behind that no reload
+      # sees (a module moved between files, a persisted attribute): it reads the cache and
+      # never writes it. A gate's verdict comes from a cold run.
+      {_ctx, true} ->
+        {:ok, %{state | cache_written: @warm_unwritten}}
+
+      {ctx, false} ->
         write = fn -> Reuse.record(state.reuse, state.run, outcome.plan.jobs, ctx) end
         cached(phase(state, :cache, write))
     end
@@ -1204,7 +1226,10 @@ defmodule Juggernaut.Engine do
            request.harness.compile_inputs(sandbox, request.root, deps_path: request.deps_path) do
       externals =
         Map.new(tests.externals, fn {file, paths} ->
-          {file, Enum.map(paths, &CompileInputs.relative(&1, sandbox, request.root))}
+          {file,
+           paths
+           |> Enum.map(&CompileInputs.relative(&1, sandbox, request.root))
+           |> CompileInputs.listed()}
         end)
 
       {:ok, CompileInputs.merge(project, CompileInputs.new(tests.graph, externals))}

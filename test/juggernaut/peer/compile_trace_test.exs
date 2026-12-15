@@ -199,4 +199,27 @@ defmodule Juggernaut.Peer.CompileTraceTest do
              externals: %{"test/d_test.exs" => ["docs/d.md"]}
            }
   end
+
+  # HOL-610, round 7: a `doctest` tag a test sets itself (`@tag doctest: 1`) names neither
+  # a module nor a document.
+  test "a doctest tag that is neither a module nor a path is left out", %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    file = Path.join(dir, "test/a_test.exs")
+
+    tests =
+      for value <- [1, {:a, 1}, ~c"docs/d.md"],
+          do: %ExUnit.Test{name: :"test #{inspect(value)}", tags: %{file: file, doctest: value}}
+
+    {:module, module, _binary, _term} =
+      Module.create(
+        :"JgTraceDocTag#{n}",
+        quote(do: def(__ex_unit__, do: %ExUnit.TestModule{tests: unquote(Macro.escape(tests))})),
+        Macro.Env.location(__ENV__)
+      )
+
+    tracers = CompileTrace.start()
+    CompileTrace.stop(tracers)
+    assert CompileTrace.doctests([module]) == :ok
+    assert CompileTrace.collected(dir, @sources) == %{graph: %{}, externals: %{}}
+  end
 end
