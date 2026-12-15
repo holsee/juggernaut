@@ -184,18 +184,23 @@ defmodule Juggernaut.Plan.Git do
     git(runner, root, args, "cannot diff against #{base}")
   end
 
+  @hint " (name files with --files to run without git)"
+
   defp git(runner, root, args, what) do
     case runner.(args, root) do
       {:ok, out} ->
         {:ok, out}
 
       {:error, reason} ->
-        {:error,
-         Error.usage("#{what}: #{reason} (name files with --files to run without git)", %{
-           git: Enum.join(args, " ")
-         })}
+        {:error, Error.usage("#{what}: #{reason}" <> @hint, %{git: Enum.join(args, " ")})}
     end
   end
+
+  @doc false
+  # A failure's message without the hint for a run that git stops (a comparison a run
+  # can do without, `Juggernaut.Ignore.Added`, is not one).
+  @spec without_hint(String.t()) :: String.t()
+  def without_hint(message), do: String.replace_suffix(message, @hint, "")
 
   # `-z` output: NUL-separated paths, never quoted (core.quotePath does not apply).
   defp lines(out), do: String.split(out, <<0>>, trim: true)

@@ -3,6 +3,8 @@ defmodule Juggernaut.Ignore.AddedTest do
 
   alias Juggernaut.Ignore
   alias Juggernaut.Ignore.Added
+  alias Juggernaut.Mutator
+  alias Juggernaut.Plan.Git
 
   @prefixes ["juggernaut:ignore", "mutare:ignore"]
 
@@ -238,6 +240,71 @@ defmodule Juggernaut.Ignore.AddedTest do
       assert Added.comparable(records, %{kind: :files}, ["--files", "lib/b.ex"])["run_id"] == "r1"
       # The same command of another scope is no full run.
       assert Added.comparable([files], %{kind: :full}, ["--files", "lib/a.ex"]) == nil
+    end
+  end
+
+  describe "find/2, a comparison that fails" do
+    @source "defmodule A do\n  def f(x), do: x + 1 # juggernaut:ignore why\nend\n"
+
+    # A repository with `lib/a.ex` committed on main, then edited; `git` wraps a real one.
+    defp failing(dir, git) do
+      for args <- [["init", "-q", "-b", "main"], ["config", "user.email", "t@example.com"]],
+          do: {:ok, _} = Git.run(args, dir)
+
+      {:ok, _} = Git.run(["config", "user.name", "t"], dir)
+      File.mkdir_p!(Path.join(dir, "lib"))
+      File.write!(Path.join(dir, "lib/a.ex"), @source)
+      {:ok, _} = Git.run(["add", "."], dir)
+      {:ok, _} = Git.run(["commit", "-q", "-m", "a"], dir)
+      {:ok, short} = Git.run(["rev-parse", "--short=7", "HEAD"], dir)
+      {:ok, full} = Git.run(["rev-parse", "HEAD"], dir)
+      File.write!(Path.join(dir, "lib/a.ex"), @source <> "# edited\n")
+
+      ctx = %{
+        root: dir,
+        prefixes: @prefixes,
+        git: fn args, root -> git.(args, root) || Git.run(args, root) end,
+        scope: %{kind: :changed, ref: "main"},
+        base: "main",
+        argv: [],
+        records: []
+      }
+
+      files = [%{path: "lib/a.ex", directives: Mutator.ignores(@source, @prefixes).directives}]
+      {files, ctx, String.trim(short), String.trim(full)}
+    end
+
+    @tag :tmp
+    test "names the file git cannot show, with no hint to run without git", %{tmp_dir: dir} do
+      {files, ctx, short, full} =
+        failing(dir, fn
+          ["cat-file" | _args], _root -> {:error, "fatal: bad object"}
+          _args, _root -> nil
+        end)
+
+      assert {[], nil, why} = Added.find(files, ctx)
+      assert why == "#{short}: cannot read lib/a.ex at #{full}: fatal: bad object"
+    end
+
+    @tag :tmp
+    test "names the file it cannot read", %{tmp_dir: dir} do
+      {files, ctx, short, _full} = failing(dir, fn _args, _root -> nil end)
+      # Deleted since: git lists it as changed, and there is nothing to read now.
+      File.rm!(Path.join(dir, "lib/a.ex"))
+
+      assert {[], nil, why} = Added.find(files, ctx)
+      assert why == "#{short}: lib/a.ex: no such file or directory"
+    end
+
+    @tag :tmp
+    test "says what it was finding when finding the commit raises", %{tmp_dir: dir} do
+      {files, ctx, _short, _full} =
+        failing(dir, fn
+          ["merge-base" | _args], _root -> raise "boom"
+          _args, _root -> nil
+        end)
+
+      assert Added.find(files, ctx) == {[], nil, "the commit to compare with: boom"}
     end
   end
 end

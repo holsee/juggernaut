@@ -56,14 +56,19 @@ defmodule Juggernaut.Ignore.Added do
         {[], nil}
     end
   rescue
-    exception -> {[], nil, Exception.message(exception)}
+    exception -> {[], nil, "the commit to compare with: " <> Exception.message(exception)}
   end
 
   defp compare(files, since, commit, ctx) do
     case entries(files, commit, ctx) do
-      {:ok, entries} -> {entries, since}
-      {:error, %{message: message}} -> {[], nil, "#{since["commit"]}: " <> message}
-      {:error, reason} -> {[], nil, "#{since["commit"]}: " <> describe(reason)}
+      {:ok, entries} ->
+        {entries, since}
+
+      {:error, %{message: message}} ->
+        {[], nil, "#{since["commit"]}: " <> Git.without_hint(message)}
+
+      {:error, reason} ->
+        {[], nil, "#{since["commit"]}: " <> describe(reason)}
     end
   rescue
     exception -> {[], nil, "#{since["commit"]}: " <> Exception.message(exception)}
@@ -136,9 +141,16 @@ defmodule Juggernaut.Ignore.Added do
 
   defp file_entries(file, commit, changes, untracked, ctx) do
     with {:ok, was} <- was(file.path, commit, changes, untracked, ctx),
-         {:ok, source} <- File.read(Path.join(ctx.root, file.path)) do
+         {:ok, source} <- read(ctx.root, file.path) do
       new = added({lines(source), file.directives}, was)
       {:ok, Enum.map(new, &entry(file.path, &1))}
+    end
+  end
+
+  defp read(root, path) do
+    case File.read(Path.join(root, path)) do
+      {:ok, source} -> {:ok, source}
+      {:error, reason} -> {:error, "#{path}: " <> describe(reason)}
     end
   end
 
