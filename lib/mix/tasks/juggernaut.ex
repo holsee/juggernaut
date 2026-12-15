@@ -116,12 +116,16 @@ defmodule Mix.Tasks.Juggernaut do
       ],
       watch: [
         type: :boolean,
-        doc: "Start or attach to the server and run the inner lane on every saved change."
+        doc:
+          "Start or attach to the server and run every saved change, in the inner lane " <>
+            "when no `--lane` is given."
       ],
       server: [
         type: :boolean,
         default: true,
-        doc: "Never attach to a running server (`--no-server`)."
+        doc:
+          "Never attach to a running server (`--no-server`); refused (exit 3) while one " <>
+            "runs for this checkout, so stop it first."
       ],
       force_unlock: [
         type: :boolean,
@@ -163,12 +167,14 @@ defmodule Mix.Tasks.Juggernaut do
   Machine formats write only their document to stdout.
 
   When `mix juggernaut.server` is running for this checkout the run is sent to it and
-  uses its warm pool (unless `--no-server`); the output and exit code are those of a
-  standalone run, but for the known warm gaps on a pool reused from an earlier request
-  (`mix help juggernaut.server`), whose run also writes no cache: take a gate verdict from
-  a cold run.
-  `--watch` starts the server if none is running and runs the inner lane on every saved
-  change under `paths`, `test_paths` and `config/` until interrupted.
+  uses its warm pool; `--no-server` is refused (exit 3) while it runs. The output and exit
+  code are those of a standalone run, but for the known warm gaps on a pool reused from an
+  earlier request (`mix help juggernaut.server`), whose run also writes no cache. Take every
+  verdict (the gate, the release lane before a tag, `--no-cache`) from a cold run: stop the
+  server first (`mix juggernaut.server --stop`), or take it from CI.
+  `--watch` starts the server if none is running and runs every saved change under
+  `paths`, `test_paths` and `config/` until interrupted, in the inner lane when no
+  `--lane` is given.
 
   ## Options
 

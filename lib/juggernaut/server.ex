@@ -32,8 +32,8 @@ defmodule Juggernaut.Server do
   says `renumbered`.
 
   A run on the pool booted for its request writes the cache as a cold run does. A run on a
-  pool reused from an earlier request reads the cache and never writes it, nor the coverage
-  index: its `cache_written` says `a warm run does not write the cache`, in any lane. Its
+  pool reused from an earlier request never writes the cache (in the gate or inner lane it
+  reads it; the release lane and `--no-cache` read nothing), nor the coverage index: its `cache_written` says `a warm run does not write the cache`, in any lane. Its
   verdict is for the edit loop: before a verdict run stop the server, or take the verdict
   from CI.
 

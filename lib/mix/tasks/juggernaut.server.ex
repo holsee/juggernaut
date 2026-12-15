@@ -62,8 +62,8 @@ defmodule Mix.Tasks.Juggernaut.Server do
   that adds or removes a mutant renumbers the later files of the run, so their workers boot
   again when one of them ran as they started or a test file was compiled against it (the
   recycle says `renumbered`). A run's own `--workers` does not resize a warm pool.
-  A run on a pool reused from an earlier request reads the cache and never writes it, and
-  in any lane its `cache_written` says `a warm run does not write the cache`: its verdict is
+  A run on a pool reused from an earlier request never writes the cache (in the gate or
+  inner lane it reads it; the release lane and `--no-cache` read nothing), and in any lane its `cache_written` says `a warm run does not write the cache`: its verdict is
   for the edit loop. Before any verdict run (the gate, the release lane before a tag,
   `--no-cache`), stop the server with `--stop`, or take the verdict from CI. Known gaps,
   where a warm run gives a result a fresh one would not, include a module moved to another
