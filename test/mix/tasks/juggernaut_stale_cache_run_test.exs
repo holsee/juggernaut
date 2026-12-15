@@ -581,7 +581,14 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
 
   test "C-3: a protocol implementation added in a new file drops the results", %{e14: e14} do
     assert_truth(e14)
-    assert e14.cached.summary["counts"]["reused"] == 0
+    assert answered(e14.cached) == 0
+  end
+
+  # What the cache answered: the results a gate reused, and the kills it measured again
+  # (HOL-610: a gate reuses no kill).
+  defp answered(run) do
+    reused = run.summary["reused"]
+    run.summary["counts"]["reused"] + ((reused["verify"] || %{})["remeasured"] || 0)
   end
 
   test "C-4: a named document drops only the results of the tests that name it", %{docs: docs} do
@@ -589,8 +596,8 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
 
     # The changelog drops B's results, whose test names it; the standards A's, whose test
     # reads it. Neither drops the other's.
-    by_changelog = docs.changelog.summary["counts"]["reused"]
-    by_standards = docs.standards.summary["counts"]["reused"]
+    by_changelog = answered(docs.changelog)
+    by_standards = answered(docs.standards)
     assert by_changelog > 0 and by_standards > 0
     assert by_changelog + by_standards == total
 
@@ -605,7 +612,7 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
     assert e8b.first.code == 1 and first["verdict"] == "incomplete"
 
     # Not cached: the next run decides it afresh.
-    assert e8b.second.summary["counts"]["reused"] == first["counts"]["mutants"] - 1
+    assert answered(e8b.second) == first["counts"]["mutants"] - 1
     refute e8b.second.summary["verdict"] == "pass"
   end
 
@@ -624,6 +631,6 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
 
   test "R2-2: a document read at application boot drops every result", %{e21: e21} do
     assert_truth(e21)
-    assert e21.cached.summary["counts"]["reused"] == 0
+    assert answered(e21.cached) == 0
   end
 end

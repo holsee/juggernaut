@@ -1280,7 +1280,12 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   defp miss(dropped), do: %{"code" => dropped}
 
   defp counts(run), do: Map.drop(run.summary["counts"], ["reused"])
-  defp reused(run), do: run.summary["counts"]["reused"]
+  # What the cache answered: the results a gate reused and the kills it measured again
+  # (HOL-610: a gate reuses no kill).
+  defp reused(run) do
+    verify = run.summary["reused"]["verify"] || %{}
+    run.summary["counts"]["reused"] + Map.get(verify, "remeasured", 0)
+  end
 
   # The change made a difference, and the cached run saw it as a fresh one does.
   defp assert_truth(%{first: first, cached: cached, truth: truth}) do

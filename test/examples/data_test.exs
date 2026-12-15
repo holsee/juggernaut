@@ -30,7 +30,9 @@ defmodule Juggernaut.Examples.DataTest do
              "reason" => nil
            }
 
-    assert c.again.document["summary"]["counts"]["reused"] == 9
+    # A gate run reuses the other results and measures the cached kills again (HOL-610).
+    summary = c.again.document["summary"]
+    assert summary["counts"]["reused"] + summary["reused"]["verify"]["remeasured"] == 9
   end
 
   test "after a commit changing only the data file, nothing is reused, and it says why", c do

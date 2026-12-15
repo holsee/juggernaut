@@ -74,7 +74,9 @@ defmodule Juggernaut.Examples.MonorepoTest do
   end
 
   test "the next run reuses every result", %{again: run} do
-    assert run.document["summary"]["counts"]["reused"] == 13
+    # A gate run reuses the other results and measures the cached kills again (HOL-610).
+    summary = run.document["summary"]
+    assert summary["counts"]["reused"] + summary["reused"]["verify"]["remeasured"] == 13
     assert run.document["summary"]["reused"]["miss"]["unkeyed"] == []
   end
 
