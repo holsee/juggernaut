@@ -87,30 +87,92 @@ defmodule Juggernaut.Pool.Baseline do
   end
 
   # A run that drifted on the fresh worker: the first of the shard's modules whose own
-  # run drifts, on the worker that drift recycled (`culprit`: nil when none did).
+  # run drifts, on the worker that drift recycled (`culprit`: nil when none did), with
+  # its tests passing as they did in that run and leaving some of what it left (R1, R2 of
+  # the 0.6.1 review: a module whose tests fail alone may leak on their failure path, and
+  # one may leave state another module of the shard removes).
   defp left_by(%{status: :ok, drift: [_ | _]} = again, pid, job, shard, opts) do
     culprit =
       shard
       |> Enum.map(&test_module/1)
       |> Enum.uniq()
-      |> Enum.find_value(:none, &module_drift(pid, job, shard, &1))
+      |> Enum.find_value(:none, &module_drift(pid, job, shard, &1, again))
 
     Map.put(again, :culprit, culprit_named(culprit, opts[:inventory] || %{}))
   end
 
   defp left_by(again, _pid, _job, _shard, _opts), do: again
 
-  # Its drift when `module`'s tests left some, run alone; false to go on; :stop when the
-  # run says nothing (a harness error, a deadline passed, a dead peer, a worker error).
-  defp module_drift(pid, job, shard, module) do
+  # Its drift when `module`'s tests, run alone, passed as in the shard's run `again` and
+  # left some of what that run left; false to go on; :stop when the run says nothing (a
+  # harness error, a deadline passed, a dead peer, a worker error).
+  defp module_drift(pid, job, shard, module, again) do
     ids = Enum.filter(shard, &(test_module(&1) == module))
 
     case Worker.run(pid, %{job | only_test_ids: MapSet.new(ids)}, job.timeout_ms * length(ids)) do
-      {:ok, %{status: :ok, drift: [_ | _] = drift}} -> {module, hd(ids), drift}
-      {:ok, %{status: :ok}} -> false
-      _other -> :stop
+      {:ok, %{status: :ok, drift: [_ | _] = drift} = alone} ->
+        if failed_ids(alone) -- failed_ids(again) == [] and overlaps?(drift, again.drift),
+          do: {module, hd(ids), drift},
+          else: false
+
+      {:ok, %{status: :ok}} ->
+        false
+
+      _other ->
+        :stop
     end
   end
+
+  @doc false
+  # Whether the drift `alone` shares something with `shard`: a name it added (registered
+  # names, named tables, modules) when the shard's drift added any, else a kind of state
+  # (`Juggernaut.Peer.Health.drift/2`: processes, ETS tables, the supervision tree...).
+  @spec overlaps?([String.t()], [String.t()]) :: boolean()
+  def overlaps?(alone, shard) do
+    {alone_items, alone_kinds} = marks(alone)
+    {shard_items, shard_kinds} = marks(shard)
+
+    if MapSet.size(shard_items) > 0,
+      do: not MapSet.disjoint?(alone_items, shard_items),
+      else: not MapSet.disjoint?(alone_kinds, shard_kinds)
+  end
+
+  defp marks(drift) do
+    parsed = Enum.map(drift, &mark/1)
+
+    {parsed |> Enum.flat_map(&elem(&1, 1)) |> MapSet.new(),
+     parsed |> Enum.map(&elem(&1, 0)) |> MapSet.new()}
+  end
+
+  # A reason's kind, and the names a set drift added, each with its kind.
+  defp mark(reason) do
+    case Regex.run(~r/^(.+?) drifted: added \[(.*?)\], removed/, reason) do
+      [_all, kind, added] ->
+        {kind, for(item <- String.split(added, ", ", trim: true), do: {kind, item})}
+
+      nil ->
+        {kind(reason), []}
+    end
+  end
+
+  # How each reason of `Juggernaut.Peer.Health.drift/2` that is not a set drift (`mark/1`
+  # reads the kind of those) starts, and its kind; a reason that starts otherwise is a
+  # kind of its own.
+  @kinds [
+    {"ETS tables", "ETS tables"},
+    {"Logger level and handlers", "Logger level and handlers"},
+    {"Ecto sandbox owners", "Ecto sandbox owners"},
+    {"new processes", "processes"},
+    {"processes", "processes"},
+    {"ports", "ports"},
+    {"supervision tree", "supervision tree"}
+  ]
+
+  defp kind(reason),
+    do:
+      Enum.find_value(@kinds, reason, fn {start, kind} ->
+        String.starts_with?(reason, start) && kind
+      end)
 
   defp culprit_named({module, id, drift}, inventory) do
     file =

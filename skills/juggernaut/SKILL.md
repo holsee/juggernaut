@@ -156,8 +156,9 @@ fixed, so do not re-run it; act on it below and report it. By `category`:
   A probe `reason` of `timeout` names the test that hung in `running`; it,
   `worker_down` and `worker_error` are retryable, as is a flaky baseline.
 - `baseline`, `the baseline drifts on a fresh worker`: a test leaves state behind. The
-  message names the test file whose module, run alone, left it ("... test/x_test.exs
-  (XTest) left it: ..."), or says that none did alone. Make it at test boot, or list a
+  message names the test file whose module, run alone with its tests passing, left some
+  of it ("... test/x_test.exs (XTest) left it: ..."), or says that none did alone. Make it
+  at test boot, or list a
   supervisor whose state is meant to last in `lasting_supervisors`.
 - `database`: the shared database ran out of connections. Wait for other runs, or set
   `connections: [budget: N]`.

@@ -102,7 +102,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - "the baseline drifts on a fresh worker" now names the test file that leaves the state
   behind: the shard's test modules run again one at a time on a fresh worker, and the
   message ends with "test/x_test.exs (XTest) left it: new processes (1): ...", or says
-  that no module did alone. It named only every module of the shard. Still exit 3.
+  that no module did alone. A module is named only when its tests pass alone as they did
+  in the shard and it leaves some of what the shard left. It named only every module of
+  the shard. Still exit 3.
 - A boot-lane control whose worker is killed by a signal (SIGKILL from the OOM killer, a
   SIGTERM) now fails as a control does, naming the signal: "the control's worker died by
   SIGKILL: …", a harness error, exit 3. It crashed the run with a `FunctionClauseError`.

@@ -225,6 +225,64 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert details.phase == "baseline"
     end
 
+    @leak "registered names drifted: added [:rf_leak], removed []"
+
+    # The shard [A, B, C] drifts twice with `@leak`; then A, B and C run alone in turn.
+    defp search(b_alone) do
+      shard = [{ATest, :t1}, {BTest, :t2}, {CTest, :t3}]
+
+      inventory =
+        Map.new(shard, fn {module, _} = id -> {id, %{file: "test/#{inspect(module)}.exs"}} end)
+
+      worker =
+        fake_worker([
+          {:ok,
+           result([passed({ATest, :t1}), passed({BTest, :t2}), passed({CTest, :t3})], %{
+             drift: [@leak]
+           })},
+          {:ok,
+           result([passed({ATest, :t1}), passed({BTest, :t2}), passed({CTest, :t3})], %{
+             drift: [@leak]
+           })},
+          {:ok, result([passed({ATest, :t1})])},
+          {:ok, b_alone},
+          {:ok, result([passed({CTest, :t3})], %{drift: [@leak]})}
+        ])
+
+      assert {:error, %Juggernaut.Error{message: message}} =
+               Baseline.run([{1, worker}], shard, inventory: inventory)
+
+      message
+    end
+
+    test "a module whose tests fail alone, where they passed in the shard, is not named (R1)" do
+      b_alone =
+        result([failed({BTest, :t2})], %{
+          drift: ["registered names drifted: added [:rf_dep_tmp], removed []"]
+        })
+
+      assert search(b_alone) =~ "test/CTest.exs (CTest) left it: " <> @leak
+    end
+
+    test "a module that left something else than the shard left is not named (R2)" do
+      b_alone =
+        result([passed({BTest, :t2})], %{
+          drift: ["registered names drifted: added [:rf_shared], removed []"]
+        })
+
+      assert search(b_alone) =~ "test/CTest.exs (CTest) left it: " <> @leak
+    end
+
+    test "a module that left part of what the shard left is named" do
+      b_alone =
+        result([passed({BTest, :t2})], %{
+          drift: ["registered names drifted: added [:other, :rf_leak], removed []"]
+        })
+
+      assert search(b_alone) =~ "test/BTest.exs (BTest) left it: "
+      assert length(asked_ids()) == 4
+    end
+
     test "drift again on the fresh worker names the test file that leaves it (HOL-216)" do
       drift = ["new processes (1): Finch.Pool"]
       inventory = %{{BTest, :t2} => %{file: "test/b_test.exs"}}
