@@ -102,4 +102,56 @@ defmodule Juggernaut.Report.HtmlTest do
   test "escape/1" do
     assert Html.escape(~s(<a href="x">&</a>)) == "&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;"
   end
+
+  # The page with its styles, data and script cut out: every element around them.
+  defp skeleton(html) do
+    html
+    |> String.replace(~r{<style>\n.*?</style>}s, "<style>CSS</style>")
+    |> String.replace(~r{(id="juggernaut-data">).*?(</script>)}s, "\\1DATA\\2")
+    |> String.replace(~r{<script>\n.*?</script>}s, "<script>JS</script>")
+  end
+
+  test "the page around the styles, data and script, exactly" do
+    html = page(%{run: %{id: "r<1>"}, unfinished_run: %{message: "the run stopped"}})
+
+    assert skeleton(html) == ~S"""
+           <!doctype html>
+           <html lang="en">
+           <head>
+           <meta charset="utf-8">
+           <meta name="viewport" content="width=device-width, initial-scale=1">
+           <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+           <meta name="color-scheme" content="light dark">
+           <title>Juggernaut · r&lt;1&gt;</title>
+           <style>CSS</style>
+           </head>
+           <body>
+           <header class="top">
+           <div class="brand"><span class="mark" aria-hidden="true"></span><span class="name">Juggernaut</span><span class="run">run r&lt;1&gt;</span></div>
+           <nav class="tabs" aria-label="Pages"><a href="#overview" data-page="overview">Overview</a><a href="#codemap" data-page="codemap">Code map</a><a href="#inspector" data-page="inspector">Mutants</a><a href="#tests" data-page="tests">Tests</a><a href="#performance" data-page="performance">Performance</a></nav>
+           <button type="button" id="theme" class="theme" aria-label="Theme">Auto</button>
+           </header>
+           <p class="unfinished" role="note">The run stopped.</p>
+           <main id="main">
+           <section id="overview" class="page" aria-label="Overview" hidden></section>
+           <section id="codemap" class="page" aria-label="Code map" hidden></section>
+           <section id="inspector" class="page" aria-label="Mutants" hidden></section>
+           <section id="tests" class="page" aria-label="Tests" hidden></section>
+           <section id="performance" class="page" aria-label="Performance" hidden></section>
+           </main>
+           <div id="tip" class="tip" role="tooltip" hidden></div>
+           <noscript><p class="noscript">This report draws its pages with JavaScript. The data is in the <code>juggernaut-data</code> element of this file.</p></noscript>
+           <script type="application/json" id="juggernaut-data">DATA</script>
+           <script>JS</script>
+           </body>
+           </html>
+           """
+  end
+
+  test "encode/1 escapes what could end or break the script element, and scrubs bad UTF-8" do
+    text = "</b> & " <> <<0xE2, 0x80, 0xA8>> <> " é"
+
+    assert Html.encode(%{"a" => text, "b" => <<255>>}) ==
+             ~S({"a":"\u003C\/b> & \u2028 é","b":"�"})
+  end
 end
