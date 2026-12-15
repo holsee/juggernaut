@@ -1054,14 +1054,18 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   when the cache answers every job, no worker starts, so the boot record alone would miss a
   new test file whose body changes global state; it holds each constant such code reads
   (also through `Module.get_attribute/2`), every module the file defines but its test cases
-  when such code runs outside it (a helper it may call; none inside a test or a setup), and
-  a module of the file with a compile hook (`@after_compile`). A test file counts whole
-  (HOL-610 round 7b) when any module of it has a compile hook of any form (`@on_load`, a
-  hook set by `Module.put_attribute/3`, a hook naming another module of the file), when
-  its modules `use`, `import` or `require` one another, or when it imports `Module`: the
-  narrower rules do not read the code such a file reaches as it loads, and the round 6
-  review found stale cold kills through each. Such files are rare (none of Juggernaut's
-  191 test files or its 35 fixture test files); one loses reuse on any edit to it. Only `test`, `property`,
+  when such code runs outside it (a helper it may call; none inside a test or a setup). A
+  test file counts whole (HOL-610 rounds 7b and 7c) when any module of it has a compile
+  hook of any form (`@on_load`, a hook set by `Module.put_attribute/3`), defines a macro
+  (a `use`, `require` or `import` of a sibling matters at load only through its macros),
+  or defines a hook callback by its default name (`__after_compile__/2`, which a hook a
+  project macro sets may call); when it names `Module` other than as the module of a direct
+  call (`alias Module, as: M`, `apply(Module, ...)`, `m = Module`); or when its modules
+  `use`, `import` or `require` one another. The narrower rules do not read the code such a
+  file reaches as it loads, and the round 6 and 7 reviews found stale cold kills through
+  each way of naming a sibling or `Module`; these rules do not depend on the naming. Such
+  files are rare (one of Juggernaut's 191 test files, which defines a `defmacrop`, and none of
+  its 35 fixture test files); one loses reuse on any edit to it. Only `test`, `property`,
   `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count as tests: a
   library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) is load code, so an
   edit to its body measures every mutant again. On the server's warm pool, a changed

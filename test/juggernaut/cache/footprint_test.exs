@@ -795,6 +795,72 @@ defmodule Juggernaut.Cache.FootprintTest do
     assert Footprint.loads(String.replace(plain, "assert(true)", "assert(1 == 1)")) == nil
   end
 
+  # HOL-610, round 7c: rules that do not rest on how a module is named. A module of the
+  # file that defines a macro, `Module` named other than in a direct call, or a hook
+  # callback by its default name makes the file whole, however the reference is written.
+  test "loads/1 counts whole a test file however its modules name one another or Module" do
+    test_case = "defmodule ZTest do\n  use ExUnit.Case\n"
+    tests = "\n  test \"z\", do: assert(true)\nend\n"
+    put = fn v -> "Application.put_env(:shop, :limit, #{v})" end
+    using = &"  defmacro __using__(_opts) do\n    #{put.(&1)}\n    quote do: :ok\n  end\n"
+    setup = &("defmodule ZTest.Setup do\n" <> using.(&1) <> "end\n\n")
+    limits = &"defmodule ZTest.Limits do\n  defmacro limit, do: #{&1}\nend\n\n"
+    hook = &"  def limit(_env, _bytecode), do: #{put.(&1)}\n"
+
+    files = [
+      alias_as_use:
+        &(setup.(&1) <> test_case <> "  alias ZTest.Setup, as: S\n  use S\n" <> tests),
+      multi_alias_use: &(setup.(&1) <> test_case <> "  use ZTest.{Setup}\n" <> tests),
+      multi_alias_require:
+        &(limits.(&1) <> test_case <> "  require ZTest.{Limits}\n  @tag :x\n" <> tests),
+      multi_alias_import:
+        &(limits.(&1) <> test_case <> "  import ZTest.{Limits}\n  @tag :x\n" <> tests),
+      elixir_prefix: &(setup.(&1) <> test_case <> "  use Elixir.ZTest.Setup\n" <> tests),
+      atom_named:
+        &("defmodule :\"Elixir.ZTest.Setup\" do\n" <>
+            using.(&1) <> "end\n\n" <> test_case <> "  use ZTest.Setup\n" <> tests),
+      alias_module:
+        &(test_case <>
+            "  alias Module, as: M\n" <>
+            "  M.put_attribute(__MODULE__, :after_compile, {__MODULE__, :limit})\n" <>
+            hook.(&1) <> tests),
+      apply_module:
+        &(test_case <>
+            "  apply(Module, :put_attribute, [__MODULE__, :after_compile, {__MODULE__, :limit}])\n" <>
+            hook.(&1) <> tests),
+      variable_module:
+        &(test_case <>
+            "  m = Module\n  m.put_attribute(__MODULE__, :after_compile, {__MODULE__, :limit})\n" <>
+            hook.(&1) <> tests),
+      sibling_macro:
+        &(limits.(&1) <>
+            test_case <>
+            "  alias ZTest.Limits, as: L\n  require L\n\n  test \"l\", do: assert(L.limit() > 0)\n" <>
+            tests),
+      default_after_compile:
+        &(test_case <>
+            "  use Shop.Hooks\n  def __after_compile__(_env, _bytecode), do: #{put.(&1)}\n" <>
+            tests)
+    ]
+
+    for {form, file} <- files do
+      assert {form, is_binary(Footprint.loads(file.(5)))} == {form, true}
+      refute {form, Footprint.loads(file.(5))} == {form, Footprint.loads(file.(10))}
+
+      refute {form, Footprint.loads(file.(5))} ==
+               {form, Footprint.loads(String.replace(file.(5), "assert(true)", "assert(1 == 1)"))}
+    end
+
+    # A file of none of these keeps its narrow digest: an alias of a module of another
+    # file and a direct call to `Module` do not make it whole.
+    plain =
+      test_case <>
+        "  alias Shop.Setup, as: S\n  use S\n  def helper, do: Module.concat(S, Cart)\n" <> tests
+
+    assert Footprint.loads(plain) == nil
+    assert Footprint.loads(String.replace(plain, "assert(true)", "assert(1 == 1)")) == nil
+  end
+
   # HOL-610, round 7b: a listing (`CompileInputs.listed/1`) rests on the names of the
   # files in its directory, not on their content.
   @tag :tmp

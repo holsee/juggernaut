@@ -319,9 +319,12 @@ job and no worker starts (`what the test files run as they load changed:
 test/setup_test.exs`). A test file counts whole, so that any edit to it, the body of a
 test included, drops every result, when any module of it has a compile hook (`@on_load`,
 `@before_compile`, `@after_compile`, `@after_verify`, `@on_definition`, also set by
-`Module.put_attribute/3`), when its modules `use`, `import` or `require` one another, or
-when it imports `Module`: such code runs as the file loads where no narrower rule reads
-it. Only
+`Module.put_attribute/3`), defines a macro, or defines a hook callback by its default name
+(`__after_compile__/2`, `__on_definition__/6`, `__after_verify__/1`); when it names
+`Module` other than in a direct call such as `Module.put_attribute(...)` (`alias Module,
+as: M`, `apply(Module, ...)`, `m = Module`); or when its modules `use`, `import` or
+`require` one another, however written: such code runs as the file loads where no
+narrower rule reads it. Only
 `test`, `property`, `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count
 as tests: a library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) counts as
 load code, so an edit to the body of such a test measures every mutant again.
@@ -354,9 +357,12 @@ code would not give, and pass where a run without the cache fails:
 - **The body of a function that another file reads while the module compiles**, through a
   `use` whose `__before_compile__` calls `Module.get_definition/2`: the names of the
   functions count, their bodies do not.
-- **A compile hook or an inline that a `use` or an imported macro sets** (a `__using__`
-  that puts `@on_load`, `@on_definition` or `@compile {:inline, ...}`): it is not in the
-  file's source, so the file does not count whole. An edit to an inlined function keeps
+- **A compile hook with a function of its own name, or an inline, that a `use` or an
+  imported macro sets** (a `__using__` that puts `@on_definition {__MODULE__, :track}` or
+  `@compile {:inline, ...}`): it is not in the file's source, so the file does not count
+  whole. In a test file, a hook that calls its callback by the default name is seen: the
+  file defines that callback (`def __after_compile__(env, bytecode)`) and counts whole for
+  it. An edit to an inlined function keeps
   the results of the tests that ran its callers, and an edit to a function body that such
   an `@on_definition` hook reads keeps the results that rest on what the hook made.
 - **Code that newly runs at start because it is found at run time**: a `start/2` that

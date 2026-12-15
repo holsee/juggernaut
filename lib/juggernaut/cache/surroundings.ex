@@ -50,8 +50,8 @@ defmodule Juggernaut.Cache.Surroundings do
   @names [:concat, :safe_concat, :split]
   # Functions of `Module` that write an attribute or a doc and read none.
   @writers [:register_attribute, :put_attribute, :add_doc]
-  # The compile hooks that run code of the module itself as it compiles.
-  @compile_hooks [:before_compile, :after_compile, :after_verify, :on_definition]
+  # The callbacks a compile hook calls when it names only a module (`@after_compile Mod`).
+  @hook_callbacks [:__before_compile__, :__after_compile__, :__after_verify__, :__on_definition__]
   # What generates tests or sets them up: no helper module is looked for inside.
   @tests [:test, :property, :setup, :setup_all]
   # Functions of `Module` that read the functions of the module being compiled.
@@ -105,37 +105,102 @@ defmodule Juggernaut.Cache.Surroundings do
   filters (each clause by the patterns and guards of its own clause of the function
   `Enum.each/2` calls). A module the file defines but its test cases (and not inside a
   test or a setup) counts whole too when such code runs outside it, as that code may call
-  it; so does a module with a compile hook (`@after_compile`), which runs its own code as
-  it compiles. It runs before any job, so it may change what every job sees.
+  it. It runs before any job, so it may change what every job sees.
 
   A file counts whole, all of it, when any module of it has a compile hook (`@on_load`,
   `@before_compile`, `@after_compile`, `@after_verify`, `@on_definition`, also set by
-  `Module.put_attribute/3`), when one of its modules is named by a `use`, an `import` or a
-  `require` in it, or when it imports `Module`: such load code runs where the rules above
-  do not read it.
+  `Module.put_attribute/3`), defines a macro, or defines a hook callback by its default
+  name (`__after_compile__/2`, `__on_definition__/6`, `__after_verify__/1`); when it names
+  `Module` other than as the module of a direct call (`alias Module, as: M`,
+  `apply(Module, ...)`, `m = Module`); or when one of its modules is named by a `use`, an
+  `import` or a `require` in it: such load code runs where the rules above do not read it,
+  and these rules do not depend on how a module is named.
   """
   @spec loads(Macro.t()) :: [Macro.t()]
   def loads(ast) do
     if whole_load?(ast), do: [ast], else: narrow_loads(ast)
   end
 
-  # HOL-610, round 7b: a test file runs code at load in ways the narrower rules below do
-  # not read when any module of it has a compile hook (an `@on_load` function, a hook set
-  # by `Module.put_attribute/3`, a hook in another module of the file), when its modules
-  # `use`, `import` or `require` one another (a `__using__` runs as the user compiles), or
-  # when it imports `Module` (whose functions then read attributes by a bare name). Such a
-  # file counts whole.
+  # HOL-610, rounds 7b and 7c: a test file runs code at load in ways the narrower rules
+  # below do not read, however its modules are named, when any module of it has a compile
+  # hook (an `@on_load` function, a hook set by `Module.put_attribute/3`), defines a macro
+  # (a `__using__` or `__before_compile__`, or one load code expands, runs as the file
+  # compiles), or defines a hook callback by its default name (`__after_compile__/2`, which
+  # a hook a macro sets may call); when it names `Module` other than as the module of a
+  # direct call (`alias Module, as: M`, `apply(Module, ...)`, `m = Module`), as such code
+  # may set a hook or read an attribute; or when its modules `use`, `import` or `require`
+  # one another. Such a file counts whole.
   defp whole_load?(ast) do
-    Enum.any?(found(ast, &defined/1), &(&1 in @hooks)) or
-      Enum.any?(found(ast, &directed/1), &(&1 == [:Module] or own_module?(&1, ast)))
+    Enum.any?(found(ast, &defined/1), &(&1 in @hooks or &1 in @macros)) or
+      found(ast, &hook_callback/1) != [] or
+      indirect_module?(ast) or
+      sibling_directed?(ast)
   end
 
-  # The module each `use`, `import` and `require` names, as alias parts.
+  defp hook_callback({form, meta, [{:when, _m, [head | _guards]} | body]}),
+    do: hook_callback({form, meta, [head | body]})
+
+  defp hook_callback({form, _meta, [{name, _m, args} | _body]})
+       when form in [:def, :defp] and name in @hook_callbacks and is_list(args),
+       do: [name]
+
+  defp hook_callback(_node), do: []
+
+  # `Module` named anywhere but as the module of a direct call (`Module.concat(a, b)`).
+  defp indirect_module?(ast) do
+    ast
+    |> Macro.prewalk(fn
+      {:., meta, [target, fun]} = node ->
+        if elixir_module?(target), do: {:., meta, [:direct, fun]}, else: node
+
+      node ->
+        node
+    end)
+    |> found(&if(elixir_module?(&1), do: [true], else: []))
+    |> Kernel.!=([])
+  end
+
+  defp sibling_directed?(ast) do
+    aliases = aliases(ast)
+
+    Enum.any?(found(ast, &directed/1), fn parts ->
+      parts = Map.get(aliases, parts, parts)
+      parts == [:Module] or own_module?(parts, ast)
+    end)
+  end
+
+  # Each `alias X, as: Y` of `ast`: `[:Y] => X's parts`.
+  defp aliases(ast) do
+    ast
+    |> found(fn
+      {:alias, _meta, [{:__aliases__, _m, target}, [{key, {:__aliases__, _m2, [as]}}]]} ->
+        if AST.literal_value(key) == {:ok, :as}, do: [{[as], names(target)}], else: []
+
+      _node ->
+        []
+    end)
+    |> Map.new()
+  end
+
+  # The modules each `use`, `import` and `require` names, as alias parts, a multi-alias
+  # (`use A.{B, C}`) as each of its modules.
+  defp directed({form, _meta, [{{:., _m, [{:__aliases__, _m2, base}, :{}]}, _m3, inner} | _]})
+       when form in [:use, :import, :require],
+       do: for({:__aliases__, _m4, parts} <- inner, do: names(base ++ parts))
+
   defp directed({form, _meta, [{:__aliases__, _m, parts} | _opts]})
        when form in [:use, :import, :require],
-       do: [Enum.filter(parts, &is_atom/1)]
+       do: [names(parts)]
 
   defp directed(_node), do: []
+
+  # Alias parts as atoms, without a leading `Elixir`.
+  defp names(parts) do
+    case Enum.filter(parts, &is_atom/1) do
+      [:"Elixir" | rest] -> rest
+      atoms -> atoms
+    end
+  end
 
   # Whether `parts` names a module `ast` defines: by its full name, or by the end of it, as
   # a module nested in another is named where it is aliased.
@@ -151,7 +216,7 @@ defmodule Juggernaut.Cache.Surroundings do
         {[], []},
         fn
           {:defmodule, _meta, [{:__aliases__, _m, parts} | _body]} = node, {scope, names} ->
-            name = scope_name(scope) ++ Enum.filter(parts, &is_atom/1)
+            name = scope_name(scope) ++ names(parts)
             {node, {[name | scope], [name | names]}}
 
           node, acc ->
@@ -188,9 +253,8 @@ defmodule Juggernaut.Cache.Surroundings do
     kept = for item <- items, kept?(item, read), do: elem(item, tuple_size(item) - 1)
 
     # Load code may call a module the file defines: each but its test cases, whole, when
-    # load code runs outside it (its own body cannot call its functions). A module with a
-    # compile hook runs its own code as it compiles: whole too.
-    kept ++ Enum.filter(modules(ast), &(hooked?(&1) or (helper?(&1) and outside?(ast, &1))))
+    # load code runs outside it (its own body cannot call its functions).
+    kept ++ Enum.filter(modules(ast), &(helper?(&1) and outside?(ast, &1)))
   end
 
   # The modules `ast` defines, but none inside a test or a setup.
@@ -211,13 +275,6 @@ defmodule Juggernaut.Cache.Surroundings do
   end
 
   defp helper?({:defmodule, _meta, [_name, [{_key, body}]]}), do: not test_case?(body)
-
-  defp hooked?({:defmodule, _meta, [_name, [{_key, body}]]}),
-    do:
-      Enum.any?(
-        exprs(body),
-        &match?({:@, _m, [{hook, _m2, [_]}]} when hook in @compile_hooks, &1)
-      )
 
   # Whether load code runs in `ast` outside `module`, which is put out of the way as a form
   # that runs nothing as it loads.

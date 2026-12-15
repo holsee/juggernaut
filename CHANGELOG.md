@@ -355,11 +355,14 @@ two have a setting that keeps 0.5.2's behaviour. The
 - A test file counts whole, so that any edit to it, a test included, measures every
   mutant again, when any module of it has a compile hook (`@on_load`, `@before_compile`,
   `@after_compile`, `@after_verify`, `@on_definition`, also set by
-  `Module.put_attribute/3`), when its modules `use`, `import` or `require` one another, or
-  when it imports `Module`. Before, an edit to the code such a file runs as it loads (the
-  body of a test module's `@on_load` function, a hook in another module of the file, a
-  sibling's `__using__`) kept the results, so a stale kill stood even on a cold run. Such
-  files are rare: none of Juggernaut's own test files is one. 0.5.2 has this fault too.
+  `Module.put_attribute/3`), defines a macro, or defines a hook callback by its default
+  name (`__after_compile__/2`); when it names `Module` other than in a direct call
+  (`alias Module, as: M`, `apply(Module, ...)`, `m = Module`); or when its modules `use`,
+  `import` or `require` one another. These rules do not depend on how a module is named
+  (an alias, `Elixir.`, a multi-alias, an atom). Before, an edit to the code such a file
+  runs as it loads (the body of a test module's `@on_load` function, a hook in another
+  module of the file, a sibling's `__using__`) kept the results, so a stale kill stood
+  even on a cold run. Such files are rare: one of Juggernaut's 191 test files is one. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

@@ -99,6 +99,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   """
 
   # A reads a limit from the application environment.
+  @alias_as_use "alias ZTest.Setup, as: S\n  use S"
+  @prefix_use "use Elixir.ZTest.Setup"
   @env_a "defmodule A do\n  def big?(n), do: n > Application.fetch_env!(:stale_cache, :limit)\nend\n"
 
   # A module whose doc holds an example, which `doctest D` in `test/d_test.exs` runs; with
@@ -165,8 +167,9 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     """
   end
 
-  # A test file whose test module uses another module of the file, which sets the limit.
-  defp sibling_use_test(limit) do
+  # A test file whose test module uses another module of the file, which sets the limit,
+  # however it names it.
+  defp sibling_use_test(limit, directive \\ "use ZTest.Setup") do
     """
     defmodule ZTest.Setup do
       defmacro __using__(_opts) do
@@ -177,7 +180,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
 
     defmodule ZTest do
       use ExUnit.Case
-      use ZTest.Setup
+      #{directive}
 
       test "z" do
         assert true
@@ -396,6 +399,13 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       # module that uses it compiles.
       {:test_sibling_use, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => sibling_use_test(5)},
        fn _files -> %{"test/z_test.exs" => sibling_use_test(10)} end},
+      # HOL-610, round 7c: the same, named through `alias ..., as:` and with `Elixir.`.
+      {:test_alias_as_use, [],
+       %{"lib/a.ex" => @env_a, "test/z_test.exs" => sibling_use_test(5, @alias_as_use)},
+       fn _files -> %{"test/z_test.exs" => sibling_use_test(10, @alias_as_use)} end},
+      {:test_elixir_prefix_use, [],
+       %{"lib/a.ex" => @env_a, "test/z_test.exs" => sibling_use_test(5, @prefix_use)},
+       fn _files -> %{"test/z_test.exs" => sibling_use_test(10, @prefix_use)} end},
       # HOL-610, round 4: a doctest is built from the docs of the module it names.
       # The edited example, `double(0)`, kills fewer of its mutants than `double(3)` does.
       {:doctest_example_changed, [], doctested(@doc_d, "doctest D"),
@@ -1158,6 +1168,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :test_file_body,
         :test_module_on_load,
         :test_sibling_use,
+        :test_alias_as_use,
+        :test_elixir_prefix_use,
         :doctest_example_changed,
         :doctest_example_removed,
         :doctest_moduledoc,
