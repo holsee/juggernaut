@@ -297,6 +297,65 @@ more"}))) ==
                 }}
     end
 
+    # HOL-610, round 3: a value compiled into the code that ran at the start, and a function
+    # `@on_load` runs as its module loads, before any counting.
+    test "the start's record rests on its compile-time inputs and on what @on_load runs", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      boot = "defmodule Boot do\n  @limit Limits.initial()\n  def init, do: @limit\nend\n"
+      write!(ctx.root, "lib/boot.ex", boot)
+      write!(ctx.root, "lib/limits.ex", "defmodule Limits do\n  def initial, do: 5\nend\n")
+
+      write!(
+        ctx.root,
+        "lib/table.ex",
+        "defmodule Table do\n  @on_load :load\n  def load, do: :ok\nend\n"
+      )
+
+      compile = CompileInputs.new(%{"lib/boot.ex" => %{"lib/limits.ex" => "compile"}}, %{})
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+
+      all = %{
+        results.killed.mutant_id => results.killed,
+        results.survived.mutant_id => results.survived
+      }
+
+      record_ctx =
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: %{
+            results.killed.mutant_id => killed_footprint(),
+            results.survived.mutant_id => survived_footprint()
+          },
+          boot: [{"lib/boot.ex", Boot, :init, 0}],
+          compile_inputs: fn -> {:ok, compile} end
+        })
+
+      looked_up = fn ->
+        {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+        Reuse.lookup(reuse, jobs(), lookup)
+      end
+
+      {[], jobs, reuse} = looked_up.()
+      assert {:ok, %{written: true, entries: 2}} = Reuse.record(reuse, run(all), jobs, record_ctx)
+      assert {[_, _], [], _reuse} = looked_up.()
+
+      for {file, from, to} <- [
+            {"lib/limits.ex", "do: 5", "do: 10"},
+            {"lib/table.ex", ":ok", ":loaded"}
+          ] do
+        before = File.read!(Path.join(ctx.root, file))
+        write!(ctx.root, file, String.replace(before, from, to))
+        assert {[], [_, _], reuse} = looked_up.()
+        assert reuse.miss.globals == "the code that ran as the workers started changed: " <> file
+        write!(ctx.root, file, before)
+      end
+
+      assert {[_, _], [], _reuse} = looked_up.()
+    end
+
     # HOL-183: the compile-time inputs come from a subprocess in the sandbox, so they are
     # read only when there is a result to record, and a run that cannot read them writes
     # nothing rather than entries that would miss a change to them.

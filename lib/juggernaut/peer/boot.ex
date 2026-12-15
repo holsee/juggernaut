@@ -424,6 +424,9 @@ defmodule Juggernaut.Peer.Boot do
       end
 
     with {:ok, modules, pending} <- loaded do
+      # Taken first: what follows calls `module_info/1` of every module, which did not run
+      # as the app started.
+      started = boot_footprint(acc.opts.switch)
       root = File.cwd!()
       app = Keyword.fetch!(acc.project, :app)
       sources = CompileTrace.sources(List.wrap(Application.spec(app, :modules)), root)
@@ -434,7 +437,7 @@ defmodule Juggernaut.Peer.Boot do
        |> Map.put(:compile, CompileTrace.collected(root, sources))
        |> Map.put(:pending_files, pending)
        |> Map.put(:boot_sites, boot_sites(acc.opts.switch))
-       |> Map.put(:boot_footprint, boot_footprint(acc.opts.switch))}
+       |> Map.put(:boot_footprint, started)}
     end
   end
 

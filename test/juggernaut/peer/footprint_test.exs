@@ -49,8 +49,12 @@ defmodule Juggernaut.Peer.FootprintTest do
   test "what ran from arm_boot/1 on is taken once, and counting ends" do
     assert Footprint.arm_boot([:juggernaut]) == :ok
     FootprintTarget.total(1)
+    boot = Footprint.take_boot()
 
-    assert {:total, 1} in target_refs(Footprint.take_boot())
+    assert Enum.sort(target_refs(boot)) == [double: 1, total: 1]
+    # Arming counts none of its own calls (HOL-610 round 3): else every module of the app
+    # would be in the record, and any edit to any of them would drop the whole cache.
+    assert for({_source, _module, :module_info, _arity} = ref <- boot, do: ref) == []
     assert {_result, nil} = Footprint.measure(false, [], fn -> FootprintTarget.unused() end)
     assert Footprint.take_boot() == :incomplete
   end

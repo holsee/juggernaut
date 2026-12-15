@@ -263,7 +263,9 @@ two have a setting that keeps 0.5.2's behaviour. The
   ...}`), to a function `@on_load` runs, to an anonymous function made outside the job, or
   to a default argument. 0.5.2 has these faults too.
 - A cached result no longer outlives an edit to code that ran as the workers started: the
-  application's `start/2`, a GenServer's `init/1`, a closure made then, the test helper.
+  application's `start/2`, a GenServer's `init/1`, a closure made then, code under `paths`
+  that the test helper or a test file runs as it loads, a value compiled into such code
+  (`@limit Limits.initial()`, an `init/1` a `use` injects), and a function `@on_load` runs.
   Such code runs in no job, yet every job sees what it did; 0.5.2 has this fault too. The
   cost: an edit to code that runs at start measures every mutant again, and
   `summary.reused.miss.globals` names its files (`the code that ran as the workers started

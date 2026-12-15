@@ -85,6 +85,20 @@ defmodule Juggernaut.Cache.Footprint do
     end
   end
 
+  @doc """
+  Whether `source` (a file's text) has a function to run as its module loads (`@on_load`,
+  `Juggernaut.Cache.Surroundings.on_load?/1`).
+  """
+  @spec on_load?(String.t()) :: boolean()
+  def on_load?(source) do
+    with true <- String.contains?(source, "on_load"),
+         {:ok, ast} <- Sourceror.parse_string(source) do
+      Surroundings.on_load?(ast)
+    else
+      _none -> false
+    end
+  end
+
   defp add_module(info, acc) do
     name = Atom.to_string(info.module)
     context = info.context |> strip() |> digest()

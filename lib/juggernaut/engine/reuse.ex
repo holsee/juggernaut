@@ -805,7 +805,7 @@ defmodule Juggernaut.Engine.Reuse do
          },
          entries = Cache.entries(items, record_ctx),
          true <- entries != %{} || {:ok, not_written("no new result to record")},
-         {:boot, boot} <- boot(ctx),
+         {:boot, boot} <- boot(ctx, compile),
          {cache, inputs} = started(reuse, cache, boot),
          # Only the shards of the files that gained an entry are written again.
          # juggernaut:ignore[call_removal] a shard named twice is written twice, the same
@@ -818,18 +818,33 @@ defmodule Juggernaut.Engine.Reuse do
 
   # The footprint of the code the workers ran as they started, as the files are now
   # (`Juggernaut.Engine` gives the functions, `:incomplete` when one worker could not count
-  # them): without it an entry would miss an edit to that code, so nothing is written.
-  defp boot(ctx) do
+  # them): without it an entry would miss an edit to that code, so nothing is written. Like
+  # an entry, it rests on the compile-time inputs of its files too (`@limit
+  # Limits.initial()` in a module that ran), and on every file under `paths` with a function
+  # `@on_load` runs, which ran as its module loaded, before any counting.
+  defp boot(ctx, compile) do
     with refs when is_list(refs) <- Map.get(ctx, :boot, []),
          refs = Enum.filter(refs, &Cache.under?(&1, ctx.config.paths)),
          files = refs |> Enum.map(&elem(&1, 0)) |> Enum.uniq(),
-         boot = Footprint.recorded(Footprint.scan(ctx.root, files), refs),
+         {whole, exports} = CompileInputs.of(compile, files),
+         whole = Enum.uniq(whole ++ on_load_files(ctx.root, ctx.config.paths)),
+         exports = exports -- whole,
+         scans = Footprint.scan(ctx.root, files ++ whole ++ exports),
+         boot = Footprint.recorded(scans, refs, whole, exports),
          true <- Footprint.complete?(boot, refs) do
       {:boot, boot}
     else
       _incomplete ->
         {:ok, not_written("the code that ran as the workers started could not be measured")}
     end
+  end
+
+  defp on_load_files(root, paths) do
+    for dir <- paths,
+        path <- Path.wildcard(Path.join([root, dir, "**", "*.ex"])),
+        {:ok, source} <- [File.read(path)],
+        Footprint.on_load?(source),
+        do: Path.relative_to(path, root)
   end
 
   # The cache and its inputs under the code that ran as the workers started this time.

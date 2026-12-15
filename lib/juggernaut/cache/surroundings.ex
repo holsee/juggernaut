@@ -67,6 +67,13 @@ defmodule Juggernaut.Cache.Surroundings do
     Macro.prewalk(code, &unwrap/1)
   end
 
+  @doc """
+  Whether `ast` has a function to run as its module loads (`@on_load`): it runs before any
+  counting starts (`Juggernaut.Peer.Footprint`), so no footprint holds it.
+  """
+  @spec on_load?(Macro.t()) :: boolean()
+  def on_load?(ast), do: :on_load in found(ast, &defined/1)
+
   # The file in source order, each of the module's clauses stood in for by
   # `[kind, name, arities]` (a list, which `Macro.prewalk/2` leaves alone), and the
   # documentation attributes nothing reads left out; the whole file when it has code

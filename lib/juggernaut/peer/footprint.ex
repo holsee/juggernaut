@@ -63,7 +63,9 @@ defmodule Juggernaut.Peer.Footprint do
   """
   @spec arm_boot([atom()]) :: :ok
   def arm_boot(apps) do
-    apps |> modules_of() |> arm()
+    %{session: session} = apps |> modules_of() |> arm()
+    # Arming calls each module's `module_info/1`: none of that ran as the app started.
+    :trace.function(session, {:_, :_, :_}, :restart, [:call_count])
     :ok
   end
 
