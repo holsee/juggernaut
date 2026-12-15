@@ -83,6 +83,17 @@ defmodule Mix.Tasks.JuggernautInsightTasksTest do
       end
     end
 
+    # HOL-608 review: two sides that each mean a latest run warn once, naming the newer.
+    test "compare says it once, of the run the latest side used", %{ctx: ctx} do
+      assert CLI.run(Tasks.Compare, ~w(latest~1 latest), ctx) == 0
+      assert error() == @warning
+      refute_received {:mix_shell, :error, _more}
+
+      assert CLI.run(Tasks.Compare, ~w(#{@shown} latest~1), ctx) == 0
+      assert error() =~ "used here is run 20261123T150102Z-7f3a, from before it"
+      refute_received {:mix_shell, :error, _more}
+    end
+
     test "the agent documents hold it, and stdout only the document", %{ctx: ctx} do
       for {task, argv} <- [{Tasks.Survivors, []}, {Tasks.Explain, ["4be1"]}] do
         assert CLI.run(task, argv ++ ~w(--format agent), ctx) == 0

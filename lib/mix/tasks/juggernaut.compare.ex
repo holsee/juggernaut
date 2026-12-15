@@ -78,8 +78,12 @@ defmodule Mix.Tasks.Juggernaut.Compare do
   end
 
   # A is the baseline: the first run, or the imported report.
-  defp sides(nil, _opts, [ref_a, ref_b], ctx) do
-    with {:ok, a} <- run_side(ref_a, ctx), {:ok, b} <- run_side(ref_b, ctx), do: {:ok, a, b}
+  # Two runs: a later one that left no record is said once, not once a side.
+  defp sides(nil, _opts, [text_a, text_b], ctx) do
+    with {:ok, ref_a} <- Profile.run_ref([text_a]),
+         {:ok, ref_b} <- Profile.run_ref([text_b]),
+         {:ok, [a, b]} <- Inputs.load_runs(ctx, [ref_a, ref_b]),
+         do: {:ok, Compare.side(a), Compare.side(b)}
   end
 
   defp sides(report, opts, [ref], ctx) do

@@ -39,6 +39,32 @@ defmodule Juggernaut.CLI.Inputs do
     with {:ok, run} <- Runs.load(Store.root(ctx.root), named), do: {:ok, run, nil}
   end
 
+  @doc """
+  Loads each run of `refs`, as `load_run/2` does, and says at most once that a later run
+  left no record: naming the run that the newest `latest` ref gave (compare's two sides).
+  The first ref that fails is the error.
+  """
+  @spec load_runs(Task.ctx(), [Runs.ref()]) :: {:ok, [Run.t()]} | {:error, Error.t()}
+  def load_runs(ctx, refs) do
+    root = Store.root(ctx.root)
+    refs = Enum.map(refs, &latest_ref/1)
+    loaded = Enum.map(refs, &Runs.load(root, &1))
+
+    case Enum.sort(for {{:latest, n}, result} <- Enum.zip(refs, loaded), do: {n, result}) do
+      [] -> nil
+      [{_n, {:ok, run}} | _older] -> warn_unfinished(ctx, run.id)
+      [{_n, _error} | _older] -> warn_unfinished(ctx, nil)
+    end
+
+    case Enum.find(loaded, &match?({:error, _}, &1)) do
+      nil -> {:ok, Enum.map(loaded, fn {:ok, run} -> run end)}
+      error -> error
+    end
+  end
+
+  defp latest_ref("latest"), do: {:latest, 0}
+  defp latest_ref(ref), do: ref
+
   @doc "The latest scored run (`Runs.load_scored/1`), with the warning of `load_run/2`."
   @spec load_scored(Task.ctx()) :: {:ok, Run.t()} | {:error, Error.t()}
   def load_scored(ctx) do
