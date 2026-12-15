@@ -131,4 +131,99 @@ defmodule Juggernaut.Peer.BootSetupTest do
     # Nothing remembered of this test's modules.
     :ok = Reload.remember(Path.join(System.tmp_dir!(), "nothing"))
   end
+
+  # HOL-610, round 7b: the :tests stage loads the modules with an `@on_load` function that
+  # arming left (`Footprint.load_later/0`) before it takes what started, so what such a
+  # function calls is in it.
+  @tag :tmp
+  test "the tests stage counts what an @on_load function calls as started", %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    limits = :"Elixir.JgBootLimits#{n}"
+    table = :"Elixir.JgBootTable#{n}"
+    app = :"jg_boot_on_load_#{n}"
+    File.mkdir_p!(Path.join(dir, "test"))
+
+    File.write!(Path.join(dir, "limits.ex"), """
+    defmodule #{inspect(limits)} do
+      def initial, do: 5
+    end
+    """)
+
+    File.write!(Path.join(dir, "table.ex"), """
+    defmodule #{inspect(table)} do
+      @on_load :load
+
+      def load do
+        _ = #{inspect(limits)}.initial()
+        :ok
+      end
+    end
+    """)
+
+    ebin = Path.join(dir, "ebin")
+
+    {:ok, _modules, _warnings} =
+      Kernel.ParallelCompiler.compile_to_path(Path.wildcard(Path.join(dir, "*.ex")), ebin,
+        return_diagnostics: true
+      )
+
+    true = :code.add_patha(String.to_charlist(ebin))
+
+    :ok =
+      :application.load(
+        {:application, app,
+         [description: ~c"on_load", vsn: ~c"0", modules: [limits, table], applications: []]}
+      )
+
+    acc = %{opts: %{switch: 0}, project: [app: app, test_paths: ["test"]]}
+
+    assert {:ok, %{boot_footprint: started}} =
+             File.cd!(dir, fn ->
+               :ok = Footprint.arm_boot([app])
+               refute :code.is_loaded(table)
+               Boot.tests(acc)
+             end)
+
+    assert {"limits.ex", limits, :initial, 0} in started
+  after
+    :code.del_path(String.to_charlist(Path.join(dir, "ebin")))
+    :persistent_term.erase({Footprint, :root})
+  end
+
+  # HOL-610, round 7b: the :tests stage remembers the files the test files read as they
+  # compiled (`Reload.remember/3` with the externals): a document a test file doctests
+  # with `doctest_file` recycles a warm worker once it changes.
+  @tag :tmp
+  test "the tests stage remembers a doctest_file document", %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    app = :"jg_boot_doc_file_#{n}"
+    File.mkdir_p!(Path.join(dir, "test"))
+    File.mkdir_p!(Path.join(dir, "docs"))
+    File.write!(Path.join(dir, "docs/e.md"), "    iex> 1 + 1\n    2\n")
+
+    File.write!(Path.join(dir, "test/e_test.exs"), """
+    defmodule JgBootDocFile#{n}Test do
+      use ExUnit.Case, register: false
+      doctest_file "docs/e.md"
+    end
+    """)
+
+    :ok =
+      :application.load(
+        {:application, app, [description: ~c"doc", vsn: ~c"0", modules: [], applications: []]}
+      )
+
+    acc = %{opts: %{switch: 1}, project: [app: app, test_paths: ["test"]]}
+
+    assert {:ok, %{compile: compile}} = File.cd!(dir, fn -> Boot.tests(acc) end)
+    assert Map.keys(compile.externals) == ["test/e_test.exs"]
+    assert Reload.run(dir, []) == {:ok, []}
+
+    File.write!(Path.join(dir, "docs/e.md"), "    iex> 1 + 2\n    3\n")
+
+    assert {:recycle, "a file a test file was compiled from changed: " <> _file} =
+             Reload.run(dir, [])
+  after
+    :ok = Reload.remember(Path.join(System.tmp_dir!(), "nothing"))
+  end
 end
