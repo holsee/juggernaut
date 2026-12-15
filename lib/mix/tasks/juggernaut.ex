@@ -407,6 +407,7 @@ defmodule Mix.Tasks.Juggernaut do
         deps_path: Map.get_lazy(ctx, :deps_path, &Mix.Project.deps_path/0),
         path_deps: Map.get_lazy(ctx, :path_deps, &path_deps/0),
         worker_opts: ctx[:worker_opts],
+        verify?: ctx[:verify?],
         force_unlock: opts[:force_unlock],
         size_ok: opts[:size_ok],
         fail_on_empty: opts[:fail_on_empty]

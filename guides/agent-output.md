@@ -88,7 +88,8 @@ it with 0.
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
     "reused": {"results": 120, "recorded_ms": 51200,
                "basis": "recorded durations of the reused results",
-               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}, "unkeyed": []}},
+               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}, "unkeyed": []},
+               "verify": {"verified": 30, "remeasured": 2, "failed": 1, "errors": 0}},
     "cache_written": {"written": false, "entries": 0,
                       "reason": "the tree was not clean when the run started: uncommitted changes in lib/my_app/client.ex"},
     "recycles": 0
@@ -228,6 +229,14 @@ it with 0.
   `path_dep_outside_repository`). Empty in a run whose dependencies are all inside.
   Juggernaut itself, as a path dependency on a checkout, is never named: its code is in
   the config fingerprint, so a change to it drops the cache anyway.
+- `reused.verify` says what the gate or release run did with the kills the cache gave
+  (`null` when it verified none: the inner lane, a run that reads no cache). Each but a
+  timeout kill ran again on its killing test in this run's build. `verified` were killed again, and their
+  cached results stand (`verified: true` on the mutant in the event stream);
+  `remeasured` were measured afresh in the same run (a kill that rested on a timeout, a
+  killing test that is gone, or a verification that did not kill); `failed` counts those
+  of them whose verification did not kill or whose killing test is gone; `errors` gave a
+  harness error, which the run reports (exit 3) instead of the kill.
 - `cache_written` says what the run left for the next one: `written`, the number of
   `entries`, and the `reason` it wrote none. Results are written only by a gate run that
   started and ended on a clean, committed tree, so the reason names what stopped it: the
@@ -510,7 +519,7 @@ The status values have one meaning each, the same in every document:
     "not_scored_status": {"enum": ["harness_error", "compile_error", "unproven", "pending"]},
     "kill_kind": {"enum": ["assertion", "exception", "timeout", "crash", "boot", null]},
     "test_lane": {"enum": ["unit", "integration", null]},
-    "selection": {"enum": ["tests", "file", "suite", "warm_first", "boot", "reconfirm", "none"]},
+    "selection": {"enum": ["tests", "file", "suite", "warm_first", "boot", "reconfirm", "verify", "none"]},
     "control": {"enum": ["passed", "recovered", "failed", "skipped", null]},
     "rule": {"enum": ["core", "changed", "no_coverage", "unproven", "incomplete", "empty", "base"]},
     "error_type": {"enum": ["usage", "config", "infrastructure"]},
@@ -677,7 +686,7 @@ The status values have one meaning each, the same in every document:
         "durations_ms": {"$ref": "#/definitions/durations"},
         "reused": {
           "type": "object",
-          "required": ["results", "recorded_ms", "basis", "miss"],
+          "required": ["results", "recorded_ms", "basis", "miss", "verify"],
           "additionalProperties": false,
           "properties": {
             "results": {"$ref": "#/definitions/count"},
@@ -702,6 +711,17 @@ The status values have one meaning each, the same in every document:
                   }
                 },
                 "unkeyed": {"type": "array", "items": {"type": "string"}}
+              }
+            },
+            "verify": {
+              "type": ["object", "null"],
+              "required": ["verified", "remeasured", "failed", "errors"],
+              "additionalProperties": false,
+              "properties": {
+                "verified": {"$ref": "#/definitions/count"},
+                "remeasured": {"$ref": "#/definitions/count"},
+                "failed": {"$ref": "#/definitions/count"},
+                "errors": {"$ref": "#/definitions/count"}
               }
             }
           }
@@ -1250,7 +1270,7 @@ The status values have one meaning each, the same in every document:
     },
     "event.mutant": {
       "type": "object",
-      "required": ["v", "event", "run_id", "t_ms", "id", "file", "line", "operator", "status", "kill_kind", "test_lane", "selection", "tests", "duration_ms", "worker", "reused"],
+      "required": ["v", "event", "run_id", "t_ms", "id", "file", "line", "operator", "status", "kill_kind", "test_lane", "selection", "tests", "duration_ms", "worker", "reused", "verified"],
       "additionalProperties": false,
       "properties": {
         "v": {"const": 1}, "event": {"const": "mutant"}, "run_id": {"type": "string"}, "t_ms": {"$ref": "#/definitions/count"},
@@ -1265,7 +1285,8 @@ The status values have one meaning each, the same in every document:
         "tests": {"$ref": "#/definitions/count"},
         "duration_ms": {"$ref": "#/definitions/count"},
         "worker": {"$ref": "#/definitions/worker"},
-        "reused": {"type": "boolean"}
+        "reused": {"type": "boolean"},
+        "verified": {"type": "boolean"}
       }
     },
     "event.survivor": {
@@ -1408,7 +1429,8 @@ The status values have one meaning each, the same in every document:
           }
         },
         "signals": {"type": "array", "items": {"type": "string"}},
-        "origin": {"$ref": "#/definitions/unproven_origin"}
+        "origin": {"$ref": "#/definitions/unproven_origin"},
+        "verified": {"const": true}
       }
     },
     "stored_test": {

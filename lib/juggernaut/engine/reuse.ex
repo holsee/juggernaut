@@ -723,7 +723,16 @@ defmodule Juggernaut.Engine.Reuse do
   # file's directory: what it reads there also runs before any job (round 7d, rule E).
   # A module its load code calls is known outside it when the sandbox built it (the
   # project's code, test support and dependencies) or the VM can load it (round 7d).
+  # A test switches the rules off (`:cache_load_rules?` false, HOL-610's closure): the cache
+  # then reuses past what they see, and only the verification of cached kills keeps a gate
+  # true (`Juggernaut.Engine.Verify`).
   defp loads(root, test_files) do
+    if Application.get_env(:juggernaut, :cache_load_rules?, true),
+      do: load_digests(root, test_files),
+      else: []
+  end
+
+  defp load_digests(root, test_files) do
     known = Cache.known(Sandbox.dir(root))
 
     for file <- Enum.sort(test_files),

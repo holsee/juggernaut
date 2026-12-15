@@ -2630,6 +2630,46 @@ booted for the request writes as a cold run does. A wrong warm verdict then last
 the edit loop: the gate decision comes from a cold run (CI), which a warm run cannot
 poison.
 
+### 10.10 Verification of cached kills (HOL-610)
+
+A wrong PASS from the cache needs a stale *kill*: a stale survivor or `no_coverage` result
+can only fail a run. Eight review rounds made the cache's inputs more complete (the load
+code of test files, rounds 7b to 7e), and each found another way to write load code; what
+Elixir runs at compile time cannot be read completely. So the soundness of a gate is
+closed at the output instead (`Engine.Verify`): in the gate and release lanes, with the
+cache read, each result the lookup reuses as `killed` runs again before it counts.
+
+- After the lookup (`baseline/6`), the reused results split three ways: kept (every status
+  but `killed`), held (a kill whose killing test, `killed_by`, else its recorded `tests`,
+  is still runnable) and fresh (a timeout kill, or a kill whose killing tests are all gone).
+  A fresh mutant joins the main plan as if the cache had missed it. The baseline also runs
+  the held kills' tests, for their timeouts.
+- Before the main jobs (`run_jobs/3`), each held mutant runs as a job of selection
+  `:verify` on its killing tests: control on (§10.8: a kill by a test that fails without
+  the mutant is no kill), no footprints, no `--max-mutants` or fail-fast cut, the run's
+  remaining budget. Killed again, the reused result stands with `verified: true`. A
+  harness error replaces it, so the run exits 3 rather than keep a kill it could not
+  verify. Anything else (survived, unproven, not run) puts the mutant into the main jobs
+  with its normal selection; the tests of those jobs that the baseline did not run are
+  run as a second baseline first, and if that fails each such mutant is a harness error.
+- A run the cache answers whole (HOL-132) boots no pool only when nothing needs
+  verifying: in the gate lane, any reused kill boots one.
+- The cache is written as before: the main jobs' results, so a kill that failed
+  verification is written as its fresh result, and a verified kill's entry stays.
+- `summary.reused.verify` counts `verified`, `remeasured` (measured afresh: a timeout
+  kill, a missing killing test, or a verification that did not kill), `failed` (of those,
+  the ones whose verification did not kill or whose test is gone) and `errors`; it is
+  `nil` in a run that verifies nothing (the inner lane, `--no-cache`, the release lane).
+
+The load-code rules stay: they decide what is reused, and so how fast a run is, no longer
+whether its verdict is sound. The inner lane trusts cached kills (best effort, as
+Stryker's incremental mode and PIT's history do; gates take full runs). A reused warm
+pool verifies too, but its workers can hold old test code no reload reaches, which is why
+a warm run is still no verdict (§10.9). The decisive e2e
+(`juggernaut_verify_cached_kills_run_test.exs`) takes the STALE cases of the round 2 to
+7d reviews with the load-code rules switched off: undone, each gate is STALE; verified,
+each equals the `--no-cache` truth.
+
 ## 11. Views
 
 All views read the structs of §14 (from the store or a live run); none reads engine

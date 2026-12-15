@@ -58,7 +58,7 @@ defmodule Juggernaut.Runner.Schedule do
   @type test_id :: {module(), atom()}
   @type job :: %{
           mutant: Mutant.t(),
-          selection: :tests | :file | :suite | :warm_first | :reconfirm,
+          selection: :tests | :file | :suite | :warm_first | :reconfirm | :verify,
           reason: String.t() | nil,
           tests: [test_id()],
           strike: [test_id()] | nil,

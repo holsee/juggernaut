@@ -79,7 +79,8 @@ defmodule Juggernaut.View.StreamTest do
              "tests" => 1,
              "duration_ms" => 3020,
              "worker" => 2,
-             "reused" => true
+             "reused" => true,
+             "verified" => false
            }
   end
 

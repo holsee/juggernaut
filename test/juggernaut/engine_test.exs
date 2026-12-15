@@ -255,6 +255,7 @@ defmodule Juggernaut.EngineTest do
                git: &Checkout.quiet/2,
                record?: true,
                reconfirm?: true,
+               verify?: true,
                cache: true,
                lock?: true,
                force_unlock: false,

@@ -29,6 +29,12 @@ defmodule Juggernaut.Engine.Request do
     ],
     record?: [type: :boolean, doc: "Write the run files and the history line (true)."],
     reconfirm?: [type: :boolean, doc: "Reconfirm core survivors in gate and release (true)."],
+    verify?: [
+      type: :boolean,
+      doc:
+        "Run each kill the cache gives again on its killing test in gate and release (true; " <>
+          "false only undoes it in tests, HOL-610)."
+    ],
     cache: [
       type: :boolean,
       doc: "Use the result cache as the lane allows (true; false is `--no-cache`)."
@@ -105,6 +111,7 @@ defmodule Juggernaut.Engine.Request do
                     Keyword.drop(@optional, [
                       :record?,
                       :reconfirm?,
+                      :verify?,
                       :inventory_filter,
                       :cache,
                       :size_ok
@@ -119,7 +126,7 @@ defmodule Juggernaut.Engine.Request do
   key or a value of the wrong type is a usage error (exit 2), never a crash.
 
   `check/1` takes `:ids` in place of `:lane` and `:scope`, and none of `:record?`, `:cache`,
-  `:reconfirm?` and `:inventory_filter`, which it sets itself. The keys of `run/1`:
+  `:reconfirm?`, `:verify?` and `:inventory_filter`, which it sets itself. The keys of `run/1`:
 
   #{NimbleOptions.docs(@run_schema)}
   """

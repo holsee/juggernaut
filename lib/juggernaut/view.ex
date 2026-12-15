@@ -662,6 +662,7 @@ defmodule Juggernaut.View do
         "killed it on a warm worker (its control passed), so the boot lane did not run it",
     boot: "boot lane: the code ran while the application started",
     reconfirm: "reconfirmed on a fresh worker with every test file covering its module",
+    verify: "a cached kill run again on its killing test, to verify it in this build",
     none: "no tests ran"
   }
 

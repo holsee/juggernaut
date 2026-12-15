@@ -17,7 +17,9 @@ defmodule Juggernaut.Result do
   `:killed`: the test lane
   (`Juggernaut.TestLanes`) of the run that killed it, `:integration` when only an
   integration test did (`integration_only?/1`), `nil` when no test did (a `:boot` kill)
-  or the result was recorded before test lanes. `reused_from` is the run id a cached result came
+  or the result was recorded before test lanes. `verified` marks a cached kill that ran again
+  on its killing test in this run and was killed (`Juggernaut.Engine.Verify`, gate and release
+  lanes). `reused_from` is the run id a cached result came
   from; `duration_ms` is then the recorded duration of that run's job. `boots` holds the
   stage clocks (ms by stage, `Juggernaut.Peer.Boot`) of each fresh boot a boot-lane job
   made: the mutant's, then its own control's when it had one.
@@ -56,7 +58,8 @@ defmodule Juggernaut.Result do
     duration_ms: 0,
     boots: [],
     signals: [],
-    origin: nil
+    origin: nil,
+    verified: false
   ]
 
   @statuses [
@@ -71,7 +74,7 @@ defmodule Juggernaut.Result do
     :pending
   ]
   @kill_kinds [:assertion, :exception, :timeout, :crash, :boot]
-  @selections [:tests, :file, :suite, :warm_first, :boot, :reconfirm, :none]
+  @selections [:tests, :file, :suite, :warm_first, :boot, :reconfirm, :verify, :none]
   @controls [:passed, :recovered, :failed, :skipped]
   @test_lanes [:unit, :integration]
   @origins [:build, :signal, :timeout]
@@ -87,7 +90,8 @@ defmodule Juggernaut.Result do
           | :harness_error
           | :pending
   @type kill_kind :: :assertion | :exception | :timeout | :crash | :boot
-  @type selection :: :tests | :file | :suite | :warm_first | :boot | :reconfirm | :none
+  @type selection ::
+          :tests | :file | :suite | :warm_first | :boot | :reconfirm | :verify | :none
   @type control :: :passed | :recovered | :failed | :skipped
   @type test_lane :: :unit | :integration
   @type origin :: :build | :signal | :timeout
@@ -109,7 +113,8 @@ defmodule Juggernaut.Result do
           reason: String.t() | nil,
           boots: [%{atom() => non_neg_integer()}],
           signals: [String.t()],
-          origin: origin() | nil
+          origin: origin() | nil,
+          verified: boolean()
         }
 
   @doc "Every status, in documentation order."

@@ -98,6 +98,7 @@ defmodule Juggernaut.Store.Codec do
       "signals" => r.signals,
       "origin" => str(r.origin)
     }
+    |> then(&if(r.verified, do: Map.put(&1, "verified", true), else: &1))
   end
 
   def encode(%TestRef{} = t) do
@@ -128,11 +129,7 @@ defmodule Juggernaut.Store.Codec do
       "new_ignores" => s.new_ignores,
       "triage_claims" => s.triage_claims,
       "weakening" => s.weakening,
-      "reused" => %{
-        "results" => s.reused.results,
-        "recorded_ms" => s.reused.recorded_ms,
-        "miss" => miss(Map.get(s.reused, :miss))
-      },
+      "reused" => reused(s.reused),
       "cache_written" => written(s.cache_written),
       "wall_ms" => s.wall_ms,
       "timeouts" => str(s.timeouts),
@@ -221,7 +218,8 @@ defmodule Juggernaut.Store.Codec do
       reason: opt(m, "reason", :string),
       control_failure: opt(m, "control_failure", :map),
       boots: Enum.map(list(m, "boots"), &boot_clocks!/1),
-      signals: get(m, "signals", [], :strings)
+      signals: get(m, "signals", [], :strings),
+      verified: m["verified"] == true
     }
 
     %{result | origin: origin!(m, result)}
@@ -266,11 +264,7 @@ defmodule Juggernaut.Store.Codec do
       new_ignores: get(m, "new_ignores", [], :maps),
       triage_claims: get(m, "triage_claims", [], :maps),
       weakening: get(m, "weakening", [], :maps),
-      reused: %{
-        results: get(reused, "results", 0, :count),
-        recorded_ms: get(reused, "recorded_ms", 0, :count),
-        miss: maybe(opt(reused, "miss", :map), &miss!/1)
-      },
+      reused: reused!(reused),
       cache_written: maybe(opt(m, "cache_written", :map), &written!/1),
       wall_ms: get(m, "wall_ms", 0, :count),
       timeouts: atom!(m["timeouts"], [:killed, :survived]),
@@ -302,6 +296,39 @@ defmodule Juggernaut.Store.Codec do
       unkeyed: get(m, "unkeyed", [], :strings)
     }
   end
+
+  # A summary made before 0.6.0, or by hand, has no `verify`: it stays without one.
+  defp reused(reused) do
+    encoded = %{
+      "results" => reused.results,
+      "recorded_ms" => reused.recorded_ms,
+      "miss" => miss(Map.get(reused, :miss))
+    }
+
+    case Map.fetch(reused, :verify) do
+      {:ok, counts} -> Map.put(encoded, "verify", verify(counts))
+      :error -> encoded
+    end
+  end
+
+  defp reused!(m) do
+    decoded = %{
+      results: get(m, "results", 0, :count),
+      recorded_ms: get(m, "recorded_ms", 0, :count),
+      miss: maybe(opt(m, "miss", :map), &miss!/1)
+    }
+
+    if Map.has_key?(m, "verify"),
+      do: Map.put(decoded, :verify, maybe(opt(m, "verify", :map), &verify!/1)),
+      else: decoded
+  end
+
+  @verify_keys [:verified, :remeasured, :failed, :errors]
+
+  defp verify(nil), do: nil
+  defp verify(counts), do: string_keys(counts)
+
+  defp verify!(m), do: Map.new(@verify_keys, &{&1, get(m, Atom.to_string(&1), 0, :count)})
 
   defp written(nil), do: nil
 

@@ -109,7 +109,8 @@
           "code": 1
         },
         "unkeyed": []
-      }
+      },
+      "verify": null
     },
     "cache_written": {
       "written": false,

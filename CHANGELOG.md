@@ -193,6 +193,17 @@ two have a setting that keeps 0.5.2's behaviour. The
   loop: before any verdict run (the gate, the release lane before a tag, `--no-cache`),
   stop the server with `mix juggernaut.server --stop`, or take the verdict from CI. The
   run that boots the pool writes as a cold run does.
+- Gate and release runs verify each reused kill: before it counts, a mutant the cache
+  gives as killed runs again on its killing test, in this run's build. Killed again, the
+  cached result stands; otherwise the mutant is measured afresh in the same run, and a
+  kill that rested on a timeout is always measured afresh. So a change the cache does not
+  see can make a gate slower or keep a survivor, but no longer make it pass where a run
+  without the cache fails. Survivors are still reused as they are. A gate the cache
+  answered whole used to boot no pool; one with cached kills now boots one to verify them.
+  The run's summary says what was done (`reused.verify` in `--format agent` and json:
+  `verified`, `remeasured`, `failed`, `errors`), and each verified result is marked
+  `verified` in the json stream. The inner lane (`--watch`, the edit loop) still trusts
+  cached kills.
 
 ### Deprecated
 

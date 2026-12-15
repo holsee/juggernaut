@@ -1,0 +1,330 @@
+defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
+  @moduledoc """
+  HOL-610's closure, end to end: a gate verdict never rests on an unverified cached kill.
+
+  The cases are the STALE ones of the cache reviews of rounds 2 to 7d: a test file whose
+  load code (code it runs as it compiles or loads, outside its tests) sets the limit
+  `A.big?/1` compares with. The edit moves the limit, so a kill of `>` → `>=` cached
+  under the old limit no longer holds, though no function a test ran changed. Each case
+  runs with the load-code rules switched off (`:cache_load_rules?`, so the load digest
+  is always nil): the cache then reuses every result, as it did before those rules.
+
+  Per case: a cold gate writes the cache; the edit is committed; a gate with the
+  verification of cached kills undone (`verify?: false`) reads it; a gate with it reads
+  it; the truth is a `--no-cache` gate after the project's own build in the sandbox is
+  removed. Undone, the gate must be STALE (it differs from the truth); verified, its
+  verdict, exit code and counts must equal the truth's.
+  """
+  # Mix.shell/1 and the application environment are global, so these tests run serially.
+  use Juggernaut.IntegrationCase, async: false
+
+  @moduletag :e2e
+  @moduletag timeout: 1_800_000
+  @moduletag capture_log: true
+
+  alias Juggernaut.CLI
+  alias Juggernaut.FixtureProject
+  alias Juggernaut.PoolHelpers
+  alias Juggernaut.Sandbox
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
+
+  @env_a """
+  defmodule A do
+    def big?(n), do: n > Application.get_env(:stale_cache, :limit, 0)
+  end
+  """
+
+  @lim ~S'''
+  defmodule ZTest.Lim do
+    def limit do
+      Application.put_env(:stale_cache, :limit, @@V)
+      1
+    end
+  end
+
+  '''
+
+  # A test case module of the file with a function that sets the limit.
+  @ta ~S'''
+  defmodule ZTest.A do
+    use ExUnit.Case
+    def set(_x), do: Application.put_env(:stale_cache, :limit, @@V)
+
+    test "a" do
+      assert true
+    end
+  end
+
+  '''
+
+  defp tmod(body),
+    do:
+      "defmodule ZTest do\n  use ExUnit.Case\n" <>
+        body <> "\n  test \"z\" do\n    assert true\n  end\nend\n"
+
+  # `{case, the review it comes from, the test file with @@V for the limit}`.
+  defp z_cases,
+    do: [
+      {:sib_testname, "fp8 n_sib_testname",
+       @lim <> tmod(~S'  test "n #{ZTest.Lim.limit()}", do: assert(true)')},
+      {:unquote_put, "fp8 n_unquote_put",
+       tmod(~S'''
+         test "u" do
+           assert unquote(Application.put_env(:stale_cache, :limit, @@V)) == :ok
+         end
+       ''')},
+      {:tpl_atom, "fp8 n_tpl_atom",
+       ~S'''
+       defmodule :"Elixir.ZTest.Case" do
+         use ExUnit.CaseTemplate
+         def configure, do: Application.put_env(:stale_cache, :limit, @@V)
+
+         using do
+           ZTest.Case.configure()
+           quote do: :ok
+         end
+       end
+
+       defmodule ZTest do
+         use ZTest.Case
+
+         test "z" do
+           assert true
+         end
+       end
+       '''},
+      {:computed_module, "fp8 n_computed_module",
+       tmod(~S'''
+         m = String.to_atom("Elixir.Module")
+         m.put_attribute(__MODULE__, :after_compile, {__MODULE__, :run})
+         def run(_env, _bytecode), do: Application.put_env(:stale_cache, :limit, @@V)
+       ''')},
+      {:eval_hook, "fp8 rc_eval_hook",
+       tmod(~S'''
+         Code.eval_string("Module.put_attribute(mod, :after_compile, {mod, :run})", mod: __MODULE__)
+         def run(_env, _bytecode), do: Application.put_env(:stale_cache, :limit, @@V)
+       ''')},
+      {:onload_testmod, "fp6 c_onload_testmod",
+       tmod(~S'''
+         @on_load :configure
+
+         def configure do
+           Application.put_env(:stale_cache, :limit, @@V)
+           :ok
+         end
+       ''')},
+      {:each_capture_testmod, "fp9 pf_c_each_capture_testmod",
+       @ta <> tmod("  Enum.each([1], &ZTest.A.set/1)")},
+      {:realias_testmod, "fp9 pf_r_realias_testmod",
+       @ta <> tmod("  alias ZTest.A, as: L\n  @one L.set(1)\n  alias Ext.Other, as: L")},
+      {:defdelegate_to_put, "fp9 pf_l_defdelegate_to_put",
+       tmod(
+         "  defdelegate cnt(x), to: (Application.put_env(:stale_cache, :limit, @@V); Enum), as: :count"
+       )},
+      {:use_sibling, "fp8 x_use_sibling",
+       ~S'''
+       defmodule ZTest.Setup do
+         defmacro __using__(_opts) do
+           Application.put_env(:stale_cache, :limit, @@V)
+           quote do: :ok
+         end
+       end
+
+       defmodule ZTest do
+         use ExUnit.Case
+         use ZTest.Setup
+
+         test "z" do
+           assert true
+         end
+       end
+       '''},
+      {:apply_put, "fp8 h_apply_put",
+       tmod(~S'''
+         apply(Module, :put_attribute, [__MODULE__, :after_compile, __MODULE__])
+         def __after_compile__(_env, _bytecode), do: Application.put_env(:stale_cache, :limit, @@V)
+       ''')}
+    ]
+
+  @ext_read ~S'''
+  defmodule ZTest do
+    use ExUnit.Case
+    @external_resource "docs/limit.txt"
+    Application.put_env(
+      :stale_cache,
+      :limit,
+      "docs/limit.txt" |> File.read!() |> String.trim() |> String.to_integer()
+    )
+
+    test "z" do
+      assert true
+    end
+  end
+  '''
+
+  # `{case, review, files at the start, the edit}`.
+  defp cases do
+    zs =
+      for {name, review, template} <- z_cases() do
+        {name, review, %{"test/z_test.exs" => v(template, 5)},
+         %{"test/z_test.exs" => v(template, 10)}}
+      end
+
+    zs ++
+      [
+        {:ext_docs, "fp8 n_ext_docs",
+         %{"docs/limit.txt" => "5\n", "test/z_test.exs" => @ext_read},
+         %{"docs/limit.txt" => "10\n"}}
+      ]
+  end
+
+  defp v(template, value), do: String.replace(template, "@@V", to_string(value))
+
+  setup_all do
+    root = FixtureProject.copy!("stale_cache", "verify_kills", git: true)
+    cover = PoolHelpers.cover_root!("verify_kills")
+    Mix.shell(Mix.Shell.Process)
+    Application.put_env(:juggernaut, :cache_load_rules?, false)
+
+    on_exit(fn ->
+      Application.delete_env(:juggernaut, :cache_load_rules?)
+      Mix.shell(Mix.Shell.IO)
+      PoolHelpers.import_cover(cover)
+    end)
+
+    ctx = %{
+      env: %{},
+      root: root,
+      deps_path: Mix.Project.deps_path(),
+      worker_opts: PoolHelpers.cover_opts(cover),
+      progress: fn _line -> :ok end
+    }
+
+    runs = Map.new(cases(), fn {name, _review, _files, _edit} = c -> {name, steps(ctx, c)} end)
+    print_table(runs)
+    %{runs: runs}
+  end
+
+  defp steps(ctx, {_name, _review, files, edit}) do
+    commit!(ctx.root, Map.put(files, "lib/a.ex", @env_a), true)
+    # Cold: nothing of the last case cached, and the coverage index probed afresh.
+    File.rm_rf!(Layout.cache_file(Store.root(ctx.root)))
+    File.rm_rf!(Layout.coverage_index_file(Store.root(ctx.root)))
+    first = run(ctx)
+    commit!(ctx.root, edit)
+    undone = run(Map.put(ctx, :verify?, false))
+    verified = run(ctx)
+    %{first: first, undone: undone, verified: verified, truth: truth(ctx)}
+  end
+
+  defp print_table(runs) do
+    IO.puts(
+      "\ncase | review | undone | verified | truth | verified kills (verified/remeasured/failed/errors)"
+    )
+
+    for {name, review, _files, _edit} <- cases(), r = runs[name] do
+      IO.puts(
+        Enum.join(
+          [name, review, row(r.undone), row(r.verified), row(r.truth), verify_row(r.verified)],
+          " | "
+        )
+      )
+    end
+  end
+
+  defp row(%{code: code, summary: s}),
+    do: "#{s["verdict"]} #{code} k#{s["counts"]["killed"]} s#{s["counts"]["survived"]}"
+
+  defp verify_row(%{summary: s}) do
+    case s["reused"]["verify"] do
+      nil -> "-"
+      v -> Enum.map_join(~w(verified remeasured failed errors), "/", &v[&1])
+    end
+  end
+
+  # `files` written and committed; with `reset?`, a case starts: nothing else of the last
+  # case's is kept but the fixture's own files.
+  defp commit!(root, files, reset? \\ false) do
+    keep = ~w(mix.exs mix.lock .gitignore test/test_helper.exs test/a_test.exs)
+
+    if reset? do
+      for file <- tracked(root),
+          file not in keep,
+          not Map.has_key?(files, file),
+          do: File.rm!(Path.join(root, file))
+
+      File.write!(Path.join(root, ".juggernaut.exs"), ~s([core: ["lib/**"]]\n))
+    end
+
+    for {file, text} <- files do
+      path = Path.join(root, file)
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, text)
+    end
+
+    FixtureProject.git!(root, ["add", "-A"])
+
+    FixtureProject.git!(root, [
+      "-c",
+      "user.name=t",
+      "-c",
+      "user.email=t@t",
+      "commit",
+      "-qm",
+      "case",
+      "--allow-empty"
+    ])
+  end
+
+  defp tracked(root),
+    do: root |> FixtureProject.git!(["ls-files"]) |> String.split("\n", trim: true)
+
+  # `--no-cache` with the project's own build in the sandbox removed: compiled afresh.
+  defp truth(ctx) do
+    File.rm_rf!(Path.join(Sandbox.dir(ctx.root), "_build/test/lib/stale_cache"))
+    run(ctx, ["--no-cache"])
+  end
+
+  defp run(ctx, argv \\ []) do
+    argv = ["--full" | argv] ++ ~w(--workers 2 --format agent --seed 7)
+    code = CLI.run(Mix.Tasks.Juggernaut, argv, ctx)
+    [json] = drain(:info)
+    _errors = drain(:error)
+    %{code: code, summary: Jason.decode!(json)["summary"]}
+  end
+
+  defp drain(kind) do
+    receive do
+      {:mix_shell, ^kind, [message]} -> [message | drain(kind)]
+    after
+      0 -> []
+    end
+  end
+
+  defp counts(run), do: Map.drop(run.summary["counts"], ["reused"])
+
+  defp outcome(run), do: {run.code, run.summary["verdict"], counts(run)}
+
+  test "every case was STALE with the verification undone, the old wrong answer", %{runs: runs} do
+    for {name, _review, _files, _edit} <- cases() do
+      r = runs[name]
+      # The edit made a difference, and the cache answered every mutant.
+      refute counts(r.first) == counts(r.truth), "#{name}: the edit changed nothing"
+      assert r.undone.summary["counts"]["reused"] == r.first.summary["counts"]["mutants"]
+      refute outcome(r.undone) == outcome(r.truth), "#{name}: not STALE when undone"
+    end
+  end
+
+  test "with the verification, every gate equals the --no-cache truth", %{runs: runs} do
+    for {name, _review, _files, _edit} <- cases() do
+      r = runs[name]
+      assert outcome(r.verified) == outcome(r.truth), "#{name}: the verified gate is STALE"
+      verify = r.verified.summary["reused"]["verify"]
+      assert verify["failed"] >= 1, "#{name}: no cached kill failed its verification"
+      assert verify["verified"] + verify["remeasured"] == r.first.summary["counts"]["killed"]
+    end
+  end
+
+  test "at least ten cases", do: assert(length(cases()) >= 10)
+end

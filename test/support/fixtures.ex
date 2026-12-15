@@ -487,6 +487,7 @@ defmodule Juggernaut.Fixtures do
          kill_kind: :exception,
          test_lane: :unit,
          selection: :suite,
+         verified: true,
          tests: [killer, excluded, skipped],
          killed_by: killer,
          control: :recovered,
@@ -526,7 +527,8 @@ defmodule Juggernaut.Fixtures do
       {11, 129, [],
        harness.(control <> "; " <> failure["message"]) ++
          [control: :failed, control_failure: failure, tests: [killer]]},
-      {12, 130, [], harness.("something else")},
+      # HOL-610: a verification of a cached kill that gave a harness error.
+      {12, 130, [], harness.("something else") ++ [selection: :verify]},
       {13, 105,
        [
          ignore: %{
@@ -627,7 +629,8 @@ defmodule Juggernaut.Fixtures do
             globals: "the lock file changed: mix.lock",
             mutants: %{new: 1, code: 1, tests: 1, coverage: 1, weakened: 1, boot: 1},
             unkeyed: ["../shared"]
-          }
+          },
+          verify: %{verified: 1, remeasured: 1, failed: 1, errors: 1}
         },
         cache_written: %{written: true, entries: 14, reason: nil},
         signal_deaths: %{"SIGKILL" => 2}
