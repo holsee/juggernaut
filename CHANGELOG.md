@@ -359,9 +359,9 @@ two have a setting that keeps 0.5.2's behaviour. The
   its examples would kill; another kind of file there (a crash dump) does not count. A
   document a wildcard matches in a directory where the test file doctests none yet is
   still not seen, and a newly failing example is reported only by a run that probes the
-  test file again (see the configuration guide). In the server's warm pool, a worker boots again when such a file, or an
-  `@external_resource` of a test file, changes, as its tests were built from the old one.
-  0.5.2 has this fault too.
+  test file again (see the configuration guide). In the server's warm pool, a worker
+  boots again when such a file, or an `@external_resource` of a test file, changes,
+  as its tests were built from the old one. 0.5.2 has this fault too.
 - A test file counts whole, so that any edit to it, a test included, measures every
   mutant again, when any module of it has a compile hook (`@on_load`, `@before_compile`,
   `@after_compile`, `@after_verify`, `@on_definition`, also set by
