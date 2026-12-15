@@ -403,17 +403,7 @@ defmodule Juggernaut.Mutator do
     with {:ok, site} <- site(right, new_right, lines), do: {:ok, %{site | path: [1 | site.path]}}
   end
 
-  defp site({:|>, meta, [left, right]}, left, lines) do
-    with line when is_integer(line) <- meta[:line],
-         {:ok, %{end: stop}} <- Diff.range(right, lines),
-         {:ok, start} <- Columns.token(lines, {line, meta[:column]}, "|>") do
-      range = %{start: start, end: stop}
-      {:ok, %{range: range, original: Diff.slice(lines, range), text: "", path: []}}
-    else
-      :unclear -> {:unclear, meta[:line]}
-      _other -> :error
-    end
-  end
+  defp site({:|>, meta, [left, right]}, left, lines), do: removed_stage(meta, right, lines)
 
   defp site(node, replacement, lines) do
     case Diff.range(node, lines) do
@@ -431,13 +421,28 @@ defmodule Juggernaut.Mutator do
            path: []
          }}
 
-      :unclear ->
-        {:unclear, unclear_line(node)}
-
-      :error ->
-        :error
+      other ->
+        unplaced(other, fn -> unclear_line(node) end)
     end
   end
+
+  # A removed pipe stage: from its `|>` to the stage's end.
+  defp removed_stage(meta, right, lines) do
+    with line when is_integer(line) <- meta[:line],
+         {:ok, %{end: stop}} <- Diff.range(right, lines),
+         {:ok, start} <- Columns.token(lines, {line, meta[:column]}, "|>") do
+      range = %{start: start, end: stop}
+      {:ok, %{range: range, original: Diff.slice(lines, range), text: "", path: []}}
+    else
+      other -> unplaced(other, fn -> meta[:line] end)
+    end
+  end
+
+  # A site that could not be placed: `:unclear` names its line (taken only then, as a node
+  # without a range has none), anything else is `:error`. The branches guard AST we do not
+  # control, such as one a macro built.
+  defp unplaced(:unclear, line), do: {:unclear, line.()}
+  defp unplaced(_other, _line), do: :error
 
   defp unclear_line(node) do
     %{start: start} = Sourceror.get_range(node)
