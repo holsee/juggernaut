@@ -57,6 +57,11 @@ defmodule Juggernaut.Engine.Reuse do
   alias Juggernaut.Triage
 
   @type t :: %{
+          optional(:lookup) => %{
+            hits: non_neg_integer(),
+            misses: non_neg_integer(),
+            recorded_ms: non_neg_integer()
+          },
           mode: Cache.mode(),
           writable?: boolean(),
           commit: String.t() | nil,
@@ -622,7 +627,10 @@ defmodule Juggernaut.Engine.Reuse do
   The jobs of `jobs` the cache answers: `{reused results, the jobs still to run, the
   state}`. `ctx` holds the run's `:root`, `:run_id`, `:store`, `:fingerprint`,
   `:test_paths`, `:git`, the index's `:current` hashes (`globals`, `tests`) and the boot
-  `:inventory`. With the cache off, every job runs.
+  `:inventory`. With the cache off, every job runs. The lookup's counts are told
+  (`Juggernaut.Telemetry.cache_lookup/2`) unless `ctx` has `tell?: false`; they are kept
+  in the state's `:lookup` either way, for a caller to tell once it knows the lookup is
+  the run's (`told/2`).
   """
   @spec lookup(t(), [map()], map()) :: {[Juggernaut.Result.t()], [map()], t()}
   def lookup(%{mode: :off} = reuse, jobs, _ctx), do: {[], jobs, reuse}
@@ -665,7 +673,8 @@ defmodule Juggernaut.Engine.Reuse do
         invalid_commits: invalid
       })
 
-    Telemetry.cache_lookup(ctx.run_id, Map.take(outcome.stats, [:hits, :misses, :recorded_ms]))
+    stats = Map.take(outcome.stats, [:hits, :misses, :recorded_ms])
+    if Map.get(ctx, :tell?, true), do: Telemetry.cache_lookup(ctx.run_id, stats)
 
     reuse = %{
       reuse
@@ -681,8 +690,16 @@ defmodule Juggernaut.Engine.Reuse do
         }
     }
 
-    {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, reuse}
+    {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, Map.put(reuse, :lookup, stats)}
   end
+
+  @doc """
+  Tells the counts of the lookup that gave `reuse` (`lookup/3` with `tell?: false`), as
+  the run's; nothing when the cache was off.
+  """
+  @spec told(t(), String.t()) :: :ok
+  def told(%{lookup: stats}, run_id), do: Telemetry.cache_lookup(run_id, stats)
+  def told(_reuse, _run_id), do: :ok
 
   # The globals of `globals_of` (the config fingerprint, the index's globals, priv/ and the
   # data digest) and the code that ran as the workers started (`boot`, a recorded

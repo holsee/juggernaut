@@ -522,14 +522,19 @@ defmodule Juggernaut.Engine do
         integration_timeout: TestLanes.timeout(request.config, :integration)
       )
 
-    {reused, misses, reuse} =
-      Reuse.lookup(state.reuse, schedule.jobs, reuse_ctx(state, current, warm.tests))
+    # A run told one lookup: this one only when it answers the run (else the pooled run
+    # looks up again, in `baseline/6`).
+    ctx = Map.put(reuse_ctx(state, current, warm.tests), :tell?, false)
+    {reused, misses, reuse} = Reuse.lookup(state.reuse, schedule.jobs, ctx)
 
     # The boot set was checked in `unpooled/2`, so no job goes to the boot lane here. A kill
     # to verify needs workers (HOL-610).
-    if misses == [] and not verifies?(reused, reuse, request),
-      do: {:ok, Map.merge(schedule, %{reused: reused, reuse: reuse})},
-      else: :pool
+    if misses == [] and not verifies?(reused, reuse, request) do
+      Reuse.told(reuse, state.run.id)
+      {:ok, Map.merge(schedule, %{reused: reused, reuse: reuse})}
+    else
+      :pool
+    end
   end
 
   defp verifies?(reused, reuse, request),

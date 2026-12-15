@@ -638,6 +638,19 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert run.summary.reused.verify == nil
     end
 
+    test "tells one cache lookup, though it looked up before booting the pool too", %{
+      tmp_dir: dir,
+      config: config,
+      first: first
+    } do
+      attach_telemetry([[:juggernaut, :cache, :lookup]])
+      run = again(dir, config, fn _job -> :killed end)
+      mutants = length(first.mutants)
+
+      assert [{%{hits: ^mutants, misses: 0}, _meta}] =
+               telemetry([:juggernaut, :cache, :lookup], run.id)
+    end
+
     # Review round 2 (E1/E2): each verification job has its normal job's limits, so the
     # first baseline measures the held mutants' normal tests (`Verify.jobs/3` pins the
     # limits themselves).
