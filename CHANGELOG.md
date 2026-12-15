@@ -96,7 +96,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `new_ignores` hide a new comment. Both are in the agent document and, new there, in the
   `juggernaut` object of `--format json`. The human and markdown summaries and the HTML
   report show them, and `--format github` puts a `::notice` at each new comment. No exit code
-  changes.
+  changes: a comparison that fails (git cannot show a file) leaves `new_ignores_since`
+  null with a `new_ignores_not_compared` warning, and a compared version that is not valid
+  UTF-8 counts as having no comments, so each comment of that file is named.
 - "the baseline drifts on a fresh worker" now names the test file that leaves the state
   behind: the shard's test modules run again one at a time on a fresh worker, and the
   message ends with "test/x_test.exs (XTest) left it: new processes (1): ...", or says

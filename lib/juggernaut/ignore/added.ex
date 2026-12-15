@@ -38,16 +38,38 @@ defmodule Juggernaut.Ignore.Added do
   with. `ctx`: the project's `root`, the ignore `prefixes`, `git` (a runner), the run's
   `scope`, `base` (the ref a scope without one takes), `argv`, and `records`, the run
   history.
+
+  The comparison decides a report, never the run: when it fails (git cannot show a file,
+  a file cannot be read, anything raises), the result is `{[], nil, why}`, not compared,
+  for the run to warn of.
   """
-  @spec find([file()], map()) :: {[map()], Juggernaut.Summary.ignores_since() | nil}
+  @spec find([file()], map()) ::
+          {[map()], Juggernaut.Summary.ignores_since() | nil} | {[], nil, String.t()}
   def find(files, ctx) do
-    with {:ok, since, commit} <- since(ctx.scope, ctx),
-         {:ok, entries} <- entries(Enum.reject(files, &(&1.directives == [])), commit, ctx) do
-      {entries, since}
-    else
-      _nothing_to_compare_with -> {[], nil}
+    case since(ctx.scope, ctx) do
+      {:ok, since, commit} ->
+        compare(Enum.reject(files, &(&1.directives == [])), since, commit, ctx)
+
+      _nothing_to_compare_with ->
+        {[], nil}
     end
+  rescue
+    exception -> {[], nil, Exception.message(exception)}
   end
+
+  defp compare(files, since, commit, ctx) do
+    case entries(files, commit, ctx) do
+      {:ok, entries} -> {entries, since}
+      {:error, %{message: message}} -> {[], nil, "#{since["commit"]}: " <> message}
+      {:error, reason} -> {[], nil, "#{since["commit"]}: " <> describe(reason)}
+    end
+  rescue
+    exception -> {[], nil, "#{since["commit"]}: " <> Exception.message(exception)}
+  end
+
+  defp describe(reason) when is_binary(reason), do: reason
+  defp describe(reason) when is_atom(reason), do: :file.format_error(reason) |> to_string()
+  defp describe(reason), do: inspect(reason)
 
   defp since(%{kind: kind} = scope, ctx) when kind in [:changed, :since] do
     with {:ok, base} <- Git.merge_base(ctx.git, ctx.root, scope.ref || ctx.base),
@@ -125,10 +147,18 @@ defmodule Juggernaut.Ignore.Added do
       {:ok, {[], []}}
     else
       with {:ok, source} <-
-             Git.content(ctx.git, ctx.root, commit, Map.get(renamed, path, path)) do
-        {:ok, {lines(source), Mutator.ignores(source, ctx.prefixes).directives}}
-      end
+             Git.content(ctx.git, ctx.root, commit, Map.get(renamed, path, path)),
+           do: {:ok, version(source, ctx)}
     end
+  end
+
+  # A version that is not valid UTF-8 (a Latin-1 file a change re-encodes) cannot be
+  # parsed: it has no comments, so every comment now counts as new, which over-reports
+  # and never hides one.
+  defp version(source, ctx) do
+    if String.valid?(source),
+      do: {lines(source), Mutator.ignores(source, ctx.prefixes).directives},
+      else: {[], []}
   end
 
   defp lines(source), do: String.split(source, "\n")

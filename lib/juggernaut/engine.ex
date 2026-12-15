@@ -461,7 +461,8 @@ defmodule Juggernaut.Engine do
   defp new_ignores(inventory, plan, %{request: request} = state) do
     git = Keyword.get(request.plan_opts, :git, &Git.run/2)
 
-    Ignore.Added.find(inventory.files, %{
+    inventory.files
+    |> Ignore.Added.find(%{
       root: request.root,
       prefixes: request.config.ignore_prefixes,
       # Git would warn of every file whose line endings it may convert.
@@ -471,7 +472,28 @@ defmodule Juggernaut.Engine do
       argv: request.argv,
       records: History.read(state.store).records
     })
+    |> compared(request)
   end
+
+  # A comparison that failed decides no run: the run says it did not compare, and why.
+  defp compared({[], nil, why}, request) do
+    request.on_event.(
+      {:warning,
+       %{
+         code: :new_ignores_not_compared,
+         message:
+           "new ignore comments were not compared with " <>
+             why <>
+             ", so the reports say that nothing was compared (new_ignores_since is null)",
+         file: nil,
+         line: nil
+       }}
+    )
+
+    {[], nil}
+  end
+
+  defp compared(found, _request), do: found
 
   defp inventory(plan, config, lane, request) do
     with {:ok, inventory} <- Plan.inventory(plan, config, lane),

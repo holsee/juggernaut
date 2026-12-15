@@ -734,7 +734,7 @@ One compact JSON object per line on stdout. Every event has `v` (1), `event`, `r
 | `mutant` | `id`, `file`, `line`, `operator`, `status`, `kill_kind`, `test_lane` (E1: `unit`, `integration`, or `null` but for a kill), `selection`, `tests`, `duration_ms`, `worker`, `reused` |
 | `survivor` | `survivor`: the full agent survivor object (§5.2); follows its `mutant` line |
 | `boot_lane` | `mutants` (run in the boot lane), `concurrency`, `reason` (why that many at once), before the lane's first boot |
-| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1; `unmatched_core`: a core pattern that names no source file, every run under `unmatched_core: :warn`; `unused_route`: a `raw_calls` or `skip_calls` entry that matched no call, full scope only; both 0.5.2, HOL-176; `unused_exclude`: an `exclude` glob that excludes no source file, every run, 0.6.0, HOL-186; `deprecated_ignore_prefix`: `mutare:ignore` comments honoured through the default `ignore_prefixes`, every run, 0.6.0, HOL-217; `unscored_core`: the core files planned whole that scored no core mutant, every run, 0.6.0, HOL-185; `index_not_whole`: the functions the build left `unproven` mutants of, so a `--full` run marks no test whole in the coverage index, 0.6.0, HOL-461; `unmatched_claim`: the triage claims whose key no mutant has, full scope outside the inner lane only, HOL-601; `unclear_column`: a line whose mutants are left out, as characters of several codepoints make their place unclear, §6, HOL-601) |
+| `warning` | `code`, `message`, `file`, `line` (`lock_takeover`: a checkout lock taken over, §7.1; `unmatched_core`: a core pattern that names no source file, every run under `unmatched_core: :warn`; `unused_route`: a `raw_calls` or `skip_calls` entry that matched no call, full scope only; both 0.5.2, HOL-176; `unused_exclude`: an `exclude` glob that excludes no source file, every run, 0.6.0, HOL-186; `deprecated_ignore_prefix`: `mutare:ignore` comments honoured through the default `ignore_prefixes`, every run, 0.6.0, HOL-217; `unscored_core`: the core files planned whole that scored no core mutant, every run, 0.6.0, HOL-185; `index_not_whole`: the functions the build left `unproven` mutants of, so a `--full` run marks no test whole in the coverage index, 0.6.0, HOL-461; `unmatched_claim`: the triage claims whose key no mutant has, full scope outside the inner lane only, HOL-601; `unclear_column`: a line whose mutants are left out, as characters of several codepoints make their place unclear, §6, HOL-601; `new_ignores_not_compared`: the comparison for `new_ignores` failed and the run goes on with `new_ignores_since` null, 0.6.1, HOL-597) |
 | `run_finished` | `verdict`, `exit_code`, `error` (a harness error's kind, as `summary.error`; 0.5.2, HOL-195), `counts`, `durations_ms` |
 | `report` | with `--format agent`: the agent document as `document` (after `run_finished`) |
 
@@ -1587,7 +1587,11 @@ commit of the latest scored `--full` run in the history (for `--files` also one 
 `argv`). The lines of the two versions are paired by `List.myers_difference/2` on their
 trimmed text; a comment is new when a code line it covers had no pair, or its pair was not
 covered for an operator it names. A `-file` comment is compared by its filter alone. What it
-compared with is `new_ignores_since`, nil when there was nothing. Not seen: a comment that a
+compared with is `new_ignores_since`, nil when there was nothing. The comparison decides a
+report, never the run: one that fails (git cannot show a file, anything raises) leaves it nil
+with a `new_ignores_not_compared` warning, and a compared version that is not valid UTF-8
+(a Latin-1 file the change re-encodes; 0.6.1 review: it was exit 3) has no comments, so each
+comment of the file is named. Not seen: a comment that a
 change to `ignore_prefixes` turned on, new `exclude`, `skip_calls` and `raw_calls` entries,
 and under `--since` a comment that came to cover code only because lines were deleted, as
 such a file is not planned.

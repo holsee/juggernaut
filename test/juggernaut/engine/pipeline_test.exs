@@ -1292,6 +1292,62 @@ end
       assert {[], nil, _id} = new_ignores(dir, config, full)
     end
 
+    test "count as new against a version that is not valid UTF-8, which has none",
+         %{tmp_dir: dir} do
+      config = project(dir)
+      # A Latin-1 byte in a comment of the base, which this change re-encodes.
+      latin1 = String.replace(@ignored, "defmodule", <<"# caf", 0xE9, "\ndefmodule">>)
+      File.write!(Path.join(dir, "lib/demo.ex"), latin1)
+      git!(dir, ["commit", "-qam", "latin-1"])
+      git!(dir, ["checkout", "-q", "-b", "work"])
+
+      File.write!(
+        Path.join(dir, "lib/demo.ex"),
+        String.replace(@ignored, "defmodule", "# café\ndefmodule")
+      )
+
+      FakeHarness.script()
+
+      changed = %{scope: %{kind: :changed, ref: "main", files: []}}
+
+      assert {[%{"line" => 4, "reason" => "never read"}], %{"basis" => "base"}, _id} =
+               new_ignores(dir, config, changed)
+    end
+
+    test "are not compared, with a warning, when the comparison fails", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      full = %{scope: %{kind: :full, ref: nil, files: []}, argv: ["--full"]}
+      assert {[], nil, _first} = new_ignores(dir, config, full)
+      File.write!(Path.join(dir, "lib/demo.ex"), @ignored)
+      git!(dir, ["commit", "-qam", "ignore"])
+
+      for {failure, why} <- [{:error, "cannot read lib/demo.ex"}, {:raise, "boom"}] do
+        git = fn
+          ["-c", "core.safecrlf=false", "cat-file" | _args], _root when failure == :raise ->
+            raise why
+
+          ["-c", "core.safecrlf=false", "cat-file" | _args], _root ->
+            {:error, why}
+
+          args, root ->
+            Git.run(args, root)
+        end
+
+        # Touched since the run compared with, whichever it is, so git is asked for it.
+        File.write!(Path.join(dir, "lib/demo.ex"), @ignored <> "# #{failure}\n")
+        _old = events()
+        extra = Map.put(full, :plan_opts, git: git)
+        assert {[], nil, _id} = new_ignores(dir, config, extra)
+
+        assert [%{message: message}] =
+                 for({:warning, %{code: :new_ignores_not_compared} = w} <- events(), do: w)
+
+        assert message =~ "new ignore comments were not compared with"
+        assert message =~ why
+      end
+    end
+
     test "are in the record of a run that ended with an error", %{tmp_dir: dir} do
       config = project(dir)
       File.write!(Path.join(dir, "lib/demo.ex"), @ignored)

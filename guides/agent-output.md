@@ -513,7 +513,9 @@ mutant; `index_not_whole`, the functions the build left `unproven` mutants of, f
 lane the triage claims whose mutant no longer exists or is left out by the config;
 `unclear_column`, a line whose mutants are left out because it has characters of several
 codepoints after which the parser does not say where the code is;
-`index_moved_aside`, a coverage index in a store the run moved aside, unused; or
+`index_moved_aside`, a coverage index in a store the run moved aside, unused;
+`new_ignores_not_compared`, a comparison for `new_ignores` that failed (git could not show
+a file, say), so `new_ignores_since` is null; or
 `unused_route`, in a full-scope run a `raw_calls` or `skip_calls` entry that matched no
 call) and `run_finished`. With `--format agent` the last line is a `report` event holding the
 agent document as `document`.
