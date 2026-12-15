@@ -29,6 +29,7 @@ defmodule Juggernaut.Peer.Footprint do
   @key {__MODULE__, :armed}
   @name :juggernaut_footprint
   @root {__MODULE__, :root}
+  @later {__MODULE__, :later}
 
   @type function_ref :: {String.t(), module(), atom(), arity()}
 
@@ -62,15 +63,15 @@ defmodule Juggernaut.Peer.Footprint do
 
   @doc """
   Arms call counting for `apps` before they start, so that `take_boot/0` gives what ran
-  from here on. A module with an `@on_load` function loads once counting is on, so what
-  that function calls is in it too. Returns `:ok`.
+  from here on. A module with an `@on_load` function is left for `load_later/0`. Returns
+  `:ok`.
   """
   @spec arm_boot([atom()]) :: :ok
   def arm_boot(apps) do
     # The sandbox, where the worker starts: a test may leave the working directory elsewhere.
     :persistent_term.put(@root, File.cwd!())
-    # A module's `@on_load` function runs as it loads: such modules load once counting is
-    # on, so what their function calls in other modules counts.
+    # A module's `@on_load` function runs as it loads: such modules load later, once the
+    # app has started (`load_later/0`).
     {later, first} =
       apps
       |> Enum.flat_map(&List.wrap(Application.spec(&1, :modules)))
@@ -79,6 +80,20 @@ defmodule Juggernaut.Peer.Footprint do
     %{session: session} = first |> Enum.filter(&Code.ensure_loaded?/1) |> arm()
     # Arming calls each module's `module_info/1`: none of that ran as the app started.
     :trace.function(session, {:_, :_, :_}, :restart, [:call_count])
+    :persistent_term.put(@later, later)
+    :ok
+  end
+
+  @doc """
+  Loads the modules with an `@on_load` function that `arm_boot/1` left, and counts them
+  from then on; `:ok`. The worker calls it right after the app starts, with counting on:
+  what the function calls is then in what started, and it runs after the app's start as
+  it would without counting (it may read what `start/2` set).
+  """
+  @spec load_later() :: :ok
+  def load_later do
+    later = :persistent_term.get(@later, [])
+    :persistent_term.erase(@later)
     later |> Enum.filter(&Code.ensure_loaded?/1) |> arm_more()
     :ok
   end
@@ -98,6 +113,8 @@ defmodule Juggernaut.Peer.Footprint do
 
   # Counts `modules` too, from now on (their `module_info/1` called before), but those
   # counted already.
+  defp arm_more([]), do: :ok
+
   defp arm_more(modules) do
     %{session: session, functions: functions} = armed = :persistent_term.get(@key)
     counted = MapSet.new(functions, &elem(&1, 0))

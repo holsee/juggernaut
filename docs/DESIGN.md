@@ -1030,9 +1030,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   time (Mimic.copy/1 in a test helper) counts as run, every function of it. The union over
   the pool's workers is recorded as a footprint in `inputs.json`, with the compile-time
   inputs of its files (whole or by exports, as an entry's) and every file with a function
-  `@on_load` runs (it ran as its module loaded; such modules load once counting is on, so
-  what the function calls in other files is counted), and the next run's globals take it
-  only while it stands (`Engine.Reuse`). It rests on `#around` too (an `init/1` may call
+  `@on_load` runs (it ran as its module loaded; such modules load right after the app
+  starts, with counting on, as they would on first use without it, so what the function
+  calls in other files is counted), and the next run's globals take it only while it stands (`Engine.Reuse`). It rests on `#around` too (an `init/1` may call
   `function_exported?/3`), so any edit to one of its files drops the whole cache, and the
   miss names the file, unless the edit is inside a function of the file that did not run
   (or a clause added to one) and the file does not count whole: a file that counts whole

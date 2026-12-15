@@ -242,6 +242,37 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
          "lib/a.ex" => @term_a,
          ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/table.ex", "lib/limits.ex"]]\n)
        }, &edited(&1, "lib/limits.ex", "5", "10")},
+      # HOL-610, round 5: an `@on_load` function calls into another `@on_load` module,
+      # which calls Limits.
+      {:onload_chain, [],
+       %{
+         "lib/a_table.ex" => """
+         defmodule A.ATable do
+           @on_load :load
+
+           def load do
+             :persistent_term.put({A, :limit}, A.ZTable.get())
+             :ok
+           end
+         end
+         """,
+         "lib/z_table.ex" => """
+         defmodule A.ZTable do
+           @on_load :load
+
+           def load do
+             :persistent_term.put({A.ZTable, :v}, A.Limits.initial())
+             :ok
+           end
+
+           def get, do: :persistent_term.get({A.ZTable, :v})
+         end
+         """,
+         "lib/limits.ex" => @limits,
+         "lib/a.ex" => @term_a,
+         ".juggernaut.exs" =>
+           ~s([core: ["lib/**"], exclude: ["lib/a_table.ex", "lib/z_table.ex", "lib/limits.ex"]]\n)
+       }, &edited(&1, "lib/limits.ex", "5", "10")},
       # A setup step of the test alias that runs code of the project.
       {:setup_task, [aliases: ~s(["a.seed", "test"])],
        %{
@@ -393,6 +424,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       new_module: new_module(ctx),
       struct_field: struct_field(ctx),
       doctest_new_function: doctest_new_function(ctx),
+      onload: onload_runs(ctx),
       new_struct_module: new_struct_module(ctx),
       warm: Map.new(warm_cases(), &warm_case(ctx, &1))
     }
@@ -560,6 +592,70 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     %{first: first, cached: run(ctx)}
   end
 
+  # HOL-610, round 5: a module with an `@on_load` function loads after the app starts, as
+  # it does without the start's record: `{case, files}`, each run once.
+  defp onload_runs(ctx) do
+    table = fn load ->
+      """
+      defmodule A.Table do
+        @on_load :load
+
+        def load do
+          :persistent_term.put({A, :limit}, #{load})
+          :ok
+        end
+
+        def limit, do: :persistent_term.get({A, :limit})
+      end
+      """
+    end
+
+    app = fn start ->
+      """
+      defmodule A.App do
+        use Application
+
+        def start(_type, _args) do
+          #{start}
+          Supervisor.start_link([], strategy: :one_for_one)
+        end
+      end
+      """
+    end
+
+    a = "defmodule A do\n  def big?(n), do: n > A.Table.limit()\nend\n"
+
+    [
+      # The app's start uses the module first: its `@on_load` function runs as the app
+      # starts, where the boot set is recorded, so its mutants are covered.
+      {:onload_bootset,
+       %{
+         "lib/app.ex" => app.("_ = A.Table.limit()"),
+         "lib/table.ex" => table.("4 + 1"),
+         "lib/a.ex" => a,
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/app.ex"]]\n)
+       }},
+      # The `@on_load` function reads what the app's start set.
+      {:onload_after_start,
+       %{
+         "lib/app.ex" => app.("Application.put_env(:stale_cache, :limit, 5)"),
+         "lib/table.ex" => table.("Application.get_env(:stale_cache, :limit)"),
+         "lib/a.ex" => a,
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/app.ex", "lib/table.ex"]]\n)
+       }}
+    ]
+    |> Map.new(fn {name, files} ->
+      commit!(ctx.root, start_files(ctx, files, mod: true), true)
+
+      # A run that ends in an error gives no summary: kept as the error, for its test.
+      try do
+        {name, run(ctx)}
+      rescue
+        error in ExUnit.AssertionError -> {name, {:error, error.message}}
+      end
+    end)
+  end
+
   # The server's warm path: one pool serves each run while `Juggernaut.Server.pool_key/1`
   # stays the same, as the server keeps it; then something the workers' start read changes.
   # `{case, mix.exs options, files, the edit}`.
@@ -669,6 +765,23 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
          "test/a_test.exs" => low_test("@low L.low()", "@low"),
          ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/l.ex"]]\n)
        }, %{"lib/l.ex" => "defmodule L do\n  def low, do: 0\nend\n"}},
+      # An `@on_load` function calls another module, which is edited.
+      {:onload_warm, [],
+       %{
+         "lib/table.ex" => """
+         defmodule A.Table do
+           @on_load :load
+
+           def load do
+             :persistent_term.put({A, :limit}, A.Limits.initial())
+             :ok
+           end
+         end
+         """,
+         "lib/limits.ex" => @limits,
+         "lib/a.ex" => @term_a,
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/table.ex", "lib/limits.ex"]]\n)
+       }, limits10},
       # A setup step of the test alias runs a script under priv/.
       {:seed_script, [aliases: ~s(["run priv/seed.exs", "test"])],
        %{
@@ -826,6 +939,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :use_injects_init,
         :on_load,
         :on_load_callee,
+        :onload_chain,
         :setup_task,
         :setup_starts_app,
         :test_file_body,
@@ -884,6 +998,20 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
              "the last run that wrote the cache started it over"
   end
 
+  test "a module whose @on_load function runs as the app starts has its mutants covered",
+       %{onload: onload} do
+    assert %{summary: summary} = onload.onload_bootset
+    assert summary["counts"]["no_coverage"] == 0
+    assert summary["counts"]["killed"] > 0
+  end
+
+  test "an @on_load function that reads what the app's start set runs after it",
+       %{onload: onload} do
+    assert %{code: code, summary: summary} = onload.onload_after_start
+    assert code in [0, 1]
+    assert summary["counts"]["killed"] > 0
+  end
+
   test "a new function in a doctested module measures every mutant again, and says why",
        %{doctest_new_function: runs} do
     assert runs.first.summary["cache_written"]["written"]
@@ -913,7 +1041,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :doctest_removed,
         :macro,
         :struct_default,
-        :compile_call
+        :compile_call,
+        :onload_warm
       ] do
     test "a warm pool whose start changed (#{name}) starts again, and records the truth",
          %{warm: warm} do

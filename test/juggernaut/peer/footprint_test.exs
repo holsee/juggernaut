@@ -128,7 +128,8 @@ defmodule Juggernaut.Peer.FootprintTest do
   end
 
   # HOL-610, round 4: an `@on_load` function runs as its module loads, which arming did
-  # before counting was on; what it calls in another module is in what started.
+  # before counting was on; what it calls in another module is in what started. Round 5:
+  # such a module loads after the app starts (`load_later/0`), as it would without arming.
   @tag :tmp
   test "what an @on_load function calls in another module is in what started", %{
     tmp_dir: tmp_dir
@@ -171,6 +172,10 @@ defmodule Juggernaut.Peer.FootprintTest do
     boot =
       File.cd!(tmp_dir, fn ->
         :ok = Footprint.arm_boot([:juggernaut_on_load])
+        # Not yet: an `@on_load` function may read what the app's start sets.
+        refute :code.is_loaded(Juggernaut.OnLoadTable)
+        :ok = Footprint.load_later()
+        assert :code.is_loaded(Juggernaut.OnLoadTable)
         Footprint.take_boot()
       end)
 
