@@ -254,9 +254,9 @@ two have a setting that keeps 0.5.2's behaviour. The
   of the results, where 0.5.2 reused 99%. A file reached only through a struct or an
   import counts by its exports (its attributes, its struct and its function names), as
   Mix recompiles for them, so an edit inside one of its function bodies keeps the
-  results of the code and tests that build its struct. Reading the graph costs about a second, only in runs that
-  write the cache; a run that cannot read it writes nothing and says why in
-  `summary.cache_written`.
+  results of the code and tests that build its struct. Reading the graph costs about a
+  second, only in runs that write the cache; a run that cannot read it writes nothing
+  and says why in `summary.cache_written`.
 - A cached result no longer outlives an edit to a function whose name is computed
   (`def unquote(name)(x)`), or to the struct of a nested module with no plain name
   (`defmodule __MODULE__.State`). The hashes it rests on left such code out, so a kill could
@@ -309,13 +309,13 @@ two have a setting that keeps 0.5.2's behaviour. The
   body of such a test measures every mutant again. The cost: any edit to a file whose
   code ran at start measures every mutant again, unless it is inside a function of the
   file that did not run and the file does not count whole; a file that counts whole does on
-  any edit to its code, and a file compiled into that code or one with an `@on_load` function on any change, a
-  comment included. The modules a test file uses as it loads (a struct it builds as
-  `%Cart{}`, a module it imports, a module it doctests) are among them, so a new field of
-  such a struct, or a new function in a doctested module, does too. A module that a test
-  starts or stops using as it loads (a new `doctest`, the first `%Cart{}` of an existing
-  struct, a new import, or a new schema with its test) makes the run after the one that
-  adds it measure every mutant again.
+  any edit to its code, and a file compiled into that code or one with an `@on_load`
+  function on any change, a comment included. The modules a test file uses as it loads
+  (a struct it builds as `%Cart{}`, a module it imports, a module it doctests) are
+  among them, so a new field of such a struct, or a new function in a doctested module,
+  does too. A module that a test starts or stops using as it loads (a new `doctest`,
+  the first `%Cart{}` of an existing struct, a new import, or a new schema with its
+  test) makes the run after the one that adds it measure every mutant again.
   `summary.reused.miss.globals` names the files (`the code that ran as the workers started
   changed: lib/my_app/application.ex`, `what the test files run as they load changed:
   test/my_app/setup_test.exs`).
@@ -422,15 +422,16 @@ two have a setting that keeps 0.5.2's behaviour. The
   directory of the project's `config_path` and the files it imports with `import_config`.
   A core pattern that names nothing stops the run with the config error before anything
   widens, as in every scope; under `unmatched_core: :warn` it is left out and warned of.
-  With no core file to add, the run passes as before, but the warning, `widened` and a `Warning` row in the
-  human summary say to run `--full` instead. A gate can newly fail on such a commit, on
-  core survivors it never ran, or stop with exit 2 where it passed on zero mutants
-  before: when the core has more mutants than `plan_limit` (pass `--size-ok` or raise
-  `plan_limit`), or when a core file has an ignore comment that is an error, or under
-  `strict_ignores` a warning (fix it; `mix juggernaut --dry-run --core` finds them all).
+  With no core file to add, the run passes as before, but the warning, `widened` and
+  a `Warning` row in the human summary say to run `--full` instead. A gate can newly
+  fail on such a commit, on core survivors it never ran, or stop with exit 2 where it
+  passed on zero mutants before: when the core has more mutants than `plan_limit` (pass
+  `--size-ok` or raise `plan_limit`), or when a core file has an ignore comment that
+  is an error, or under `strict_ignores` a warning (fix it;
+  `mix juggernaut --dry-run --core` finds them all).
   Support outside the test paths, path-dependency fakes, `priv/` data and config reached
-  through a symlink still do not widen the plan (see the upgrading guide). This removes the known limit of 0.5.2, so its
-  `--core` workaround is no longer needed.
+  through a symlink still do not widen the plan (see the upgrading guide). This removes
+  the known limit of 0.5.2, so its `--core` workaround is no longer needed.
 - `test_paths: :project` (the default) now means the test paths the project's `mix.exs`
   sets, as documented, not always `test`. A project whose tests live elsewhere (`spec/`)
   got no coverage of its changed tests under `--changed` (they were not seen as tests),
