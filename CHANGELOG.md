@@ -397,15 +397,16 @@ two have a setting that keeps 0.5.2's behaviour. The
   compiled project, Elixir or OTP has, and it names no module or function of the file in
   any form; a call to a module or a function of the file, a module or a function of it
   named as data or captured (`{MyTest, :f}`, `Task.async(MyTest.A, :f, [])`,
-  `&__MODULE__.f/1`, `&f/1`), an alias bound to two modules or to `__MODULE__`, a module
-  no alias resolves or no build has, a call on a value (`mod.f()`, `f.()`, `apply/3`), a
-  module or an atom made at run time (`String.to_atom/1`, `Module.concat/2`) or
-  `Code.eval_string/1` counts the file whole. A field of a variable or an attribute
-  (`c.n`, `@cfg.t`) is data. Before, such code (a sibling called in a test name, a case
-  template named by an atom, a hook set through a computed `Module`, a `defdelegate` hook
-  callback, a test module's function handed to `Enum.each/2`) kept the results, so a
-  stale kill stood even on a cold run. Such files are rare: three of Juggernaut's 194 test
-  files and one of its 35 fixture test files are such. 0.5.2 has this fault too.
+  `&__MODULE__.f/1`, `&f/1`), an alias bound to two modules or to `__MODULE__`, an `alias`
+  or a `require` given `as:` twice, a module no alias resolves or no build has, a call on
+  a value (`mod.f()`, `f.()`, `apply/3`), a module or an atom made at run time
+  (`String.to_atom/1`, `Module.concat/2`) or `Code.eval_string/1` counts the file whole. A
+  field of a variable or an attribute (`c.n`, `@cfg.t`) is data. Before, such code (a
+  sibling called in a test name, a case template named by an atom, a hook set through a
+  computed `Module`, a `defdelegate` hook callback, a test module's function handed to
+  `Enum.each/2`) kept the results, so a stale kill stood even on a cold run. Such files
+  are rare: three of Juggernaut's 194 test files and one of its 35 fixture test files are
+  such. 0.5.2 has this fault too.
 - The code a test file runs as it loads now counts with its whole text, the parts of
   forms that run nothing else included: the names of tests and `describe` blocks, what a
   `setup` is given, the options of `use`, `import`, `alias`, `require` and `defdelegate`,
@@ -421,9 +422,11 @@ two have a setting that keeps 0.5.2's behaviour. The
   or `~c` sigil without interpolation, or one kept in a constant attribute the load code
   reads; a path built from parts (`Path.join("docs", "limit.txt")`) or by interpolation
   is not. A directory named that way rests on the names in it, but not the project root
-  or a directory outside it, where files come and go that no test reads. Before, a change
-  to such a file kept the results of the jobs that did not run that test file, so a stale
-  kill stood even on a cold run. 0.5.2 has this fault too.
+  or a directory outside it, where files come and go that no test reads. A named file or
+  directory that cannot be read (a root-owned directory of mode 700) is no error: whether
+  it can be read is then its input. Before, a change to such a file kept the results of
+  the jobs that did not run that test file, so a stale kill stood even on a cold run.
+  0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

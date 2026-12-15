@@ -24,6 +24,9 @@ defmodule Juggernaut.Engine.ReuseTest do
     %{root: root, config: config}
   end
 
+  # Whether the tests run as root, for whom a mode denies no read.
+  defp root?, do: match?({"0\n", 0}, System.cmd("id", ["-u"]))
+
   # A git runner answering `status`, `ls-files` and `rev-parse` as given.
   defp git(status, tracked \\ "mix.exs\n", head \\ {:ok, "c0ffee\n"}) do
     fn
@@ -474,6 +477,21 @@ more"}))) ==
       File.write!(sibling, "1\n")
       on_exit(fn -> File.rm(sibling) end)
       assert {[_, _], [], _reuse} = looked_up.()
+
+      # Round 7e follow-up: a named file or directory the user cannot read is no crash; a
+      # change in whether it can be read is a miss that names it. Root reads anything.
+      unless root?() do
+        for {named, mode} <- [{"test/data/limit.txt", 0o200}, {"test/data", 0o300}] do
+          path = Path.join(ctx.root, named)
+          before = rem(File.stat!(path).mode, 0o10000)
+          File.chmod!(path, mode)
+          on_exit(fn -> File.chmod(path, before) end)
+          assert {^named, {[], [_, _], reuse}} = {named, looked_up.()}
+          assert reuse.miss.globals == "what the test files run as they load changed: " <> named
+          File.chmod!(path, before)
+          assert {^named, {[_, _], [], _reuse}} = {named, looked_up.()}
+        end
+      end
     end
 
     # HOL-610, round 3: a run whose workers ran other code as they started writes under new
