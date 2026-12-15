@@ -19,6 +19,10 @@ defmodule Juggernaut.Coverage.ProbeTest do
       costs = %{"test/a_test.exs" => 100, "test/b_test.exs" => 100}
       assert Probe.order(@files, costs) == ~w(test/c_test.exs test/a_test.exs test/b_test.exs)
       assert Probe.order(@files, %{}) == ~w(test/a_test.exs test/b_test.exs test/c_test.exs)
+
+      # A map of more than 32 keys does not list them sorted.
+      many = Map.new(1..40, &{"test/t#{&1}_test.exs", []})
+      assert Probe.order(many, %{}) == Enum.sort(Map.keys(many))
     end
   end
 
@@ -26,30 +30,51 @@ defmodule Juggernaut.Coverage.ProbeTest do
     test "a worker that is free takes the next file, whichever worker it is" do
       slow = fake_worker([{:wait, {:ok, job([], [])}}])
       fast = fake_worker([{:ok, job([], [])}, {:ok, job([], [])}])
-      costs = %{"test/a_test.exs" => 300, "test/b_test.exs" => 200, "test/c_test.exs" => 100}
+      # Longest first: c, then b, then a, whatever their names say.
+      costs = %{"test/a_test.exs" => 100, "test/b_test.exs" => 200, "test/c_test.exs" => 300}
 
       probe = Task.async(fn -> Probe.run([{1, slow}, {2, fast}], @files, costs: costs) end)
       assert_receive {:asked, ^fast, {:run, %{only_test_ids: b}, _deadline}}
-      assert_receive {:asked, ^fast, {:run, %{only_test_ids: c}, _deadline}}
-      assert {MapSet.to_list(b), MapSet.to_list(c)} == {[{B, :"test 3"}], [{C, :"test 4"}]}
+      assert_receive {:asked, ^fast, {:run, %{only_test_ids: a}, _deadline}}
+
+      assert {MapSet.to_list(b), MapSet.to_list(a)} ==
+               {[{B, :"test 3"}], [{A, :"test 1"}, {A, :"test 2"}]}
+
       send(slow, :go)
 
       assert {:ok, results} = Task.await(probe)
       workers = Map.new(results, fn {file, result} -> {file, result.worker} end)
-      assert workers == %{"test/a_test.exs" => 1, "test/b_test.exs" => 2, "test/c_test.exs" => 2}
+      assert workers == %{"test/a_test.exs" => 2, "test/b_test.exs" => 2, "test/c_test.exs" => 1}
     end
 
-    test "an error stops the queue; the file first in order is named" do
-      failing = fn message -> {:ok, %{status: :harness_error, message: message}} end
-      first = fake_worker([{:wait, failing.("a broke")}])
-      second = fake_worker([failing.("b broke")])
+    test "after an error, a worker that finishes its file takes no other" do
+      first = fake_worker([{:wait, {:ok, job([], [])}}])
+      second = fake_worker([{:ok, %{status: :harness_error, message: "b broke"}}])
       costs = %{"test/a_test.exs" => 300, "test/b_test.exs" => 200, "test/c_test.exs" => 100}
 
       probe = Task.async(fn -> Probe.run([{1, first}, {2, second}], @files, costs: costs) end)
       assert_receive {:asked, ^second, {:run, _job, _deadline}}
       send(first, :go)
 
-      assert {:error, %Juggernaut.Error{details: %{file: "test/a_test.exs"}}} =
+      assert {:error, %Juggernaut.Error{details: %{file: "test/b_test.exs"}}} =
+               Task.await(probe)
+
+      refute {C, :"test 4"} in asked_ids()
+    end
+
+    test "an error stops the queue; the file first in order is named" do
+      failing = fn message -> {:ok, %{status: :harness_error, message: message}} end
+      # b is first in order, a fails first, and a's error sorts first: only the order
+      # can pick b.
+      first = fake_worker([{:wait, failing.("z: b broke")}])
+      second = fake_worker([failing.("a: a broke")])
+      costs = %{"test/a_test.exs" => 200, "test/b_test.exs" => 300, "test/c_test.exs" => 100}
+
+      probe = Task.async(fn -> Probe.run([{1, first}, {2, second}], @files, costs: costs) end)
+      assert_receive {:asked, ^second, {:run, _job, _deadline}}
+      send(first, :go)
+
+      assert {:error, %Juggernaut.Error{details: %{file: "test/b_test.exs"}}} =
                Task.await(probe)
 
       # The file left in the queue was never run.
