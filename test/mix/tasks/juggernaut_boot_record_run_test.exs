@@ -456,6 +456,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   defp one_case(ctx, {name, opts, files, change}) do
     files = start_files(ctx, files, opts)
     commit!(ctx.root, files, true)
+    no_coverage_index(ctx)
     first = run(ctx)
     commit!(ctx.root, change.(files))
     cached = run(ctx)
@@ -467,10 +468,16 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       start_files(ctx, files, if(Map.has_key?(files, "lib/app.ex"), do: [mod: true], else: []))
 
     commit!(ctx.root, files, true)
+    no_coverage_index(ctx)
     first = run(ctx)
     commit!(ctx.root, change.(files))
     {name, %{first: first, cached: run(ctx), dropped: dropped}}
   end
+
+  # The cases share one copy: a coverage index an earlier case left is not probed again
+  # after a doc-only change (filed apart from HOL-610), so each case starts with none.
+  defp no_coverage_index(ctx),
+    do: File.rm_rf!(Layout.coverage_index_file(Store.root(ctx.root)))
 
   defp start_files(ctx, files, opts) do
     files
@@ -814,9 +821,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
 
   defp warm_case(ctx, {name, opts, files, edit}) do
     commit!(ctx.root, start_files(ctx, files, opts), true)
-    # The cases share one copy: a coverage index an earlier case left is not probed again
-    # after a doc-only change (filed apart from HOL-610), so each warm case starts with none.
-    File.rm_rf!(Layout.coverage_index_file(Store.root(ctx.root)))
+    no_coverage_index(ctx)
     {:ok, agent} = Agent.start(fn -> nil end)
 
     # A new pool when the key changes, as `Juggernaut.Server` starts one.
