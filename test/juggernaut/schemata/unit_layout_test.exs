@@ -262,4 +262,189 @@ defmodule Juggernaut.Schemata.UnitLayoutTest do
       assert Lift.plan(text, clauses) == {:error, "defmacro functions are not lifted"}
     end
   end
+
+  describe "a lifted function, rendered" do
+    defp lifted(source, pick), do: unit(source, pick.(mutate(source).mutants))
+
+    test "a guarded block body dispatches in place, and arguments no clause matches raise as written" do
+      source =
+        "defmodule T do\n  def f(x) when x > 0 do\n    x\n  end\n\n  def f(y) when is_atom(y) do\n    y\n  end\nend\n"
+
+      assert lifted(
+               source,
+               &(&1 |> Enum.filter(fn m -> m.operator == :clause_drop end) |> Enum.take(1))
+             ).rendered == ~S"""
+             defmodule T do
+               def f(x = jg_a1) when x > 0 do (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> (
+                 x
+               ); 1 -> __jg_1_f__(jg_a1) end) end
+
+               def f(y = jg_a1) when is_atom(y) do (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> (
+                 y
+               ); 1 -> __jg_1_f__(jg_a1) end) end
+             def f(jg_a1), do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> :erlang.error(:function_clause, [jg_a1]); 1 -> __jg_1_f__(jg_a1) end)
+             defp __jg_1_f__(y) when is_atom(y) do
+                 y
+               end
+             end
+             """
+    end
+
+    test "a body with rescue keeps its try inside the 0 branch, and the copy keeps the rescue" do
+      source =
+        "defmodule T do\n  def g(x) when x > 1 do\n    x\n  rescue\n    _ -> :err\n  end\nend\n"
+
+      assert lifted(
+               source,
+               &(&1 |> Enum.filter(fn m -> m.original == "x > 1" end) |> Enum.take(1))
+             ).rendered == ~S"""
+             defmodule T do
+               def g(x = jg_a1) when x > 1 do (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> try do
+                 x
+               rescue
+                 _ -> :err
+                end; 1 -> __jg_1_g__(jg_a1) end) end
+             def g(jg_a1), do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> :erlang.error(:function_clause, [jg_a1]); 1 -> __jg_1_g__(jg_a1) end)
+             defp __jg_1_g__(x) when x >= 1 do
+                 x
+               rescue
+                 _ -> :err
+               end
+             end
+             """
+    end
+
+    test "two mutants of a do: body are two branches and two copies" do
+      source =
+        "defmodule T do\n  def h(x) when x > 0, do: x\nend\n"
+
+      assert lifted(
+               source,
+               &(&1 |> Enum.filter(fn m -> m.original == "x > 0" end) |> Enum.take(2))
+             ).rendered == ~S"""
+             defmodule T do
+               def h(x = jg_a1) when x > 0, do: (case Juggernaut.Peer.Switch.site(1, 2) do 0 -> ( x); 1 -> __jg_1_h__(jg_a1); 2 -> __jg_2_h__(jg_a1) end)
+             def h(jg_a1), do: (case Juggernaut.Peer.Switch.site(1, 2) do 0 -> :erlang.error(:function_clause, [jg_a1]); 1 -> __jg_1_h__(jg_a1); 2 -> __jg_2_h__(jg_a1) end)
+             defp __jg_1_h__(x) when x >= 0, do: x
+             defp __jg_2_h__(x) when x < 0, do: x
+             end
+             """
+    end
+
+    test "defaults on a clause with a body move to a header; the copies take every argument" do
+      source =
+        "defmodule T do\n  def k(x, y \\\\ 2) when x > 0, do: {x, y}\n  def k(x, y), do: {y, x}\nend\n"
+
+      assert lifted(
+               source,
+               &(&1 |> Enum.filter(fn m -> m.operator == :clause_drop end) |> Enum.take(1))
+             ).rendered == ~S"""
+             defmodule T do
+               def k(jg_a1, jg_a2 \\ 2); def k(x = jg_a1, y = jg_a2) when x > 0, do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> ( {x, y}); 1 -> __jg_1_k__(jg_a1, jg_a2) end)
+               def k(x = jg_a1, y = jg_a2), do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> ( {y, x}); 1 -> __jg_1_k__(jg_a1, jg_a2) end)
+             defp __jg_1_k__(x, y), do: {y, x}
+             end
+             """
+    end
+
+    test "an inline site inside a default is rendered into the header" do
+      source =
+        "defmodule T do\n  def k(x, y \\\\ 1 + 2) when x > 0, do: {x, y}\n  def k(x, y), do: {y, x}\nend\n"
+
+      assert lifted(source, &Enum.filter(&1, fn m -> m.original in ["1 + 2", "x > 0"] end)).rendered ==
+               ~S"""
+               defmodule T do
+                 def k(jg_a1, jg_a2 \\ (case Juggernaut.Peer.Switch.site(5, 1) do 0 -> (1 + 2); 1 -> (1 - 2) end)); def k(x = jg_a1, y = jg_a2) when x > 0, do: (case Juggernaut.Peer.Switch.site(1, 4) do 0 -> ( {x, y}); 1 -> __jg_1_k__(jg_a1, jg_a2); 2 -> __jg_2_k__(jg_a1, jg_a2); 3 -> __jg_3_k__(jg_a1, jg_a2); 4 -> __jg_4_k__(jg_a1, jg_a2) end)
+                 def k(x = jg_a1, y = jg_a2), do: (case Juggernaut.Peer.Switch.site(1, 4) do 0 -> ( {y, x}); 1 -> __jg_1_k__(jg_a1, jg_a2); 2 -> __jg_2_k__(jg_a1, jg_a2); 3 -> __jg_3_k__(jg_a1, jg_a2); 4 -> __jg_4_k__(jg_a1, jg_a2) end)
+               defp __jg_1_k__(x, y) when x >= 0, do: {x, y}
+               defp __jg_1_k__(x, y), do: {y, x}
+               defp __jg_2_k__(x, y) when x < 0, do: {x, y}
+               defp __jg_2_k__(x, y), do: {y, x}
+               defp __jg_3_k__(x, y) when true, do: {x, y}
+               defp __jg_3_k__(x, y), do: {y, x}
+               defp __jg_4_k__(x, y) when false, do: {x, y}
+               defp __jg_4_k__(x, y), do: {y, x}
+               end
+               """
+    end
+
+    test "an attribute a copy reads is snapshotted where its clause is" do
+      source =
+        "defmodule T do\n  @v 1\n  def m(x) when x > @v, do: @v\n  @v 2\n  def m(x), do: {x, @v}\nend\n"
+
+      assert lifted(
+               source,
+               &(&1 |> Enum.filter(fn m -> m.operator == :clause_drop end) |> Enum.take(1))
+             ).rendered == ~S"""
+             defmodule T do
+               @v 1
+               def m(x = jg_a1) when x > @v, do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> ( @v); 1 -> __jg_1_m__(jg_a1) end)
+               @v 2
+               @jg_1_1_v @v; def m(x = jg_a1), do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> ( {x, @v}); 1 -> __jg_1_m__(jg_a1) end)
+             defp __jg_1_m__(x), do: {x, @jg_1_1_v}
+             end
+             """
+    end
+
+    test "an attribute read only in a dropped default is not snapshotted" do
+      source =
+        "defmodule T do\n  @d 3\n  def p(x, y \\\\ @d) when x > 0, do: {x, y, @d}\n  def p(x, y), do: {y, x}\nend\n"
+
+      assert lifted(
+               source,
+               &(&1 |> Enum.filter(fn m -> m.operator == :clause_drop end) |> Enum.take(1))
+             ).rendered == ~S"""
+             defmodule T do
+               @d 3
+               def p(jg_a1, jg_a2 \\ @d); def p(x = jg_a1, y = jg_a2) when x > 0, do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> ( {x, y, @d}); 1 -> __jg_1_p__(jg_a1, jg_a2) end)
+               def p(x = jg_a1, y = jg_a2), do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> ( {y, x}); 1 -> __jg_1_p__(jg_a1, jg_a2) end)
+             defp __jg_1_p__(x, y), do: {y, x}
+             end
+             """
+    end
+
+    test "a private function with a ? name gets a valid copy name and its own catch-all" do
+      source =
+        "defmodule T do\n  defp ok?(x) when is_integer(x), do: true\n  def run(x), do: ok?(x)\nend\n"
+
+      assert lifted(source, &Enum.filter(&1, fn m -> m.operator == :guard_drop end)).rendered ==
+               ~S"""
+               defmodule T do
+                 defp ok?(x = jg_a1) when is_integer(x), do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> ( true); 1 -> __jg_1_ok_qm__(jg_a1) end)
+               defp ok?(jg_a1), do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> :erlang.error(:function_clause, [jg_a1]); 1 -> __jg_1_ok_qm__(jg_a1) end)
+               defp __jg_1_ok_qm__(x), do: true
+                 def run(x), do: ok?(x)
+               end
+               """
+    end
+
+    test "a written header is left as it is, and a last clause that matches anything needs no catch-all" do
+      source =
+        "defmodule T do\n  def n(x, y \\\\ 1)\n  def n(x, y) when x > y, do: x\n  def n(_x, y), do: y\nend\n"
+
+      assert lifted(
+               source,
+               &(&1 |> Enum.filter(fn m -> m.operator == :clause_drop end) |> Enum.take(1))
+             ).rendered == ~S"""
+             defmodule T do
+               def n(x, y \\ 1)
+               def n(x = jg_a1, y = jg_a2) when x > y, do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> ( x); 1 -> __jg_1_n__(jg_a1, jg_a2) end)
+               def n(_x = jg_a1, y = jg_a2), do: (case Juggernaut.Peer.Switch.site(1, 1) do 0 -> ( y); 1 -> __jg_1_n__(jg_a1, jg_a2) end)
+             defp __jg_1_n__(_x, y), do: y
+             end
+             """
+    end
+
+    test "a clause whose last argument is a bare keyword list is not lifted" do
+      unit = unit("defmodule T do\n  def q(x, a: 1) when x > 0, do: x\nend\n")
+
+      assert Enum.any?(reasons(unit), &(&1 =~ "a clause head of q/2 is unusual"))
+    end
+
+    test "a do: body with a rescue: keyword is not lifted" do
+      unit = unit("defmodule T do\n  def q(x, y) when x > 0, do: x, rescue: (_ -> y)\nend\n")
+
+      assert Enum.any?(reasons(unit), &(&1 =~ "a clause head of q/2 is unusual"))
+    end
+  end
 end
