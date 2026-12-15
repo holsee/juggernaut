@@ -862,16 +862,21 @@ defmodule Juggernaut.Cache.FootprintTest do
   end
 
   # HOL-610, round 7b: a listing (`CompileInputs.listed/1`) rests on the names of the
-  # files in its directory, not on their content.
+  # files in its directory, not on their content. Round 7c: only on those with its
+  # extension.
   @tag :tmp
   test "a directory listing rests on the names in it, not their content", %{tmp_dir: root} do
     File.mkdir_p!(Path.join(root, "docs"))
     File.write!(Path.join(root, "docs/d.md"), "iex> 1 + 1\n2\n")
-    recorded = Footprint.recorded(Footprint.scan(root, ["docs/"]), [], ["docs/"])
-    assert Map.keys(recorded) == ["docs/"]
+    recorded = Footprint.recorded(Footprint.scan(root, ["docs/*.md"]), [], ["docs/*.md"])
+    assert Map.keys(recorded) == ["docs/*.md"]
     assert Footprint.stands?(recorded, Footprint.current(root, [recorded]))
 
     File.write!(Path.join(root, "docs/d.md"), "iex> 1 + 2\n3\n")
+    assert Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+
+    # Another kind of file there, such as a crash dump, does not count.
+    File.write!(Path.join(root, "docs/erl_crash.dump"), "=erl_crash_dump:0.5\n")
     assert Footprint.stands?(recorded, Footprint.current(root, [recorded]))
 
     File.write!(Path.join(root, "docs/e.md"), "iex> 2 + 2\n4\n")

@@ -347,8 +347,11 @@ code would not give, and pass where a run without the cache fails:
   `MyMod`'s file, an example included, drop the results of the tests of that test file, and
   a warm server worker boots again. A document a test file doctests with `doctest_file` is
   an input of that test file's results, so an edit to it is seen too, and so are the names
-  of the files in its directory: a document added there, which a wildcard picks up, is
-  seen as well.
+  of the files with its extension in its directory: a document added there, which a
+  wildcard picks up, is seen as well (see the last item of this list for where it is not).
+  A newly failing example in a new document is reported only by a run that probes the
+  test file again (delete `_build/juggernaut/coverage`, or run `--full`): until then a run
+  may exit 1 where a fresh one exits 3.
 - **A doc, a spec or a type that a macro or a function of another file reads while the module
   compiles** (an imported macro that calls `Module.get_attribute(__MODULE__, :moduledoc)`),
   when the module has no `use` and no compile hook.
@@ -398,6 +401,10 @@ code would not give, and pass where a run without the cache fails:
   MyApp.Limits.max()`): it runs before Juggernaut starts counting what ran as the workers
   started, so an edit to that function's body keeps the results. A change to
   `config/runtime.exs` itself is seen.
+- **A document that a `doctest_file` wildcard newly matches in a directory where the test
+  file doctests no document yet** (a new subdirectory under `docs/**/*.md`, or the
+  wildcard's first match): only the directories of the documents it read are listed. Only a
+  cached survivor can be stale, as the new examples can only add kills.
 
 After such a change, `--lane release` gives a verdict from scratch: the release lane
 neither reads nor writes the cache. To drop the old results for later runs too, delete

@@ -1210,8 +1210,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   the module body, and a module named in the body count as `compile`/`export`, `doctest
   Mod` as `doctest` (Mod's file whole, with its own compile-time inputs), the document
   `doctest_file` reads (tagged with its path, which a wildcard or an attribute may build)
-  as an external resource of the file, with the names in its directory (a listing,
-  `CompileInputs.listed/1`, HOL-610 round 7b: a document a wildcard newly picks up), a struct expansion anywhere as `export`, a call inside a test as
+  as an external resource of the file, with the names of the files with its extension in its
+  directory (a listing, `CompileInputs.listed/1`, HOL-610 rounds 7b and 7c: a document a
+  wildcard newly picks up), a struct expansion anywhere as `export`, a call inside a test as
   nothing (the footprint has it). Not traced: a module alias kept in a test's module
   attribute (`@subject Mod`), which the compiler reports inside `__info__/1`.
   Considered and rejected: the md5 of each footprint module's beam (the spike the issue
