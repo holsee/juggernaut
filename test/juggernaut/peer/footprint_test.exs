@@ -127,6 +127,72 @@ defmodule Juggernaut.Peer.FootprintTest do
     assert Enum.sort(target_refs(footprint)) == [double: 1, total: 1]
   end
 
+  # HOL-610, round 4: an `@on_load` function runs as its module loads, which arming did
+  # before counting was on; what it calls in another module is in what started.
+  @tag :tmp
+  test "what an @on_load function calls in another module is in what started", %{
+    tmp_dir: tmp_dir
+  } do
+    File.write!(Path.join(tmp_dir, "limits.ex"), """
+    defmodule Juggernaut.OnLoadLimits do
+      def initial, do: 5
+      def unused, do: 6
+    end
+    """)
+
+    File.write!(Path.join(tmp_dir, "table.ex"), """
+    defmodule Juggernaut.OnLoadTable do
+      @on_load :load
+
+      def load do
+        :persistent_term.put({__MODULE__, :limit}, Juggernaut.OnLoadLimits.initial())
+        :ok
+      end
+    end
+    """)
+
+    ebin = Path.join(tmp_dir, "ebin")
+    modules = [Juggernaut.OnLoadLimits, Juggernaut.OnLoadTable]
+
+    {:ok, _modules, _warnings} =
+      Kernel.ParallelCompiler.compile_to_path(Path.wildcard(Path.join(tmp_dir, "*.ex")), ebin,
+        return_diagnostics: true
+      )
+
+    unload(modules)
+    true = :code.add_patha(String.to_charlist(ebin))
+
+    :ok =
+      :application.load(
+        {:application, :juggernaut_on_load,
+         [description: ~c"on_load", vsn: ~c"0", modules: modules, applications: []]}
+      )
+
+    boot =
+      File.cd!(tmp_dir, fn ->
+        :ok = Footprint.arm_boot([:juggernaut_on_load])
+        Footprint.take_boot()
+      end)
+
+    assert {"limits.ex", Juggernaut.OnLoadLimits, :initial, 0} in boot
+    refute {"limits.ex", Juggernaut.OnLoadLimits, :unused, 0} in boot
+  after
+    :application.unload(:juggernaut_on_load)
+    :code.del_path(String.to_charlist(Path.join(tmp_dir, "ebin")))
+    unload([Juggernaut.OnLoadLimits, Juggernaut.OnLoadTable])
+    :persistent_term.erase({Juggernaut.OnLoadTable, :limit})
+    # Where this worker "started": back to the current directory.
+    :persistent_term.erase({Footprint, :root})
+  end
+
+  defp unload(modules) do
+    for module <- modules do
+      :code.purge(module)
+      :code.delete(module)
+      :code.purge(module)
+    end
+  end
+
   defp object_code do
     {FootprintTarget, binary, _file} = :code.get_object_code(FootprintTarget)
     binary

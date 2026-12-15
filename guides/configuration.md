@@ -290,8 +290,8 @@ with a value worked out as it compiles, such as `@compile @opts` or `@compile Op
 Every result also rests on the code that ran as the workers started: what a
 `worker_setup` step runs (the test alias's `run priv/seeds.exs`), the application's
 `start/2`, a GenServer's `init/1`, a closure made then, the test helper, and what the test
-files run as they load, with the files compiled into that code and the functions
-`@on_load` runs. Juggernaut keeps a record of it beside the cache
+files run as they load, with the files compiled into that code, the functions `@on_load`
+runs and what they call. Juggernaut keeps a record of it beside the cache
 (`_build/juggernaut/cache/results/inputs.json`). Any edit to a file of it drops every
 cached result, unless the edit is inside a function of the file that did not run (or adds
 or removes a clause of one). The modules a test file uses as it loads are part of it: a

@@ -1027,7 +1027,8 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   time (Mimic.copy/1 in a test helper) counts as run, every function of it. The union over
   the pool's workers is recorded as a footprint in `inputs.json`, with the compile-time
   inputs of its files (whole or by exports, as an entry's) and every file with a function
-  `@on_load` runs (it ran as its module loaded, before counting), and the next run's
+  `@on_load` runs (it ran as its module loaded; such modules load once counting is on, so
+  what the function calls in other files is counted), and the next run's
   globals take it only while it stands (`Engine.Reuse`). It rests on `#around` too (an
   `init/1` may call `function_exported?/3`), so any edit to one of its files, but inside a
   function that did not run or a clause added to one, drops the whole cache, and the miss
@@ -1040,7 +1041,8 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   answers every job, no worker starts, so the boot record alone would miss a new test file
   whose body changes global state. On the server's warm pool, a changed module whose file
   ran as a worker started recycles that worker instead of being hot loaded (§10.9).
-  Not seen: code found at run time at start (a `start/2` that calls `boot/0` on every
+  Not seen: an `@on_load` that a macro of another file sets (its module loads before
+  counting), and code found at run time at start (a `start/2` that calls `boot/0` on every
   module that exports it) when a module with one is added.
 - The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
   result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,

@@ -23,6 +23,7 @@ defmodule Juggernaut.Peer.Footprint do
   This module runs inside workers and is never mutated.
   """
 
+  alias Juggernaut.Cache.Footprint, as: CacheFootprint
   alias Juggernaut.Peer.Boot
 
   @key {__MODULE__, :armed}
@@ -61,16 +62,58 @@ defmodule Juggernaut.Peer.Footprint do
 
   @doc """
   Arms call counting for `apps` before they start, so that `take_boot/0` gives what ran
-  from here on. Returns `:ok`.
+  from here on. A module with an `@on_load` function loads once counting is on, so what
+  that function calls is in it too. Returns `:ok`.
   """
   @spec arm_boot([atom()]) :: :ok
   def arm_boot(apps) do
     # The sandbox, where the worker starts: a test may leave the working directory elsewhere.
     :persistent_term.put(@root, File.cwd!())
-    %{session: session} = apps |> modules_of() |> arm()
+    # A module's `@on_load` function runs as it loads: such modules load once counting is
+    # on, so what their function calls in other modules counts.
+    {later, first} =
+      apps
+      |> Enum.flat_map(&List.wrap(Application.spec(&1, :modules)))
+      |> Enum.split_with(&on_load?/1)
+
+    %{session: session} = first |> Enum.filter(&Code.ensure_loaded?/1) |> arm()
     # Arming calls each module's `module_info/1`: none of that ran as the app started.
     :trace.function(session, {:_, :_, :_}, :restart, [:call_count])
+    later |> Enum.filter(&Code.ensure_loaded?/1) |> arm_more()
     :ok
+  end
+
+  # Whether the source `module` was compiled from has an `@on_load` function, as the
+  # cache reads it (`Juggernaut.Cache.Footprint.on_load?/1`), read without loading it.
+  defp on_load?(module) do
+    with beam when is_list(beam) <- :code.which(module),
+         {:ok, {^module, [compile_info: info]}} <- :beam_lib.chunks(beam, [:compile_info]),
+         source when is_list(source) <- info[:source],
+         {:ok, text} <- File.read(source) do
+      CacheFootprint.on_load?(text)
+    else
+      _unknown -> false
+    end
+  end
+
+  # Counts `modules` too, from now on (their `module_info/1` called before), but those
+  # counted already.
+  defp arm_more(modules) do
+    %{session: session, functions: functions} = armed = :persistent_term.get(@key)
+    counted = MapSet.new(functions, &elem(&1, 0))
+    root = root()
+
+    more =
+      for module <- modules,
+          module not in counted,
+          source = source(module, root),
+          source != nil,
+          defined = module.module_info(:functions),
+          :trace.function(session, {module, :_, :_}, true, [:call_count]) > 0,
+          {fun, arity} <- defined,
+          do: {module, fun, arity, source}
+
+    :persistent_term.put(@key, %{armed | functions: functions ++ more})
   end
 
   @doc """

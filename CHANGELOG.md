@@ -274,7 +274,8 @@ two have a setting that keeps 0.5.2's behaviour. The
   application's `start/2`, a GenServer's `init/1`, a closure made then, code under `paths`
   that a `worker_setup` step (the test alias's `run priv/seeds.exs`) runs, or that the test
   helper or a test file runs as it loads, a value compiled into such code (`@limit
-  Limits.initial()`, an `init/1` a `use` injects), and a function `@on_load` runs.
+  Limits.initial()`, an `init/1` a `use` injects), and a function `@on_load` runs, with what
+  it calls in other files.
   A module of the project that the test helper compiles again (`Mimic.copy/1`) counts as
   run, every function of it. What a test file runs as it loads, outside its tests (a call
   in its module body, an attribute set by a call), counts even when the cache answers
