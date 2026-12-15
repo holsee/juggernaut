@@ -55,6 +55,8 @@ defmodule Juggernaut.Cache.Surroundings do
   @special [:__MODULE__, :__DIR__, :__ENV__, :__CALLER__, :__STACKTRACE__]
   # What a test file's module body holds that runs no code as it loads (`loads/1`).
   # The forms of a constant (`constant?/1`).
+  @sigils [:sigil_r, :sigil_s, :sigil_S, :sigil_c, :sigil_C, :sigil_w, :sigil_W] ++
+            [:sigil_D, :sigil_T, :sigil_N, :sigil_U]
   @constant [:__block__, :{}, :__aliases__, :%{}, :%, :.., :..//, :<<>>, :@, :-, :+, :<-]
   @unloaded [:use, :import, :alias, :require, :doctest, :test, :property, :setup, :setup_all] ++
               [:def, :defp, :defmacro, :defmacrop, :defdelegate]
@@ -86,47 +88,79 @@ defmodule Juggernaut.Cache.Surroundings do
   The code a test file (`ast`) runs as it loads, outside its tests: what its modules'
   bodies (and its `describe` blocks') hold but `use`, `import`, `alias`, `require`,
   `doctest`, the tests (`test`, `property`), `setup`, `setup_all`, the functions it defines
-  and attributes set to a constant (`@tag timeout: 1_000`); and any code outside its
-  modules. It runs before any job, so it may change what every job sees.
+  and attributes set to a constant (`@tag timeout: 1_000`) that no such code reads; and
+  any code outside its modules. A comprehension (`for`, `Enum.each/2`) that only generates
+  tests counts by its generators and filters. It runs before any job, so it may change
+  what every job sees.
   """
   @spec loads(Macro.t()) :: [Macro.t()]
-  def loads(ast), do: ast |> exprs() |> Enum.flat_map(&loaded/1)
+  def loads(ast) do
+    items = ast |> exprs() |> Enum.flat_map(&loaded/1)
+    code = for {:code, node} <- items, do: node
+    read = reads(code, for({:constant, name, node} <- items, do: {name, node}))
+
+    for item <- items, kept?(item, read), do: elem(item, tuple_size(item) - 1)
+  end
+
+  defp kept?({:code, _node}, _read), do: true
+  defp kept?({:constant, name, _node}, read), do: MapSet.member?(read, name)
+
+  # The attributes `code` reads, and those the constants it reads read, and so on.
+  defp reads(code, constants) do
+    read = MapSet.new(found(code, &read_attribute/1))
+    more = for {name, node} <- constants, MapSet.member?(read, name), do: node
+    widened = MapSet.union(read, MapSet.new(found(more, &read_attribute/1)))
+    if widened == read, do: read, else: reads(code ++ more, constants)
+  end
+
+  defp read_attribute({:@, _meta, [{name, _m, context}]}) when is_atom(context), do: [name]
+  defp read_attribute(_node), do: []
 
   defp loaded({form, _meta, [_name, [{key, body}]]} = node)
        when form in [:defmodule, :describe] do
     if AST.literal_value(key) == {:ok, :do},
       do: body |> exprs() |> Enum.flat_map(&loaded/1),
-      else: [node]
+      else: [{:code, node}]
   end
 
   defp loaded({form, _meta, args}) when form in @unloaded and is_list(args), do: []
 
-  defp loaded({:@, _meta, [{_name, _m, [value]}]} = node),
-    do: if(constant?(value), do: [], else: [node])
+  defp loaded({:@, _meta, [{name, _m, [value]}]} = node),
+    do: if(constant?(value), do: [{:constant, name, node}], else: [{:code, node}])
 
-  # A comprehension that generates tests: its generators and filters run, its body only
-  # where it is code of the kinds kept here.
   defp loaded({:for, _meta, [_ | _] = args} = node) do
     case List.last(args) do
       [{key, body}] ->
-        heads = Enum.drop(args, -1)
-
-        inner =
-          if AST.literal_value(key) == {:ok, :do},
-            do: body |> exprs() |> Enum.flat_map(&loaded/1),
-            else: [body]
-
-        if inner == [] and constant?(heads), do: [], else: [{:for, [], [heads, inner]}]
+        if AST.literal_value(key) == {:ok, :do},
+          do: generated(Enum.drop(args, -1), body),
+          else: [{:code, node}]
 
       _other ->
-        [node]
+        [{:code, node}]
     end
   end
 
-  defp loaded(node), do: [node]
+  defp loaded(
+         {{:., _meta, [{:__aliases__, _m, [:Enum]}, :each]}, _m2,
+          [enum, {:fn, _m3, [{:->, _m4, [_args, body]}]}]}
+       ),
+       do: generated([enum], body)
 
-  # Literals, and the lists, tuples, maps, structs, ranges, sigils, attributes and variables
-  # made of them: no call. A variable reads what other code kept here bound.
+  defp loaded(node), do: [{:code, node}]
+
+  # A comprehension that may generate tests: its generators and filters run, its body only
+  # where it is code of the kinds kept here.
+  defp generated(heads, body) do
+    inner = body |> exprs() |> Enum.flat_map(&loaded/1)
+
+    if constant?(heads) and Enum.all?(inner, &(elem(&1, 0) == :constant)),
+      do: inner,
+      else: [{:code, {:for, [], [heads, Enum.map(inner, &elem(&1, tuple_size(&1) - 1))]}}]
+  end
+
+  # Literals, and the lists, tuples, maps, structs, ranges, attributes, variables and
+  # sigils of the standard library made of them: no call. A variable reads what other code
+  # kept here bound.
   defp constant?(node) do
     {_node, constant?} =
       Macro.prewalk(node, true, fn
@@ -136,8 +170,8 @@ defmodule Juggernaut.Cache.Surroundings do
         {form, _meta, context} = node, acc when is_atom(form) and is_atom(context) ->
           {node, acc}
 
-        {form, _meta, [_string, _modifiers]} = node, acc when is_atom(form) ->
-          {node, acc and String.starts_with?(Atom.to_string(form), "sigil_")}
+        {form, _meta, [_string, _modifiers]} = node, acc when form in @sigils ->
+          {node, acc}
 
         {_form, meta, _args} = node, _acc when is_list(meta) ->
           {node, false}

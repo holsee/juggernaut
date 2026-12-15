@@ -329,6 +329,78 @@ defmodule Juggernaut.Cache.FootprintTest do
     assert Footprint.loads("defmodule Broken do def f(, do: 1 end") != nil
   end
 
+  # HOL-610, round 4: the edges of what counts as constant (S8), and a constant attribute
+  # that code run as the file loads reads (S4).
+  test "loads/1 leaves out constants in any stdlib form, and keeps what load code reads" do
+    file = fn code ->
+      "defmodule ShopTest do\n  use ExUnit.Case\n  #{code}\n\n  test \"t\", do: assert(1 == 1)\nend\n"
+    end
+
+    for code <- [
+          "@m %{}",
+          "describe \"x\" do\n    @m %{}\n    test \"y\", do: :ok\n  end",
+          "@s %Shop.S{a: 1, b: [:x]}",
+          "@b <<1, 2>>",
+          "@n -1",
+          "@r 1..10//2",
+          "@tag timeout: -1",
+          "@r ~r/a+/i",
+          "@s ~s(a)",
+          "@s ~S(a)",
+          "@c ~c(a)",
+          "@w ~w(a b)a",
+          "@w ~W(a b)",
+          "@d ~D[2026-01-01]",
+          "@t ~T[10:00:00]",
+          "@n ~N[2026-01-01 10:00:00]",
+          "@u ~U[2026-01-01 10:00:00Z]",
+          "Enum.each([1, 2], fn n ->\n    test \"n \#{n}\", do: assert(n > 0)\n  end)"
+        ],
+        do: assert({code, Footprint.loads(file.(code))} == {code, nil})
+
+    # Tests a comprehension generates: an edit to their bodies keeps the digest (none).
+    generated = "for n <- 1..3 do\n    test \"n \#{n}\", do: assert(n > 0)\n  end"
+    assert Footprint.loads(file.(String.replace(generated, "n > 0", "n > -1"))) == nil
+
+    for code <- [
+          "@x ~X(abc)",
+          "@w ~w(a \#{Setup.x()})",
+          "@s \"a\#{Setup.x()}\"",
+          "@m %{at: DateTime.utc_now()}",
+          "@base %{a: 0}\n  @m %{@base | a: 1}",
+          "@data Setup.load()",
+          "Setup.wide!()",
+          "feature \"x\" do\n    :ok\n  end",
+          "Enum.each(Setup.cases(), fn n ->\n    test \"n \#{n}\", do: assert(n > 0)\n  end)"
+        ],
+        do: assert({code, is_binary(Footprint.loads(file.(code)))} == {code, true})
+
+    # The generators or the filters of a comprehension changing.
+    for {from, to} <- [
+          {"for n <- Setup.cases(), do: test(\"n\")", "for n <- Setup.other(), do: test(\"n\")"},
+          {"for n <- Setup.cases(), n > 1, do: test(\"n\")",
+           "for n <- Setup.cases(), n > 2, do: test(\"n\")"}
+        ],
+        do: refute({to, Footprint.loads(file.(from))} == {to, Footprint.loads(file.(to))})
+
+    # A constant attribute that load code reads is part of it.
+    reads = "@limit 5\n  Application.put_env(:shop, :limit, @limit)"
+
+    refute Footprint.loads(file.(reads)) ==
+             Footprint.loads(file.(String.replace(reads, "5", "10")))
+
+    attrs = "@attrs %{name: \"a\"}\n  @base @attrs\n  Setup.insert!(@base)"
+
+    refute Footprint.loads(file.(attrs)) ==
+             Footprint.loads(file.(String.replace(attrs, "\"a\"", "\"b\"")))
+
+    # One no load code reads is not.
+    unread = "@create_attrs %{name: \"a\"}\n  Setup.wide!()"
+
+    assert Footprint.loads(file.(unread)) ==
+             Footprint.loads(file.(String.replace(unread, "\"a\"", "\"b\"")))
+  end
+
   describe "record/2 and stands?/2" do
     # One module: with the nested one, an edit to any function would bring the file down.
     @cart String.replace(
