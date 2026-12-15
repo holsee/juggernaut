@@ -40,7 +40,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   warning (code `unclear_column`) that names the line: one after both a name and an emoji of
   this kind whose place the text does not settle, and one whose text stands twice so close
   together that it may be the other. Text in parentheses or in brackets settles nothing: the
-  `(a + 1)` of `f(a + 1)` is not the `a + 1` there, nor the `1` of `[1]` the list.
+  `(a + 1)` of `f(a + 1)` is not the `a + 1` there, nor `(not a)` the `not a` of
+  `f(not a)`, nor the `1` of `[1]` the list.
 - `mix juggernaut.triage --list` shows a claim whose mutant no longer exists as
   `unmatched`, also when the config leaves the mutant out. It showed `applies`. To tell, it
   now reads `.juggernaut.exs`, so a config error ends it with exit 2.

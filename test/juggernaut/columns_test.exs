@@ -190,6 +190,26 @@ defmodule Juggernaut.ColumnsTest do
       end
     end
 
+    # Round 3: Elixir keeps no `parens` on `(not a)` or `(!a)`, so the call's parentheses
+    # read as the node. Each is left out, with the warning, never patched as `IO.inspecta`.
+    test "so is a unary not or ! read inside a call's parentheses" do
+      for name <- ["की", "é", "ที่"],
+          code <- [
+            ~S|def f(zqx, a), do: {zqx, "zqz", IO.inspect(not a)}|,
+            ~S|def f(zqx, a), do: {zqx, "zqz", Kernel.to_string(!a)}|,
+            ~S|def f(zqx, a), do: {zqx, "zqz", g(not a)}|,
+            ~S|def f(zqx, a), do: {zqx, "zqz", g(!a)}|,
+            ~S|def f(zqx, a), do: {zqx, "zqz", g(!(a > 1))}|,
+            ~S|def f(zqx, a), do: {zqx, "zqz", g(a not in [1])}|,
+            ~S|def f(zqx, a) when is_boolean(not a), do: {zqx, "zqz"}|
+          ] do
+        changes = placed_as_ascii(code, [{"zqx", name}, {"zqz", "❤️"}])
+
+        for {_original, _replacement, lines} <- changes,
+            do: refute(Enum.any?(lines, &(&1 =~ ~r/(inspect|to_string|g)(a|true|false)\b/)))
+      end
+    end
+
     # A reading in parentheses or brackets misplaced these (`x <= 00`, `true0`, `(true)`).
     test "a text alone or as a keyword key only is read for the node" do
       placed_as_ascii(~S|def f(x, a) when a == "zqz" or x < 0, do: -a|, [{"zqz", "❤️"}])

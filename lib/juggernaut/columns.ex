@@ -120,6 +120,10 @@ defmodule Juggernaut.Columns do
   # `f(a + 1)` is not `a + 1`.
   defp same?(read, node), do: strip(read) == strip(node) and (parens?(node) or not parens?(read))
 
+  # Elixir keeps no `parens` on `(not a)` or `(!a)`: it reads each as a block with no `line`.
+  defp parens?({:__block__, meta, [{op, _m, [_arg]}]}) when op in [:not, :!] and is_list(meta),
+    do: not Keyword.has_key?(meta, :line)
+
   defp parens?({_form, meta, _args}) when is_list(meta), do: Keyword.has_key?(meta, :parens)
   defp parens?(_node), do: false
 
