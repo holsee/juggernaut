@@ -155,9 +155,10 @@ fixed, so do not re-run it; act on it below and report it. By `category`:
   makes a named table or process on first use, or runs git (see "Tests that run git").
   A probe `reason` of `timeout` names the test that hung in `running`; it,
   `worker_down` and `worker_error` are retryable, as is a flaky baseline.
-- `baseline`, `the baseline drifts on a fresh worker`: a test leaves state behind. Make
-  it at test boot, or list a supervisor whose state is meant to last in
-  `lasting_supervisors`.
+- `baseline`, `the baseline drifts on a fresh worker`: a test leaves state behind. The
+  message names the test file whose module, run alone, left it ("... test/x_test.exs
+  (XTest) left it: ..."), or says that none did alone. Make it at test boot, or list a
+  supervisor whose state is meant to last in `lasting_supervisors`.
 - `database`: the shared database ran out of connections. Wait for other runs, or set
   `connections: [budget: N]`.
 - `pool`: with `retry: true` (`a worker did not boot within`, a worker that stopped

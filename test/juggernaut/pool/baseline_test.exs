@@ -38,6 +38,31 @@ defmodule Juggernaut.Pool.BaselineTest do
   end
 
   defp passed(id, us \\ 10), do: %{id: id, state: :passed, time_us: us}
+
+  # A fake worker: answers each request with the next reply, telling the test the tests
+  # of each job it was asked to run.
+  defp fake_worker(replies) do
+    test = self()
+
+    spawn_link(fn ->
+      Enum.each(replies, fn reply ->
+        receive do
+          {:"$gen_call", from, {:run, job, _deadline}} ->
+            send(test, {:asked, Enum.sort(job.only_test_ids)})
+            GenServer.reply(from, reply)
+        end
+      end)
+    end)
+  end
+
+  defp asked_ids do
+    receive do
+      {:asked, ids} -> [ids | asked_ids()]
+    after
+      0 -> []
+    end
+  end
+
   defp failed(id), do: %{id: id, state: :failed, time_us: 1}
 
   describe "verdict/1" do
@@ -197,6 +222,54 @@ defmodule Juggernaut.Pool.BaselineTest do
                  "ETS tables grew: 1 after boot, 2 now"
 
       assert details.phase == "baseline"
+    end
+
+    test "drift again on the fresh worker names the test file that leaves it (HOL-216)" do
+      drift = ["new processes (1): Finch.Pool"]
+      inventory = %{{BTest, :t2} => %{file: "test/b_test.exs"}}
+      shard = [{ATest, :t1}, {BTest, :t2}, {ATest, :t3}]
+
+      worker =
+        fake_worker([
+          {:ok, result([], %{drift: drift})},
+          {:ok, result([], %{drift: drift})},
+          {:ok, result([])},
+          {:ok, result([], %{drift: ["new processes (1): Finch.Pool <0.9.0>"]})}
+        ])
+
+      assert {:error, %Juggernaut.Error{message: message}} =
+               Baseline.run([{1, worker}], shard, inventory: inventory)
+
+      assert message ==
+               "the baseline drifts on a fresh worker: worker 1, after the 3 tests of " <>
+                 "[ATest, BTest]: new processes (1): Finch.Pool. Run on a fresh worker one " <>
+                 "test module at a time, test/b_test.exs (BTest) left it: new processes " <>
+                 "(1): Finch.Pool <0.9.0>"
+
+      # The modules ran in the shard's order, each alone, and the search stopped at BTest.
+      assert [all, all, a, b] = asked_ids()
+      assert {a, b} == {[{ATest, :t1}, {ATest, :t3}], [{BTest, :t2}]}
+    end
+
+    test "drift that no module leaves alone says so, and names no file" do
+      drift = ["registered names drifted: added [:x]"]
+
+      worker =
+        fake_worker([
+          {:ok, result([], %{drift: drift})},
+          {:ok, result([], %{drift: drift})},
+          {:ok, result([])},
+          {:ok, result([])}
+        ])
+
+      assert {:error, %Juggernaut.Error{message: message}} =
+               Baseline.run([{1, worker}], [{ATest, :t1}, {BTest, :t2}])
+
+      assert message ==
+               "the baseline drifts on a fresh worker: worker 1, after the 2 tests of " <>
+                 "[ATest, BTest]: registered names drifted: added [:x]. Run on a fresh " <>
+                 "worker one test module at a time, none left it: it comes from several " <>
+                 "together"
     end
 
     test "a first run that drifted and recycled the worker is named in the summary" do

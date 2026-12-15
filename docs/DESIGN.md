@@ -2169,7 +2169,15 @@ Baseline and probe:
   A shard whose run drifts has recycled its worker, so it runs again on the fresh peer;
   that second run is the one that proves the worker and whose failures are re-run, so
   the re-run happens on the same VM. Drift again is exit 3 "the baseline drifts on a
-  fresh worker".
+  fresh worker". HOL-216 (0.6.1): that message named only the shard's modules, so on
+  notbot nobody could tell that `client_test.exs` left a process behind, and a run was
+  lost finding it. The second drift recycled the worker; the shard's modules now run on
+  it one at a time, in the shard's order, until one's run drifts, and the message adds
+  "Run on a fresh worker one test module at a time, test/x_test.exs (XTest) left it:
+  <its drift>" (the file from the inventory the engine passes), or "none left it: it
+  comes from several together". The search stops at the first module that drifts, at a
+  run that says nothing (then the message is as before), and costs at most one more
+  run of the shard, on a run that fails anyway.
 - Probe (`Juggernaut.Coverage.Probe`, E5): one job per test file (its runnable tests,
   switch `-1`, `max_failures: :infinity`). HOL-600 (0.6.1): the files wait in one queue,
   longest first by the time each took when it was last probed (the index record's `us`,

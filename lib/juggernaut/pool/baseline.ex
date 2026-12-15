@@ -20,7 +20,11 @@ defmodule Juggernaut.Pool.Baseline do
   fresh peer: the run that proves the worker, and whose failed tests are re-run on that
   same peer, is one that left the worker as it found it. Drift on that second run too
   fails the baseline (exit 3): the suite leaves state behind that a restore cannot put
-  back, so no job on the worker could be trusted.
+  back, so no job on the worker could be trusted. That second drift recycled the worker
+  too, and the shard's test modules then run on it one at a time, in the shard's order,
+  until one's run drifts: the error names that module's test file and what it left
+  (HOL-216), or says that none did alone. The search costs at most one more run of the
+  shard, on a run that fails anyway.
   """
 
   alias Juggernaut.Error
@@ -31,7 +35,8 @@ defmodule Juggernaut.Pool.Baseline do
 
   @doc """
   Runs `tests` on the `workers` (`[{index, pid}]`). Options: `:durations` (µs by test
-  id, for packing), `:seed` (0), `:timeout_ms` (per test, 60 000), `:deadline_ms` (per
+  id, for packing), `:inventory` (each test's `file`, to name the file whose tests left
+  drift), `:seed` (0), `:timeout_ms` (per test, 60 000), `:deadline_ms` (per
   shard, default the sum of the per-test timeouts). Returns the measured duration of each
   test (µs) and each shard's worker, size, clock and counts, with `drift` the drift of
   a first run that recycled the worker (`[]` when none did).
@@ -65,21 +70,62 @@ defmodule Juggernaut.Pool.Baseline do
 
     deadline = Keyword.get(opts, :deadline_ms, timeout_ms * max(length(shard), 1))
 
-    with {:ok, first} <- proving_run(pid, job, deadline) do
+    with {:ok, first} <- proving_run(pid, job, deadline, shard, opts) do
       rerun_failed(pid, job, deadline, first)
     end
   end
 
-  defp proving_run(pid, job, deadline) do
+  defp proving_run(pid, job, deadline, shard, opts) do
     case Worker.run(pid, job, deadline) do
       {:ok, %{status: :ok, drift: [_ | _] = drift}} ->
         with {:ok, again} <- Worker.run(pid, job, deadline),
-             do: {:ok, Map.put(again, :recycled_for, drift)}
+             do: {:ok, again |> Map.put(:recycled_for, drift) |> left_by(pid, job, shard, opts)}
 
       other ->
         other
     end
   end
+
+  # A run that drifted on the fresh worker: the first of the shard's modules whose own
+  # run drifts, on the worker that drift recycled (`culprit`: nil when none did).
+  defp left_by(%{status: :ok, drift: [_ | _]} = again, pid, job, shard, opts) do
+    culprit =
+      shard
+      |> Enum.map(&test_module/1)
+      |> Enum.uniq()
+      |> Enum.find_value(:none, &module_drift(pid, job, shard, &1))
+
+    Map.put(again, :culprit, culprit_named(culprit, opts[:inventory] || %{}))
+  end
+
+  defp left_by(again, _pid, _job, _shard, _opts), do: again
+
+  # Its drift when `module`'s tests left some, run alone; false to go on; :stop when the
+  # run says nothing (a harness error, a deadline passed, a dead peer, a worker error).
+  defp module_drift(pid, job, shard, module) do
+    ids = Enum.filter(shard, &(test_module(&1) == module))
+
+    case Worker.run(pid, %{job | only_test_ids: MapSet.new(ids)}, job.timeout_ms * length(ids)) do
+      {:ok, %{status: :ok, drift: [_ | _] = drift}} -> {module, hd(ids), drift}
+      {:ok, %{status: :ok}} -> false
+      _other -> :stop
+    end
+  end
+
+  defp culprit_named({module, id, drift}, inventory) do
+    file =
+      case inventory do
+        %{^id => %{file: file}} -> "#{file} (#{inspect(module)})"
+        _other -> inspect(module)
+      end
+
+    "#{file} left it: " <> Enum.join(drift, "; ")
+  end
+
+  defp culprit_named(:none, _inventory),
+    do: "none left it: it comes from several together"
+
+  defp culprit_named(:stop, _inventory), do: nil
 
   defp rerun_failed(pid, job, deadline, %{status: :ok} = first) do
     case failed_ids(first) do
@@ -167,8 +213,8 @@ defmodule Juggernaut.Pool.Baseline do
 
   defp drift(results) do
     drifted =
-      for {index, shard, {:ok, %{first: %{drift: [_ | _] = drift}}}} <- results,
-          do: drifted_shard(index, shard, drift)
+      for {index, shard, {:ok, %{first: %{drift: [_ | _] = drift} = first}}} <- results,
+          do: drifted_shard(index, shard, drift) <> culprit(first)
 
     if drifted == [] do
       :ok
@@ -192,6 +238,11 @@ defmodule Juggernaut.Pool.Baseline do
     "worker #{index}, after the #{length(shard)} tests of #{inspect(modules, limit: 10)}: " <>
       Enum.join(drift, "; ")
   end
+
+  defp culprit(%{culprit: named}) when is_binary(named),
+    do: ". Run on a fresh worker one test module at a time, " <> named
+
+  defp culprit(_first), do: ""
 
   defp test_module({module, _name}), do: module
   defp test_module(test), do: test

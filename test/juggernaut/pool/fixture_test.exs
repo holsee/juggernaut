@@ -381,8 +381,14 @@ defmodule Juggernaut.Pool.FixtureTest do
                "[PlainLib.PoolLeakTest]: "
 
     assert message =~ "registered names drifted: added [:jg_leaked]"
-    # Both runs drifted, so both recycled the worker: the second ran on a fresh peer.
-    assert [%{after_job: 1}, %{after_job: 2}] = Worker.stats(worker).recycles
+
+    # HOL-216: the module whose tests leave the state is named, from a run of its own.
+    assert message =~
+             "Run on a fresh worker one test module at a time, PlainLib.PoolLeakTest left " <>
+               "it: registered names drifted: added [:jg_leaked]"
+
+    # Every run drifted, so each recycled the worker: each later one ran on a fresh peer.
+    assert [%{after_job: 1}, %{after_job: 2}, %{after_job: 3}] = Worker.stats(worker).recycles
   end
 
   test "a pool a test starts under a lasting supervisor is drift that names the " <>

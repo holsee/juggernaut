@@ -97,6 +97,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `juggernaut` object of `--format json`. The human and markdown summaries and the HTML
   report show them, and `--format github` puts a `::notice` at each new comment. No exit code
   changes.
+- "the baseline drifts on a fresh worker" now names the test file that leaves the state
+  behind: the shard's test modules run again one at a time on a fresh worker, and the
+  message ends with "test/x_test.exs (XTest) left it: new processes (1): ...", or says
+  that no module did alone. It named only every module of the shard. Still exit 3.
 
 ## [0.6.0] - 2026-12-16
 

@@ -217,7 +217,7 @@ defmodule Juggernaut.Engine.PipelineTest do
       [workers, tests, baseline_opts] = one_call(:baseline)
       assert workers == [{1, :fake_worker}]
       assert tests == [FakeHarness.test_id()]
-      assert baseline_opts == [seed: 7]
+      assert baseline_opts == [seed: 7, inventory: FakeHarness.info().tests]
     end
 
     test "gives the jobs the run's options: control on, footprints measured", %{run: run} do

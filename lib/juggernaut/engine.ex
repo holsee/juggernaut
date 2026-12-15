@@ -1091,7 +1091,9 @@ defmodule Juggernaut.Engine do
         do: request.on_event.({:warning, warning})
 
     with {:ok, measured} <-
-           request.harness |> run_baseline(workers, needed, request.seed) |> hinted(workers) do
+           request.harness
+           |> run_baseline(workers, needed, seed: request.seed, inventory: info.tests)
+           |> hinted(workers) do
       # juggernaut:ignore[map_keyword] opts always holds :durations, so put and replace are one
       opts = Keyword.put(opts, :durations, measured.durations)
 
@@ -1178,10 +1180,8 @@ defmodule Juggernaut.Engine do
 
   defp hinted(result, _workers), do: result
 
-  defp run_baseline(_harness, _workers, [], _seed), do: {:ok, %{durations: %{}}}
-
-  defp run_baseline(harness, workers, tests, seed),
-    do: harness.baseline(workers, tests, seed: seed)
+  defp run_baseline(_harness, _workers, [], _opts), do: {:ok, %{durations: %{}}}
+  defp run_baseline(harness, workers, tests, opts), do: harness.baseline(workers, tests, opts)
 
   defp no_coverage_results(plan) do
     for {mutant, reason} <- plan.no_coverage,
