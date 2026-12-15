@@ -47,20 +47,20 @@ defmodule Juggernaut.Peer.ReloadTest do
     %{root: root, ebin: ebin, module: module} = context
     load!(compile!(ebin, module, 1), module)
     assert module.v() == 1
-    assert Reload.run(root) == {:ok, []}
+    assert Reload.run(root, []) == {:ok, []}
 
     compile!(ebin, module, 2)
     assert Reload.stale(root) == [module]
-    assert Reload.run(root) == {:ok, [module]}
+    assert Reload.run(root, []) == {:ok, [module]}
     assert module.v() == 2
-    assert Reload.run(root) == {:ok, []}
+    assert Reload.run(root, []) == {:ok, []}
   end
 
   test "modules outside the root are left alone", context do
     %{ebin: ebin, module: module} = context
     load!(compile!(ebin, module, 1), module)
     compile!(ebin, module, 2)
-    assert Reload.run(Path.join(System.tmp_dir!(), "elsewhere")) == {:ok, []}
+    assert Reload.run(Path.join(System.tmp_dir!(), "elsewhere"), []) == {:ok, []}
     assert module.v() == 1
   end
 
@@ -75,9 +75,32 @@ defmodule Juggernaut.Peer.ReloadTest do
     load!(compile!(ebin, module, 2), module)
     compile!(ebin, module, 3)
 
-    assert {:recycle, reason} = Reload.run(root)
+    assert {:recycle, reason} = Reload.run(root, [])
     assert reason =~ "old code still running in :#{module}"
     assert module.v() == 2
     send(waiting, :go)
+  end
+
+  # HOL-610 B1: what a worker's start did stays in its state, so new code in what ran then
+  # needs a fresh start; hot loading would keep the state the old code made.
+  test "a changed module whose file ran as the worker started asks for a recycle", context do
+    %{root: root, ebin: ebin, module: module} = context
+    load!(compile!(ebin, module, 1), module)
+    compile!(ebin, module, 2)
+    other = {"elsewhere.ex", Elsewhere, :run, 0}
+
+    File.cd!(root, fn ->
+      ran = {Path.join("ebin", "#{module}.erl"), module, :v, 0}
+      assert {:recycle, reason} = Reload.run(root, [other, ran])
+      assert reason == "the code that ran as the worker started changed: ebin/#{module}.erl"
+      assert {:recycle, reason} = Reload.run(root, :incomplete)
+      assert reason =~ "what ran as the worker started is not known"
+      assert {:recycle, _unknown} = Reload.run(root, nil)
+      assert module.v() == 1
+
+      assert Reload.run(root, [other]) == {:ok, [module]}
+      assert module.v() == 2
+      assert Reload.run(root, :incomplete) == {:ok, []}
+    end)
   end
 end

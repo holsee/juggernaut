@@ -128,7 +128,12 @@ defmodule Juggernaut.Peer.Footprint do
     armed
   end
 
-  defp source(module, root) do
+  @doc """
+  The source file of `module` relative to `root`, or `nil` when it has none or it is not
+  under `root`.
+  """
+  @spec source(module(), Path.t()) :: String.t() | nil
+  def source(module, root) do
     with source when is_list(source) <- module.module_info(:compile)[:source],
          relative = Path.relative_to(List.to_string(source), root),
          :relative <- Path.type(relative) do

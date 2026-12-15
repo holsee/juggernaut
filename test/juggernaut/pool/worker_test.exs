@@ -16,7 +16,8 @@ defmodule Juggernaut.Pool.WorkerTest do
   alias Juggernaut.Sandbox
 
   @sandbox "/nowhere/sandbox"
-  @info %{env: %{"MIX_TEST_PARTITION" => "_jg1"}, databases: []}
+  @boot [{"lib/app.ex", App, :start, 2}]
+  @info %{env: %{"MIX_TEST_PARTITION" => "_jg1"}, databases: [], boot_footprint: @boot}
   @ok %{status: :ok, counts: %{failed: 0}, drift: []}
 
   # A script for the fake VM: each call is told to the test as `{:vm, vm, call}` and
@@ -44,7 +45,7 @@ defmodule Juggernaut.Pool.WorkerTest do
   defp healthy({Boot, :resume, [_overrides]}), do: {:ok, @info}
   defp healthy({Runner, :run_job, [_job]}), do: @ok
   defp healthy({Runner, :running, []}), do: %{running: ["test slow"], running_modules: [Slow]}
-  defp healthy({Reload, :run, [_sandbox]}), do: [Reloaded]
+  defp healthy({Reload, :run, [_sandbox, _boot]}), do: [Reloaded]
   defp healthy({Footprint, :arm_apps, []}), do: :armed
   defp healthy({:cover, :start, []}), do: {:ok, self()}
   defp healthy({:cover, :compile_beam, [modules]}), do: Enum.map(modules, &{:ok, &1})
@@ -427,7 +428,7 @@ defmodule Juggernaut.Pool.WorkerTest do
       vm = vm_started()
 
       assert Worker.reload(worker) == :ok
-      assert_receive {:vm, ^vm, {Reload, :run, [@sandbox]}}, 5_000
+      assert_receive {:vm, ^vm, {Reload, :run, [@sandbox, @boot]}}, 5_000
       assert_receive {:vm_timeout, {Reload, :run}, 60_000}, 5_000
       assert %{boots: 1, recycles: []} = Worker.stats(worker)
     end

@@ -2534,8 +2534,11 @@ Baseline and probe:
 ### 10.9 Hot loading (server and watch)
 
 After a recompile, for each changed beam: `:code.soft_purge/1`, then load; if soft purge
-returns false, recycle the worker (deps:code-loading). A changed test file recycles the
-workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
+returns false, recycle the worker (deps:code-loading). A changed beam whose source file
+ran as the worker started (its boot footprint, §7.3), or any changed beam when that is
+not known, recycles the worker too: what the start did (a GenServer's state, a
+persistent term) stays as the old code made it (HOL-610). A changed test file recycles
+the workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
 
 ## 11. Views
 
@@ -2642,7 +2645,8 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   the pools booted (`pools`); its size is the server's
   `--workers` or the config's, never a run's `--workers`. Before a warm run's jobs each
   worker loads the beams whose MD5 changed (`:code.soft_purge/1` then
-  `:code.atomic_load/1`; old code still running recycles the worker) and disarms call
+  `:code.atomic_load/1`; old code still running, or a changed module whose file ran as the worker started,
+  recycles the worker) and disarms call
   counting, which arms again on the next measured job. Worker recycles of earlier runs
   are not reported by a later one.
 - The client sends the values of its `JUGGERNAUT_*` variables and only the names of the

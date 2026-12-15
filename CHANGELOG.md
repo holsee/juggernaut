@@ -270,6 +270,11 @@ two have a setting that keeps 0.5.2's behaviour. The
   cost: an edit to code that runs at start measures every mutant again, and
   `summary.reused.miss.globals` names its files (`the code that ran as the workers started
   changed: lib/my_app/application.ex`).
+- The server's warm pool (`mix juggernaut.server`, `--watch`) boots a worker again when
+  code that ran as it started changed, instead of loading the new code into it. A
+  GenServer's state, or a term put at start, stayed as the old code made it, so the run
+  measured mutants against the old start and could pass where a fresh run fails; with the
+  cache on, those results were also kept for later runs. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

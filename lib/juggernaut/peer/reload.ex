@@ -10,6 +10,12 @@ defmodule Juggernaut.Peer.Reload do
   Call counting (`Juggernaut.Peer.Footprint`) is armed per loaded module, so it is
   disarmed after a reload and arms again on the next measured job.
 
+  What a worker's start did (a GenServer's state, a persistent term) stays as the code
+  that ran then made it, so when a changed module's source file ran as the worker started
+  (`boot`, the boot's footprint, `Juggernaut.Peer.Footprint.take_boot/0`), or what ran then
+  is not known, the worker is recycled instead: hot loading would keep that state, and the
+  run would measure the old code's start under the new code (HOL-610).
+
   Modules not loaded yet are left to the code server, which loads them from the sandbox
   on first use. This module runs inside workers and is never mutated.
   """
@@ -18,18 +24,37 @@ defmodule Juggernaut.Peer.Reload do
 
   @doc """
   Loads again every module loaded from under `root` (the sandbox) whose beam on disk
-  differs from the loaded code. Returns `{:ok, modules}` (possibly empty) or
-  `{:recycle, reason}`.
+  differs from the loaded code. `boot` is what ran as the worker started (sources
+  relative to the current directory), `:incomplete` or `nil` when that is not known.
+  Returns `{:ok, modules}` (possibly empty) or `{:recycle, reason}`.
   """
-  @spec run(Path.t()) :: {:ok, [module()]} | {:recycle, String.t()}
-  def run(root) do
+  @spec run(Path.t(), [Footprint.function_ref()] | :incomplete | nil) ::
+          {:ok, [module()]} | {:recycle, String.t()}
+  def run(root, boot) do
     root = Path.expand(root)
 
     case stale(root) do
       [] -> {:ok, []}
-      modules -> reload(modules)
+      modules -> started(modules, boot)
     end
   end
+
+  defp started(modules, boot) when is_list(boot) do
+    ran = MapSet.new(boot, &elem(&1, 0))
+    cwd = File.cwd!()
+
+    case Enum.find(modules, &(Footprint.source(&1, cwd) in ran)) do
+      nil ->
+        reload(modules)
+
+      module ->
+        {:recycle,
+         "the code that ran as the worker started changed: #{Footprint.source(module, cwd)}"}
+    end
+  end
+
+  defp started(_modules, _unknown),
+    do: {:recycle, "code changed, and what ran as the worker started is not known"}
 
   @doc "The loaded modules whose beam file under `root` differs from the loaded code."
   @spec stale(Path.t()) :: [module()]

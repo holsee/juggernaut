@@ -106,7 +106,8 @@ defmodule Juggernaut.Pool.Worker do
   @doc """
   Loads into the peer the beams that changed under the sandbox since they were loaded
   (`Juggernaut.Peer.Reload`), as the server does before a run on its warm pool. A module
-  whose old code is still running, or a load that fails, recycles the worker instead.
+  whose old code is still running, a module whose file ran as the peer started, or a
+  load that fails, recycles the worker instead.
   `:ok`, or the error of a worker that failed to boot again.
   """
   @spec reload(GenServer.server()) :: :ok | {:error, Error.t()}
@@ -285,7 +286,16 @@ defmodule Juggernaut.Pool.Worker do
     state =
       state
       |> discard_spare()
-      |> reloaded(call(state.opts, state.peer, Reload, :run, [state.opts.sandbox], 60_000))
+      |> reloaded(
+        call(
+          state.opts,
+          state.peer,
+          Reload,
+          :run,
+          [state.opts.sandbox, started(state.info)],
+          60_000
+        )
+      )
       |> spared()
 
     {:reply, reply(state), state}
@@ -350,6 +360,10 @@ defmodule Juggernaut.Pool.Worker do
 
   defp reply(%{status: {:failed, error}}), do: {:error, error}
   defp reply(_ready), do: :ok
+
+  # What ran as the peer started (`Juggernaut.Peer.Boot`), for the hot load to check.
+  defp started(%{boot_footprint: boot}), do: boot
+  defp started(_info), do: nil
 
   # A peer for the worker: the parked spare, or one parked now; then booted the rest of
   # the way with `overrides`.
