@@ -29,6 +29,17 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   alias Juggernaut.Store
   alias Juggernaut.Store.Layout
 
+  @fixture_a """
+  defmodule ATest do
+    use ExUnit.Case
+
+    test "big?" do
+      assert A.big?(11)
+      refute A.big?(5)
+    end
+  end
+  """
+
   @env_a """
   defmodule A do
     def big?(n), do: n > Application.get_env(:stale_cache, :limit, 0)
@@ -163,19 +174,115 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   end
   '''
 
-  # `{case, review, files at the start, the edit}`.
+  # The final review's cases (fp10): a killing test that, after a change the cache does not
+  # see, no longer fails on the mutant but sleeps on it. A verification on that test alone
+  # has a timeout of about a second, so it "kills" by timeout where the mutant's normal
+  # job, with a slow test in its selection, lets the test finish: the mutant survives.
+  @lib_a5 """
+  defmodule A do
+    def big?(n), do: n > 5
+  end
+  """
+
+  @t_main """
+  defmodule ATest do
+    use ExUnit.Case
+
+    test "big?" do
+      assert A.big?(6)
+      refute A.big?(4)
+      assert A.big?(100)
+    end
+  end
+  """
+
+  @t_slow """
+  defmodule YTest do
+    use ExUnit.Case
+
+    test "slow" do
+      Process.sleep(3000)
+      assert A.big?(100)
+    end
+  end
+  """
+
+  # The mode comes from an environment variable that is not in `cache_env`.
+  @t_xenv ~S'''
+  defmodule XTest do
+    use ExUnit.Case
+
+    test "x" do
+      r = A.big?(5)
+
+      if System.get_env("JG_MODE") == "sleep",
+        do: if(r, do: Process.sleep(2500)),
+        else: refute(r)
+    end
+  end
+  '''
+
+  # The mode comes from the load code of another test file.
+  @t_x ~S'''
+  defmodule XTest do
+    use ExUnit.Case
+
+    test "x" do
+      r = A.big?(5)
+
+      if Application.get_env(:stale_cache, :mode) == :assert,
+        do: refute(r),
+        else: if(r, do: Process.sleep(2500))
+    end
+  end
+  '''
+
+  @t_mode ~S'''
+  defmodule ZTest do
+    use ExUnit.Case
+    @on_load :configure
+
+    def configure do
+      Application.put_env(:stale_cache, :mode, :@@V)
+      :ok
+    end
+
+    test "z" do
+      assert true
+    end
+  end
+  '''
+
+  # `{case, review, files at the start, the edit, options}`: `rules: true` keeps the
+  # load-code rules on; `env:` is set after the first run, as the unseen change.
   defp cases do
     zs =
       for {name, review, template} <- z_cases() do
         {name, review, %{"test/z_test.exs" => v(template, 5)},
-         %{"test/z_test.exs" => v(template, 10)}}
+         %{"test/z_test.exs" => v(template, 10)}, []}
       end
 
     zs ++
       [
         {:ext_docs, "fp8 n_ext_docs",
          %{"docs/limit.txt" => "5\n", "test/z_test.exs" => @ext_read},
-         %{"docs/limit.txt" => "10\n"}}
+         %{"docs/limit.txt" => "10\n"}, []},
+        {:env_timeout, "fp10 b env_timeout",
+         %{
+           "lib/a.ex" => @lib_a5,
+           "test/a_test.exs" => @t_main,
+           "test/x_test.exs" => @t_xenv,
+           "test/y_test.exs" => @t_slow
+         }, %{}, rules: true, env: {"JG_MODE", "sleep"}},
+        {:timeouts_survived, "fp10 c/cr to_survived_cfg",
+         %{
+           ".juggernaut.exs" => ~s([core: ["lib/**"], timeouts: :survived]\n),
+           "lib/a.ex" => @lib_a5,
+           "test/a_test.exs" => @t_main,
+           "test/x_test.exs" => @t_x,
+           "test/y_test.exs" => @t_slow,
+           "test/z_test.exs" => v(@t_mode, "assert")
+         }, %{"test/z_test.exs" => v(@t_mode, "sleep")}, []}
       ]
   end
 
@@ -201,21 +308,32 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
       progress: fn _line -> :ok end
     }
 
-    runs = Map.new(cases(), fn {name, _review, _files, _edit} = c -> {name, steps(ctx, c)} end)
+    runs =
+      Map.new(cases(), fn {name, _review, _files, _edit, _opts} = c -> {name, steps(ctx, c)} end)
+
     print_table(runs)
     %{runs: runs}
   end
 
-  defp steps(ctx, {_name, _review, files, edit}) do
-    commit!(ctx.root, Map.put(files, "lib/a.ex", @env_a), true)
+  defp steps(ctx, {_name, _review, files, edit, opts}) do
+    Application.put_env(:juggernaut, :cache_load_rules?, Keyword.get(opts, :rules, false))
+    defaults = %{"lib/a.ex" => @env_a, "test/a_test.exs" => @fixture_a}
+    commit!(ctx.root, Map.merge(defaults, files), true)
     # Cold: nothing of the last case cached, and the coverage index probed afresh.
     File.rm_rf!(Layout.cache_file(Store.root(ctx.root)))
     File.rm_rf!(Layout.coverage_index_file(Store.root(ctx.root)))
     first = run(ctx)
     commit!(ctx.root, edit)
-    undone = run(Map.put(ctx, :verify?, false))
-    verified = run(ctx)
-    %{first: first, undone: undone, verified: verified, truth: truth(ctx)}
+    {var, value} = Keyword.get(opts, :env, {"JG_MODE", nil})
+    if value, do: System.put_env(var, value)
+
+    try do
+      undone = run(Map.put(ctx, :verify?, false))
+      verified = run(ctx)
+      %{first: first, undone: undone, verified: verified, truth: truth(ctx)}
+    after
+      System.delete_env(var)
+    end
   end
 
   defp print_table(runs) do
@@ -223,7 +341,7 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
       "\ncase | review | undone | verified | truth | verified kills (verified/remeasured/failed/errors)"
     )
 
-    for {name, review, _files, _edit} <- cases(), r = runs[name] do
+    for {name, review, _files, _edit, _opts} <- cases(), r = runs[name] do
       IO.puts(
         Enum.join(
           [name, review, row(r.undone), row(r.verified), row(r.truth), verify_row(r.verified)],
@@ -234,7 +352,9 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   end
 
   defp row(%{code: code, summary: s}),
-    do: "#{s["verdict"]} #{code} k#{s["counts"]["killed"]} s#{s["counts"]["survived"]}"
+    do:
+      "#{s["verdict"]} #{code} k#{s["counts"]["killed"]} s#{s["counts"]["survived"]} " <>
+        "t#{s["counts"]["timeout"]}"
 
   defp verify_row(%{summary: s}) do
     case s["reused"]["verify"] do
@@ -307,7 +427,7 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   defp outcome(run), do: {run.code, run.summary["verdict"], counts(run)}
 
   test "every case was STALE with the verification undone, the old wrong answer", %{runs: runs} do
-    for {name, _review, _files, _edit} <- cases() do
+    for {name, _review, _files, _edit, _opts} <- cases() do
       r = runs[name]
       # The edit made a difference, and the cache answered every mutant.
       refute counts(r.first) == counts(r.truth), "#{name}: the edit changed nothing"
@@ -317,7 +437,7 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   end
 
   test "with the verification, every gate equals the --no-cache truth", %{runs: runs} do
-    for {name, _review, _files, _edit} <- cases() do
+    for {name, _review, _files, _edit, _opts} <- cases() do
       r = runs[name]
       assert outcome(r.verified) == outcome(r.truth), "#{name}: the verified gate is STALE"
       verify = r.verified.summary["reused"]["verify"]

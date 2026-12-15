@@ -580,10 +580,52 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert %Result{status: :harness_error, selection: :verify} = run.results[broken.id]
       assert run.summary.exit_code == 3
       assert run.summary.reused.verify.errors == 1
+      # Review B2: the report of such a run is written (`:verify` has its text).
+      assert {:ok, _path} = Juggernaut.Report.write(%{env: %{}, root: dir}, [])
 
       refute Enum.any?(jobs_by_selection(), fn {s, j} ->
                s != :verify and j.mutant.id == broken.id
              end)
+    end
+
+    # Review B1: the verification runs the killing test alone, with its own tight timeout,
+    # so a timeout there is no kill: the mutant's own job may let the test finish.
+    for timeouts <- [:killed, :survived] do
+      test "a verification that kills only by a timeout measures the mutant fresh (timeouts: #{timeouts})",
+           %{tmp_dir: dir} do
+        config =
+          project(dir, "[core: [Demo], timeouts: #{inspect(unquote(timeouts))}]")
+
+        FakeHarness.script()
+        {:ok, first} = Engine.run(request(dir, config))
+        _ = events()
+
+        run =
+          again(dir, config, fn
+            %{selection: :verify} -> {:killed, :timeout}
+            _fresh -> :survived
+          end)
+
+        mutants = length(first.mutants)
+        assert Enum.all?(Map.values(run.results), &(&1.status == :survived))
+        assert Enum.all?(Map.values(run.results), &(&1.reused_from == nil and not &1.verified))
+        assert run.summary.verdict == :fail
+
+        assert run.summary.reused.verify == %{
+                 verified: 0,
+                 remeasured: mutants,
+                 failed: mutants,
+                 errors: 0
+               }
+
+        assert {:ok, _path} = Juggernaut.Report.write(%{env: %{}, root: dir}, [])
+      end
+    end
+
+    test "a verified kill carries this build's kill kind", %{tmp_dir: dir, config: config} do
+      run = again(dir, config, fn _job -> {:killed, :exception} end)
+      assert Enum.all?(Map.values(run.results), &(&1.verified and &1.kill_kind == :exception))
+      assert run.summary.kill_kinds.exception == length(run.mutants)
     end
 
     test "with verify? off, the gate takes the cached kills as they are (tests only)", %{

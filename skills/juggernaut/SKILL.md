@@ -57,7 +57,8 @@ lane when those runs had none, and a plan with boot-set mutants takes longer.
 `counts.files` counts every file planned, one with no mutant included, where a run's
 `summary.scope.files` counts only the files with mutants. Every run first
 pays 20 s to 2 min (compile, pool boot, coverage probe), except one the cache answers
-whole: it boots no pool and takes seconds. Each mutant then costs about 50 ms of job
+whole: it boots no pool and takes seconds (a gate run with cached kills boots one, to
+verify each kill on its killing test). Each mutant then costs about 50 ms of job
 time when the tests that reach it are known (`selection: tests`), 0.4 to 15 s when a
 test file or the whole suite must run (`file`, `suite`), and up to 25 s on a fresh boot
 (`boot`), shared across up to 8 workers.

@@ -404,7 +404,7 @@ two have a setting that keeps 0.5.2's behaviour. The
   (`c.n`, `@cfg.t`) is data. Before, such code (a sibling called in a test name, a case
   template named by an atom, a hook set through a computed `Module`, a `defdelegate` hook
   callback, a test module's function handed to `Enum.each/2`) kept the results, so a
-  stale kill stood even on a cold run. Such files are rare: three of Juggernaut's 192 test
+  stale kill stood even on a cold run. Such files are rare: three of Juggernaut's 194 test
   files and one of its 35 fixture test files are such. 0.5.2 has this fault too.
 - The code a test file runs as it loads now counts with its whole text, the parts of
   forms that run nothing else included: the names of tests and `describe` blocks, what a

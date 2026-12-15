@@ -1,6 +1,6 @@
 defmodule Juggernaut.Engine.VerifyTest do
   @moduledoc """
-  The verification of cached kills (`DESIGN.md` §10.9, HOL-610): which reused results
+  The verification of cached kills (`DESIGN.md` §10.10, HOL-610): which reused results
   are verified, on which tests, and what each outcome makes of them.
   """
   use Juggernaut.UnitCase, async: true
@@ -97,8 +97,8 @@ defmodule Juggernaut.Engine.VerifyTest do
 
   describe "outcome/2" do
     setup do
-      held = for id <- ~w(again survived unproven error unrun), do: {kill(id, @a), [@a]}
-      %{held: held}
+      ids = ~w(again survived unproven error timeout pending unrun)
+      %{held: for(id <- ids, do: {kill(id, @a), [@a]})}
     end
 
     test "a kill again stands, verified; a harness error replaces it; anything else is measured",
@@ -106,10 +106,12 @@ defmodule Juggernaut.Engine.VerifyTest do
       error = %Result{mutant_id: "error", status: :harness_error, reason: "worker died"}
 
       again = %{
-        "again" => %Result{mutant_id: "again", status: :killed},
+        "again" => %Result{mutant_id: "again", status: :killed, kill_kind: :assertion},
         "survived" => %Result{mutant_id: "survived", status: :survived},
         "unproven" => %Result{mutant_id: "unproven", status: :unproven},
-        "error" => error
+        "error" => error,
+        "timeout" => %Result{mutant_id: "timeout", status: :killed, kill_kind: :timeout},
+        "pending" => %Result{mutant_id: "pending", status: :pending}
       }
 
       outcome = Verify.outcome(held, again)
@@ -118,7 +120,42 @@ defmodule Juggernaut.Engine.VerifyTest do
                outcome.verified
 
       assert outcome.errors == [error]
-      assert outcome.failed == ~w(survived unproven unrun)
+      # Killed only by a timeout is no verification: the verification's timeout is the
+      # killing test's alone, tighter than the mutant's own job (HOL-610, review B1).
+      assert outcome.failed == ~w(survived unproven timeout)
+      # Not run (the budget was spent) is not a failed verification.
+      assert outcome.unrun == ~w(pending unrun)
+    end
+
+    test "a verified kill carries what this build's verification saw" do
+      cached = kill("k", @a)
+      killer = ref(@b)
+
+      again = %Result{
+        mutant_id: "k",
+        status: :killed,
+        kill_kind: :exception,
+        test_lane: :integration,
+        killed_by: killer,
+        tests: [killer],
+        control: :passed,
+        reason: "now",
+        duration_ms: 42,
+        worker: 2,
+        selection: :verify
+      }
+
+      assert %{verified: [verified]} = Verify.outcome([{cached, [@a]}], %{"k" => again})
+      assert verified.kill_kind == :exception
+      assert verified.test_lane == :integration
+      assert verified.killed_by == killer
+      assert verified.control == :passed
+      assert verified.reason == "now"
+      # Still the cached result: never written back, and its selection as recorded.
+      assert verified.reused_from == "run-1"
+      assert verified.selection == cached.selection
+      assert verified.tests == cached.tests
+      assert verified.verified
     end
   end
 
@@ -129,9 +166,14 @@ defmodule Juggernaut.Engine.VerifyTest do
       fresh: [{kill("t", @a, :timeout), :timeout}, {kill("g", @gone), :missing}]
     }
 
-    outcome = %{verified: [kill("v", @a)], errors: [result("e", :harness_error)], failed: ["f"]}
+    outcome = %{
+      verified: [kill("v", @a)],
+      errors: [result("e", :harness_error)],
+      failed: ["f"],
+      unrun: ["u"]
+    }
 
-    assert Verify.counts(split, outcome) == %{verified: 1, remeasured: 3, failed: 2, errors: 1}
+    assert Verify.counts(split, outcome) == %{verified: 1, remeasured: 4, failed: 2, errors: 1}
     assert Verify.none() == %{verified: 0, remeasured: 0, failed: 0, errors: 0}
   end
 end

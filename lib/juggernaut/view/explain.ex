@@ -210,6 +210,10 @@ defmodule Juggernaut.View.Explain do
   end
 
   defp reused(%Result{reused_from: nil}), do: []
+
+  defp reused(%Result{reused_from: run_id, verified: true}),
+    do: row("reused", "result cached from run #{run_id}, killed again in this run's build")
+
   defp reused(%Result{reused_from: run_id}), do: row("reused", "result cached from run #{run_id}")
 
   defp control(nil), do: []

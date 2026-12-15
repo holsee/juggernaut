@@ -18,7 +18,7 @@ defmodule Juggernaut.FakeHarness do
       labels (by default the first test);
     * `baseline/3` passes, 1 ms per test;
     * `run_jobs/3` gives each job the status `script.verdict.(job)` (`:killed` by
-      default) by its first test, a warm-first job's result in `deferred`, and the
+      default, or `{:killed, kill_kind}`) by its first test, a warm-first job's result in `deferred`, and the
       footprint of the mutant's function when `footprint?`;
     * `reconfirm/4` confirms nothing (`[]`); the held workers are `:held`.
   """
@@ -211,6 +211,11 @@ defmodule Juggernaut.FakeHarness do
 
   defp footprint(%{function: {name, arity}} = mutant),
     do: {mutant.file, mutant.module, name, arity}
+
+  # A verdict is a status, or `{:killed, kill_kind}` for a kill of another kind than
+  # `:assertion`.
+  defp result(job, {:killed, kind}, control?),
+    do: %{result(job, :killed, control?) | kill_kind: kind}
 
   defp result(job, status, control?) do
     # A boot-lane job runs its strike first, as the real boot lane does.

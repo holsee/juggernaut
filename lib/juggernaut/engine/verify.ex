@@ -1,17 +1,20 @@
 defmodule Juggernaut.Engine.Verify do
   @moduledoc """
-  The verification of cached kills (design notes §10.9, HOL-610), in the gate and release
-  lanes before the main jobs run.
+  The verification of cached kills (design notes §10.10, HOL-610), in the gate lane
+  before the main jobs run (the release lane reads no cache).
 
   A result the cache gives is reused because nothing it rests on seems to have changed.
   What the cache cannot see (code a test file runs as it loads, written in a way no rule
-  reads) can make a reused kill stale. A stale survivor or `no_coverage` result can only
-  fail a gate; a stale kill can pass one that should fail. So no gate or release verdict
-  rests on a kill only the cache saw: each one runs again, on its killing test (its
-  `killed_by`, else the tests it recorded), against the mutant in this run's build.
+  reads) can make a reused kill stale. A stale survivor can only fail a gate (and
+  `no_coverage` results are never cached); a stale kill can pass one that should fail. So
+  no gate verdict rests on a kill only the cache saw: each one runs again, on its killing
+  test (its `killed_by`, else the tests it recorded), against the mutant in this run's build.
 
-    * **killed again**: the reused result stands, marked `verified`;
-    * **not killed** (survived, unproven, not run), or its killing test is no longer
+    * **killed again**, by anything but a timeout: the reused result stands, marked
+      `verified`, with the kill evidence of this run;
+    * **not killed** (survived, unproven, not run, or killed only by a timeout, which the
+      killing test's own tight timeout can give where the mutant's job would not), or its
+      killing test is no longer
       runnable: it is measured fresh with its normal selection, in the same run;
     * **a harness error**: that result replaces the kill, so the run reports it (exit 3)
       and never keeps a kill it could not verify;
@@ -30,7 +33,8 @@ defmodule Juggernaut.Engine.Verify do
   @typedoc """
   What the verification did with the kills the cache gave (the run's
   `summary.reused.verify`): `verified` stand; `remeasured` were measured fresh (a timeout
-  kill, a killing test no longer runnable, or a verification that did not kill); `failed`
+  kill, a killing test no longer runnable, a verification that did not kill or did not
+  run); `failed`
   is how many of those were measured fresh because their verification did not kill or
   their killing test is gone; `errors` gave a harness error.
   """
@@ -58,11 +62,12 @@ defmodule Juggernaut.Engine.Verify do
   @type outcome :: %{
           verified: [Result.t()],
           errors: [Result.t()],
-          failed: [String.t()]
+          failed: [String.t()],
+          unrun: [String.t()]
         }
 
   @doc """
-  Whether a run verifies the kills its cache gives: in the gate and release lanes, when
+  Whether a run verifies the kills its cache gives: in any lane but the inner, when
   the run reads the cache (`mode` not `:off`) and the request does not turn it off.
   """
   @spec wanted?(%{lane: atom(), verify?: boolean()}, atom()) :: boolean()
@@ -122,34 +127,61 @@ defmodule Juggernaut.Engine.Verify do
   end
 
   @doc """
-  What the verification runs' results (`again`, by mutant id) make of the held kills: a
-  kill again keeps the reused result, marked `verified`; a harness error replaces it;
-  anything else (or no result) leaves the mutant to be measured fresh.
+  What the verification runs' results (`again`, by mutant id) make of the held kills:
+
+    * killed again by anything but a timeout: the reused result stands, `verified`, with
+      this run's kill evidence (`kill_kind`, `test_lane`, `killed_by`, `control`,
+      `control_failure`, `reason`); its `reused_from`, `selection`, `tests` and recorded
+      duration stay, so the cache never writes it again;
+    * a harness error: it replaces the kill;
+    * killed only by a timeout, survived, unproven: `failed`, measured fresh. A
+      verification runs only the killing test, so its timeout is that test's alone, tighter
+      than the mutant's own job: a timeout there is no kill (HOL-610, review B1);
+    * not run (no result, or `pending`: the budget was spent): `unrun`, measured fresh.
   """
   @spec outcome([{Result.t(), [Schedule.test_id()]}], %{String.t() => Result.t()}) ::
           outcome()
   def outcome(held, again) do
-    Enum.reduce(Enum.reverse(held), %{verified: [], errors: [], failed: []}, fn {result, _},
-                                                                                acc ->
-      case Map.get(again, result.mutant_id) do
-        %Result{status: :killed} -> %{acc | verified: [%{result | verified: true} | acc.verified]}
-        %Result{status: :harness_error} = error -> %{acc | errors: [error | acc.errors]}
-        _other -> %{acc | failed: [result.mutant_id | acc.failed]}
-      end
+    acc = %{verified: [], errors: [], failed: [], unrun: []}
+
+    held
+    |> Enum.reverse()
+    |> Enum.reduce(acc, fn {result, _tests}, acc ->
+      {key, entry} = judged(result, Map.get(again, result.mutant_id))
+      Map.update!(acc, key, &[entry | &1])
     end)
   end
 
-  @doc "The run's counts (`t:counts/0`) of a split and the outcome of its verification."
-  @spec counts(split(), outcome()) :: counts()
-  def counts(split, outcome) do
+  @evidence [:kill_kind, :test_lane, :killed_by, :control, :control_failure, :reason]
+
+  defp judged(cached, %Result{status: :killed, kill_kind: kind} = again) when kind != :timeout,
+    do: {:verified, struct!(cached, [verified: true] ++ Keyword.new(Map.take(again, @evidence)))}
+
+  defp judged(_cached, %Result{status: :harness_error} = error), do: {:errors, error}
+
+  defp judged(cached, %Result{status: status}) when status in [:killed, :survived, :unproven],
+    do: {:failed, cached.mutant_id}
+
+  defp judged(cached, _not_run), do: {:unrun, cached.mutant_id}
+
+  @doc "The mutants of `outcome` to measure fresh: those whose verification failed or did not run."
+  @spec remeasured(outcome()) :: [String.t()]
+  def remeasured(outcome), do: outcome.failed ++ outcome.unrun
+
+  @doc """
+  The run's counts (`t:counts/0`) of a split and the outcome of its verification, with
+  `errors` more harness errors: those of mutants it measured fresh whose tests' baseline
+  failed.
+  """
+  @spec counts(split(), outcome(), non_neg_integer()) :: counts()
+  def counts(split, outcome, errors \\ 0) do
     missing = Enum.count(split.fresh, &(elem(&1, 1) == :missing))
-    failed = missing + length(outcome.failed)
 
     %{
       verified: length(outcome.verified),
-      remeasured: length(split.fresh) + length(outcome.failed),
-      failed: failed,
-      errors: length(outcome.errors)
+      remeasured: length(split.fresh) + length(remeasured(outcome)),
+      failed: missing + length(outcome.failed),
+      errors: length(outcome.errors) + errors
     }
   end
 

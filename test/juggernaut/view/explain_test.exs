@@ -82,6 +82,23 @@ defmodule Juggernaut.View.ExplainTest do
       assert human(%{run | results: %{}}, "5c2d7e1") =~ "PENDING"
     end
 
+    test "HOL-610: a verified cached kill says so; a verification's harness error explains" do
+      run = Fixtures.run()
+
+      [{id, result} | _] =
+        for {id, %{reused_from: r} = res} <- run.results, r != nil, do: {id, res}
+
+      error = %{result | status: :harness_error, selection: :verify, reason: "worker died"}
+
+      verified = %{run | results: Map.put(run.results, id, %{result | verified: true})}
+      assert human(verified, id) =~ "killed again in this run's build"
+
+      broken = %{run | results: Map.put(run.results, id, error)}
+      text = human(broken, id)
+      assert text =~ "selection  verify: a cached kill run again on its killing test"
+      assert Jason.encode!(agent(broken, id)) =~ ~s("selection":"verify")
+    end
+
     test "colours only with ansi" do
       assert human(Fixtures.run(), "4be1c09", Keyword.put(@opts, :ansi, true)) =~ "\e["
     end
