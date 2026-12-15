@@ -2184,28 +2184,31 @@ Baseline and probe:
   fresh worker". HOL-216 (0.6.1): that message named only the shard's modules, so on
   notbot nobody could tell that `client_test.exs` left a process behind, and a run was
   lost finding it. The second drift recycled the worker; the shard's modules now run on
-  it one at a time, in the shard's order, and the first whose run drifts with its tests
-  passing as they did in the shard's run and leaving some of what that run left is named:
-  a name it added (registered names, named tables, modules) when the shard's drift added
-  any, else a kind of state (processes, ETS tables, the tree). The message adds "Run on a
-  fresh worker one test module at a time, test/x_test.exs (XTest) left it: <its drift>"
-  (the file from the inventory the engine passes). When no module left some of it, the
-  search names as candidates every one, with its tests passing as in the shard, that
-  added a name of a kind the shard's drift added one of ("... left state of the same
-  kind: <its drift>", or with several "these, each run alone with its tests passing,
-  left state of the same kind: (1) <file>: <drift>; (2) ..."), from the drifts it has
-  kept, with no run more: a process registered under `System.unique_integer` has another
-  name alone than in the shard (R4 of the 0.6.1 review's second round). Every one, not
-  the first, and a name, not a process: a module whose leak shows only when it runs
-  alone came first and was named (R9, R13 of the third round). When none did either, it
-  says "no module, run alone with its tests passing, left the same state". 0.6.1
-  review: the first version named the first module that drifted alone, also one whose
-  tests failed alone and leaked on their failure path (R1), or one whose state another
-  module of the shard removes (R2); the second said "it comes from several together"
-  where one module had left a name unique to its run. The search stops at a run that
-  says nothing (then the message is as before), and costs at most one more run of the
-  shard, on a run that fails anyway, and a worker recycle for each module whose run
-  alone drifts (each drift recycles the worker it was on).
+  it one at a time, in the shard's order. One rule (0.6.1 review, round 4): a module
+  "left it" only when its tests passed as they did in the shard's run and it added a name
+  (registered names, named tables, modules) that run added, the one fact a run alone
+  shows; the search stops there, and the message adds "Run on a fresh worker one test
+  module at a time, test/x_test.exs (XTest) left it: <its drift>" (the file from the
+  inventory the engine passes). Every other module whose tests passed and whose drift is
+  of the shard's kind is a candidate, and the search goes on past it: of a kind the
+  shard added a name of when it added names (a process leak comes with most), else of a
+  kind of state it shares (processes, ETS tables, the tree). Candidates are worded as
+  such, also one alone ("a candidate, run alone with its tests passing, left state of
+  the same kind: <file>: <drift>"; several "N candidates, each ...: <file>: <drift> --
+  <file>: <drift>", the first 5 with their drift, then "and N more: <files>"). With
+  neither, "no module, run alone with its tests passing, left the same state". What a
+  module leaves alone shows neither that it leaves it in the shard nor that another does
+  not: a leak may show only alone (one module's state set up by another), be removed by
+  a later module, or be under a name unique per run. Review rounds: the first version
+  named the first module that drifted alone, also one whose tests failed alone and
+  leaked on their failure path (R1), or one whose state another module of the shard
+  removes (R2); the second said "it comes from several together" where one module had
+  left a name unique to its run (R4); the third named the first module of the same kind
+  (R9, R13); and from the first on, when the shard added no name, a module of the same
+  kind was said to have left it (N1d, N6d, found in the fourth). The search stops at a
+  run that says nothing (then the message is as before), and costs at most one more run
+  of the shard, on a run that fails anyway, and a worker recycle for each module whose
+  run alone drifts (each drift recycles the worker it was on).
 - Probe (`Juggernaut.Coverage.Probe`, E5): one job per test file (its runnable tests,
   switch `-1`, `max_failures: :infinity`). HOL-600 (0.6.1): the files wait in one queue,
   longest first by the time each took when it was last probed (the index record's `us`,

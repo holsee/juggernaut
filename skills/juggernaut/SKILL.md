@@ -155,14 +155,16 @@ fixed, so do not re-run it; act on it below and report it. By `category`:
   makes a named table or process on first use, or runs git (see "Tests that run git").
   A probe `reason` of `timeout` names the test that hung in `running`; it,
   `worker_down` and `worker_error` are retryable, as is a flaky baseline.
-- `baseline`, `the baseline drifts on a fresh worker`: a test leaves state behind. The
-  message names the test file whose module, run alone with its tests passing, left some
-  of it ("... test/x_test.exs (XTest) left it: ..."). Failing that, it lists as
-  candidates the modules that left state of the same kind ("left state of the same
-  kind: ...", such as a name made unique per run; several are numbered "(1) ...; (2)
-  ..."): read each one's drift to find which leaves the shard's state. Or it says that
-  no module did alone with its tests passing. Make it at test boot, or list a
-  supervisor whose state is meant to last in `lasting_supervisors`.
+- `baseline`, `the baseline drifts on a fresh worker`: a test leaves state behind. "...
+  test/x_test.exs (XTest) left it: ..." names the file whose module, run alone with its
+  tests passing, added a name the shard's drift added: fix that one. Otherwise the
+  message lists candidates ("a candidate, run alone ...", or "N candidates, each run
+  alone ...: <file>: <drift> -- <file>: <drift>", the first 5, then "and N more:
+  <files>"): each left state of the same kind alone, which does not prove it left the
+  shard's. Compare each one's drift with the shard's (what it started, its `started
+  as`) before you change it. Or it says that no module did alone with its tests passing.
+  Make it at test boot, or list a supervisor whose state is meant to last in
+  `lasting_supervisors`.
 - `database`: the shared database ran out of connections. Wait for other runs, or set
   `connections: [budget: N]`.
 - `pool`: with `retry: true` (`a worker did not boot within`, a worker that stopped

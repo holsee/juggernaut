@@ -286,37 +286,47 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert message =~ "test/b_test.exs (BTest) left it: "
     end
 
-    test "what a module left alone overlaps what the shard left by a name, else by a kind" do
+    test "what a module left alone shares a name with what the shard left, or only a kind" do
       names = &"registered names drifted: added #{&1}, removed []"
+      grew = "processes grew: 1 after boot, 2 now"
 
-      for {alone, shard, overlaps?} <- [
-            {[names.("[:b, :a]")], [names.("[:a]")], true},
-            {[names.("[:b]")], [names.("[:a]")], false},
+      # {alone, shard, a name the shard added, a kind of the shard's}
+      for {alone, shard, name?, kind?} <- [
+            {[names.("[:b, :a]")], [names.("[:a]")], true, true},
+            # Another name of the same kind: only the kind.
+            {[names.("[:b]")], [names.("[:a]")], false, true},
             # The same name of another kind is another thing.
-            {["named ETS tables drifted: added [:a], removed []"], [names.("[:a]")], false},
-            # The shard added no name: the kinds decide.
-            {[names.("[:b]")], ["registered names drifted: added [], removed [:x]"], true},
-            {["new processes (1): #PID<0.1.0> x"], ["processes grew: 1 after boot, 2 now"], true},
-            {["ETS tables grew: 1 after boot, 2 now"], ["processes grew: 1 after boot, 2 now"],
+            {["named ETS tables drifted: added [:a], removed []"], [names.("[:a]")], false,
              false},
+            # The shard added a name: a process leak alone is not of its kind.
+            {[grew], [names.("[:a]"), grew], false, false},
+            # The shard added no name: no name matches, and the kinds decide.
+            {[names.("[:b]")], ["registered names drifted: added [], removed [:x]"], false, true},
+            {["new processes (1): #PID<0.1.0> x"], [grew], false, true},
+            {["new processes (1): #PID<0.1.0> x"], ["new processes (1): #PID<0.1.0> x"], false,
+             true},
+            {["ETS tables grew: 1 after boot, 2 now"], [grew], false, false},
             {["named ETS tables drifted: added [:t], removed []"],
-             ["ETS tables grew: 1 after boot, 2 now"], false},
+             ["ETS tables grew: 1 after boot, 2 now"], false, false},
             {["ETS tables grew: 3 after boot, 4 now"], ["ETS tables grew: 1 after boot, 2 now"],
-             true},
+             false, true},
             {["Logger level and handlers drifted: :info to :debug"],
-             ["Logger level and handlers drifted: :info to :warning"], true},
+             ["Logger level and handlers drifted: :info to :warning"], false, true},
             {["Ecto sandbox owners grew: 0 after boot, 1 now"],
-             ["Ecto sandbox owners grew: 0 after boot, 2 now"], true},
-            {["ports grew: 1 after boot, 2 now"], ["ports grew: 1 after boot, 3 now"], true},
-            {["modules loaded from memory drifted: added [], removed [X]"],
-             ["modules loaded from memory drifted: added [], removed [Y]"], true},
-            {["supervision tree drifted at [[:a]]"], ["supervision tree drifted at [[:b]]"],
+             ["Ecto sandbox owners grew: 0 after boot, 2 now"], false, true},
+            {["ports grew: 1 after boot, 2 now"], ["ports grew: 1 after boot, 3 now"], false,
              true},
-            {["processes grew: 1 after boot, 2 now"], ["ports grew: 1 after boot, 2 now"], false},
-            {["something else: 1"], ["something else: 2"], false},
-            {["something else: 1"], ["something else: 1"], true}
+            {["modules loaded from memory drifted: added [], removed [X]"],
+             ["modules loaded from memory drifted: added [], removed [Y]"], false, true},
+            {["supervision tree drifted at [[:a]]"], ["supervision tree drifted at [[:b]]"],
+             false, true},
+            {[grew], ["ports grew: 1 after boot, 2 now"], false, false},
+            {["something else: 1"], ["something else: 2"], false, false},
+            {["something else: 1"], ["something else: 1"], false, true}
           ] do
-        assert Baseline.overlaps?(alone, shard) == overlaps?, inspect({alone, shard})
+        assert {Baseline.same_name?(alone, shard), Baseline.same_kind?(alone, shard)} ==
+                 {name?, kind?},
+               inspect({alone, shard})
       end
     end
 
@@ -349,8 +359,8 @@ defmodule Juggernaut.Pool.BaselineTest do
       c_alone = result([passed({CTest, :t3})])
 
       assert search(b_alone, c_alone, [@uniq, @grew]) =~
-               ". Run on a fresh worker one test module at a time, test/BTest.exs (BTest) " <>
-                 "left state of the same kind: " <> Enum.join(b_drift, "; ")
+               ". Run on a fresh worker one test module at a time, " <>
+                 one("test/BTest.exs (BTest)", b_drift)
 
       # No run more than the search by name: each module once.
       assert length(asked_ids()) == 5
@@ -406,16 +416,111 @@ defmodule Juggernaut.Pool.BaselineTest do
 
     defp names(list), do: "registered names drifted: added [#{list}], removed []"
 
+    # The words for one candidate, and for several (`{file, drift}`, the first 5 shown).
+    defp one(file, drift),
+      do:
+        "a candidate, run alone with its tests passing, left state of the same kind: " <>
+          "#{file}: " <> Enum.join(drift, "; ")
+
+    defp several(count, shown, more \\ []) do
+      "#{count} candidates, each run alone with its tests passing, left state of the same " <>
+        "kind: " <>
+        Enum.map_join(shown, " -- ", fn {file, drift} -> "#{file}: " <> Enum.join(drift, "; ") end) <>
+        if(more == [], do: "", else: " -- and #{length(more)} more: " <> Enum.join(more, ", "))
+    end
+
+    # Modules M1Test, M2Test... in a shard that drifts twice with `shard_drift`, then each
+    # alone with its drift (`{:fail, drift}`: its test fails alone). What follows "one test
+    # module at a time, ", and the number of runs.
+    defp alone(shard_drift, drifts) do
+      shard = for n <- 1..length(drifts), do: {Module.concat(["M#{n}Test"]), :t}
+      inventory = Map.new(shard, fn {m, _} = id -> {id, %{file: "test/#{inspect(m)}.exs"}} end)
+      all = result(Enum.map(shard, &passed/1), %{drift: shard_drift})
+
+      replies =
+        Enum.zip_with(shard, drifts, fn
+          id, {:fail, drift} -> {:ok, result([failed(id)], %{drift: drift})}
+          id, drift -> {:ok, result([passed(id)], %{drift: drift})}
+        end)
+
+      worker = fake_worker([{:ok, all}, {:ok, all} | replies])
+      # Longest first: the shard keeps the order M1Test, M2Test..., not M1Test, M10Test...
+      durations = shard |> Enum.with_index() |> Map.new(fn {id, n} -> {id, 1000 - n} end)
+
+      assert {:error, %Juggernaut.Error{message: message}} =
+               Baseline.run([{1, worker}], shard, inventory: inventory, durations: durations)
+
+      assert [_drift, named] =
+               String.split(message, ". Run on a fresh worker one test module at a time, ")
+
+      {named, length(asked_ids())}
+    end
+
+    @spawned "new processes (1): #PID<0.299.0> started as {:erlang, :apply, 2}, now in " <>
+               "{Process, :sleep, 1}, ancestors []"
+    @agent "new processes (1): #PID<0.297.0> started as {StarterTest, :\"-test-\", 0}, now " <>
+             "in {:gen_server, :loop, 5}, ancestors []"
+
+    test "when the shard added no name, no module left it: each of its kind is a candidate" do
+      leak = [@grew, @spawned]
+
+      # N1d: a decoy that leaks alone only, first; M1n: the same after a clean module.
+      for {drifts, files} <- [
+            {[leak, [], leak], ["test/M1Test.exs (M1Test)", "test/M3Test.exs (M3Test)"]},
+            {[[], leak, leak], ["test/M2Test.exs (M2Test)", "test/M3Test.exs (M3Test)"]}
+          ] do
+        assert {named, 5} = alone(leak, drifts)
+        assert named == several(2, Enum.map(files, &{&1, leak}))
+      end
+
+      # N6d, M2d: an unnamed agent that a later module stops in the shard.
+      assert alone(leak, [[@grew, @agent], [], leak]) ==
+               {several(2, [
+                  {"test/M1Test.exs (M1Test)", [@grew, @agent]},
+                  {"test/M3Test.exs (M3Test)", leak}
+                ]), 5}
+
+      # M0: the one leaker is still a candidate, not the module that left it.
+      assert alone(leak, [[], leak]) == {one("test/M2Test.exs (M2Test)", leak), 4}
+    end
+
+    test "a decoy that is the only candidate is worded as one (M4n)" do
+      # The real leaker, of a name unique per run, fails alone.
+      decoy = [names(":qg_shared"), @grew]
+
+      assert alone([names(":qi_uniq_1234"), @grew], [
+               [],
+               decoy,
+               [],
+               {:fail, [names(":qi_uniq_77"), @grew]}
+             ]) == {one("test/M2Test.exs (M2Test)", decoy), 6}
+    end
+
+    test "the first 5 candidates are shown with what they left, then the others' files" do
+      drifts = for n <- 1..30, do: [names(":ag_#{n}_#{1000 + n}"), @grew]
+      file = &"test/M#{&1}Test.exs (M#{&1}Test)"
+      {named, runs} = alone([names(":ag_x"), @grew], drifts)
+
+      assert named ==
+               several(
+                 30,
+                 for(n <- 1..5, do: {file.(n), Enum.at(drifts, n - 1)}),
+                 for(n <- 6..30, do: file.(n))
+               )
+
+      assert runs == 32
+    end
+
     test "every module that left a name of the shard's kind is a candidate, not the first (R9)" do
       # A starts a process that B stops in the shard; C leaks under a name unique per run.
       a_drift = [names(":rf_shared"), @grew]
       c_drift = [names(":rd_uniq_1330"), @grew]
 
       assert named([names(":rd_uniq_402"), @grew], a_drift, [], c_drift) ==
-               "these, each run alone with its tests passing, left state of the same " <>
-                 "kind: (1) test/ATest.exs (ATest): " <>
-                 Enum.join(a_drift, "; ") <>
-                 "; (2) test/CTest.exs (CTest): " <> Enum.join(c_drift, "; ")
+               several(2, [
+                 {"test/ATest.exs (ATest)", a_drift},
+                 {"test/CTest.exs (CTest)", c_drift}
+               ])
 
       assert length(asked_ids()) == 5
     end
@@ -426,12 +531,11 @@ defmodule Juggernaut.Pool.BaselineTest do
       c_drift = [names(":rd_uniq_1123"), @grew]
       shard_drift = [names(":rd_uniq_483"), @grew, "new processes (1): x"]
 
-      assert named(shard_drift, [], b_drift, c_drift) ==
-               "test/CTest.exs (CTest) left state of the same kind: " <> Enum.join(c_drift, "; ")
+      assert named(shard_drift, [], b_drift, c_drift) == one("test/CTest.exs (CTest)", c_drift)
 
       # The shard's name alone, and a module with processes only.
       assert named([names(":rd_uniq_483")], [], [@grew], [names(":rd_uniq_1123")]) ==
-               "test/CTest.exs (CTest) left state of the same kind: " <> names(":rd_uniq_1123")
+               one("test/CTest.exs (CTest)", [names(":rd_uniq_1123")])
 
       # A name of another kind is no candidate either.
       assert named([names(":rd_uniq_483")], [], [], [
@@ -447,7 +551,7 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert message =~ "no module, run alone with its tests passing, left the same state"
     end
 
-    test "drift again on the fresh worker names the test file that leaves it (HOL-216)" do
+    test "drift again on the fresh worker names the test files that may leave it (HOL-216)" do
       drift = ["new processes (1): Finch.Pool"]
       inventory = %{{BTest, :t2} => %{file: "test/b_test.exs"}}
       shard = [{ATest, :t1}, {BTest, :t2}, {ATest, :t3}]
@@ -466,10 +570,13 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert message ==
                "the baseline drifts on a fresh worker: worker 1, after the 3 tests of " <>
                  "[ATest, BTest]: new processes (1): Finch.Pool. Run on a fresh worker one " <>
-                 "test module at a time, test/b_test.exs (BTest) left it: new processes " <>
-                 "(1): Finch.Pool <0.9.0>; ETS grew"
+                 "test module at a time, " <>
+                 one("test/b_test.exs (BTest)", [
+                   "new processes (1): Finch.Pool <0.9.0>",
+                   "ETS grew"
+                 ])
 
-      # The modules ran in the shard's order, each alone, and the search stopped at BTest.
+      # The modules ran in the shard's order, each alone, once.
       assert [all, all, a, b] = asked_ids()
       assert {a, b} == {[{ATest, :t1}, {ATest, :t3}], [{BTest, :t2}]}
       # Each with the deadline of its own tests.

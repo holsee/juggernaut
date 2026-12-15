@@ -108,17 +108,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   cannot show a file) leaves `new_ignores_since` null with a `new_ignores_not_compared`
   warning, and a compared version that is not valid UTF-8 counts as having no comments,
   so each comment of that file is named.
-- "the baseline drifts on a fresh worker" now names the test file that leaves the state
-  behind: the shard's test modules run again one at a time on a fresh worker, and the
-  message ends with "test/x_test.exs (XTest) left it: new processes (1): ...". A module
-  is named only when its tests pass alone as they did in the shard and it leaves some of
-  what the shard left. Failing that, it names as candidates every such module that added
-  a name of a kind the shard added one of ("left state of the same kind: ...", as for a
-  process registered under a name made unique per run; with several, "these, each run
-  alone with its tests passing, left state of the same kind: (1) ...; (2) ..."); failing
-  that, it says that no module, run alone with its tests passing, left the same state.
-  It named only every module of the shard.
-  Still exit 3.
+- "the baseline drifts on a fresh worker" now names the test files that may leave the
+  state behind: the shard's test modules run again one at a time on a fresh worker. A
+  module is said to have left it ("test/x_test.exs (XTest) left it: registered names
+  drifted: added [:x], ...") only when its tests pass alone as they did in the shard and
+  it adds a name the shard's drift added. Every other module whose tests pass alone and
+  that leaves state of the same kind (a name of the same kind when the shard added
+  names, else the same kind, such as "processes grew") is listed as a candidate: "a
+  candidate, run alone with its tests passing, left state of the same kind: ...", or "3
+  candidates, each ...: <file>: <drift> -- <file>: <drift> -- ...", the first 5 with
+  what they left and then "and N more: <files>". With neither, the message says that no
+  module, run alone with its tests passing, left the same state. It named only every
+  module of the shard. Still exit 3.
 - A boot-lane control whose worker is killed by a signal (SIGKILL from the OOM killer, a
   SIGTERM) now fails naming the signal: "the control's worker died by SIGKILL: …", a
   harness error of category `control` that a retry can help, exit 3. It gave a harness
