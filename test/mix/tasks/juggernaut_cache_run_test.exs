@@ -262,8 +262,20 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert second["reused"]["results"] == map_size(entries(context))
     assert second["reused"]["recorded_ms"] == recorded
     assert second["reused"]["basis"] == "recorded durations of the reused results"
-    # The progress says so once the cache is looked up, not 0 at the plan (0.2.2).
-    assert context.second.progress =~ "cache: #{map_size(entries(context))} results reused ("
+    # The progress says so once the cache is looked up, not 0 at the plan (0.2.2). A gate
+    # run verifies each cached kill (HOL-610): the line counts the results kept as they
+    # are, and the kills are told with their verification.
+    kills = entries(context) |> Map.values() |> Enum.count(&(&1["result"]["status"] == "killed"))
+    assert kills > 0
+    assert context.second.progress =~ "cache: #{map_size(entries(context)) - kills} results reused ("
+
+    assert second["reused"]["verify"] == %{
+             "verified" => kills,
+             "remeasured" => 0,
+             "failed" => 0,
+             "errors" => 0
+           }
+
     refute context.second.progress =~ ~r/plan: [^\n]* reused/
 
     assert Map.take(second["counts"], ~w(killed survived no_coverage)) ==
@@ -279,7 +291,9 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
 
   test "a run the cache answers whole boots no pool (HOL-132)", context do
     first = context.first.summary["durations_ms"]["phases"]
-    second = context.second.summary["durations_ms"]["phases"]
+    # In the inner lane: a gate run boots one to verify the cached kills (HOL-610).
+    second = context.inner.summary["durations_ms"]["phases"]
+    assert Map.has_key?(context.second.summary["durations_ms"]["phases"], "pool_boot")
 
     assert Map.has_key?(first, "pool_boot")
     refute Map.has_key?(second, "pool_boot")
@@ -303,7 +317,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     assert second["cache_written"] == %{
              "written" => false,
              "entries" => 0,
-             "reason" => "every result came from the cache"
+             "reason" => "no new result to record"
            }
 
     assert context.inner.summary["cache_written"]["reason"] ==
