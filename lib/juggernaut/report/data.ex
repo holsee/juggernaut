@@ -54,7 +54,6 @@ defmodule Juggernaut.Report.Data do
       juggernaut: Juggernaut.version(),
       run: run_info(run),
       previous: inputs.previous && inputs.previous.id,
-      unfinished_run: unfinished(options.unfinished_run, run),
       overview: Overview.build(run, new_keys, options),
       files: CodeMap.build(run, options),
       selections: Map.new(Result.selections(), &{&1, View.selection_text(&1)}),
@@ -65,13 +64,20 @@ defmodule Juggernaut.Report.Data do
       performance: performance(run, inputs.history),
       trends: Trends.runs(inputs.history, run.id)
     }
+    |> unfinished(options.unfinished_run, run)
   end
 
-  # A later run that left no record, with the sentence the page shows on top.
-  defp unfinished(nil, _run), do: nil
+  # A later run that left no record, with the sentence the page shows on top; the key only
+  # then, as in the agent documents.
+  defp unfinished(data, nil, _run), do: data
 
-  defp unfinished(unfinished, run),
-    do: Map.put(unfinished, :message, View.Unfinished.message(unfinished, run.id))
+  defp unfinished(data, unfinished, run),
+    do:
+      Map.put(
+        data,
+        :unfinished_run,
+        Map.put(unfinished, :message, View.Unfinished.message(unfinished, run.id))
+      )
 
   defp run_info(run) do
     %{

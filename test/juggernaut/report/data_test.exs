@@ -20,6 +20,20 @@ defmodule Juggernaut.Report.DataTest do
 
   defp stringify(records), do: records |> Jason.encode!() |> Jason.decode!()
 
+  # HOL-608 review: like the agent documents, the page's data has the key only then.
+  test "unfinished_run is there only after a run that left no result" do
+    refute Map.has_key?(Data.build(inputs()), :unfinished_run)
+
+    unfinished = %{
+      run_id: "20261125T090000Z-dead",
+      started_at: "2026-11-25T09:00:00Z",
+      state: :stopped
+    }
+
+    options = Juggernaut.View.options!(sources: Fixtures.sources(), unfinished_run: unfinished)
+    assert %{unfinished_run: %{message: _}} = Data.build(inputs(%{options: options}))
+  end
+
   test "the document names the run and holds every section" do
     data = Data.build(inputs())
 
