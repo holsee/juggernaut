@@ -206,7 +206,10 @@ defmodule Juggernaut.Cache.Surroundings do
   defp loaded({:@, _meta, [{name, _m, [value]}]} = node),
     do: if(constant?(value), do: [{:constant, name, node}], else: [{:code, node}])
 
-  defp loaded({:for, _meta, [_ | _] = args} = node) do
+  defp loaded(node), do: loaded_call(node)
+
+  # A comprehension or an `Enum.each/2` that may generate tests; any other call is code.
+  defp loaded_call({:for, _meta, [_ | _] = args} = node) do
     case List.last(args) do
       [{key, body}] ->
         if AST.literal_value(key) == {:ok, :do},
@@ -218,18 +221,18 @@ defmodule Juggernaut.Cache.Surroundings do
     end
   end
 
-  defp loaded(
+  defp loaded_call(
          {{:., _meta, [{:__aliases__, _m, [:Enum]}, :each]}, _m2, [enum, {:fn, _m3, clauses}]}
        ),
        do: each(enum, clauses)
 
-  defp loaded(
+  defp loaded_call(
          {:|>, _meta,
           [enum, {{:., _m, [{:__aliases__, _m2, [:Enum]}, :each]}, _m3, [{:fn, _m4, clauses}]}]}
        ),
        do: each(enum, clauses)
 
-  defp loaded(node), do: [{:code, node}]
+  defp loaded_call(node), do: [{:code, node}]
 
   # `Enum.each/2` over a function that may generate tests: each clause's patterns and
   # guards are heads of its body, as a comprehension's generators and filters are. Clause
@@ -357,29 +360,35 @@ defmodule Juggernaut.Cache.Surroundings do
   # What `node` defines: a module or a macro, in any form that could.
   defp defined({:., _meta, [_target, name]}) when name in @modules or name in @macros, do: [name]
 
-  defp defined({{:., _meta, [target, :put_attribute]}, _m, [_module, name, _value]}),
+  defp defined(node), do: module_call(node)
+
+  # A call to `Module` that defines a module or sets an attribute the compiler reads.
+  defp module_call({{:., _meta, [target, :put_attribute]}, _m, [_module, name, _value]}),
     do: if(elixir_module?(target), do: put(name), else: [])
 
   # `__MODULE__ |> Module.put_attribute(name, value)`: the name is the first argument.
-  defp defined(
+  defp module_call(
          {:|>, _meta, [_module, {{:., _m, [target, :put_attribute]}, _m2, [name | _value]}]}
        ),
        do: if(elixir_module?(target), do: put(name), else: [])
 
-  defp defined({:., _meta, [target, :create]}),
+  defp module_call({:., _meta, [target, :create]}),
     do: if(elixir_module?(target), do: [:create], else: [])
 
-  defp defined({:., _meta, [target, name]}) when name in @definitions,
+  defp module_call({:., _meta, [target, name]}) when name in @definitions,
     do: if(elixir_module?(target), do: [name], else: [])
 
-  defp defined({name, _meta, [_ | _]}) when name in @modules or name in @macros, do: [name]
-  defp defined({:@, _meta, [{name, _m, [_value]}]}) when name in @hooks, do: [name]
+  defp module_call(node), do: declared(node)
+
+  # A module, a macro or a hook declared by name, or `:inline` in `@compile`.
+  defp declared({name, _meta, [_ | _]}) when name in @modules or name in @macros, do: [name]
+  defp declared({:@, _meta, [{name, _m, [_value]}]}) when name in @hooks, do: [name]
 
   # A value that is not a constant (`@compile Opts.fast()`) may hold `:inline`.
-  defp defined({:@, _meta, [{:compile, _m, [value]}]}),
+  defp declared({:@, _meta, [{:compile, _m, [value]}]}),
     do: if(found(value, &inline/1) == [] and constant?(value), do: [], else: [:inline])
 
-  defp defined(node), do: if(module_renamed?(node), do: [:create], else: [])
+  defp declared(node), do: if(module_renamed?(node), do: [:create], else: [])
 
   # `Module.put_attribute/3` of a hook, of `:compile` (which may inline), or of a name not
   # written as a literal, which may be either (and so `:on_load`).
