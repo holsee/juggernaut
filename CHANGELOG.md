@@ -182,6 +182,14 @@ two have a setting that keeps 0.5.2's behaviour. The
   guide's example now does. The code that builds a query is mutated whether it is piped
   in or written in the brackets (`where(base(shop), [o], o.paid)`), where a whole entry
   kept it as written. An existing `.juggernaut.exs` is kept as it is.
+- A run on a pool of `mix juggernaut.server` reused from an earlier request (`--watch`
+  included) reads the cache and no longer writes it, nor the coverage index:
+  `cache_written` says `a warm run does not write the cache`. A warm worker can still
+  measure on state from its start that no reload sees (two known cases: a module moved to
+  another file with its code unchanged, and an edit to a persisted attribute), and a
+  cached result from it would then be reused by every later run, cold ones included. A
+  warm verdict is for the edit loop; take a gate decision from a cold run, as in CI. The
+  run that boots the pool writes as a cold run does.
 
 ### Deprecated
 

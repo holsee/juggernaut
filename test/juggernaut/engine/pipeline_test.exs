@@ -1491,6 +1491,43 @@ end
       assert length(calls(:await)) == 1
     end
 
+    # HOL-610, round 7: a warm worker can measure on old state in ways no recycle covers
+    # (a module moved between files, a persisted attribute), so only fresh boots write.
+    test "a run on a reused pool reads the cache and writes nothing", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, warm} = Engine.run(request(dir, config, %{pool: fn _ -> {:ok, :warm, :reused} end}))
+
+      assert warm.summary.cache_written == %{
+               written: false,
+               entries: 0,
+               reason: "a warm run does not write the cache"
+             }
+
+      # A provider that does not say is taken as reused.
+      FakeHarness.script()
+      {:ok, unsaid} = Engine.run(request(dir, config, %{pool: fn _ -> {:ok, :warm} end}))
+      assert unsaid.summary.cache_written.reason == "a warm run does not write the cache"
+
+      FakeHarness.script()
+      {:ok, cold} = Engine.run(request(dir, config))
+      assert cold.summary.counts.reused == 0
+      assert cold.summary.cache_written.written
+
+      # It still reads.
+      FakeHarness.script()
+      {:ok, read} = Engine.run(request(dir, config, %{pool: fn _ -> {:ok, :warm, :reused} end}))
+      assert read.summary.counts.reused == length(cold.mutants)
+    end
+
+    test "a run on a pool booted fresh for it writes as a cold run does", %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, fresh} = Engine.run(request(dir, config, %{pool: fn _ -> {:ok, :warm, :fresh} end}))
+      assert fresh.summary.cache_written.written
+      assert calls(:stop_pool) == []
+    end
+
     test "a provider's error stops the run", %{tmp_dir: dir} do
       config = project(dir)
       failure = Error.infrastructure("no server pool", %{category: "server", retry: true})
