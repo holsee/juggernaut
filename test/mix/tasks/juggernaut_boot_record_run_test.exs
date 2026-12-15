@@ -271,6 +271,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       kept: Map.new(kept(), &kept_case(ctx, &1)),
       mimic: mimic(ctx),
       new_module: new_module(ctx),
+      struct_field: struct_field(ctx),
       warm: warm(ctx)
     }
   end
@@ -346,6 +347,43 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
 
     added = run(ctx)
     %{first: first, added: added, next: run(ctx)}
+  end
+
+  # The cost of a struct a test builds: `%A.Cart{}` in a test compiles as the test file
+  # loads, so the struct's module is part of the start, and a new field of it drops every
+  # cached result (the guide says so).
+  defp struct_field(ctx) do
+    cart = "defmodule A.Cart do\n  defstruct items: []\nend\n"
+
+    test_cart = """
+    defmodule CartTest do
+      use ExUnit.Case
+
+      test "empty" do
+        assert %A.Cart{}.items == []
+      end
+    end
+    """
+
+    files =
+      start_files(
+        ctx,
+        %{
+          "lib/a.ex" => "defmodule A do\n  def big?(n), do: n > 6\nend\n",
+          "lib/cart.ex" => cart,
+          "test/cart_test.exs" => test_cart
+        },
+        []
+      )
+
+    commit!(ctx.root, files, true)
+    first = run(ctx)
+
+    commit!(ctx.root, %{
+      "lib/cart.ex" => String.replace(cart, "items: []", "items: [], note: nil")
+    })
+
+    %{first: first, cached: run(ctx)}
   end
 
   # The server's warm path: one pool, kept by a long-lived process, serves each run; the
@@ -527,6 +565,15 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
        %{new_module: runs} do
     assert reused(runs.added) == runs.first.summary["counts"]["mutants"]
     assert reused(runs.next) == runs.next.summary["counts"]["mutants"]
+  end
+
+  test "a new field of a struct a test builds measures every mutant again, and says why",
+       %{struct_field: runs} do
+    assert runs.first.summary["cache_written"]["written"]
+    assert reused(runs.cached) == 0
+
+    assert runs.cached.summary["reused"]["miss"]["globals"] ==
+             "the code that ran as the workers started changed: lib/cart.ex"
   end
 
   test "a warm pool whose start code changed boots again, and records the truth",
