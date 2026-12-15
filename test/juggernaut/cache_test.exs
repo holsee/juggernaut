@@ -98,6 +98,17 @@ defmodule Juggernaut.CacheTest do
       assert entry["result"]["signals"] == ["SIGKILL"]
     end
 
+    # HOL-610: a verified mark is the run's that measured it; a later run reusing the
+    # entry measured nothing, so the entry is recorded unverified.
+    test "a verified kill is recorded without its verified mark",
+         %{root: root, mutants: m, results: r} do
+      verified = struct!(r.killed, verified: true)
+
+      assert {:ok, entry} = Cache.entry(m.killed, verified, killed_footprint(), record_ctx(root))
+      assert entry["status"] == "killed"
+      refute Map.has_key?(entry["result"], "verified")
+    end
+
     test "an uncontrolled lane records its kills", %{root: root, mutants: m, results: r} do
       ctx = %{record_ctx(root) | controlled?: false}
 
