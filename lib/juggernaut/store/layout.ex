@@ -65,7 +65,6 @@ defmodule Juggernaut.Store.Layout do
           boolean()
   def adoptable?(root, stat \\ &File.lstat/1) do
     with {:ok, entries} <- File.ls(root),
-         true <- "coverage" in entries,
          true <- writable_dir?(stat, root),
          true <-
            Enum.all?(entries, &(&1 in @directories and writable_dir?(stat, Path.join(root, &1)))),
