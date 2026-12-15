@@ -107,9 +107,73 @@ defmodule Juggernaut.Cache.Surroundings do
   test or a setup) counts whole too when such code runs outside it, as that code may call
   it; so does a module with a compile hook (`@after_compile`), which runs its own code as
   it compiles. It runs before any job, so it may change what every job sees.
+
+  A file counts whole, all of it, when any module of it has a compile hook (`@on_load`,
+  `@before_compile`, `@after_compile`, `@after_verify`, `@on_definition`, also set by
+  `Module.put_attribute/3`), when one of its modules is named by a `use`, an `import` or a
+  `require` in it, or when it imports `Module`: such load code runs where the rules above
+  do not read it.
   """
   @spec loads(Macro.t()) :: [Macro.t()]
   def loads(ast) do
+    if whole_load?(ast), do: [ast], else: narrow_loads(ast)
+  end
+
+  # HOL-610, round 7b: a test file runs code at load in ways the narrower rules below do
+  # not read when any module of it has a compile hook (an `@on_load` function, a hook set
+  # by `Module.put_attribute/3`, a hook in another module of the file), when its modules
+  # `use`, `import` or `require` one another (a `__using__` runs as the user compiles), or
+  # when it imports `Module` (whose functions then read attributes by a bare name). Such a
+  # file counts whole.
+  defp whole_load?(ast) do
+    Enum.any?(found(ast, &defined/1), &(&1 in @hooks)) or
+      Enum.any?(found(ast, &directed/1), &(&1 == [:Module] or own_module?(&1, ast)))
+  end
+
+  # The module each `use`, `import` and `require` names, as alias parts.
+  defp directed({form, _meta, [{:__aliases__, _m, parts} | _opts]})
+       when form in [:use, :import, :require],
+       do: [Enum.filter(parts, &is_atom/1)]
+
+  defp directed(_node), do: []
+
+  # Whether `parts` names a module `ast` defines: by its full name, or by the end of it, as
+  # a module nested in another is named where it is aliased.
+  defp own_module?([], _ast), do: false
+
+  defp own_module?(parts, ast),
+    do: Enum.any?(own_modules(ast), &(Enum.take(&1, -length(parts)) == parts))
+
+  defp own_modules(ast) do
+    {_ast, {_scope, names}} =
+      Macro.traverse(
+        ast,
+        {[], []},
+        fn
+          {:defmodule, _meta, [{:__aliases__, _m, parts} | _body]} = node, {scope, names} ->
+            name = scope_name(scope) ++ Enum.filter(parts, &is_atom/1)
+            {node, {[name | scope], [name | names]}}
+
+          node, acc ->
+            {node, acc}
+        end,
+        fn
+          {:defmodule, _meta, [{:__aliases__, _m, _parts} | _body]} = node,
+          {[_ | scope], names} ->
+            {node, {scope, names}}
+
+          node, acc ->
+            {node, acc}
+        end
+      )
+
+    names
+  end
+
+  defp scope_name([name | _outer]), do: name
+  defp scope_name([]), do: []
+
+  defp narrow_loads(ast) do
     items = ast |> exprs() |> Enum.flat_map(&loaded/1)
     code = for {:code, node} <- items, do: node
     constants = for {:constant, name, node} <- items, do: {name, node}

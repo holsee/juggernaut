@@ -146,6 +146,46 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     """
   end
 
+  # A test file whose own module sets the limit `A` reads in an `@on_load` function.
+  defp on_load_test(limit) do
+    """
+    defmodule ZTest do
+      use ExUnit.Case
+      @on_load :limit
+
+      def limit do
+        Application.put_env(:stale_cache, :limit, #{limit})
+        :ok
+      end
+
+      test "z" do
+        assert true
+      end
+    end
+    """
+  end
+
+  # A test file whose test module uses another module of the file, which sets the limit.
+  defp sibling_use_test(limit) do
+    """
+    defmodule ZTest.Setup do
+      defmacro __using__(_opts) do
+        Application.put_env(:stale_cache, :limit, #{limit})
+        quote do: :ok
+      end
+    end
+
+    defmodule ZTest do
+      use ExUnit.Case
+      use ZTest.Setup
+
+      test "z" do
+        assert true
+      end
+    end
+    """
+  end
+
   defp doctested(d, doctest) do
     %{
       "lib/a.ex" => "defmodule A do\n  def big?(n), do: n > 5\nend\n",
@@ -348,6 +388,14 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
            """
          }
        end},
+      # HOL-610, round 7b: a test module's own `@on_load` function sets the limit as the
+      # test file loads; its body is edited.
+      {:test_module_on_load, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => on_load_test(5)},
+       fn _files -> %{"test/z_test.exs" => on_load_test(10)} end},
+      # Another module of the test file sets it in its `__using__`, which runs as the test
+      # module that uses it compiles.
+      {:test_sibling_use, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => sibling_use_test(5)},
+       fn _files -> %{"test/z_test.exs" => sibling_use_test(10)} end},
       # HOL-610, round 4: a doctest is built from the docs of the module it names.
       # The edited example, `double(0)`, kills fewer of its mutants than `double(3)` does.
       {:doctest_example_changed, [], doctested(@doc_d, "doctest D"),
@@ -1094,6 +1142,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :setup_task,
         :setup_starts_app,
         :test_file_body,
+        :test_module_on_load,
+        :test_sibling_use,
         :doctest_example_changed,
         :doctest_example_removed,
         :doctest_moduledoc,

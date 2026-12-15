@@ -314,9 +314,14 @@ results, and the run after it measures every mutant again. The miss is named in
 lib/my_app/application.ex`, `the last run that wrote the cache started it over, ...`).
 What a test file runs as it loads outside its tests (a call in its module body, `@data
 Setup.load()`, a constant it reads, also through `Module.get_attribute/2`, a helper module
-the file defines when such code runs outside it, and a module of the file with a compile
-hook such as `@after_compile`) counts also when the cache answers every job and no worker
-starts (`what the test files run as they load changed: test/setup_test.exs`). Only
+the file defines when such code runs outside it) counts also when the cache answers every
+job and no worker starts (`what the test files run as they load changed:
+test/setup_test.exs`). A test file counts whole, so that any edit to it, the body of a
+test included, drops every result, when any module of it has a compile hook (`@on_load`,
+`@before_compile`, `@after_compile`, `@after_verify`, `@on_definition`, also set by
+`Module.put_attribute/3`), when its modules `use`, `import` or `require` one another, or
+when it imports `Module`: such code runs as the file loads where no narrower rule reads
+it. Only
 `test`, `property`, `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count
 as tests: a library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) counts as
 load code, so an edit to the body of such a test measures every mutant again.
@@ -337,7 +342,9 @@ code would not give, and pass where a run without the cache fails:
 - **The docs of a compiled module read at run time** (`Code.fetch_docs/1` in a test): an edit
   to a `@doc` keeps the results. A doctest is seen: `doctest MyMod` makes every change to
   `MyMod`'s file, an example included, drop the results of the tests of that test file, and
-  a warm server worker boots again.
+  a warm server worker boots again. A document a test file doctests with `doctest_file` is
+  an input of that test file's results, so an edit to it is seen too; a new document that
+  a wildcard picks up is not (the last item of this list).
 - **A doc, a spec or a type that a macro or a function of another file reads while the module
   compiles** (an imported macro that calls `Module.get_attribute(__MODULE__, :moduledoc)`),
   when the module has no `use` and no compile hook.
