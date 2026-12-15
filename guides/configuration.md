@@ -330,10 +330,12 @@ as: M`, `m = Module`); or when its modules `use`, `import` or `require` one anot
 however written. Beyond these, its load code is trusted only when it provably stays
 outside the file: every call in it, the names of its tests and `describe` blocks and its
 `unquote` fragments included, must go to `Kernel`, `ExUnit` or a module the file does not
-define (after `alias`, `as:`, a multi-alias or an `Elixir.` prefix), and every module a
-`use`, `import` or `require` names must be one the file does not define. Anything else
-counts the file whole: a call to a module or a function of the file, a call on a value
-(`mod.limit()`, `f.()`, `apply/3`), a module or an atom made at run time
+define (after `alias`, `as:`, a multi-alias, an `Elixir.` prefix or an atom), and every
+module a `use`, `import` or `require` names must be one the file does not define. That
+module must also be known: one the compiled project has (its code, its test support, a
+dependency) or one of Elixir and OTP. Anything else counts the file whole: a call to a
+module or a function of the file, a module no alias resolves or no build has, a call on a
+value (`mod.limit()`, `f.()`, `apply/3`), a module or an atom made at run time
 (`String.to_atom/1`, `Module.concat/2`), code run from a string (`Code.eval_string/1`), or
 a module the file names by an atom or by code. A module named as data (`{MyTest, :key}`)
 or a capture (`&__MODULE__.f/2`) runs nothing and does not count. Only
@@ -399,9 +401,6 @@ code would not give, and pass where a run without the cache fails:
   the options of a `use` count in no digest, as otherwise every new test file with `async:
   true` would drop every cached result. Set such a value in the test helper or a `setup`
   instead.
-- **A function that a test file's load code calls in a module of another test file**: load
-  code may call any module the file does not define. Move such a function under
-  `test/support`, which is compiled code.
 - **Load code that reaches `Module` through a function outside the file** (a helper under
   `test/support` that calls `Module.get_attribute(module, :limit)` on the module it is
   given): the constants it reads that way are not seen. Call `Module` by name in the test

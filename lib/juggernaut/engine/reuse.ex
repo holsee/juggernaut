@@ -721,16 +721,20 @@ defmodule Juggernaut.Engine.Reuse do
   # worker starts to count it, so a change to it drops the whole cache. So does a change to
   # a file its load code names (`Footprint.load_names/1`), from the root or from the test
   # file's directory: what it reads there also runs before any job (round 7d, rule E).
+  # A module its load code calls is known outside it when the sandbox built it (the
+  # project's code, test support and dependencies) or the VM can load it (round 7d).
   defp loads(root, test_files) do
+    known = Cache.known(Sandbox.dir(root))
+
     for file <- Enum.sort(test_files),
         {:ok, source} <- [File.read(Path.join(root, file))],
-        digest <- [Footprint.loads(source)],
+        digest <- [Footprint.loads(source, known)],
         digest != nil,
-        do: {file, with_named(root, file, source, digest)}
+        do: {file, with_named(root, file, Footprint.load_names(source, known), digest)}
   end
 
-  defp with_named(root, file, source, digest) do
-    case named_hashes(root, file, Footprint.load_names(source)) do
+  defp with_named(root, file, names, digest) do
+    case named_hashes(root, file, names) do
       [] -> digest
       # juggernaut:ignore[string, tuple] the label only: the digest still changes with the files
       hashes -> Cache.digest([{"loads", digest} | hashes])

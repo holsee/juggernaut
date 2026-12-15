@@ -12,9 +12,16 @@ defmodule Juggernaut.Cache.LoadProofTest do
       code <> "\n\n  test \"t\", do: assert(lim(1) == 1)\nend\n"
   end
 
+  # The modules known outside the file: `Ext` and those under it stand for the project's
+  # lib, test/support and dependencies; any other must be one the VM can load.
+  defp known?(module),
+    do:
+      module == Ext or String.starts_with?(Atom.to_string(module), "Elixir.Ext.") or
+        LoadProof.loaded?(module)
+
   defp provable?(code) do
     {:ok, ast} = Sourceror.parse_string(file(code))
-    LoadProof.provable?(ast)
+    LoadProof.provable?(ast, &known?/1)
   end
 
   # Each pair: what provably stays outside the file, and what does not.
@@ -23,6 +30,21 @@ defmodule Juggernaut.Cache.LoadProofTest do
     alias: {"alias Ext.Sib, as: S\n  S.x()", "alias ZTest.Sib, as: S\n  S.x()"},
     plain_alias: {"alias Ext.Lim\n  Lim.x()", "alias ZTest.Sib\n  Sib.x()"},
     multi_alias: {"alias Ext.{Lim, Max}\n  Max.x()", "alias ZTest.{Other, Sib}\n  Sib.x()"},
+    alias_options:
+      {"alias Ext.Lim, warn: false\n  Lim.x()", "alias ZTest.Sib, warn: false\n  Sib.x()"},
+    alias_atom:
+      {~s|alias :"Elixir.Ext.Lim"\n  Lim.x()|, ~s|alias :"Elixir.ZTest.Sib"\n  Sib.x()|},
+    alias_atom_as:
+      {~s|alias :"Elixir.Ext.Lim", as: L\n  L.x()|, ~s|alias :"Elixir.ZTest.Sib", as: L\n  L.x()|},
+    alias_atom_unknown:
+      {~s|alias :"Elixir.Ext.Lim", as: L\n  L.x()|,
+       ~s|alias :"Elixir.NoSuchXq.Zz", as: L\n  L.x()|},
+    unknown: {"Ext.Lim.x()", "Nope.Lim.x()"},
+    unknown_alias: {"alias Ext.Lim, as: L\n  L.x()", "L.x()"},
+    unknown_erlang: {":timer.seconds(1)", ":nope_xq.x()"},
+    unknown_atom: {~s|:"Elixir.Ext.Lim".x()|, ~s|:"Elixir.NoSuchXq.Zz".x()|},
+    unknown_directive: {"use Ext.Case", "use Nope.Case"},
+    use_multi_unknown: {"use Ext.{Lim}", "use Nope.{Lim}"},
     chained_alias:
       {"alias Ext.Deep, as: D\n  alias D.Lim, as: L\n  L.x()",
        "alias ZTest, as: Z\n  alias Z.Sib, as: L\n  L.x()"},
@@ -64,7 +86,7 @@ defmodule Juggernaut.Cache.LoadProofTest do
     use: {"use Ext.Case", "use ZTest.Sib"},
     import: {"import Ext.Lim", "import Elixir.ZTest.Sib"},
     require: {"require Logger", ~s|require :"Elixir.ZTest.Sib"|},
-    use_multi: {"use Ext.{Lim, Max}", "use Elixir.{Lim, ZTest}"},
+    use_multi: {"use Ext.{Lim, Max}", "use ZTest.{Sib}"},
     use_value: {"use Ext.Lim", "mod = Ext.Lim\n  use mod"},
     use_atom: {~s|require :"Elixir.Logger"|, ~s|use :"Elixir.ZTest.Sib"|},
     module_name: {"defmodule Inner do\n  end", "defmodule __MODULE__.Inner do\n  end"},
@@ -82,18 +104,31 @@ defmodule Juggernaut.Cache.LoadProofTest do
     end
   end
 
-  test "an atom of no module's parts is no module of the file" do
-    assert provable?(~s|:"Elixir.NoSuchXq.Zz".x()|)
-  end
-
   test "unprovable/1 names what is not provable, in source order" do
     {:ok, ast} = Sourceror.parse_string(file("lim(1)\n  String.to_atom(\"a\")\n  ZTest.Sib.x()"))
-    assert LoadProof.unprovable(ast) == [:lim, :to_atom, [:ZTest, :Sib]]
+    assert LoadProof.unprovable(ast, &known?/1) == [:lim, :to_atom, [:ZTest, :Sib]]
 
     {:ok, ast} = Sourceror.parse_string(file("mod = Ext\n  mod.x()\n  apply(Ext, :x, [])"))
-    assert LoadProof.unprovable(ast) == [{:dynamic, :x}, :apply]
+    assert LoadProof.unprovable(ast, &known?/1) == [{:dynamic, :x}, :apply]
 
     {:ok, ast} = Sourceror.parse_string(file("Ext.x()"))
-    assert LoadProof.unprovable(ast) == []
+    assert LoadProof.unprovable(ast, &known?/1) == []
+
+    {:ok, ast} = Sourceror.parse_string(file("Nope.Lim.x()\n  L.x()"))
+    assert LoadProof.unprovable(ast, &known?/1) == [{:unknown, [:Nope, :Lim]}, {:unknown, [:L]}]
+  end
+
+  # Deny by default: a module the VM cannot load is unknown, unless the caller knows it.
+  test "loaded?/1 is whether the VM can load a module" do
+    assert LoadProof.loaded?(String)
+    assert LoadProof.loaded?(:erlang)
+    assert LoadProof.loaded?(:timer)
+    refute LoadProof.loaded?(Nope.Lim)
+    refute LoadProof.loaded?(:nope_xq)
+
+    {:ok, ast} = Sourceror.parse_string(file("Ext.Lim.x()"))
+    refute LoadProof.provable?(ast)
+    {:ok, ast} = Sourceror.parse_string(file("String.upcase(\"a\")"))
+    assert LoadProof.provable?(ast)
   end
 end

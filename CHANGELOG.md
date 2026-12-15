@@ -371,12 +371,13 @@ two have a setting that keeps 0.5.2's behaviour. The
   or `require` one another; and when the code it runs as it loads does not provably stay
   outside the file. That code, the names of its tests and `describe` blocks and its
   `unquote` fragments included, is trusted only when every call in it goes to a module the
-  file does not define; a call to a module or a function of the file, a call on a value
+  file does not define and the compiled project, Elixir or OTP has; a call to a module or
+  a function of the file, to a module no alias resolves or no build has, a call on a value
   (`mod.f()`, `f.()`, `apply/3`), a module or an atom made at run time
   (`String.to_atom/1`, `Module.concat/2`) or `Code.eval_string/1` counts the file whole.
   Before, such code (a sibling called in a test name, a case template named by an atom, a
   hook set through a computed `Module`, a `defdelegate` hook callback) kept the results,
-  so a stale kill stood even on a cold run. Such files are rare: one of Juggernaut's 191
+  so a stale kill stood even on a cold run. Such files are rare: one of Juggernaut's 192
   test files and one of its 35 fixture test files is one. 0.5.2 has this fault too.
 - A file that a test file's load code names as a string or reads
   (`File.read!("docs/limit.txt")`, a root `LIMIT.md`), from the root or the test file's

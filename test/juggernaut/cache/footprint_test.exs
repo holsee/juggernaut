@@ -2,6 +2,12 @@ defmodule Juggernaut.Cache.FootprintTest do
   use Juggernaut.UnitCase, async: true
 
   alias Juggernaut.Cache.Footprint
+  alias Juggernaut.Cache.LoadProof
+
+  # The modules these files call outside them (`Setup`, `Shop.Limits`) stand for the
+  # project's: known, as the sandbox would build them (`Juggernaut.Cache.known/1`).
+  defp loads(source), do: Footprint.loads(source, fn _module -> true end)
+  defp load_names(source), do: Footprint.load_names(source, fn _module -> true end)
 
   @source """
   defmodule Shop.Cart do
@@ -292,7 +298,7 @@ defmodule Juggernaut.Cache.FootprintTest do
       """
     end
 
-    assert Footprint.loads(test_file.("")) == nil
+    assert loads(test_file.("")) == nil
 
     # Attributes of constants, in any form, and tests a comprehension generates run nothing.
     for code <- [
@@ -305,12 +311,12 @@ defmodule Juggernaut.Cache.FootprintTest do
           "for n <- 1..3 do\n    test \"report \#{n}\", do: assert(n > 0)\n  end",
           "for n <- 1..3 do\n    @tag n: n\n    test \"report \#{n}\", do: assert(n > 0)\n  end"
         ],
-        do: assert({code, Footprint.loads(test_file.(code))} == {code, nil})
+        do: assert({code, loads(test_file.(code))} == {code, nil})
 
-    assert is_binary(Footprint.loads(test_file.("for n <- Setup.cases(), do: test(\"x\")")))
+    assert is_binary(loads(test_file.("for n <- Setup.cases(), do: test(\"x\")")))
 
-    assert is_binary(Footprint.loads(test_file.("for n <- 1..3 do\n    Setup.wide!(n)\n  end")))
-    assert Footprint.loads(String.replace(test_file.(""), "== 0", "== 1")) == nil
+    assert is_binary(loads(test_file.("for n <- 1..3 do\n    Setup.wide!(n)\n  end")))
+    assert loads(String.replace(test_file.(""), "== 0", "== 1")) == nil
 
     for code <- [
           "Setup.wide!()",
@@ -318,15 +324,15 @@ defmodule Juggernaut.Cache.FootprintTest do
           "describe \"x\" do\n    Setup.wide!()\n  end",
           "Mox.defmock(Shop.Mock, for: Shop.Behaviour)"
         ] do
-      digest = Footprint.loads(test_file.(code))
+      digest = loads(test_file.(code))
       assert {code, is_binary(digest)} == {code, true}
-      refute {code, digest} == {code, Footprint.loads(test_file.(code <> "\n  Setup.more!()"))}
+      refute {code, digest} == {code, loads(test_file.(code <> "\n  Setup.more!()"))}
       # Its tests are not part of it.
-      assert digest == Footprint.loads(String.replace(test_file.(code), "== 0", "== 1"))
+      assert digest == loads(String.replace(test_file.(code), "== 0", "== 1"))
     end
 
-    assert is_binary(Footprint.loads("Code.require_file(\"helper.exs\", __DIR__)\n"))
-    assert Footprint.loads("defmodule Broken do def f(, do: 1 end") != nil
+    assert is_binary(loads("Code.require_file(\"helper.exs\", __DIR__)\n"))
+    assert loads("defmodule Broken do def f(, do: 1 end") != nil
   end
 
   # HOL-610, round 4: the edges of what counts as constant (S8), and a constant attribute
@@ -356,11 +362,11 @@ defmodule Juggernaut.Cache.FootprintTest do
           "@u ~U[2026-01-01 10:00:00Z]",
           "Enum.each([1, 2], fn n ->\n    test \"n \#{n}\", do: assert(n > 0)\n  end)"
         ],
-        do: assert({code, Footprint.loads(file.(code))} == {code, nil})
+        do: assert({code, loads(file.(code))} == {code, nil})
 
     # Tests a comprehension generates: an edit to their bodies keeps the digest (none).
     generated = "for n <- 1..3 do\n    test \"n \#{n}\", do: assert(n > 0)\n  end"
-    assert Footprint.loads(file.(String.replace(generated, "n > 0", "n > -1"))) == nil
+    assert loads(file.(String.replace(generated, "n > 0", "n > -1"))) == nil
 
     for code <- [
           "@x ~X(abc)",
@@ -373,7 +379,7 @@ defmodule Juggernaut.Cache.FootprintTest do
           "feature \"x\" do\n    :ok\n  end",
           "Enum.each(Setup.cases(), fn n ->\n    test \"n \#{n}\", do: assert(n > 0)\n  end)"
         ],
-        do: assert({code, is_binary(Footprint.loads(file.(code)))} == {code, true})
+        do: assert({code, is_binary(loads(file.(code)))} == {code, true})
 
     # The generators or the filters of a comprehension changing.
     for {from, to} <- [
@@ -381,24 +387,24 @@ defmodule Juggernaut.Cache.FootprintTest do
           {"for n <- Setup.cases(), n > 1, do: test(\"n\")",
            "for n <- Setup.cases(), n > 2, do: test(\"n\")"}
         ],
-        do: refute({to, Footprint.loads(file.(from))} == {to, Footprint.loads(file.(to))})
+        do: refute({to, loads(file.(from))} == {to, loads(file.(to))})
 
     # A constant attribute that load code reads is part of it.
     reads = "@limit 5\n  Application.put_env(:shop, :limit, @limit)"
 
-    refute Footprint.loads(file.(reads)) ==
-             Footprint.loads(file.(String.replace(reads, "5", "10")))
+    refute loads(file.(reads)) ==
+             loads(file.(String.replace(reads, "5", "10")))
 
     attrs = "@attrs %{name: \"a\"}\n  @base @attrs\n  Setup.insert!(@base)"
 
-    refute Footprint.loads(file.(attrs)) ==
-             Footprint.loads(file.(String.replace(attrs, "\"a\"", "\"b\"")))
+    refute loads(file.(attrs)) ==
+             loads(file.(String.replace(attrs, "\"a\"", "\"b\"")))
 
     # One no load code reads is not.
     unread = "@create_attrs %{name: \"a\"}\n  Setup.wide!()"
 
-    assert Footprint.loads(file.(unread)) ==
-             Footprint.loads(file.(String.replace(unread, "\"a\"", "\"b\"")))
+    assert loads(file.(unread)) ==
+             loads(file.(String.replace(unread, "\"a\"", "\"b\"")))
   end
 
   describe "record/2 and stands?/2" do
@@ -529,10 +535,10 @@ defmodule Juggernaut.Cache.FootprintTest do
         "  Application.put_env(:shop, :limit, ZLimit.value())\n\n  test \"z\", do: assert(true)\nend\n"
 
     for file <- [nested, sibling] do
-      refute Footprint.loads(file) == Footprint.loads(String.replace(file, "do: 5", "do: 10"))
+      refute loads(file) == loads(String.replace(file, "do: 5", "do: 10"))
 
-      refute Footprint.loads(file) ==
-               Footprint.loads(String.replace(file, "assert(true)", "assert(1 == 1)"))
+      refute loads(file) ==
+               loads(String.replace(file, "assert(true)", "assert(1 == 1)"))
     end
 
     # No load code: a helper module counts in no digest.
@@ -540,7 +546,7 @@ defmodule Juggernaut.Cache.FootprintTest do
       "defmodule ZTest do\n  use ExUnit.Case\n\n  defmodule Limit do\n    def value, do: 5\n  end\n\n" <>
         "  test \"z\", do: assert(Limit.value() == 5)\nend\n"
 
-    assert Footprint.loads(plain) == nil
+    assert loads(plain) == nil
   end
 
   # HOL-610, round 5: load code may read a constant through `Module` (S3).
@@ -554,8 +560,8 @@ defmodule Juggernaut.Cache.FootprintTest do
           "Application.put_env(:shop, :attrs, Module.attributes_in(__MODULE__))",
           "__MODULE__ |> Module.get_last_attribute(:limit) |> Setup.set()"
         ] do
-      refute {code, Footprint.loads(file.(code))} ==
-               {code, Footprint.loads(String.replace(file.(code), "@limit 5", "@limit 10"))}
+      refute {code, loads(file.(code))} ==
+               {code, loads(String.replace(file.(code), "@limit 5", "@limit 10"))}
     end
   end
 
@@ -574,31 +580,31 @@ defmodule Juggernaut.Cache.FootprintTest do
           "@half 1 / 2",
           "doctest_file \"README.md\""
         ],
-        do: assert({code, Footprint.loads(file.(code))} == {code, nil})
+        do: assert({code, loads(file.(code))} == {code, nil})
 
-    assert is_binary(Footprint.loads(file.("@tag timeout: Setup.minutes(2)")))
+    assert is_binary(loads(file.("@tag timeout: Setup.minutes(2)")))
 
     # A piped `Enum.each/2`, and a function of several clauses: its patterns and guards are
     # heads, and the tests it generates are not load code.
     piped = "Setup.cases() |> Enum.each(fn n ->\n    test \"n \#{n}\", do: assert(n > 0)\n  end)"
 
-    assert Footprint.loads(file.(piped)) !=
-             Footprint.loads(file.(String.replace(piped, "cases", "other")))
+    assert loads(file.(piped)) !=
+             loads(file.(String.replace(piped, "cases", "other")))
 
-    assert Footprint.loads(file.(piped)) ==
-             Footprint.loads(file.(String.replace(piped, "n > 0", "n > -1")))
+    assert loads(file.(piped)) ==
+             loads(file.(String.replace(piped, "n > 0", "n > -1")))
 
     clauses =
       "Enum.each([1, 2], fn\n    1 -> test \"one\", do: assert(true)\n    n when n > 1 -> test \"n \#{n}\", do: assert(n > 0)\n  end)"
 
-    refute Footprint.loads(file.(clauses)) ==
-             Footprint.loads(file.(String.replace(clauses, "n > 1 ->", "n > 2 ->")))
+    refute loads(file.(clauses)) ==
+             loads(file.(String.replace(clauses, "n > 1 ->", "n > 2 ->")))
 
     # A constant a comprehension keeps, read by load code, rests on its generators too.
     kept = "for n <- [1, 2] do\n    @limit 5\n  end\n  Setup.put(@limit)"
 
-    refute Footprint.loads(file.(kept)) ==
-             Footprint.loads(file.(String.replace(kept, "[1, 2]", "[1, 3]")))
+    refute loads(file.(kept)) ==
+             loads(file.(String.replace(kept, "[1, 2]", "[1, 3]")))
   end
 
   # HOL-610, round 6: `Enum.each/2` runs each clause's body with that clause's heads (S2).
@@ -614,25 +620,25 @@ defmodule Juggernaut.Cache.FootprintTest do
       "Enum.each([{1, 2}, {2, 4}], fn {i, o} ->\n    test \"a \#{i}\", do: assert(B.double(i) == o)\n    test \"b \#{i}\", do: assert(is_integer(B.double(i)))\n  end)"
 
     for code <- [tagged, two] do
-      assert {code, Footprint.loads(file.(code))} == {code, nil}
+      assert {code, loads(file.(code))} == {code, nil}
       edited = String.replace(code, "B.double(", "B.double(0 + ")
-      assert {code, Footprint.loads(file.(edited))} == {code, nil}
+      assert {code, loads(file.(edited))} == {code, nil}
     end
 
     # Over generators the digest holds, a test body edit keeps it.
     called = String.replace(tagged, "[2, 3]", "Setup.cases()")
-    assert is_binary(Footprint.loads(file.(called)))
+    assert is_binary(loads(file.(called)))
 
-    assert Footprint.loads(file.(called)) ==
-             Footprint.loads(file.(String.replace(called, "n * 2", "2 * n")))
+    assert loads(file.(called)) ==
+             loads(file.(String.replace(called, "n * 2", "2 * n")))
 
     # A call moved from one clause to another changes it.
     moved = fn one, other ->
       "Enum.each([1, 2], fn\n    1 ->\n      #{one}\n      test \"one\", do: assert(true)\n\n    n ->\n      #{other}\n      test \"n \#{n}\", do: assert(n > 0)\n  end)"
     end
 
-    refute Footprint.loads(file.(moved.("Setup.wide!()", ":ok"))) ==
-             Footprint.loads(file.(moved.(":ok", "Setup.wide!()")))
+    refute loads(file.(moved.("Setup.wide!()", ":ok"))) ==
+             loads(file.(moved.(":ok", "Setup.wide!()")))
   end
 
   # HOL-610, round 6: a helper counts whole only when load code outside it may call it (S3).
@@ -644,9 +650,9 @@ defmodule Juggernaut.Cache.FootprintTest do
     end
 
     # Its own struct is load code, but only the struct counts, not its functions.
-    assert is_binary(Footprint.loads(point.(0, "[:x, :y]")))
-    assert Footprint.loads(point.(0, "[:x, :y]")) == Footprint.loads(point.(1, "[:x, :y]"))
-    refute Footprint.loads(point.(0, "[:x, :y]")) == Footprint.loads(point.(0, "[:x, :y, :z]"))
+    assert is_binary(loads(point.(0, "[:x, :y]")))
+    assert loads(point.(0, "[:x, :y]")) == loads(point.(1, "[:x, :y]"))
+    refute loads(point.(0, "[:x, :y]")) == loads(point.(0, "[:x, :y, :z]"))
 
     # Load code inside the helper and outside it, calling it: the helper is whole.
     self = fn v ->
@@ -655,7 +661,7 @@ defmodule Juggernaut.Cache.FootprintTest do
         "  Application.put_env(:shop, :limit, Setup.limit())\n\n  test \"z\", do: assert(true)\nend\n"
     end
 
-    refute Footprint.loads(self.(5)) == Footprint.loads(self.(10))
+    refute loads(self.(5)) == loads(self.(10))
   end
 
   # HOL-610, round 6: functions of `Module` that write, and read no attribute (nit 1).
@@ -669,15 +675,15 @@ defmodule Juggernaut.Cache.FootprintTest do
           "Module.put_attribute(__MODULE__, :cases, Setup.cases())",
           "Module.add_doc(__MODULE__, 1, :def, {:f, 0}, [], \"f\")"
         ] do
-      assert {code, Footprint.loads(file.(code))} ==
-               {code, Footprint.loads(String.replace(file.(code), "@limit 5", "@limit 10"))}
+      assert {code, loads(file.(code))} ==
+               {code, loads(String.replace(file.(code), "@limit 5", "@limit 10"))}
     end
 
     # One not known to read nothing still reads every constant.
     code = "Setup.set(Module.open_attribute?(__MODULE__))"
 
-    refute Footprint.loads(file.(code)) ==
-             Footprint.loads(String.replace(file.(code), "@limit 5", "@limit 10"))
+    refute loads(file.(code)) ==
+             loads(String.replace(file.(code), "@limit 5", "@limit 10"))
   end
 
   # HOL-610, round 6: the helper search stops at tests (nit 2), and a test module with a
@@ -687,8 +693,8 @@ defmodule Juggernaut.Cache.FootprintTest do
       "defmodule ZTest do\n  use ExUnit.Case\n\n  Setup.wide!()\n\n" <>
         "  test \"z\" do\n    defmodule Inner do\n      def v, do: 5\n    end\n\n    assert Inner.v() == 5\n  end\nend\n"
 
-    assert Footprint.loads(inside) ==
-             Footprint.loads(String.replace(inside, "def v, do: 5", "def v, do: 6"))
+    assert loads(inside) ==
+             loads(String.replace(inside, "def v, do: 5", "def v, do: 6"))
 
     for hook <- [
           "@after_compile __MODULE__",
@@ -701,8 +707,8 @@ defmodule Juggernaut.Cache.FootprintTest do
           "  test \"z\", do: assert(true)\nend\n"
       end
 
-      assert {hook, is_binary(Footprint.loads(file.(5)))} == {hook, true}
-      refute {hook, Footprint.loads(file.(5))} == {hook, Footprint.loads(file.(10))}
+      assert {hook, is_binary(loads(file.(5)))} == {hook, true}
+      refute {hook, loads(file.(5))} == {hook, loads(file.(10))}
     end
   end
 
@@ -720,12 +726,12 @@ defmodule Juggernaut.Cache.FootprintTest do
           "use ExUnit.Case",
           "use Shop.DataCase, async: true"
         ] do
-      assert {form, Footprint.loads(file.(form, 5))} == {form, Footprint.loads(file.(form, 6))}
+      assert {form, loads(file.(form, 5))} == {form, loads(file.(form, 6))}
     end
 
     # Any other module there is a helper, whole.
     for form <- ["use GenServer", "import Shop"] do
-      refute {form, Footprint.loads(file.(form, 5))} == {form, Footprint.loads(file.(form, 6))}
+      refute {form, loads(file.(form, 5))} == {form, loads(file.(form, 6))}
     end
   end
 
@@ -779,11 +785,11 @@ defmodule Juggernaut.Cache.FootprintTest do
     ]
 
     for {form, file} <- files do
-      assert {form, is_binary(Footprint.loads(file.(5)))} == {form, true}
-      refute {form, Footprint.loads(file.(5))} == {form, Footprint.loads(file.(10))}
+      assert {form, is_binary(loads(file.(5)))} == {form, true}
+      refute {form, loads(file.(5))} == {form, loads(file.(10))}
       # Whole: an edit to a test is seen too.
-      refute {form, Footprint.loads(file.(5))} ==
-               {form, Footprint.loads(String.replace(file.(5), "assert(true)", "assert(1 == 1)"))}
+      refute {form, loads(file.(5))} ==
+               {form, loads(String.replace(file.(5), "assert(true)", "assert(1 == 1)"))}
     end
 
     # A file of none of these keeps its narrow digest: a test edit is not seen, and a
@@ -792,8 +798,8 @@ defmodule Juggernaut.Cache.FootprintTest do
       "defmodule ZTest do\n  use ExUnit.Case\n  use Shop.Setup\n  import Shop.Limits\n" <>
         "  require Logger\n  @moduletag :slow\n" <> tests
 
-    assert Footprint.loads(plain) == nil
-    assert Footprint.loads(String.replace(plain, "assert(true)", "assert(1 == 1)")) == nil
+    assert loads(plain) == nil
+    assert loads(String.replace(plain, "assert(true)", "assert(1 == 1)")) == nil
   end
 
   # HOL-610, round 7c: rules that do not rest on how a module is named. A module of the
@@ -845,11 +851,11 @@ defmodule Juggernaut.Cache.FootprintTest do
     ]
 
     for {form, file} <- files do
-      assert {form, is_binary(Footprint.loads(file.(5)))} == {form, true}
-      refute {form, Footprint.loads(file.(5))} == {form, Footprint.loads(file.(10))}
+      assert {form, is_binary(loads(file.(5)))} == {form, true}
+      refute {form, loads(file.(5))} == {form, loads(file.(10))}
 
-      refute {form, Footprint.loads(file.(5))} ==
-               {form, Footprint.loads(String.replace(file.(5), "assert(true)", "assert(1 == 1)"))}
+      refute {form, loads(file.(5))} ==
+               {form, loads(String.replace(file.(5), "assert(true)", "assert(1 == 1)"))}
     end
 
     # A file of none of these keeps its narrow digest: an alias of a module of another
@@ -858,8 +864,8 @@ defmodule Juggernaut.Cache.FootprintTest do
       test_case <>
         "  alias Shop.Setup, as: S\n  use S\n  def helper, do: Module.concat(S, Cart)\n" <> tests
 
-    assert Footprint.loads(plain) == nil
-    assert Footprint.loads(String.replace(plain, "assert(true)", "assert(1 == 1)")) == nil
+    assert loads(plain) == nil
+    assert loads(String.replace(plain, "assert(true)", "assert(1 == 1)")) == nil
   end
 
   # HOL-610, round 7d: deny by default. A test file counts whole unless every call and
@@ -928,9 +934,9 @@ defmodule Juggernaut.Cache.FootprintTest do
     # Every form, each seen whole: the edit to its body and an edit to a test both count.
     narrow =
       for {form, file} <- files,
-          digest <- [Footprint.loads(file.(5))],
-          digest == nil or digest == Footprint.loads(file.(10)) or
-            digest == Footprint.loads(String.replace(file.(5), "assert(true)", "assert(1 == 1)")),
+          digest <- [loads(file.(5))],
+          digest == nil or digest == loads(file.(10)) or
+            digest == loads(String.replace(file.(5), "assert(true)", "assert(1 == 1)")),
           do: form
 
     assert narrow == []
@@ -957,9 +963,28 @@ defmodule Juggernaut.Cache.FootprintTest do
     for {form, code} <- controls do
       file = test_case <> code <> tests
 
-      assert {form, Footprint.loads(file)} ==
-               {form, Footprint.loads(String.replace(file, "assert(true)", "assert(1 == 1)"))}
+      assert {form, loads(file)} ==
+               {form, loads(String.replace(file, "assert(true)", "assert(1 == 1)"))}
     end
+  end
+
+  # HOL-610, round 7d: deny by default. A module load code calls that no one knows counts
+  # the file whole; by default only what the VM can load is known.
+  test "loads/2 counts whole a test file whose load code calls an unknown module" do
+    file =
+      "defmodule ZTest do\n  use ExUnit.Case\n  Nope.Setup.put()\n  test \"t\", do: assert(true)\nend\n"
+
+    edited = String.replace(file, "assert(true)", "assert(1 == 1)")
+    refute Footprint.loads(file) == Footprint.loads(edited)
+    assert Footprint.loads(file, fn _ -> true end) == Footprint.loads(edited, fn _ -> true end)
+
+    known = &(&1 == Nope.Setup or LoadProof.loaded?(&1))
+    assert Footprint.loads(file, known) == Footprint.loads(edited, known)
+
+    # Whole, its strings are all of the file's.
+    body = String.replace(file, "assert(true)", ~s|File.read!("b.txt")|)
+    assert Footprint.load_names(body) == ["b.txt", "t"]
+    assert Footprint.load_names(body, fn _ -> true end) == []
   end
 
   # HOL-610, round 7d, rule E: the strings the load code of a test file holds, the paths it
@@ -972,10 +997,10 @@ defmodule Juggernaut.Cache.FootprintTest do
     reads =
       "Setup.put(File.read!(\"docs/b.txt\"), File.read!(\"LIMIT.md\"), File.read!(\"docs/b.txt\"))"
 
-    assert Footprint.load_names(file.(reads)) == ["LIMIT.md", "docs/b.txt"]
-    assert Footprint.load_names(file.("@tag :slow")) == []
-    assert Footprint.load_names("defmodule ZTest do\n  test \"t\", do: :ok\nend\n") == []
-    assert Footprint.load_names("defmodule (") == []
+    assert load_names(file.(reads)) == ["LIMIT.md", "docs/b.txt"]
+    assert load_names(file.("@tag :slow")) == []
+    assert load_names("defmodule ZTest do\n  test \"t\", do: :ok\nend\n") == []
+    assert load_names("defmodule (") == []
   end
 
   # HOL-610, round 7b: a listing (`CompileInputs.listed/1`) rests on the names of the

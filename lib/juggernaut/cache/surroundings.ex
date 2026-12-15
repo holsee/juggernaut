@@ -117,9 +117,9 @@ defmodule Juggernaut.Cache.Surroundings do
   `import` or a `require` in it: such load code runs where the rules above do not read it,
   and these rules do not depend on how a module is named.
   """
-  @spec loads(Macro.t()) :: [Macro.t()]
-  def loads(ast) do
-    if whole_load?(ast), do: [ast], else: narrow_loads(ast)
+  @spec loads(Macro.t(), (atom() -> boolean())) :: [Macro.t()]
+  def loads(ast, known \\ &LoadProof.loaded?/1) do
+    if whole_load?(ast, known), do: [ast], else: narrow_loads(ast)
   end
 
   # HOL-610, rounds 7b and 7c: a test file runs code at load in ways the narrower rules
@@ -131,12 +131,12 @@ defmodule Juggernaut.Cache.Surroundings do
   # direct call (`alias Module, as: M`, `apply(Module, ...)`, `m = Module`), as such code
   # may set a hook or read an attribute; or when its modules `use`, `import` or `require`
   # one another. Such a file counts whole.
-  defp whole_load?(ast) do
+  defp whole_load?(ast, known) do
     Enum.any?(found(ast, &defined/1), &(&1 in @hooks or &1 in @macros)) or
       found(ast, &hook_callback/1) != [] or
       indirect_module?(ast) or
       sibling_directed?(ast) or
-      not LoadProof.provable?(ast)
+      not LoadProof.provable?(ast, known)
   end
 
   defp hook_callback({form, meta, [{:when, _m, [head | _guards]} | body]}),

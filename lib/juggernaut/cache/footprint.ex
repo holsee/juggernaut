@@ -34,6 +34,7 @@ defmodule Juggernaut.Cache.Footprint do
   though no function runs it.
   """
 
+  alias Juggernaut.Cache.LoadProof
   alias Juggernaut.Cache.Surroundings
   alias Juggernaut.Mutator.ModuleScan
 
@@ -104,11 +105,11 @@ defmodule Juggernaut.Cache.Footprint do
   tests (`Juggernaut.Cache.Surroundings.loads/1`), or nil when it runs none. A source that
   does not parse gives the digest of its content.
   """
-  @spec loads(String.t()) :: String.t() | nil
-  def loads(source) do
+  @spec loads(String.t(), (atom() -> boolean())) :: String.t() | nil
+  def loads(source, known \\ &LoadProof.loaded?/1) do
     case Sourceror.parse_string(source) do
       {:ok, ast} ->
-        case Surroundings.loads(ast) do
+        case Surroundings.loads(ast, known) do
           [] -> nil
           code -> code |> strip() |> digest()
         end
@@ -123,10 +124,10 @@ defmodule Juggernaut.Cache.Footprint do
   (`loads/1`), sorted: the paths of what it may read (HOL-610, round 7d, rule E). None when
   it runs none, or does not parse.
   """
-  @spec load_names(String.t()) :: [String.t()]
-  def load_names(source) do
+  @spec load_names(String.t(), (atom() -> boolean())) :: [String.t()]
+  def load_names(source, known \\ &LoadProof.loaded?/1) do
     case Sourceror.parse_string(source) do
-      {:ok, ast} -> ast |> Surroundings.loads() |> strings()
+      {:ok, ast} -> ast |> Surroundings.loads(known) |> strings()
       {:error, _reason} -> []
     end
   end
