@@ -358,6 +358,10 @@ defmodule Juggernaut.Runner do
   defp baseline({:killed, _kind, message}, _opts),
     do: {:failed, "the app does not start without the mutant: " <> message}
 
+  # HOL-582: a boot control lost to a signal names it, as a warm control's does.
+  defp baseline({:died, signal, message}, _opts),
+    do: {:failed, "the control's worker died by #{signal}: " <> message}
+
   defp baseline({:error, error}, _opts), do: {:failed, error.message}
 
   defp baseline_verdict(%{status: :survived}, _inventory), do: :passed

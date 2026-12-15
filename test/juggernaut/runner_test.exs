@@ -1089,6 +1089,8 @@ defmodule Juggernaut.RunnerTest do
     failing = {:ran, ran([outcome(@a, :passed), outcome(@b, :failed)])}
     down = {:error, Error.infrastructure("worker boot failed to boot (setup): no db")}
     no_app = {:killed, :boot, "worker boot failed to boot (start): no"}
+    # HOL-582: a boot control lost to a signal was a FunctionClauseError, not a verdict.
+    signal = {:died, "SIGKILL", "worker boot lost its peer: {:exit_status, 137}"}
     long = String.duplicate("x", 400)
     failure = %{kind: :error, exception: ExUnit.AssertionError, message: long <> "\nsecond"}
     long_failing = {:ran, ran([outcome(@a, :passed), %{outcome(@b, :failed) | failure: failure}])}
@@ -1097,7 +1099,8 @@ defmodule Juggernaut.RunnerTest do
           {failing, "test fails without the mutant: test/t_test.exs:7 (failed)"},
           {long_failing, "test/t_test.exs:7 (" <> String.duplicate("x", 300) <> ")"},
           {down, "worker boot failed to boot (setup): no db"},
-          {no_app, "the app does not start without the mutant: worker boot failed"}
+          {no_app, "the app does not start without the mutant: worker boot failed"},
+          {signal, "the control's worker died by SIGKILL: worker boot lost its peer"}
         ] do
       opts = [control?: true, boot_run: boot_lane(control)] ++ scripted(&answer(&1, nil))
       %{results: results} = Runner.run(boot_jobs(), [{:boot, :boot}], opts)
@@ -1374,9 +1377,11 @@ defmodule Juggernaut.RunnerTest do
     test "a replay that does not boot, or gives no verdict, fails the kill's control" do
       no_app = fn _runs -> {:killed, :boot, "worker boot failed to boot (start): no"} end
       lost = fn _runs -> {:ran, %{status: :timeout}} end
+      signal = fn _runs -> {:died, "SIGTERM", "worker boot lost its peer"} end
 
       for {replayed, reason} <- [
             {no_app, "the app does not start without the mutant: worker boot failed"},
+            {signal, "the control's worker died by SIGTERM: worker boot lost its peer"},
             {lost, "the tests fail without the mutant: the job passed its deadline"}
           ] do
         opts = [control?: true, boot_run: struck_lane(replayed)] ++ scripted(&answer(&1, nil))
