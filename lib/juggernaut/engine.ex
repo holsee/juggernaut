@@ -540,10 +540,14 @@ defmodule Juggernaut.Engine do
   defp verifies?(reused, reuse, request),
     do: Verify.wanted?(request, reuse.mode) and Enum.any?(reused, &Verify.candidate?/1)
 
-  # What a run that verifies the cached kills starts its counts with; nil when it verifies none.
-  defp verify_counts(state) do
-    if Verify.wanted?(state.request, state.reuse.mode), do: Verify.none()
+  # The mutants of the cached kills a run measures again: none yet in a run that verifies
+  # them, nil in one that does not.
+  defp verify_held(state) do
+    if Verify.wanted?(state.request, state.reuse.mode), do: MapSet.new()
   end
+
+  defp verify_counts(%{verify: nil}), do: nil
+  defp verify_counts(state), do: Verify.counts(state.verify, state.run.results)
 
   defp reuse_ctx(state, current, inventory) do
     request = state.request
@@ -577,7 +581,7 @@ defmodule Juggernaut.Engine do
     reason = plan.reuse.unwritable || "every result came from the cache"
     written = %{written: false, entries: 0, reason: reason}
     state = %{state | phases: [phase | state.phases], reuse: plan.reuse, cache_written: written}
-    state = %{state | verify: verify_counts(state)}
+    state = %{state | verify: verify_held(state)}
     state = put_results(state, plan.reused, true)
     state = put_results(state, no_coverage_results(plan), true)
     Process.put(@progress, state)
@@ -596,6 +600,8 @@ defmodule Juggernaut.Engine do
   end
 
   defp put_results(state, results, notify?) do
+    results = Enum.map(results, &Verify.mark(&1, state.verify))
+
     if notify? do
       by_id = Map.new(state.mutants, &{&1.id, &1})
       Enum.each(results, &notify_result(state, &1, Map.fetch!(by_id, &1.mutant_id)))
@@ -606,6 +612,7 @@ defmodule Juggernaut.Engine do
   end
 
   defp notify_result(state, result, mutant) do
+    result = Verify.mark(result, state.verify)
     state.request.on_event.({:mutant, mutant, result})
 
     Telemetry.mutant_stop(state.run.id, %{
@@ -841,7 +848,7 @@ defmodule Juggernaut.Engine do
       end)
 
     with {:ok, plan} <- result do
-      state = put_results(%{state | reuse: plan.reuse}, plan.reused, true)
+      state = put_results(%{state | reuse: plan.reuse, verify: plan.verify}, plan.reused, true)
       {:ok, plan, put_results(state, no_coverage_results(plan), true)}
     end
   end
@@ -975,17 +982,16 @@ defmodule Juggernaut.Engine do
         reuse_ctx(state, current, info.tests)
       )
 
-    split = split_reused(reused, reuse, request, runnable, build.mutants, opts)
-    taken = split.kept ++ Enum.map(split.held, &elem(&1, 0))
-    # The held kills are told with their verification, as each result is.
+    split = split_reused(reused, reuse, request)
+    # The held kills are told with their fresh results, as each result is.
     reused_event(split.kept, reuse, request.on_event)
 
-    taken_ids = MapSet.new(taken, & &1.mutant_id)
-    mutants = Enum.reject(build.mutants, &MapSet.member?(taken_ids, &1.id))
-    # The held mutants' normal tests are measured too, so that each verification job has
-    # the limits of the mutant's normal job (`Verify.jobs/3`).
-    held = held_mutants(split, build.mutants)
-    needed = needed_tests(Schedule.plan(mutants ++ held, opts), runnable)
+    kept = MapSet.new(split.kept, & &1.mutant_id)
+    mutants = Enum.reject(build.mutants, &MapSet.member?(kept, &1.id))
+    # A held kill's mutant is a miss whose job strikes its cached killer first, as a run
+    # whose history named that killer would (`killers/1`).
+    opts = Keyword.update!(opts, :killers, &Map.merge(&1, Verify.killers(split.held, mutants)))
+    needed = needed_tests(Schedule.plan(mutants, opts), runnable)
 
     for warning <- shared_tmp_warnings(needed, info.tests, length(workers)),
         do: request.on_event.({:warning, warning})
@@ -1005,7 +1011,8 @@ defmodule Juggernaut.Engine do
          coverage: coverage,
          schedule_opts: opts,
          reused: split.kept,
-         verify: verify_plan(split, held, opts, Verify.wanted?(request, reuse.mode)),
+         verify:
+           if(Verify.wanted?(request, reuse.mode), do: MapSet.new(split.held, & &1.mutant_id)),
          reuse: reuse,
          current: current
        })}
@@ -1013,29 +1020,12 @@ defmodule Juggernaut.Engine do
   end
 
   # HOL-610: in the gate lane (the release lane reads no cache), the cached kills are held
-  # for verification (`Juggernaut.Engine.Verify`), and a timeout kill or one whose killing
-  # test is gone (or not in its normal job), or whose normal job is the boot lane's, is
-  # measured fresh; elsewhere every reused result is kept.
-  defp split_reused(reused, reuse, request, runnable, mutants, opts) do
-    if Verify.wanted?(request, reuse.mode) do
-      split = Verify.split(reused, runnable)
-      Verify.matched(split, Schedule.plan(held_mutants(split, mutants), opts))
-    else
-      %{kept: reused, held: [], fresh: []}
-    end
-  end
-
-  defp held_mutants(split, mutants) do
-    held = MapSet.new(split.held, fn {result, _tests} -> result.mutant_id end)
-    Enum.filter(mutants, &MapSet.member?(held, &1.id))
-  end
-
-  defp verify_plan(_split, _held, _opts, false), do: nil
-
-  # The normal jobs are planned with the baseline's durations, as the main jobs are.
-  defp verify_plan(split, held, opts, true) do
-    normal = Map.new(Schedule.plan(held, opts).jobs, &{&1.mutant.id, &1})
-    %{split: split, jobs: Verify.jobs(split.held, normal, opts), mutants: held}
+  # (`Juggernaut.Engine.Verify`): each is measured again by its normal job; elsewhere every
+  # reused result is kept.
+  defp split_reused(reused, reuse, request) do
+    if Verify.wanted?(request, reuse.mode),
+      do: Verify.split(reused),
+      else: %{kept: reused, held: []}
   end
 
   # A run that reads no cache tells no reuse.
@@ -1124,12 +1114,11 @@ defmodule Juggernaut.Engine do
   @spec test_paths(Config.t()) :: [String.t()]
   defdelegate test_paths(config), to: Config
 
-  # The verification of cached kills (gate lane, HOL-610), then the main jobs
-  # (with the mutants whose verification failed), then the reconfirmation of core
-  # survivors. A core survivor is notified once, with its final result, after the
-  # reconfirmation. Gives the plan the jobs ran from with the main dispatch.
+  # The main jobs (with the mutants of the cached kills a gate run measures again,
+  # HOL-610), then the reconfirmation of core survivors. A core survivor is notified once,
+  # with its final result, after the reconfirmation. Gives the plan the jobs ran from with
+  # the main dispatch.
   defp run_jobs(plan, workers, state) do
-    {state, plan} = verify_kills(plan, workers, state)
     request = state.request
     hold? = Reconfirm.wanted?(request, nil)
 
@@ -1149,93 +1138,6 @@ defmodule Juggernaut.Engine do
         else: state
 
     {put_results(state, Enum.map(held, &state.run.results[&1]), true), {plan, main}}
-  end
-
-  # Each held cached kill runs on its killing tests (`Juggernaut.Engine.Verify`): a kill
-  # again stands, verified; a harness error replaces it; any other is measured fresh in
-  # the main jobs.
-  defp verify_kills(%{verify: nil} = plan, _workers, state), do: {state, plan}
-
-  defp verify_kills(%{verify: verify} = plan, workers, state) do
-    again = verification(verify.jobs, workers, plan, state)
-    outcome = Verify.outcome(verify.split.held, again)
-    state = put_results(state, outcome.verified ++ outcome.errors, true)
-    fresh = MapSet.new(Verify.remeasured(outcome))
-    mutants = Enum.filter(verify.mutants, &MapSet.member?(fresh, &1.id))
-    {state, plan, errored} = remeasure(plan, mutants, workers, state)
-    {%{state | verify: Verify.counts(verify.split, outcome, errored)}, plan}
-  end
-
-  defp verification([], _workers, _plan, _state), do: %{}
-
-  defp verification(jobs, workers, plan, state) do
-    opts =
-      state
-      # juggernaut:ignore[boolean] holding only changes on_result, which the merge below replaces
-      |> runner_opts(plan, true, false)
-      |> Keyword.merge(
-        max_mutants: nil,
-        fail_fast: nil,
-        footprint?: false,
-        on_result: &Runner.ignore/1
-      )
-
-    state.request.harness.run_jobs(jobs, workers, opts).results
-  end
-
-  # The mutants whose verification failed join the main jobs with their normal selection,
-  # once the tests the baseline did not run have run as a baseline of their own.
-  # Gives the state, the plan and the mutants it could not measure (harness errors).
-  defp remeasure(plan, [], _workers, state), do: {state, plan, []}
-
-  defp remeasure(plan, mutants, workers, state) do
-    request = state.request
-    extra = Schedule.plan(mutants, plan.schedule_opts)
-    # With the budget spent no job runs, so their tests need no baseline.
-    unmeasured =
-      if remaining_budget(state) == 0,
-        do: [],
-        else: needed_tests(extra, plan.runnable) -- Map.keys(plan.durations)
-
-    case run_baseline(request.harness, workers, unmeasured, request.seed) do
-      {:ok, measured} ->
-        {state, plan} = joined(plan, mutants, measured.durations, state)
-        {state, plan, []}
-
-      {:error, error} ->
-        errored = Enum.map(mutants, & &1.id)
-        {put_results(state, unmeasured_results(mutants, error), true), plan, errored}
-    end
-  end
-
-  defp joined(plan, mutants, durations, state) do
-    durations = Map.merge(plan.durations, durations)
-    # juggernaut:ignore[map_keyword] schedule_opts always holds :durations
-    opts = Keyword.put(plan.schedule_opts, :durations, durations)
-    extra = Schedule.plan(mutants, opts)
-    state = put_results(state, no_coverage_results(extra), true)
-
-    {state,
-     %{
-       plan
-       | jobs: Schedule.queue(plan.jobs ++ extra.jobs),
-         boot: plan.boot ++ extra.boot,
-         no_coverage: plan.no_coverage ++ extra.no_coverage,
-         durations: durations,
-         schedule_opts: opts
-     }}
-  end
-
-  defp unmeasured_results(mutants, error) do
-    for mutant <- mutants,
-        do: %Result{
-          mutant_id: mutant.id,
-          status: :harness_error,
-          selection: :verify,
-          reason:
-            "its cached kill did not repeat, and the baseline of its tests failed: " <>
-              error.message
-        }
   end
 
   defp held?(results, job), do: Reconfirm.candidate?(results[job.mutant.id], job.mutant)
@@ -1643,7 +1545,8 @@ defmodule Juggernaut.Engine do
        | triage_claims: state.reuse.claims,
          weakening: state.reuse.weakening,
          # juggernaut:ignore[map_keyword] Verdict's reused has no :miss or :verify, so put and put_new are one
-         reused: Map.merge(summary.reused, %{miss: state.reuse.miss, verify: state.verify}),
+         reused:
+           Map.merge(summary.reused, %{miss: state.reuse.miss, verify: verify_counts(state)}),
          cache_written: state.cache_written
      }, unscored}
   end

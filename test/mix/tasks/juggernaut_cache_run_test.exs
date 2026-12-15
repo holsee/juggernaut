@@ -258,22 +258,24 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     recorded =
       entries(context) |> Map.values() |> Enum.map(& &1["result"]["duration_ms"]) |> Enum.sum()
 
-    assert second["counts"]["reused"] == map_size(entries(context))
-    assert second["reused"]["results"] == map_size(entries(context))
-    assert second["reused"]["recorded_ms"] == recorded
-    assert second["reused"]["basis"] == "recorded durations of the reused results"
-    # The progress says so once the cache is looked up, not 0 at the plan (0.2.2). A gate
-    # run verifies each cached kill (HOL-610): the line counts the results kept as they
-    # are, and the kills are told with their verification.
-    kills = entries(context) |> Map.values() |> Enum.count(&(&1["result"]["status"] == "killed"))
-    assert kills > 0
+    # A gate run measures each cached kill again by its normal job (HOL-610): the run
+    # reuses, and its progress line counts, the other results; the kills are fresh.
+    {killed, kept} =
+      entries(context) |> Map.values() |> Enum.split_with(&(&1["result"]["status"] == "killed"))
 
-    assert context.second.progress =~
-             "cache: #{map_size(entries(context)) - kills} results reused ("
+    kills = length(killed)
+    assert kills > 0
+    kept_ms = kept |> Enum.map(& &1["result"]["duration_ms"]) |> Enum.sum()
+    assert second["counts"]["reused"] == length(kept)
+    assert second["reused"]["results"] == length(kept)
+    assert second["reused"]["recorded_ms"] == kept_ms
+    assert second["reused"]["basis"] == "recorded durations of the reused results"
+    # The progress says so once the cache is looked up, not 0 at the plan (0.2.2).
+    assert context.second.progress =~ "cache: #{length(kept)} results reused ("
 
     assert second["reused"]["verify"] == %{
              "verified" => kills,
-             "remeasured" => 0,
+             "remeasured" => kills,
              "failed" => 0,
              "errors" => 0
            }
@@ -316,11 +318,9 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     second = context.second.summary
     assert second["reused"]["miss"] == %{"globals" => nil, "mutants" => %{}, "unkeyed" => []}
 
-    assert second["cache_written"] == %{
-             "written" => false,
-             "entries" => 0,
-             "reason" => "no new result to record"
-           }
+    # The kills it measured again are written again, as fresh results.
+    kills = entries(context) |> Map.values() |> Enum.count(&(&1["result"]["status"] == "killed"))
+    assert second["cache_written"] == %{"written" => true, "entries" => kills, "reason" => nil}
 
     assert context.inner.summary["cache_written"]["reason"] ==
              "the inner lane only reads the cache"

@@ -89,7 +89,7 @@ it with 0.
     "reused": {"results": 120, "recorded_ms": 51200,
                "basis": "recorded durations of the reused results",
                "miss": {"globals": null, "mutants": {"new": 40, "code": 12}, "unkeyed": []},
-               "verify": {"verified": 30, "remeasured": 2, "failed": 1, "errors": 0}},
+               "verify": {"verified": 30, "remeasured": 31, "failed": 1, "errors": 0}},
     "cache_written": {"written": false, "entries": 0,
                       "reason": "the tree was not clean when the run started: uncommitted changes in lib/my_app/client.ex"},
     "recycles": 0
@@ -231,19 +231,15 @@ it with 0.
   the config fingerprint, so a change to it drops the cache anyway.
 - `reused.verify` says what the gate run did with the kills the cache gave (`null` when
   it verified none: the inner lane, `--no-cache`, the release lane, which reads no
-  cache). Each but a timeout kill ran again on its killing test in this run's build,
-  with the per-test timeout and deadline of the mutant's normal job. `verified` were
-  killed again by anything but a timeout, with no timeout on the way, and their cached
-  results stand, with this run's kill evidence (`verified: true` on the mutant in the
-  event stream); `remeasured` were measured afresh in the same run (a kill that rested
-  on a timeout, a killing test that is gone or no longer in the mutant's normal job, a
-  mutant whose normal job is the boot lane's, or a verification that did not kill, was
-  killed by a timeout, or did not run); `failed` counts those of them whose verification
-  ran and did not kill or whose killing test is gone; `errors` gave a harness error, in
-  the verification or in the baseline of a mutant to measure afresh (such a mutant counts
-  there only), which the run reports (exit 3) instead of the kill. The cached kills are
-  not in the stream's `reuse` event nor in the live `cache: N results reused` line, which count
-  the results kept as they are: each kill is told with its verification.
+  cache). No cached kill is reused in a gate run: each kill's mutant was measured again
+  by its normal job, in the normal queue, with its recorded killing test first, and its
+  result is a fresh result of this run. `remeasured` counts them all; of those,
+  `verified` were killed again (`verified: true` on the result and on the mutant in the
+  event stream), `failed` were not (survived, unproven, or any status but a kill, a
+  harness error or `pending`), and `errors` ended in a harness error, which the run
+  reports (exit 3). One left `pending` (the budget spent, `--max-mutants`, fail-fast) is
+  in `remeasured` only. The cached kills are not in the stream's `reuse` event nor in
+  the live `cache: N results reused` line, which count the results kept as they are.
 - `cache_written` says what the run left for the next one: `written`, the number of
   `entries`, and the `reason` it wrote none. Results are written only by a gate run that
   started and ended on a clean, committed tree, so the reason names what stopped it: the
@@ -526,7 +522,7 @@ The status values have one meaning each, the same in every document:
     "not_scored_status": {"enum": ["harness_error", "compile_error", "unproven", "pending"]},
     "kill_kind": {"enum": ["assertion", "exception", "timeout", "crash", "boot", null]},
     "test_lane": {"enum": ["unit", "integration", null]},
-    "selection": {"enum": ["tests", "file", "suite", "warm_first", "boot", "reconfirm", "verify", "none"]},
+    "selection": {"enum": ["tests", "file", "suite", "warm_first", "boot", "reconfirm", "none"]},
     "control": {"enum": ["passed", "recovered", "failed", "skipped", null]},
     "rule": {"enum": ["core", "changed", "no_coverage", "unproven", "incomplete", "empty", "base"]},
     "error_type": {"enum": ["usage", "config", "infrastructure"]},

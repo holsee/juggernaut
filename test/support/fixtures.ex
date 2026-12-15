@@ -527,8 +527,7 @@ defmodule Juggernaut.Fixtures do
       {11, 129, [],
        harness.(control <> "; " <> failure["message"]) ++
          [control: :failed, control_failure: failure, tests: [killer]]},
-      # HOL-610: a verification of a cached kill that gave a harness error.
-      {12, 130, [], harness.("something else") ++ [selection: :verify]},
+      {12, 130, [], harness.("something else")},
       {13, 105,
        [
          ignore: %{

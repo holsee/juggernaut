@@ -32,7 +32,7 @@ defmodule Juggernaut.Engine.Request do
     verify?: [
       type: :boolean,
       doc:
-        "Run each kill the cache gives again on its killing test in gate and release (true; " <>
+        "Measure each kill the cache gives again by its normal job in the gate lane (true; " <>
           "false only undoes it in tests, HOL-610)."
     ],
     cache: [

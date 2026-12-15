@@ -48,8 +48,8 @@ tells you whether a test would notice if it were wrong.
   blocking differences.
 - **Reuses what has not changed.** A second run of the same commit reused all 1,732
   results and halved the wall time; since 0.5.0 a run the cache answers whole boots no
-  pool at all (since 0.6.0, a gate run with cached kills boots one to verify them), and the
-  warm server keeps the pool booted between runs.
+  pool at all (since 0.6.0, a gate run with cached kills boots one to measure them again),
+  and the warm server keeps the pool booted between runs.
 - **Built for coding agents.** `--format agent` is one compact JSON document with each
   survivor's diff, source, the tests that ran and the command that re-checks it.
   `mix juggernaut.install --agents` writes the agent's instructions and skill.

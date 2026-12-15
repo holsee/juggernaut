@@ -319,7 +319,7 @@ defmodule Juggernaut.View.Agent do
     ])
   end
 
-  # What the verification of cached kills did (gate lane), nil when none ran.
+  # What the gate run did with the cached kills, nil when it verified none.
   defp verify(nil), do: nil
 
   defp verify(counts),

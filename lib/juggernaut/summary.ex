@@ -11,7 +11,7 @@ defmodule Juggernaut.Summary do
   `reused.recorded_ms` is the sum of the recorded durations of the reused results: the
   only basis on which time saved is ever reported. `reused.miss` says why the cache did not
   answer (`t:Juggernaut.Engine.Reuse.miss/0`; nil when the run did not read it),
-  `reused.verify` what the verification of cached kills did (`t:Juggernaut.Engine.Verify.counts/0`;
+  `reused.verify` what a gate run did with the cached kills (`t:Juggernaut.Engine.Verify.counts/0`;
   nil when the run verified none: the inner lane, a run that reads no cache), and
   `cache_written` what the run wrote to it, or why nothing
   (`t:Juggernaut.Engine.Reuse.written/0`; nil for a run recorded before 0.5.0). `timeouts` is the `timeouts` setting

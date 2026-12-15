@@ -198,27 +198,20 @@ two have a setting that keeps 0.5.2's behaviour. The
   change to a file read while compiling, the skill no longer points to the release lane
   alone, which measures on the old sandbox build, but says to stop the server and delete
   `_build/juggernaut/sandbox` and `_build/juggernaut/coverage` first.
-- A gate run verifies each kill the cache gives: before it counts, the mutant runs again
-  on its killing test, in this run's build, with the per-test timeout and deadline of the
-  mutant's normal job (its normal tests are measured in the baseline for that). Killed
-  again by an assertion, an exception or a crash, with no timeout on the way, the kill
-  stands, with what this run saw (its kill kind and killing test); otherwise (it
-  survived, it timed out, or its killing test is gone or no longer in its normal job) the
-  mutant is measured afresh in the same run, with its normal tests and timeouts. A
-  verification that times out is not run again, so nothing a cut-off test left behind
-  decides it. A cached kill that rested on a timeout, or one of a mutant whose normal job
-  is the boot lane's, is always measured afresh. So a change the cache does not see can
-  make a gate slower or keep a survivor, but no longer make it pass where a run without
-  the cache fails (a stale sandbox build aside, which `--no-cache` measures too).
-  Survivors are still reused as they are; `no_coverage` results are never cached. The
-  release lane reads no cache, so it has nothing to verify. A gate the cache answered
-  whole used to boot no pool; one with cached kills now boots one to verify them. The
-  run's summary says what was done (`reused.verify` in `--format agent` and json:
-  `verified`, `remeasured`, `failed`, `errors`), and each verified result is marked
-  `verified` in the json stream. The live `cache: N results reused` line and the
-  stream's `reuse` event now count only the results kept as they are; each cached kill
-  is told with its verification. The inner lane (`--watch`, the edit loop) still trusts
-  cached kills.
+- A gate run no longer reuses the kills the cache gives: each cached kill's mutant is
+  measured again by its normal job, in this run's build and in the normal queue, with
+  its recorded killing test run first, as a run whose history named that test would.
+  Its result is a fresh result like any other, and is written to the cache again.
+  Survivors are still reused as they are; `no_coverage` results are never cached. So a
+  change the cache does not see can make a gate slower or keep a survivor, but no longer
+  make it pass where a run without the cache fails (a stale sandbox build aside, which
+  `--no-cache` measures too). The release lane reads no cache. A gate the cache answered
+  whole used to boot no pool; one with cached kills now boots one. The run's summary says
+  what was done (`reused.verify` in `--format agent` and json: `remeasured`, every
+  cached kill, and of those `verified`, killed again, `failed` and `errors`), and each
+  kill again is marked `verified` in the json stream. The live `cache: N results reused`
+  line and the stream's `reuse` event now count only the results reused. The inner lane
+  (`--watch`, the edit loop) still reuses cached kills.
 
 ### Deprecated
 

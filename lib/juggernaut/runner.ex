@@ -1006,18 +1006,7 @@ defmodule Juggernaut.Runner do
 
   # A kill that rests only on a timeout is settled by `retimed/7` in every lane: its first
   # run with no mutant is its control. Any other kill is controlled in the gate and
-  # release lanes (`control?`). A verification of a cached kill (`:verify`, HOL-610) that
-  # times out stands as a timeout kill, which verifies nothing: the mutant is measured
-  # fresh, and no run after the cut-off one decides it (review round 2, E1/E2).
-  defp control(
-         %{status: :killed, kill_kind: :timeout} = verdict,
-         runs,
-         %{selection: :verify},
-         _pid,
-         _opts
-       ),
-       do: {verdict, runs, nil}
-
+  # release lanes (`control?`).
   defp control(%{status: :killed, kill_kind: :timeout} = verdict, runs, job, pid, opts),
     do: retimed([seen_mutant(verdict, runs)], verdict, runs, nil, job, pid, opts)
 
@@ -1056,7 +1045,7 @@ defmodule Juggernaut.Runner do
         {again, again_runs} = run_mutant(job, pid, opts, nil)
         again = died_before(again, verdict)
 
-        if timeout_kill?(again) and job.selection != :verify do
+        if timeout_kill?(again) do
           seen = seen ++ [seen_mutant(again, again_runs)]
           retimed(seen, again, again_runs, :recovered, job, pid, opts)
         else

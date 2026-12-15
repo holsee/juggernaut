@@ -9,11 +9,20 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   runs with the load-code rules switched off (`:cache_load_rules?`, so the load digest
   is always nil): the cache then reuses every result, as it did before those rules.
 
+  The later cases are those of the reviews of the verification itself, with the rules on:
+  an unseen environment change makes a killing test sleep, so a timeout, `timeouts:
+  :survived`, state a cut-off test leaves behind (for its own mutant or another's), an
+  integration-lane killer behind a unit test that hangs or is killed by a signal, decide.
+
   Per case: a cold gate writes the cache; the edit is committed; a gate with the
-  verification of cached kills undone (`verify?: false`) reads it; a gate with it reads
-  it; the truth is a `--no-cache` gate after the project's own build in the sandbox is
-  removed. Undone, the gate must be STALE (it differs from the truth); verified, its
-  verdict, exit code and counts must equal the truth's.
+  verification of cached kills undone (`verify?: false`: the cache's kills reused as they
+  are) reads it; a gate with it reads it, which measures each cached kill again by its
+  normal job, its cached killer first; the truth is a `--no-cache` gate after the
+  project's own build in the sandbox is removed. The truth's history (its previous
+  killers, `Juggernaut.Engine.killers/1`) is that of the gates before it, which name the
+  same killers as the cache: a `--no-cache` verdict that hangs on its history alone is
+  out of scope (review round 3, G2). Undone, the gate must be STALE (it differs from the
+  truth); verified, its verdict, exit code and counts must equal the truth's.
   """
   # Mix.shell/1 and the application environment are global, so these tests run serially.
   use Juggernaut.IntegrationCase, async: false
@@ -268,6 +277,97 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   end
   """
 
+  # Review round 3 (G1): the killer is an integration test; the unit test before it hangs
+  # (`@t_u_sleep`) or has its VM killed (`@t_u_kill`) under the mutant and the unseen
+  # change. A fresh job runs the unit lane first and stops there.
+  @t_u_sleep ~S"""
+  defmodule UTest do
+    use ExUnit.Case
+
+    test "u" do
+      r = A.big?(5)
+      if System.get_env("JG_MODE") == "sleep" and r, do: Process.sleep(20_000)
+      assert is_boolean(r)
+    end
+  end
+  """
+
+  @t_u_kill ~S"""
+  defmodule UTest do
+    use ExUnit.Case
+
+    test "u" do
+      r = A.big?(5)
+      if System.get_env("JG_MODE") == "sleep" and r, do: :os.cmd(~c"kill -9 #{System.pid()}")
+      assert is_boolean(r)
+    end
+  end
+  """
+
+  @t_k ~S"""
+  defmodule KTest do
+    use ExUnit.Case
+    @moduletag :integration
+
+    test "k" do
+      refute A.big?(5)
+    end
+  end
+  """
+
+  @t_main_a """
+  defmodule ATest do
+    use ExUnit.Case
+
+    test "big?" do
+      assert A.big?(6)
+      refute A.big?(4)
+      assert A.big?(100)
+    end
+  end
+  """
+
+  # Review round 3 (f2): a cut-off run of an `A` mutant leaves a guard up on its VM; a `B`
+  # mutant truly survives on a clean one. One worker, so the order of the jobs decides.
+  @lib_b """
+  defmodule B do
+    def go?(n), do: n > 5
+  end
+  """
+
+  @t_b """
+  defmodule BTest do
+    use ExUnit.Case
+
+    test "go?" do
+      Process.sleep(1500)
+      assert B.go?(6)
+      refute B.go?(4)
+      assert B.go?(100)
+    end
+  end
+  """
+
+  @t_x_ab ~S"""
+  defmodule XTest do
+    use ExUnit.Case
+
+    test "x" do
+      if System.get_env("JG_MODE") == "sleep" do
+        if A.big?(5) or B.go?(5) do
+          if :persistent_term.get(:x_busy, false), do: raise("x is already running")
+          :persistent_term.put(:x_busy, true)
+          Process.sleep(if A.big?(5), do: 4000, else: 100)
+          :persistent_term.put(:x_busy, false)
+        end
+      else
+        refute A.big?(5)
+        refute B.go?(5)
+      end
+    end
+  end
+  """
+
   # The mode comes from the load code of another test file.
   @t_x ~S'''
   defmodule XTest do
@@ -330,6 +430,19 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
          ), %{}, rules: true, env: {"JG_MODE", "sleep"}},
         {:left_top, "fp10 e left_top", left(@t_left_top), %{},
          rules: true, env: {"JG_MODE", "sleep"}},
+        {:lane_surv, "fp10 g lane_surv",
+         lane(@t_u_sleep, ~s([core: ["lib/**"], timeouts: :survived]\n)), %{},
+         rules: true, env: {"JG_MODE", "sleep"}},
+        {:lane_kill9, "fp10 g lane_kill9", lane(@t_u_kill, nil), %{},
+         rules: true, env: {"JG_MODE", "sleep"}},
+        {:fr_x, "fp10 fr xmod",
+         %{
+           "lib/a.ex" => @lib_a5,
+           "lib/b.ex" => @lib_b,
+           "test/a_test.exs" => @t_main_a,
+           "test/b_test.exs" => @t_b,
+           "test/x_test.exs" => @t_x_ab
+         }, %{}, rules: true, env: {"JG_MODE", "sleep"}, workers: 1},
         {:timeouts_survived, "fp10 c/cr to_survived_cfg",
          %{
            ".juggernaut.exs" => ~s([core: ["lib/**"], timeouts: :survived]\n),
@@ -343,6 +456,17 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   end
 
   defp v(template, value), do: String.replace(template, "@@V", to_string(value))
+
+  defp lane(unit_test, config) do
+    files = %{
+      "lib/a.ex" => @lib_a5,
+      "test/a_test.exs" => @t_main_a,
+      "test/u_test.exs" => unit_test,
+      "test/integration/k_test.exs" => @t_k
+    }
+
+    if config, do: Map.put(files, ".juggernaut.exs", config), else: files
+  end
 
   defp left(x_test),
     do: %{
@@ -381,6 +505,7 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
 
   defp steps(ctx, {_name, _review, files, edit, opts}) do
     Application.put_env(:juggernaut, :cache_load_rules?, Keyword.get(opts, :rules, false))
+    ctx = Map.put(ctx, :workers, Keyword.get(opts, :workers, 2))
     defaults = %{"lib/a.ex" => @env_a, "test/a_test.exs" => @fixture_a}
     commit!(ctx.root, Map.merge(defaults, files), true)
     # Cold: nothing of the last case cached, and the coverage index probed afresh.
@@ -473,7 +598,8 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   # Each run starts with no lock a cut-off run of `left_top` left behind.
   defp run(ctx, argv \\ []) do
     for lock <- Path.wildcard("/tmp/jg_verify_x_lock*"), do: File.rm_rf!(lock)
-    argv = ["--full" | argv] ++ ~w(--workers 2 --format agent --seed 7)
+    workers = to_string(Map.get(ctx, :workers, 2))
+    argv = ["--full" | argv] ++ ["--workers", workers | ~w(--format agent --seed 7)]
     code = CLI.run(Mix.Tasks.Juggernaut, argv, ctx)
     [json] = drain(:info)
     _errors = drain(:error)
@@ -507,8 +633,9 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
       r = runs[name]
       assert outcome(r.verified) == outcome(r.truth), "#{name}: the verified gate is STALE"
       verify = r.verified.summary["reused"]["verify"]
-      assert verify["failed"] >= 1, "#{name}: no cached kill failed its verification"
-      assert verify["verified"] + verify["remeasured"] == r.first.summary["counts"]["killed"]
+      # Every cached kill was measured again; at least one did not kill again.
+      assert verify["remeasured"] == r.first.summary["counts"]["killed"]
+      assert verify["verified"] < verify["remeasured"], "#{name}: every cached kill held"
     end
   end
 

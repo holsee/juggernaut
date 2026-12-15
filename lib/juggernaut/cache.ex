@@ -515,7 +515,8 @@ defmodule Juggernaut.Cache do
         %{
           "file" => mutant.file,
           "status" => Atom.to_string(result.status),
-          "result" => Codec.encode(result),
+          # A verified mark is this run's: a later run reusing the result measured nothing.
+          "result" => Codec.encode(%{result | verified: false}),
           "footprint" => footprint,
           "tests" => Map.new(files, &{&1, Map.fetch!(ctx.tests, &1)}),
           "run_id" => ctx.run_id,
