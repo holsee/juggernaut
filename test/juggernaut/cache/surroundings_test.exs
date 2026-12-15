@@ -113,9 +113,26 @@ defmodule Juggernaut.Cache.SurroundingsTest do
             "@spec_of Module.get_definition(__MODULE__, {:f, 1})",
             "@names Module.definitions_in(__MODULE__)",
             "@f? Module.defines?(__MODULE__, {:f, 1})",
-            "def g, do: unquote(Module.definitions_in(__MODULE__, :def))"
+            "def g, do: unquote(Module.definitions_in(__MODULE__, :def))",
+            # HOL-610, round 3: a hook or an inline in a form that is not a literal.
+            "Module.put_attribute(__MODULE__, :compile, {:inline, g: 1})",
+            "Module.put_attribute(__MODULE__, :on_load, :f)",
+            "Module.put_attribute(__MODULE__, :before_compile, Hooks)",
+            "Module.put_attribute(__MODULE__, name, :f)",
+            "@inlined {:inline, g: 1}\n  @compile @inlined",
+            "@compile unquote(opts)",
+            "for c <- [{:inline, g: 1}], do: @compile(c)"
           ],
           do: assert({code, whole?(shop(code))} == {code, true})
+
+      for code <- [
+            "@compile {:no_warn_undefined, B}",
+            "@compile :debug_info",
+            "@compile {:no_warn_undefined, __MODULE__.Helper}",
+            "@compile [:debug_info, {:no_warn_undefined, [B, C]}]",
+            "Module.put_attribute(__MODULE__, :limit, 5)"
+          ],
+          do: refute({code, whole?(shop(code))} == {code, true})
 
       for {before, later} <- [{"IO.puts(1)\n", ""}, {"", "Shop.f(1)\n"}, {"l = 5\n", ""}],
           do:

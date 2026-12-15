@@ -211,6 +211,21 @@ defmodule Juggernaut.Cache.FootprintTest do
     assert fun(many, "#exports") == "exports:" <> Footprint.sha(digest)
   end
 
+  # HOL-610, round 3: `@on_load` runs as the module loads, before any counting.
+  test "on_load?/1 finds a function to run as the module loads, in any form it is set" do
+    for code <- [
+          "@on_load :load",
+          "Module.put_attribute(__MODULE__, :on_load, :load)",
+          "Module.put_attribute(__MODULE__, name, :load)"
+        ],
+        do: assert({code, Footprint.on_load?("defmodule A do\n  #{code}\nend\n")} == {code, true})
+
+    for code <- ["@limit :on_load", "Module.put_attribute(__MODULE__, :limit, :on_load)", ""],
+        do: refute({code, Footprint.on_load?("defmodule A do\n  #{code}\nend\n")} == {code, true})
+
+    refute Footprint.on_load?("defmodule A do def f(, do: 1 end on_load")
+  end
+
   describe "record/2 and stands?/2" do
     # One module: with the nested one, an edit to any function would bring the file down.
     @cart String.replace(

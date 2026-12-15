@@ -17,9 +17,10 @@ defmodule Juggernaut.Cache.Surroundings do
       also inside other code, and so does a module whose name cannot be read), or any macro;
     * it has code outside its module other than `alias`, `import` and `require`;
     * its module has a compile hook attribute (`@on_load`, `@before_compile`,
-      `@after_compile`, `@after_verify`, `@on_definition`), inlines functions
-      (`@compile` with `:inline`, whose code is then copied into its callers and never
-      counted as run), or reads its own definitions (`Module.get_definition/2`,
+      `@after_compile`, `@after_verify`, `@on_definition`, also by
+      `Module.put_attribute/3`, or by it with a name not written as a literal), inlines
+      functions (`@compile` with `:inline` or a value worked out as it compiles, whose code
+      is then copied into its callers and never counted as run), or reads its own definitions (`Module.get_definition/2`,
       `Module.definitions_in/1,2`, `Module.defines?/2,3`).
 
   Any other file is one module whose functions run only once it is loaded. It rests on its
@@ -50,6 +51,8 @@ defmodule Juggernaut.Cache.Surroundings do
   # Functions of `Module` that read the functions of the module being compiled.
   @definitions [:get_definition, :definitions_in, :defines?]
   @directives [:alias, :import, :require]
+  # Read as variables, but a value known where they are written.
+  @special [:__MODULE__, :__DIR__, :__ENV__, :__CALLER__, :__STACKTRACE__]
 
   @doc """
   The code around the functions of `ast`, whose modules are `infos`
@@ -139,6 +142,9 @@ defmodule Juggernaut.Cache.Surroundings do
   # What `node` defines: a module or a macro, in any form that could.
   defp defined({:., _meta, [_target, name]}) when name in @modules or name in @macros, do: [name]
 
+  defp defined({{:., _meta, [target, :put_attribute]}, _m, [_module, name | _value]}),
+    do: if(elixir_module?(target), do: put(AST.literal_value(name)), else: [])
+
   defp defined({:., _meta, [target, :create]}),
     do: if(elixir_module?(target), do: [:create], else: [])
 
@@ -153,8 +159,24 @@ defmodule Juggernaut.Cache.Surroundings do
 
   defp defined(node), do: if(module_renamed?(node), do: [:create], else: [])
 
+  # `Module.put_attribute/3` of a hook, of `:compile` (which may inline), or of a name not
+  # written as a literal, which may be either (and so `:on_load`).
+  defp put({:ok, name}) when name in @hooks, do: [name]
+  defp put({:ok, :compile}), do: [:inline]
+  defp put({:ok, _name}), do: []
+  defp put(_not_literal), do: [:on_load]
+
   defp inline(:inline), do: [:inline]
   defp inline({:__block__, _meta, [:inline]}), do: [:inline]
+  # A value worked out as it compiles may hold `:inline`: an attribute read, a variable, an
+  # `unquote`.
+  defp inline({:@, _meta, [{_name, _m, context}]}) when is_atom(context), do: [:inline]
+  defp inline({:unquote, _meta, _args}), do: [:inline]
+
+  defp inline({name, _meta, context})
+       when is_atom(name) and is_atom(context) and name not in @special,
+       do: [:inline]
+
   defp inline(_node), do: []
 
   defp documentation(info) do

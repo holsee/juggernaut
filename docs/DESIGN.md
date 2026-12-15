@@ -994,8 +994,10 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   `require Limits, as: L` and more): the file defines more than one module (`defimpl`,
   `defprotocol` and `Module.create` count, in any form and place) or any macro; it has code
   outside its module but `alias`, `import` and `require`; or the module has a compile hook
-  attribute, `@compile` with `:inline` (the compiler copies such a function into its
-  callers, so it is never counted as run), or reads its own definitions
+  attribute (`Module.put_attribute/3` of a hook, of `:compile` or of a name not written as
+  a literal counts too), `@compile` with `:inline` or a value worked out as it compiles
+  (`@compile @opts`; the compiler copies an inlined function into its callers, so it is
+  never counted as run), or reads its own definitions
   (`Module.get_definition`, `definitions_in`, `defines?`). The cost: 2 of the 208 files here count whole, and 72 of the 635 dependency files with a
   function [M].
   Any other file is one module, and its `#around` is the file in source order with each
@@ -1010,7 +1012,7 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   calls `Module` (but `concat`, `safe_concat` and `split`), else not, as they then change
   no compiled function. (A changed `@derive` was seen before too: the implementation it
   generates is a module the source does not define, so its key is the whole file's.) Not
-  seen: docs read at run time (`Code.fetch_docs/1`), a documentation attribute that a macro
+  seen: a compile hook or an inline that a `use` or an imported macro sets, docs read at run time (`Code.fetch_docs/1`), a documentation attribute that a macro
   or function of another file reads without a `use`, a function body that a
   `__before_compile__` of another file reads, a file that a module body reaches only
   through another module of its own file, line numbers, a sigil's delimiter, and `m.a`

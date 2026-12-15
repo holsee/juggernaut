@@ -91,7 +91,7 @@ defmodule Juggernaut.Cache.Footprint do
   """
   @spec on_load?(String.t()) :: boolean()
   def on_load?(source) do
-    with true <- String.contains?(source, "on_load"),
+    with true <- String.contains?(source, ["on_load", "put_attribute"]),
          {:ok, ast} <- Sourceror.parse_string(source) do
       Surroundings.on_load?(ast)
     else

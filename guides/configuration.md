@@ -282,8 +282,9 @@ counts whole, so that any edit to its code drops them, when one of its functions
 while it compiles or loads: it defines more than one module (nested ones, `defimpl` and
 `defprotocol` count) or any macro; it has code outside its module other than `alias`,
 `import` and `require`; or its module has a compile hook (`@on_load`, `@before_compile`,
-`@after_compile`, `@after_verify`, `@on_definition`), inlines functions (`@compile` with
-`:inline`), or reads its own functions (`Module.get_definition/2`,
+`@after_compile`, `@after_verify`, `@on_definition`, also set by `Module.put_attribute/3`, or
+by it with a name that is not written out), inlines functions (`@compile` with `:inline`, or
+with a value worked out as it compiles, such as `@compile @opts`), or reads its own functions (`Module.get_definition/2`,
 `Module.definitions_in/1`, `Module.defines?/2`). Comments and layout never count.
 
 Every result also rests on the code that ran as the workers started: the application's
@@ -316,6 +317,10 @@ code would not give, and pass where a run without the cache fails:
 - **The body of a function that another file reads while the module compiles**, through a
   `use` whose `__before_compile__` calls `Module.get_definition/2`: the names of the
   functions count, their bodies do not.
+- **A compile hook or an inline that a `use` or an imported macro sets** (a `__using__`
+  that puts `@on_load` or `@compile {:inline, ...}`): it is not in the file's source, so
+  the file does not count whole. An edit to an inlined function keeps the results of the
+  tests that ran its callers.
 - **Code that reads its own line** (`__ENV__.line`, a stacktrace, a macro that keeps
   `__CALLER__.line`): a comment or a blank line above it moves the line, and the results
   stand.

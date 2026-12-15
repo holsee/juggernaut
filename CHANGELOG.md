@@ -253,11 +253,11 @@ two have a setting that keeps 0.5.2's behaviour. The
   a doc the code reads (`def help, do: @moduledoc`). Mix's graph, which has no edge from a
   file to itself, does not show these. Three kinds of edit drop more cached results than
   before. In a file that defines more than one module (`defimpl` and `defprotocol` count),
-  any macro, a compile hook, an inlined function or code outside its module, every edit to
-  its code drops the results of the tests that ran code of it. Adding, removing or moving a
-  function does too; adding or removing a clause next to the others of its function does
-  not. In a module with a `use` (a schema, a LiveView, a GenServer), so does an edit to a
-  doc, a spec or a type. A comment or the layout never does.
+  any macro, a compile hook, an inlined function (also set by `Module.put_attribute/3` or
+  `@compile @opts`) or code outside its module, every edit to its code drops the results of
+  the tests that ran code of it. Adding, removing or moving a function does too; adding or
+  removing a clause next to the others of its function does not. In a module with a `use`
+  (a schema, a LiveView, a GenServer), so does an edit to a doc, a spec or a type. A comment or the layout never does.
 - A cached result no longer outlives a function added to or removed from a file it ran code
   of (code can find one by name, as a LiveView finds `handle_params/3`), a function moved
   past an attribute or a decorator, or an edit to an inlined function (`@compile {:inline,
