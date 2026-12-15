@@ -27,7 +27,10 @@ defmodule Juggernaut.CLI.Task do
           optional(:ansi) => boolean(),
           optional(:tty) => boolean(),
           optional(:progress) => (String.t() -> term()),
-          optional(:pool) => (map() -> {:ok, pid()} | {:error, Error.t()})
+          optional(:pool) => (map() ->
+                                {:ok, pid()}
+                                | {:ok, pid(), :fresh | :reused}
+                                | {:error, Error.t()})
         }
   @type outcome :: :ok | {:ok, ExitCode.t()} | {:error, Error.t()}
 
