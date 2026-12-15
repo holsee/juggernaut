@@ -24,8 +24,8 @@ defmodule Juggernaut.Cache.Surroundings do
       `Module.definitions_in/1,2`, `Module.defines?/2,3`).
 
   Any other file is one module whose functions run only once it is loaded. It rests on its
-  code in source order with each run of consecutive clauses of one function stood in for
-  by its kind, name and arities: so on the names of its functions (read at run time by `function_exported?/3`,
+  code in source order with each clause stood in for by its kind, name and arities (one
+  entry for a function whose clauses all stand together, with nothing between them): so on the names of its functions (read at run time by `function_exported?/3`,
   `__info__/1`, a LiveView's `handle_params/3`), and on where a clause stands among the
   attributes and the other code (an attribute set again, a decorator, a `for` that defines
   clauses), but not on a function body. Of its documentation attributes, `@derive`,
@@ -149,8 +149,8 @@ defmodule Juggernaut.Cache.Surroundings do
     constant?
   end
 
-  # The file in source order, each run of consecutive clauses of one function stood in
-  # for by `[kind, name, arities]` (a list, which `Macro.prewalk/2` leaves alone), and the
+  # The file in source order, each clause (or each function whose clauses stand together)
+  # stood in for by `[kind, name, arities]` (a list, which `Macro.prewalk/2` leaves alone), and the
   # documentation attributes nothing reads left out; the whole file when it has code
   # outside the module that could run a function of it.
   defp skeleton(ast, info) do
@@ -184,9 +184,11 @@ defmodule Juggernaut.Cache.Surroundings do
 
   defp outline_body(other, _info), do: other
 
-  # A clause stands as its function's kind, name and arities. Consecutive clauses of one
-  # function stand as one entry: a clause added to or removed from a function changes
-  # only that function's hash, and a clause moved past other code still changes this.
+  # A clause stands as its function's kind, name and arities. The clauses of a function that
+  # all stand together, with nothing between them, are one entry: a clause added to,
+  # removed from or reordered in it changes only that function's hash. A function whose
+  # clauses stand in more than one run (an attribute, a `for`, a directive between them)
+  # keeps an entry per clause, so a clause moved from one run to another changes this.
   defp entry(node, clauses) do
     case clauses do
       %{^node => clause} -> {:clauses, [clause.kind, clause.name, ModuleScan.arities(clause)]}
@@ -194,10 +196,20 @@ defmodule Juggernaut.Cache.Surroundings do
     end
   end
 
-  defp merge([{:clauses, entry} | [{:clauses, entry} | _] = rest]), do: merge(rest)
-  defp merge([{:clauses, entry} | rest]), do: [entry | merge(rest)]
-  defp merge([node | rest]), do: [node | merge(rest)]
-  defp merge([]), do: []
+  defp merge(nodes) do
+    runs = for {:clauses, entry} <- Enum.dedup(nodes), do: entry
+    collapse(nodes, MapSet.new(runs -- Enum.uniq(runs)))
+  end
+
+  defp collapse([{:clauses, entry} | [{:clauses, entry} | _] = rest], split) do
+    if MapSet.member?(split, entry),
+      do: [entry | collapse(rest, split)],
+      else: collapse(rest, split)
+  end
+
+  defp collapse([{:clauses, entry} | rest], split), do: [entry | collapse(rest, split)]
+  defp collapse([node | rest], split), do: [node | collapse(rest, split)]
+  defp collapse([], _split), do: []
 
   defp prose?({:@, _meta, [{name, _m, _args}]} = node, docs),
     do: name in @prose and node not in docs

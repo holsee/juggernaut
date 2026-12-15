@@ -1001,11 +1001,13 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   (`Module.get_definition`, `definitions_in`, `defines?`). The cost: 2 of the 208 files here count whole, and 72 of the 635 dependency files with a
   function [M].
   Any other file is one module, and its `#around` is the file in source order with each
-  run of consecutive clauses of one function stood in for by `[kind, name, arities]`: the
+  clause stood in for by `[kind, name, arities]`, one entry for a function whose clauses all
+  stand together (nothing between them; HOL-610 round 4: else a clause moved from one run
+  of them to another, past an attribute, would change nothing): the
   names of its functions, which code reads at run time (`function_exported?/3`,
   `__info__/1`), and where each clause stands among the attributes, decorators and `for`s,
-  but no function body and not how many clauses a function has (a clause added to or
-  removed from a function changes only its hash). Of its
+  but no function body and, for a function whose clauses stand together, not how many
+  clauses it has (a clause added, removed or reordered changes only its hash). Of its
   documentation attributes, `@derive`, `@behaviour`, `@callback`, `@macrocallback` and
   `@optional_callbacks` count always; `@doc`, `@moduledoc`, `@typedoc`, `@spec`, `@type`,
   `@typep`, `@opaque` and `@impl` when the module reads the attribute, has a `use`, or

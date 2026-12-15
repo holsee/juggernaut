@@ -82,6 +82,29 @@ defmodule Juggernaut.Cache.SurroundingsTest do
           do: refute({to, around(shop(from))} == {to, around(shop(to))})
     end
 
+    # HOL-610, round 4: a function whose clauses stand in more than one run (an attribute,
+    # a `for`, a directive or a decorator between them): a clause moved from one run to
+    # another changes neither the runs nor the function's hash, yet what applies to it does.
+    test "rests on which run of its function a clause stands in" do
+      for {from, to} <- [
+            {"@x 1\n  def k(:a), do: @x\n  def k(:b), do: @x\n  @x 2\n  def k(:c), do: @x",
+             "@x 1\n  def k(:a), do: @x\n  @x 2\n  def k(:b), do: @x\n  def k(:c), do: @x"},
+            {"def m(1), do: 1\n  def m(2), do: 2\n  for n <- [3], do: def(m(unquote(n)), do: 3)\n  def m(_), do: 0",
+             "def m(1), do: 1\n  for n <- [3], do: def(m(unquote(n)), do: 3)\n  def m(2), do: 2\n  def m(_), do: 0"},
+            {"def k(:a), do: 1\n  def k(:b), do: B.x()\n  alias Other, as: B\n  def k(:c), do: B.x()",
+             "def k(:a), do: 1\n  alias Other, as: B\n  def k(:b), do: B.x()\n  def k(:c), do: B.x()"},
+            {"def k(:a), do: 1\n  def k(:b), do: 2\n  @decorate :auth\n  def k(:c), do: 3",
+             "def k(:a), do: 1\n  @decorate :auth\n  def k(:b), do: 2\n  def k(:c), do: 3"},
+            {"def k(:a), do: 1\n  def k(:b), do: 2\n  require Logger\n  def k(:c), do: 3",
+             "def k(:a), do: 1\n  require Logger\n  def k(:b), do: 2\n  def k(:c), do: 3"}
+          ],
+          do: refute({to, around(shop(from))} == {to, around(shop(to))})
+
+      # One run: a clause reordered keeps the outline (the function's hash changes).
+      assert around(shop("def g(:a), do: 1\n  def g(:b), do: 2")) ==
+               around(shop("def g(:b), do: 2\n  def g(:a), do: 1"))
+    end
+
     # HOL-610, round 3: a clause added to or removed from a function changes that
     # function's hash only; through the boot record it would drop every result.
     test "does not rest on how many clauses a function has" do
