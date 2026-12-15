@@ -12,7 +12,9 @@ defmodule Juggernaut.Peer.Boot do
        find nothing to do; it was most of a boot (2 s of a 4.4 s boot on a small fixture),
        paid again by every recycle and boot-lane job. The worker's environment
        (`MIX_TEST_PARTITION`) was set by `:peer` before this, so the config sees it;
-    2. `:setup` - the `worker_setup` tasks (by default the steps of the project's `test`
+    2. `:setup` - on any worker but a boot-lane one, start counting the functions run
+       (`Juggernaut.Peer.Footprint.arm_boot/1`, until the `:tests` stage ends); then the
+       `worker_setup` tasks (by default the steps of the project's `test`
        alias other than `test`, such as `ecto.create` and `ecto.migrate`), each retried
        `retries` times, `backoff_ms` apart and doubling, before the boot fails;
     3. `:start` - on a boot-lane worker, mark the `progress` file (`mark_switched/1`)
@@ -304,7 +306,14 @@ defmodule Juggernaut.Peer.Boot do
     end
   end
 
+  # Any worker but a boot-lane one counts the functions run from here to the end of the
+  # `tests` stage, which every cached result rests on
+  # (`Juggernaut.Peer.Footprint.take_boot/0`): a setup step (the test alias's `run
+  # priv/seeds.exs`, one that starts the app) runs the project's code too.
   defp setup(acc) do
+    if acc.opts.switch == 0,
+      do: Footprint.arm_boot(List.wrap(Keyword.get(acc.project, :app)))
+
     acc.opts.setup
     |> setup_steps(Keyword.get(acc.project, :aliases, []))
     |> Enum.reduce_while({:ok, acc}, fn step, ok ->
@@ -373,12 +382,9 @@ defmodule Juggernaut.Peer.Boot do
   # A boot-lane worker starts with its mutant on. Any other worker records the sites hit
   # from here to the end of the `tests` stage (the app starting, the test helpers and the
   # test files loading): the boot set, which no job can test, since none of it runs again.
-  # It counts the functions run in that time too, which every cached result rests on
-  # (`Juggernaut.Peer.Footprint.take_boot/0`).
   defp start(acc) do
     if acc.opts.switch == 0 do
       Recorder.arm_boot()
-      Footprint.arm_boot(List.wrap(Keyword.get(acc.project, :app)))
       Switch.set(Switch.probe())
     else
       mark_switched(acc.opts[:progress])
