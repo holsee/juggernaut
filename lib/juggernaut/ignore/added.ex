@@ -46,7 +46,8 @@ defmodule Juggernaut.Ignore.Added do
 
   The comparison decides a report, never the run: when it fails (git cannot show a file,
   a file cannot be read, anything raises), the result is `{[], nil, why}`, not compared,
-  for the run to warn of.
+  for the run to warn of. `why` reads on after "not compared": "with <commit>: ..." or
+  "because finding the commit to compare with failed: ...".
   """
   @spec find([file()], map()) ::
           {[map()], Juggernaut.Summary.ignores_since() | nil} | {[], nil, String.t()}
@@ -59,7 +60,9 @@ defmodule Juggernaut.Ignore.Added do
         {[], nil}
     end
   rescue
-    exception -> {[], nil, "the commit to compare with: " <> Exception.message(exception)}
+    exception ->
+      {[], nil,
+       "because finding the commit to compare with failed: " <> Exception.message(exception)}
   end
 
   defp compare(files, since, commit, ctx) do
@@ -68,13 +71,13 @@ defmodule Juggernaut.Ignore.Added do
         {entries, since}
 
       {:error, %{message: message}} ->
-        {[], nil, "#{since["commit"]}: " <> Git.without_hint(message)}
+        {[], nil, "with #{since["commit"]}: " <> Git.without_hint(message)}
 
       {:error, reason} ->
-        {[], nil, "#{since["commit"]}: " <> describe(reason)}
+        {[], nil, "with #{since["commit"]}: " <> describe(reason)}
     end
   rescue
-    exception -> {[], nil, "#{since["commit"]}: " <> Exception.message(exception)}
+    exception -> {[], nil, "with #{since["commit"]}: " <> Exception.message(exception)}
   end
 
   defp describe(reason) when is_binary(reason), do: reason
@@ -153,7 +156,8 @@ defmodule Juggernaut.Ignore.Added do
   defp read(root, path) do
     case File.read(Path.join(root, path)) do
       {:ok, source} -> {:ok, source}
-      {:error, reason} -> {:error, "#{path}: " <> describe(reason)}
+      # The file in the working tree, not at the commit.
+      {:error, reason} -> {:error, "cannot read #{path} now: " <> describe(reason)}
     end
   end
 

@@ -288,7 +288,7 @@ defmodule Juggernaut.Ignore.AddedTest do
         end)
 
       assert {[], nil, why} = Added.find(files, ctx)
-      assert why == "#{short}: cannot read lib/a.ex at #{full}: fatal: bad object"
+      assert why == "with #{short}: cannot read lib/a.ex at #{full}: fatal: bad object"
     end
 
     @tag :tmp
@@ -298,7 +298,7 @@ defmodule Juggernaut.Ignore.AddedTest do
       File.rm!(Path.join(dir, "lib/a.ex"))
 
       assert {[], nil, why} = Added.find(files, ctx)
-      assert why == "#{short}: lib/a.ex: no such file or directory"
+      assert why == "with #{short}: cannot read lib/a.ex now: no such file or directory"
     end
 
     @tag :tmp
@@ -309,7 +309,8 @@ defmodule Juggernaut.Ignore.AddedTest do
           _args, _root -> nil
         end)
 
-      assert Added.find(files, ctx) == {[], nil, "the commit to compare with: boom"}
+      assert Added.find(files, ctx) ==
+               {[], nil, "because finding the commit to compare with failed: boom"}
     end
   end
 end

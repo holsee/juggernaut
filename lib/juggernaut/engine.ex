@@ -482,7 +482,7 @@ defmodule Juggernaut.Engine do
        %{
          code: :new_ignores_not_compared,
          message:
-           "new ignore comments were not compared with " <>
+           "new ignore comments were not compared " <>
              why <>
              ", so the reports say that nothing was compared (new_ignores_since is null)",
          file: nil,

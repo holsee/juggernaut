@@ -1343,7 +1343,7 @@ end
         assert [%{message: message}] =
                  for({:warning, %{code: :new_ignores_not_compared} = w} <- events(), do: w)
 
-        assert message =~ "new ignore comments were not compared with"
+        assert message =~ "new ignore comments were not compared with "
         assert message =~ why
       end
     end
