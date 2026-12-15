@@ -229,14 +229,21 @@ it with 0.
   `path_dep_outside_repository`). Empty in a run whose dependencies are all inside.
   Juggernaut itself, as a path dependency on a checkout, is never named: its code is in
   the config fingerprint, so a change to it drops the cache anyway.
-- `reused.verify` says what the gate or release run did with the kills the cache gave
-  (`null` when it verified none: the inner lane, a run that reads no cache). Each but a
-  timeout kill ran again on its killing test in this run's build. `verified` were killed again, and their
-  cached results stand (`verified: true` on the mutant in the event stream);
-  `remeasured` were measured afresh in the same run (a kill that rested on a timeout, a
-  killing test that is gone, or a verification that did not kill); `failed` counts those
-  of them whose verification did not kill or whose killing test is gone; `errors` gave a
-  harness error, which the run reports (exit 3) instead of the kill.
+- `reused.verify` says what the gate run did with the kills the cache gave (`null` when
+  it verified none: the inner lane, `--no-cache`, the release lane, which reads no
+  cache). Each but a timeout kill ran again on its killing test in this run's build,
+  with the per-test timeout and deadline of the mutant's normal job. `verified` were
+  killed again by anything but a timeout, with no timeout on the way, and their cached
+  results stand, with this run's kill evidence (`verified: true` on the mutant in the
+  event stream); `remeasured` were measured afresh in the same run (a kill that rested
+  on a timeout, a killing test that is gone or no longer in the mutant's normal job, a
+  mutant whose normal job is the boot lane's, or a verification that did not kill, was
+  killed by a timeout, or did not run); `failed` counts those of them whose verification
+  ran and did not kill or whose killing test is gone; `errors` gave a harness error, in
+  the verification or in the baseline of a mutant to measure afresh (such a mutant counts
+  there only), which the run reports (exit 3) instead of the kill. The cached kills are
+  not in the stream's `reuse` event nor in the live `cache: N results reused` line, which count
+  the results kept as they are: each kill is told with its verification.
 - `cache_written` says what the run left for the next one: `written`, the number of
   `entries`, and the `reason` it wrote none. Results are written only by a gate run that
   started and ended on a clean, committed tree, so the reason names what stopped it: the

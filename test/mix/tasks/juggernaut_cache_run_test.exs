@@ -267,7 +267,9 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     # are, and the kills are told with their verification.
     kills = entries(context) |> Map.values() |> Enum.count(&(&1["result"]["status"] == "killed"))
     assert kills > 0
-    assert context.second.progress =~ "cache: #{map_size(entries(context)) - kills} results reused ("
+
+    assert context.second.progress =~
+             "cache: #{map_size(entries(context)) - kills} results reused ("
 
     assert second["reused"]["verify"] == %{
              "verified" => kills,

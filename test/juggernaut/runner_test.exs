@@ -334,6 +334,67 @@ defmodule Juggernaut.RunnerTest do
     assert result.status == :killed and result.control == :recovered
   end
 
+  # HOL-610, review round 2 (E1/E2): what the cut-off run left behind (a persistent term,
+  # a lock whose `after` never ran) must not decide a verification, so none runs again.
+  test "a verification of a cached kill that times out stands as a timeout, run once" do
+    timed_out = fn id ->
+      %{
+        outcome(id, :failed)
+        | failure: %{kind: :error, exception: ExUnit.TimeoutError, message: "timed out"}
+      }
+    end
+
+    # The first run times out; any later run would raise, as left state can make it.
+    fun = fn
+      %{switch: 0} = request -> answer(request, nil)
+      _mutant -> ran([timed_out.(@a)])
+    end
+
+    for timed <- [
+          fun,
+          fn request ->
+            if request.switch == 0, do: answer(request, nil), else: %{status: :timeout}
+          end
+        ] do
+      %{results: %{"m" => result}} =
+        Runner.run(
+          [job("m", 4, selection: :verify)],
+          [{1, :w1}],
+          [control?: true] ++ scripted(timed)
+        )
+
+      assert [{:w1, 4, _}] = requests()
+      assert result.status == :killed and result.kill_kind == :timeout
+      assert result.control == nil
+    end
+  end
+
+  test "a verification whose control fails is not decided by a timeout on the fresh worker" do
+    timed_out = %{
+      outcome(@a, :failed)
+      | failure: %{kind: :error, exception: ExUnit.TimeoutError, message: "timed out"}
+    }
+
+    # The mutant kills; the control fails on that worker, passes on a fresh one; the
+    # mutant then times out there, which settles nothing for a verification.
+    fun =
+      counted(fn request, n ->
+        case n do
+          1 -> answer(request, @a)
+          2 -> ran([outcome(@a, :failed)])
+          3 -> answer(request, nil)
+          _ -> ran([timed_out])
+        end
+      end)
+
+    %{results: %{"m" => result}} =
+      Runner.run([job("m", 4, selection: :verify)], [{1, :w1}], [control?: true] ++ scripted(fun))
+
+    assert [{:w1, 4, _}, {:w1, 0, _}, {:w1, 0, _}, {:w1, 4, _}] = requests()
+    assert result.status == :killed and result.kill_kind == :timeout
+    assert result.control == :recovered
+  end
+
   test "a control that times out on the fresh worker twice is a harness error" do
     timed_out = fn id ->
       %{

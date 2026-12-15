@@ -222,6 +222,52 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   end
   '''
 
+  # Review round 2 (E1): a guard the test lifts itself at its end (not in `on_exit`):
+  # cut off by a timeout, it stays up, and a second run on that worker raises.
+  @t_left_pt ~S"""
+  defmodule XTest do
+    use ExUnit.Case
+
+    test "x" do
+      r = A.big?(5)
+
+      if System.get_env("JG_MODE") == "sleep" do
+        if r do
+          if :persistent_term.get(:x_busy, false), do: raise("x is already running")
+          :persistent_term.put(:x_busy, true)
+          Process.sleep(2500)
+          :persistent_term.put(:x_busy, false)
+        end
+      else
+        refute r
+      end
+    end
+  end
+  """
+
+  # Review round 2 (E2): a lock directory removed in `after`, which a kill by timeout
+  # skips: the leftover outlives the worker, and the control then fails.
+  @t_left_top ~S"""
+  defmodule XTest do
+    use ExUnit.Case
+
+    test "x" do
+      lock = "/tmp/jg_verify_x_lock" <> System.get_env("MIX_TEST_PARTITION", "")
+      File.mkdir!(lock)
+
+      try do
+        r = A.big?(5)
+
+        if System.get_env("JG_MODE") == "sleep",
+          do: if(r, do: Process.sleep(2500)),
+          else: refute(r)
+      after
+        File.rm_rf!(lock)
+      end
+    end
+  end
+  """
+
   # The mode comes from the load code of another test file.
   @t_x ~S'''
   defmodule XTest do
@@ -274,6 +320,16 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
            "test/x_test.exs" => @t_xenv,
            "test/y_test.exs" => @t_slow
          }, %{}, rules: true, env: {"JG_MODE", "sleep"}},
+        {:left_pt, "fp10 e left_pt", left(@t_left_pt), %{},
+         rules: true, env: {"JG_MODE", "sleep"}},
+        {:left_pt_survived, "fp10 e left_pt_survived",
+         Map.put(
+           left(@t_left_pt),
+           ".juggernaut.exs",
+           ~s([core: ["lib/**"], timeouts: :survived]\n)
+         ), %{}, rules: true, env: {"JG_MODE", "sleep"}},
+        {:left_top, "fp10 e left_top", left(@t_left_top), %{},
+         rules: true, env: {"JG_MODE", "sleep"}},
         {:timeouts_survived, "fp10 c/cr to_survived_cfg",
          %{
            ".juggernaut.exs" => ~s([core: ["lib/**"], timeouts: :survived]\n),
@@ -287,6 +343,14 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   end
 
   defp v(template, value), do: String.replace(template, "@@V", to_string(value))
+
+  defp left(x_test),
+    do: %{
+      "lib/a.ex" => @lib_a5,
+      "test/a_test.exs" => @t_main,
+      "test/x_test.exs" => x_test,
+      "test/y_test.exs" => @t_slow
+    }
 
   setup_all do
     root = FixtureProject.copy!("stale_cache", "verify_kills", git: true)
@@ -406,7 +470,9 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
     run(ctx, ["--no-cache"])
   end
 
+  # Each run starts with no lock a cut-off run of `left_top` left behind.
   defp run(ctx, argv \\ []) do
+    for lock <- Path.wildcard("/tmp/jg_verify_x_lock*"), do: File.rm_rf!(lock)
     argv = ["--full" | argv] ++ ~w(--workers 2 --format agent --seed 7)
     code = CLI.run(Mix.Tasks.Juggernaut, argv, ctx)
     [json] = drain(:info)

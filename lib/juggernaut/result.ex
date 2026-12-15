@@ -18,8 +18,8 @@ defmodule Juggernaut.Result do
   (`Juggernaut.TestLanes`) of the run that killed it, `:integration` when only an
   integration test did (`integration_only?/1`), `nil` when no test did (a `:boot` kill)
   or the result was recorded before test lanes. `verified` marks a cached kill that ran again
-  on its killing test in this run and was killed (`Juggernaut.Engine.Verify`, gate and release
-  lanes). `reused_from` is the run id a cached result came
+  on its killing test in this run and was killed (`Juggernaut.Engine.Verify`, gate lane).
+  `reused_from` is the run id a cached result came
   from; `duration_ms` is then the recorded duration of that run's job. `boots` holds the
   stage clocks (ms by stage, `Juggernaut.Peer.Boot`) of each fresh boot a boot-lane job
   made: the mutant's, then its own control's when it had one.

@@ -2654,33 +2654,42 @@ before it counts.
 
 - After the lookup (`baseline/6`), the reused results split three ways: kept (every status
   but `killed`), held (a kill whose killing test, `killed_by`, else its recorded `tests`,
-  is still runnable) and fresh (a timeout kill, or a kill whose killing tests are all gone).
-  A fresh mutant joins the main plan as if the cache had missed it. The baseline also runs
-  the held kills' tests, for their timeouts. The `:reuse` event counts the kept results
-  only: the held kills are told with their verification.
+  is still runnable and in the mutant's normal job) and fresh (a timeout kill, a kill
+  whose killing tests are all gone or out of its normal job, or a mutant whose normal
+  job is the boot lane's, a warm-first job included: no job of tests repeats it). A
+  fresh mutant joins the main plan as if the cache had missed it. The baseline also runs
+  the held mutants' normal tests. The `:reuse` event counts the kept results only: the
+  held kills are told with their verification.
+- Invariant (review round 2, E1/E2): a verification is exactly the killing-test step of
+  the mutant's normal fresh job. Its per-test timeout and job deadline are those its
+  normal job, planned with the baseline's durations, gives the killing test's lane
+  (`Verify.jobs/3`). Before, the job was timed by the killing test alone (the `min_ms`
+  floor); it cut off a test the normal job lets finish, and what the cut-off run left
+  (a persistent term, a lock directory whose `after` never ran) made the retimed run
+  raise, an exception kill that stood as verified, or made the control fail (exit 3).
+  As defence in depth, a `:verify` job that times out is not retimed (`Runner`): it
+  stands as a timeout kill, which verifies nothing.
 - Before the main jobs (`run_jobs/3`), each held mutant runs as a job of selection
   `:verify` on its killing tests: control on (§10.8: a kill by a test that fails without
   the mutant is no kill), no footprints, no `--max-mutants` or fail-fast cut, the run's
   remaining budget. Killed again by anything but a timeout, the reused result stands with
   `verified: true` and takes this run's evidence (kill kind, test lane, killing test,
-  control). A kill by timeout alone does not count: the job runs only the killing tests,
-  with their tight timeout, where the mutant's normal job might pass, and under `timeouts:
-  :survived` it would be a survivor. A harness error replaces the result, so the run exits
-  3 rather than keep a kill it could not verify. Anything else (survived, unproven, a
+  control, signals, worker). A harness error replaces the result, so the run exits 3
+  rather than keep a kill it could not verify. Anything else (survived, unproven, a
   timeout kill, not run) puts the mutant into the main jobs with its normal selection; the
-  tests of those jobs that the baseline did not run are run as a second baseline first
-  (skipped when the budget is spent), and if that fails each such mutant is a harness
-  error.
+  tests of those jobs that the baseline did not run (none, but for a test the baseline
+  could not time) are run as a second baseline first (skipped when the budget is spent),
+  and if that fails each such mutant is a harness error, counted in `errors` only.
 - A run the cache answers whole (HOL-132) boots no pool only when nothing needs
   verifying: in the gate lane, any reused kill boots one.
 - The cache is written as before: the main jobs' results, so a kill that failed
   verification is written as its fresh result, and a verified kill's entry stays.
 - `summary.reused.verify` counts `verified`, `remeasured` (measured afresh: a timeout
-  kill, a missing killing test, or a verification that did not kill or did not run),
-  `failed` (of those, the ones whose verification ran and did not kill, by timeout
-  included, or whose test is gone) and `errors` (harness errors of the verification or
-  of the second baseline); it is `nil` in a run that verifies nothing (the inner lane,
-  `--no-cache`, the release lane).
+  kill, a missing or unselected killing test, a boot-lane mutant, or a verification that
+  did not kill or did not run), `failed` (of those, the ones whose verification ran and
+  did not kill, by timeout included, or whose test is gone) and `errors` (harness errors
+  of the verification or of the second baseline, whose mutants count there only); it is
+  `nil` in a run that verifies nothing (the inner lane, `--no-cache`, the release lane).
 
 The load-code rules stay: they decide what is reused, and so how fast a run is, no longer
 whether its verdict is sound. The inner lane trusts cached kills (best effort, as
@@ -2688,8 +2697,9 @@ Stryker's incremental mode and PIT's history do; gates take full runs). A reused
 pool verifies too, but its workers can hold old test code no reload reaches, which is why
 a warm run is still no verdict (§10.9). The decisive e2e
 (`juggernaut_verify_cached_kills_run_test.exs`) takes the STALE cases of the round 2 to
-7d reviews with the load-code rules switched off: undone, each gate is STALE; verified,
-each equals the `--no-cache` truth.
+7d reviews with the load-code rules switched off, and those of the fix reviews (a
+timeout, `timeouts: :survived`, state a cut-off test left behind) with them on: undone,
+each gate is STALE; verified, each equals the `--no-cache` truth.
 
 ## 11. Views
 

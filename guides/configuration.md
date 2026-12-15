@@ -257,13 +257,14 @@ integration test kills is reported apart (it still counts as killed). `tags: [],
 ### What the cache does not see
 
 In the gate lane, each kill the cache gives is checked again before it counts: the
-mutant runs on its killing test, in this run's build. Killed again by anything but a
-timeout, the cached result stands, with this run's kill kind and killing test
-(`summary.reused.verify.verified`). Otherwise (it survived, it was killed only by a
-timeout, which the killing test's own tight timeout can give where the mutant's normal
-job would not, or its killing test is gone) the mutant is measured afresh in the same
-run, with its normal tests and timeouts (`remeasured`, `failed`); a cached kill that
-rested on a timeout is always measured afresh. The release lane reads no cache. Survivors
+mutant runs on its killing test, in this run's build, with the per-test timeout and
+deadline of its normal job. Killed again by anything but a timeout, the cached result
+stands, with this run's kill kind and killing test (`summary.reused.verify.verified`).
+Otherwise (it survived, it timed out, which is never run again, or its killing test is
+gone or no longer in its normal job) the mutant is measured afresh in the same run,
+with its normal tests and timeouts (`remeasured`, `failed`); a cached kill that rested
+on a timeout, or of a mutant whose normal job is the boot lane's, is always measured
+afresh. The release lane reads no cache. Survivors
 are reused as they are: a stale one can only make a gate fail (`no_coverage` results are
 never cached). So what the cache does not see (this section) decides what is reused, and
 so how fast a run is. It can make a run slower, or keep a survivor a fresh run would

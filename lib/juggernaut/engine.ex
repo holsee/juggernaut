@@ -970,15 +970,17 @@ defmodule Juggernaut.Engine do
         reuse_ctx(state, current, info.tests)
       )
 
-    split = split_reused(reused, reuse, request, runnable)
+    split = split_reused(reused, reuse, request, runnable, build.mutants, opts)
     taken = split.kept ++ Enum.map(split.held, &elem(&1, 0))
     # The held kills are told with their verification, as each result is.
     reused_event(split.kept, reuse, request.on_event)
 
     taken_ids = MapSet.new(taken, & &1.mutant_id)
     mutants = Enum.reject(build.mutants, &MapSet.member?(taken_ids, &1.id))
-    held_tests = Enum.flat_map(split.held, &elem(&1, 1))
-    needed = Enum.uniq(needed_tests(Schedule.plan(mutants, opts), runnable) ++ held_tests)
+    # The held mutants' normal tests are measured too, so that each verification job has
+    # the limits of the mutant's normal job (`Verify.jobs/3`).
+    held = held_mutants(split, build.mutants)
+    needed = needed_tests(Schedule.plan(mutants ++ held, opts), runnable)
 
     for warning <- shared_tmp_warnings(needed, info.tests, length(workers)),
         do: request.on_event.({:warning, warning})
@@ -998,7 +1000,7 @@ defmodule Juggernaut.Engine do
          coverage: coverage,
          schedule_opts: opts,
          reused: split.kept,
-         verify: verify_plan(split, build.mutants, opts, Verify.wanted?(request, reuse.mode)),
+         verify: verify_plan(split, held, opts, Verify.wanted?(request, reuse.mode)),
          reuse: reuse,
          current: current
        })}
@@ -1007,23 +1009,28 @@ defmodule Juggernaut.Engine do
 
   # HOL-610: in the gate lane (the release lane reads no cache), the cached kills are held
   # for verification (`Juggernaut.Engine.Verify`), and a timeout kill or one whose killing
-  # test is gone is measured fresh; elsewhere every reused result is kept.
-  defp split_reused(reused, reuse, request, runnable) do
-    if Verify.wanted?(request, reuse.mode),
-      do: Verify.split(reused, runnable),
-      else: %{kept: reused, held: [], fresh: []}
+  # test is gone (or not in its normal job), or whose normal job is the boot lane's, is
+  # measured fresh; elsewhere every reused result is kept.
+  defp split_reused(reused, reuse, request, runnable, mutants, opts) do
+    if Verify.wanted?(request, reuse.mode) do
+      split = Verify.split(reused, runnable)
+      Verify.matched(split, Schedule.plan(held_mutants(split, mutants), opts))
+    else
+      %{kept: reused, held: [], fresh: []}
+    end
   end
 
-  defp verify_plan(_split, _mutants, _opts, false), do: nil
-
-  defp verify_plan(split, mutants, opts, true) do
+  defp held_mutants(split, mutants) do
     held = MapSet.new(split.held, fn {result, _tests} -> result.mutant_id end)
+    Enum.filter(mutants, &MapSet.member?(held, &1.id))
+  end
 
-    %{
-      split: split,
-      jobs: Verify.jobs(split.held, mutants, opts),
-      mutants: Enum.filter(mutants, &MapSet.member?(held, &1.id))
-    }
+  defp verify_plan(_split, _held, _opts, false), do: nil
+
+  # The normal jobs are planned with the baseline's durations, as the main jobs are.
+  defp verify_plan(split, held, opts, true) do
+    normal = Map.new(Schedule.plan(held, opts).jobs, &{&1.mutant.id, &1})
+    %{split: split, jobs: Verify.jobs(split.held, normal, opts), mutants: held}
   end
 
   # A run that reads no cache tells no reuse.
@@ -1150,8 +1157,8 @@ defmodule Juggernaut.Engine do
     state = put_results(state, outcome.verified ++ outcome.errors, true)
     fresh = MapSet.new(Verify.remeasured(outcome))
     mutants = Enum.filter(verify.mutants, &MapSet.member?(fresh, &1.id))
-    {state, plan, errors} = remeasure(plan, mutants, workers, state)
-    {%{state | verify: Verify.counts(verify.split, outcome, errors)}, plan}
+    {state, plan, errored} = remeasure(plan, mutants, workers, state)
+    {%{state | verify: Verify.counts(verify.split, outcome, errored)}, plan}
   end
 
   defp verification([], _workers, _plan, _state), do: %{}
@@ -1173,8 +1180,8 @@ defmodule Juggernaut.Engine do
 
   # The mutants whose verification failed join the main jobs with their normal selection,
   # once the tests the baseline did not run have run as a baseline of their own.
-  # Gives the state, the plan and how many mutants it could not measure (harness errors).
-  defp remeasure(plan, [], _workers, state), do: {state, plan, 0}
+  # Gives the state, the plan and the mutants it could not measure (harness errors).
+  defp remeasure(plan, [], _workers, state), do: {state, plan, []}
 
   defp remeasure(plan, mutants, workers, state) do
     request = state.request
@@ -1188,10 +1195,11 @@ defmodule Juggernaut.Engine do
     case run_baseline(request.harness, workers, unmeasured, request.seed) do
       {:ok, measured} ->
         {state, plan} = joined(plan, mutants, measured.durations, state)
-        {state, plan, 0}
+        {state, plan, []}
 
       {:error, error} ->
-        {put_results(state, unmeasured_results(mutants, error), true), plan, length(mutants)}
+        errored = Enum.map(mutants, & &1.id)
+        {put_results(state, unmeasured_results(mutants, error), true), plan, errored}
     end
   end
 

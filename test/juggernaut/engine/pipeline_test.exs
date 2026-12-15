@@ -638,6 +638,87 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert run.summary.reused.verify == nil
     end
 
+    # Review round 2 (E1/E2): each verification job has its normal job's limits, so the
+    # first baseline measures the held mutants' normal tests (`Verify.jobs/3` pins the
+    # limits themselves).
+    test "the first baseline measures the held mutants' normal tests", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      _run = again(dir, config, fn _job -> :killed end)
+      assert [[_workers, tests, _opts]] = calls(:baseline)
+      assert FakeHarness.test_id() in tests
+      assert Enum.any?(jobs_by_selection(), &(elem(&1, 0) == :verify))
+    end
+
+    # Review round 2 (F4): with the budget spent, the verification jobs and the fresh
+    # measures are left pending, no second baseline runs, and the run is incomplete.
+    test "a verification left pending by a spent budget makes the run incomplete", %{
+      tmp_dir: dir,
+      config: config,
+      first: first
+    } do
+      # A first baseline that measures nothing leaves tests for a second one to measure.
+      for budget <- [nil, 0] do
+        FakeHarness.script(
+          verdict: fn _job -> :pending end,
+          baseline: fn _workers, _tests, _opts -> {:ok, %{durations: %{}}} end
+        )
+
+        {:ok, run} = Engine.run(request(dir, config, %{budget_ms: budget}))
+        mutants = length(first.mutants)
+        baselines = length(calls(:baseline))
+
+        if budget == 0,
+          do: assert(baselines == 1),
+          else: assert(baselines == 2)
+
+        assert run.summary.verdict == :incomplete
+
+        assert run.summary.reused.verify == %{
+                 verified: 0,
+                 remeasured: mutants,
+                 failed: 0,
+                 errors: 0
+               }
+      end
+    end
+
+    # Review round 2 (F2): a mutant whose fresh measure cannot run counts as an error only.
+    test "a failed second baseline counts its mutants as errors only", %{
+      tmp_dir: dir,
+      config: config,
+      first: first
+    } do
+      error = Juggernaut.Error.infrastructure("the baseline failed")
+      counter = :counters.new(1, [])
+
+      FakeHarness.script(
+        verdict: fn
+          %{selection: :verify} -> :survived
+          _job -> :killed
+        end,
+        baseline: fn _workers, _tests, _opts ->
+          :counters.add(counter, 1, 1)
+
+          if :counters.get(counter, 1) == 1,
+            do: {:ok, %{durations: %{}}},
+            else: {:error, error}
+        end
+      )
+
+      {:ok, run} = Engine.run(request(dir, config))
+      mutants = length(first.mutants)
+      assert run.summary.exit_code == 3
+
+      assert run.summary.reused.verify == %{
+               verified: 0,
+               remeasured: 0,
+               failed: 0,
+               errors: mutants
+             }
+    end
+
     test "a release run reads no cache and verifies nothing", %{tmp_dir: dir, config: config} do
       run = again(dir, config, fn _job -> :killed end, %{lane: :release})
       assert run.summary.reused.verify == nil
