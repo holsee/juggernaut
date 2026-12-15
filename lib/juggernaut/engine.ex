@@ -343,6 +343,8 @@ defmodule Juggernaut.Engine do
       &state.request.on_event.({:warning, &1})
     )
 
+    told(state)
+
     with {:ok, state} <- plan(state),
          {:ok, outcome, state} <- test_mutants(state.mutants, state) do
       finish(outcome, state)
@@ -370,6 +372,12 @@ defmodule Juggernaut.Engine do
         line: nil
       }
     ]
+
+  # The warm server hands its lost index to its runs until one has said it (HOL-320).
+  defp told(%{index_moved_aside: index, request: %{index_told: told}}) when is_binary(index),
+    do: told.()
+
+  defp told(_state), do: :ok
 
   defp plan(state) do
     %{config: config, scope: scope, lane: lane} = request = state.request

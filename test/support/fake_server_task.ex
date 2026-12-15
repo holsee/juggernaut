@@ -12,6 +12,7 @@ defmodule Juggernaut.FakeServerTask do
     * `pool` - asks the server for its pool with a request over the project's config
       and the job's `worker_opts`, and sends the test `{:pool, answer}`;
     * `ctx` - sends the test `{:ctx, ctx}`, without its functions.
+    * `tell` - calls `ctx.index_told`, as a run does once it warned of a moved index;
   """
 
   @behaviour Juggernaut.CLI.Task
@@ -76,6 +77,11 @@ defmodule Juggernaut.FakeServerTask do
     }
 
     send(test, {:pool, ctx.pool.(request)})
+    :ok
+  end
+
+  defp act(["tell"], ctx, _test) do
+    ctx.index_told.()
     :ok
   end
 

@@ -1450,11 +1450,23 @@ end
       FakeHarness.script()
       index = "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
 
-      assert {:ok, run} =
-               Engine.run(request(dir, config, %{lock?: false, index_moved_aside: index}))
+      me = self()
+      told = fn -> send(me, {:event, :told}) end
+      server_run = %{lock?: false, index_moved_aside: index, index_told: told}
 
+      # A config error before the pipeline starts tells nothing (HOL-320 review).
+      File.write!(WarmSafe.path(dir), ~s({"format": 99, "entries": []}))
+      assert {:error, %Error{type: :config}} = Engine.run(request(dir, config, server_run))
+      assert events() == []
+      File.rm!(WarmSafe.path(dir))
+
+      assert {:ok, run} = Engine.run(request(dir, config, server_run))
       assert run.scope.index_moved_aside == index
-      assert [{:warning, %{code: :index_moved_aside}}] = for({:warning, _} = e <- events(), do: e)
+
+      # Told once the warning is out, so the server hands the index to no later run.
+      assert [{:warning, %{code: :index_moved_aside}}, :told] =
+               for(event <- events(), match?({:warning, _}, event) or event == :told, do: event)
+
       Lock.release(lock)
     end
 

@@ -167,8 +167,9 @@ with a coverage index loses that index for the run, so the run says so: an
 `index_moved_aside` warning naming the index's new path, on stderr and in the stream,
 `scope.index_moved_aside` in the agent document and `juggernaut.index_moved_aside` in the
 `--format json` report, and a `Warning` line in the human, markdown and GitHub summaries.
-`mix juggernaut.server`, which prepares the store as it starts, warns of it then, and its
-first run, or the first of a `--watch`, says it too. To make a run that lost its index
+`mix juggernaut.server`, and a `mix juggernaut --watch` that starts its own server, warn of
+it as they start; the server's runs then say it too, until one has (a run that ends before
+it starts, such as one refused for its options, leaves it to the next). To make a run that lost its index
 fail rather than pass, set `require_index`: every changed test that existed at the base is
 then unknown, so the run refuses it (exit 2).
 

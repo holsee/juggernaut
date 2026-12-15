@@ -45,8 +45,9 @@ defmodule Juggernaut.Server do
   HOL-149). A lock taken over from a holder that is gone is named by `status/1` under
   `"takeover"`, and a coverage index in a store moved aside as the server started
   (`Juggernaut.Store.Layout.moved_index/1`) under `"index_moved_aside"` (HOL-320). The jobs
-  get that index in their context (`:index_moved_aside`) until a `run` job has ended, so
-  the first run warns of it and names it in its documents.
+  get that index in their context (`:index_moved_aside`), with `:index_told` to call once a
+  run has warned of it, until one has: a job that ends before its run warns (a usage error,
+  a config error, a crash) leaves it to the next.
   """
 
   use GenServer
@@ -310,9 +311,10 @@ defmodule Juggernaut.Server do
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{job: %{ref: ref} = job} = state) do
     crashed(job.client, reason)
     state = %{state | job: nil, queue: Queue.done(state.queue), jobs: state.jobs + 1}
-    state = if job.request.request == "run", do: %{state | index_untold: false}, else: state
     {:noreply, state |> dispatch() |> arm_idle()}
   end
+
+  def handle_info(:index_told, state), do: {:noreply, %{state | index_untold: false}}
 
   # A client gone: its waiting job is dropped and those behind it move up. A running job
   # is not cancelled (it may be mid-way through the pool); its output goes nowhere.
@@ -406,16 +408,21 @@ defmodule Juggernaut.Server do
     }
 
     ctx = Map.merge(ctx, Map.take(state.opts, [:deps_path, :worker_opts]))
-    ctx = untold_index(ctx, state)
+    ctx = untold_index(ctx, state, server)
     code = CLI.run(task(state, request), request.argv, ctx)
     send(client, {:exit, code})
   end
 
   # A coverage index lost as the server started goes to its jobs until a run has told it.
-  defp untold_index(ctx, %{index_untold: true, index_moved_aside: index}) when is_binary(index),
-    do: Map.put(ctx, :index_moved_aside, index)
+  defp untold_index(ctx, %{index_untold: true, index_moved_aside: index}, server)
+       when is_binary(index),
+       do:
+         Map.merge(ctx, %{
+           index_moved_aside: index,
+           index_told: fn -> send(server, :index_told) end
+         })
 
-  defp untold_index(ctx, _state), do: ctx
+  defp untold_index(ctx, _state, _server), do: ctx
 
   # The client's variable names against `refuse_env`, before the job is queued.
   defp refused(state, request) do

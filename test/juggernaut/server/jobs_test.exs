@@ -109,7 +109,7 @@ defmodule Juggernaut.Server.JobsTest do
 
   # HOL-320: a store the server moves aside as it starts loses its coverage index. The
   # server names it, and gives it to its jobs until one run has told it in its documents.
-  test "names a coverage index in a store it moved aside, to its runs until one is done", %{
+  test "names a coverage index in a store it moved aside, to its runs until one has told it", %{
     root: root
   } do
     store = Store.root(root)
@@ -125,6 +125,15 @@ defmodule Juggernaut.Server.JobsTest do
     assert_received {:ctx, %{index_moved_aside: ^index}}
     request(root, ["ctx"])
     assert_received {:ctx, %{index_moved_aside: ^index}}
+
+    # A run that ended before its engine warned (HOL-320 review: a usage error in the job,
+    # a config error before the pipeline, a crash) has told nothing.
+    request(root, ["exit", "2"])
+    request(root, ["crash"])
+    request(root, ["ctx"])
+    assert_received {:ctx, %{index_moved_aside: ^index}}
+
+    request(root, ["tell"])
     request(root, ["ctx"])
     assert_received {:ctx, ctx}
     refute Map.has_key?(ctx, :index_moved_aside)

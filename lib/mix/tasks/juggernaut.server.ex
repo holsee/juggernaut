@@ -122,8 +122,12 @@ defmodule Mix.Tasks.Juggernaut.Server do
       if status["running"], do: "running: mix juggernaut #{status["running"]}", else: "idle"
 
     "Server on 127.0.0.1:#{status["port"]} (os pid #{status["os_pid"]}): #{pool}, " <>
-      "#{running}, #{status["queued"]} queued, #{status["jobs"]} jobs done"
+      "#{running}, #{status["queued"]} queued, #{status["jobs"]} jobs done" <>
+      moved_index_text(status["index_moved_aside"])
   end
+
+  defp moved_index_text(nil), do: ""
+  defp moved_index_text(index), do: "; coverage index moved aside to #{index}"
 
   defp stop(ctx) do
     case Client.request(ctx.root, "stop", %{}) do
@@ -169,11 +173,16 @@ defmodule Mix.Tasks.Juggernaut.Server do
 
   defp takeover_warning(_status), do: :ok
 
-  # A coverage index lost to a store moved aside as the server started (HOL-320).
-  defp index_warning(%{"index_moved_aside" => index}) when is_binary(index),
+  @doc """
+  Warns on stderr of a coverage index lost to a store moved aside as the server of
+  `status` started (HOL-320); nothing without one. `mix juggernaut.server` and a
+  `--watch` that starts its own server say it.
+  """
+  @spec index_warning(map()) :: :ok
+  def index_warning(%{"index_moved_aside" => index}) when is_binary(index),
     do: Mix.shell().error("warning: " <> View.index_moved_aside_line(index))
 
-  defp index_warning(_status), do: :ok
+  def index_warning(_status), do: :ok
 
   defp watch_config(true, ctx), do: RunTask.watch_config(ctx)
   defp watch_config(_no_watch, _ctx), do: {:ok, nil}

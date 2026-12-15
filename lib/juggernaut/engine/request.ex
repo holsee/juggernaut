@@ -55,6 +55,12 @@ defmodule Juggernaut.Engine.Request do
         "A coverage index the warm server found in a store it moved aside as it started, " <>
           "for the run to warn of and name in its scope (HOL-320)."
     ],
+    index_told: [
+      type: {:fun, 0},
+      doc:
+        "Called once the run has warned of `:index_moved_aside`, so the server hands it to " <>
+          "no later run (HOL-320)."
+    ],
     warm_safe: [
       type: :boolean,
       doc:
@@ -121,7 +127,8 @@ defmodule Juggernaut.Engine.Request do
                       :inventory_filter,
                       :cache,
                       :size_ok,
-                      :index_moved_aside
+                      :index_moved_aside,
+                      :index_told
                     ])
                 )
 

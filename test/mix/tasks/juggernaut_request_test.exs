@@ -97,6 +97,18 @@ defmodule Mix.Tasks.JuggernautRequestTest do
       ctx = ctx(dir, %{pool: :provider, index_moved_aside: "/old/coverage/index.etf"})
       request = RunTask.request([lane: :gate], @scope, config, ctx)
       assert request.index_moved_aside == "/old/coverage/index.etf"
+      refute Map.has_key?(request, :index_told)
+
+      told = fn -> :told end
+
+      ctx =
+        ctx(dir, %{
+          pool: :provider,
+          index_moved_aside: "/old/coverage/index.etf",
+          index_told: told
+        })
+
+      assert RunTask.request([lane: :gate], @scope, config, ctx).index_told == told
     end
   end
 

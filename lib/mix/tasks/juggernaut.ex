@@ -253,7 +253,11 @@ defmodule Mix.Tasks.Juggernaut do
 
       _none ->
         server_opts = Mix.Tasks.Juggernaut.Server.server_opts([idle_timeout: 0] ++ opts, ctx)
-        Server.start(server_opts)
+
+        with {:ok, server} <- Server.start(server_opts) do
+          Mix.Tasks.Juggernaut.Server.index_warning(Server.status(server))
+          {:ok, server}
+        end
     end
   end
 
@@ -439,10 +443,10 @@ defmodule Mix.Tasks.Juggernaut do
     |> moved_index(ctx)
   end
 
-  # A coverage index the warm server moved aside as it started, for its first run to tell
-  # (HOL-320): the server passes it in `ctx` until a run has been done.
-  defp moved_index(request, %{index_moved_aside: index}) when is_binary(index),
-    do: Map.put(request, :index_moved_aside, index)
+  # A coverage index the warm server moved aside as it started, for its run to tell
+  # (HOL-320), and what to call once it has: the server passes both in `ctx` until then.
+  defp moved_index(request, %{index_moved_aside: index} = ctx) when is_binary(index),
+    do: Map.merge(request, Map.take(ctx, [:index_moved_aside, :index_told]))
 
   defp moved_index(request, _ctx), do: request
 

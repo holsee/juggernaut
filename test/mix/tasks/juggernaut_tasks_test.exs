@@ -809,6 +809,12 @@ defmodule Mix.Tasks.JuggernautTasksTest do
       assert Server.status_text(busy) ==
                "Server on 127.0.0.1:4001 (os pid 12): pool of 2 workers, running: mix juggernaut --full, 1 queued, 3 jobs done"
 
+      # HOL-320: an index the server moved aside as it started, while it holds it.
+      old = "/p/_build/juggernaut-old-20261207T080000Z/coverage/index.etf"
+
+      assert Server.status_text(Map.put(busy, "index_moved_aside", old)) ==
+               Server.status_text(busy) <> "; coverage index moved aside to #{old}"
+
       assert CLI.run(Server, ["--status"], ctx) == 0
       assert infos() == ["No server is running for this checkout."]
       assert CLI.run(Server, ["--stop"], ctx) == 0

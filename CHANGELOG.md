@@ -67,8 +67,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   it (`index_moved_aside`, with the index's new path) on stderr, in the stream and in a
   `Warning` line of the human, markdown and GitHub summaries; the agent document's `scope`
   and the `--format json` report's `juggernaut` object hold it as `index_moved_aside`, a
-  key that is there only then. `mix juggernaut.server` warns of it as it starts, and its
-  first run says it too.
+  key that is there only then. `mix juggernaut.server`, and a `--watch` that starts its own
+  server, warn of it as they start, `mix juggernaut.server --status` names it, and the
+  server's runs say it too until one has.
 
 ## [0.6.0] - 2026-12-16
 

@@ -410,6 +410,20 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
       refute_received {:mix_shell, :error, [_message]}
     end
 
+    # HOL-320 review: a watch that starts its own server warns as `mix juggernaut.server`
+    # does, so a `--watch --dry-run`, whose runs never reach the engine, is not silent.
+    test "--watch that starts its server warns of a coverage index it moved aside", %{ctx: ctx} do
+      store = Store.root(ctx.root)
+      File.mkdir_p!(Path.join(store, "coverage"))
+      File.write!(Layout.coverage_index_file(store), "not an index")
+
+      ctx = Map.put(ctx, :watch_opts, runs: 0)
+      assert CLI.run(Mix.Tasks.Juggernaut, ["--watch", "--dry-run"], ctx) == 0
+      [old] = Path.wildcard(store <> "-old-*")
+      message = "warning: " <> View.index_moved_aside_line(Layout.coverage_index_file(old))
+      assert_received {:mix_shell, :error, [^message]}
+    end
+
     test "a server that stopped abnormally is a retryable server error" do
       ref = make_ref()
       send(self(), {:DOWN, ref, :process, self(), :killed})
