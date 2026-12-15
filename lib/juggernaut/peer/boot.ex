@@ -435,6 +435,8 @@ defmodule Juggernaut.Peer.Boot do
       started = boot_footprint(acc.opts.switch)
       :ok = CompileTrace.doctests(modules)
       root = File.cwd!()
+      # A module the test helper loaded from memory (`Mimic.copy/1`), as it stands now.
+      :ok = Reload.remember(root)
       app = Keyword.fetch!(acc.project, :app)
       sources = CompileTrace.sources(List.wrap(Application.spec(app, :modules)), root)
 

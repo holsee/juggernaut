@@ -117,4 +117,33 @@ defmodule Juggernaut.Peer.ReloadTest do
       assert reason =~ "ebin/#{module}.erl"
     end)
   end
+
+  # HOL-610, round 4: a module the test helper loads from memory (Mimic.copy/1) has no
+  # path, and its code never matches its beam; what counts is whether the beam changed
+  # since the worker started.
+  test "a module loaded from memory recycles the worker only once its beam changes", context do
+    %{root: root, ebin: ebin, module: module} = context
+    path = compile!(ebin, module, 1)
+    # Its code in memory is a proxy of another version, as Mimic's is.
+    proxy = Path.join(System.tmp_dir!(), "proxy-#{module}")
+    File.mkdir_p!(proxy)
+    compile!(proxy, module, 99)
+
+    {:module, ^module} =
+      :code.load_binary(module, ~c"", File.read!(Path.join(proxy, "#{module}.beam")))
+
+    assert :code.which(module) == ~c""
+    assert File.exists?(path)
+
+    Code.prepend_path(ebin)
+    on_exit(fn -> Code.delete_path(ebin) end)
+    assert Reload.remember(root) == :ok
+    assert Reload.run(root, []) == {:ok, []}
+    assert module.v() == 99
+
+    compile!(ebin, module, 2)
+    assert {:recycle, reason} = Reload.run(root, [])
+    assert reason == "a module loaded from memory changed: #{inspect(module)}"
+    assert module.v() == 99
+  end
 end

@@ -297,6 +297,10 @@ two have a setting that keeps 0.5.2's behaviour. The
   when a file the start may read changes outside the code: a file under `priv/` (a table
   `init/1` loads, a script the test alias runs), test data the test helper reads, a path
   dependency in the repository, or a `cache_env` value. 0.5.2 has this fault too.
+- In the server's warm pool, a module of the project that the test helper loads from memory
+  (`Mimic.copy/1`) was never loaded again when its code changed, so the run measured the
+  old code and the cache kept its results. A worker now boots again once such a module's
+  beam changes. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

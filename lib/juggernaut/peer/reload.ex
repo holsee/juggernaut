@@ -22,6 +22,8 @@ defmodule Juggernaut.Peer.Reload do
 
   alias Juggernaut.Peer.Footprint
 
+  @copied {__MODULE__, :copied}
+
   @doc """
   Loads again every module loaded from under `root` (the sandbox) whose beam on disk
   differs from the loaded code. `boot` is what ran as the worker started (sources
@@ -33,10 +35,42 @@ defmodule Juggernaut.Peer.Reload do
   def run(root, boot) do
     root = Path.expand(root)
 
-    case stale(root) do
-      [] -> {:ok, []}
-      modules -> started(modules, boot, root)
+    case {copied(root), stale(root)} do
+      {[module | _], _stale} ->
+        {:recycle, "a module loaded from memory changed: #{inspect(module)}"}
+
+      {[], []} ->
+        {:ok, []}
+
+      {[], modules} ->
+        started(modules, boot, root)
     end
+  end
+
+  @doc """
+  Remembers, as the worker starts, the beam under `root` of each module loaded from memory
+  (`Mimic.copy/1` in a test helper, `:code.load_binary/3`): such a module has no path, and
+  its code never matches its beam, so `run/2` recycles the worker once that beam changes,
+  and never hot loads it. `:ok`.
+  """
+  @spec remember(Path.t()) :: :ok
+  def remember(root) do
+    :persistent_term.put(@copied, Map.new(in_memory(Path.expand(root))))
+  end
+
+  # The modules loaded from memory whose beam under `root` changed since `remember/1`.
+  defp copied(root) do
+    remembered = :persistent_term.get(@copied, %{})
+    for {module, md5} <- in_memory(root), Map.get(remembered, module, md5) != md5, do: module
+  end
+
+  defp in_memory(root) do
+    for {module, []} <- :code.all_loaded(),
+        beam = :code.where_is_file(~c"#{module}.beam"),
+        is_list(beam),
+        under?(List.to_string(beam), root),
+        {:ok, {^module, md5}} <- [:beam_lib.md5(beam)],
+        do: {module, md5}
   end
 
   # Named from the sandbox, where the worker started, wherever a test left the directory.
