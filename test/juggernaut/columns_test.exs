@@ -210,6 +210,22 @@ defmodule Juggernaut.ColumnsTest do
       end
     end
 
+    # Round 3: after an emoji of three or more codepoints, `Enum.reverse` is not the text of
+    # `Enum.reverse()`; a zero-arity remote call keeps its parentheses.
+    test "a zero-arity remote call after a long emoji is placed with its parentheses" do
+      for emoji <- ["👨‍👩", "👨‍👩‍👧", "#️⃣"],
+          code <- [
+            ~S'def f(a), do: {"zqz", a |> Enum.reverse() |> Enum.sort()}',
+            ~S'def f(a), do: {"zqz", a + System.os_time()}',
+            ~S'def f(a), do: {"zqz", if(a, do: 1, else: System.unique_integer())}'
+          ] do
+        {ascii, _rendered, _reasons, []} = made(module(code))
+
+        assert length(placed_as_ascii(code, [{"zqz", emoji}])) == length(ascii),
+               inspect({emoji, code})
+      end
+    end
+
     # A reading in parentheses or brackets misplaced these (`x <= 00`, `true0`, `(true)`).
     test "a text alone or as a keyword key only is read for the node" do
       placed_as_ascii(~S|def f(x, a) when a == "zqz" or x < 0, do: -a|, [{"zqz", "❤️"}])

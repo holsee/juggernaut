@@ -129,6 +129,11 @@ defmodule Juggernaut.Columns do
 
   # The code without its metadata and the blocks Sourceror puts around literals.
   defp strip({:__block__, _meta, [one]}), do: strip(one)
+  # `Enum.reverse` is not the text of `Enum.reverse()`: a call keeps whether it has
+  # parentheses.
+  defp strip({form, meta, args}) when is_list(meta) and is_list(args),
+    do: {strip(form), Keyword.get(meta, :no_parens, false), strip(args)}
+
   defp strip({form, _meta, args}), do: {strip(form), strip(args)}
   defp strip({left, right}), do: {:pair, strip(left), strip(right)}
   defp strip(list) when is_list(list), do: Enum.map(list, &strip/1)
