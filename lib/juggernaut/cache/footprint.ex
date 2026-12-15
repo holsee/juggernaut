@@ -232,16 +232,19 @@ defmodule Juggernaut.Cache.Footprint do
     end
   end
 
-  # A path whose name is `*` and an extension is a directory's listing
-  # (`CompileInputs.listed/1`): the sorted names of the files in it with that extension,
-  # not their content.
+  # A path whose name is `*` is a directory's listing (`CompileInputs.listed/1`): the
+  # sorted names of the files in it, not their content. One recorded before round 7d with
+  # an extension (`docs/*.md`) reads only the names with it.
   defp read(root, file) do
     case listing(file) do
       {dir, ext} ->
         with {:ok, names} <- File.ls(Path.join(root, dir)),
              do:
                {:ok,
-                names |> Enum.filter(&(Path.extname(&1) == ext)) |> Enum.sort() |> Enum.join("\n")}
+                names
+                |> Enum.filter(&(ext == "" or Path.extname(&1) == ext))
+                |> Enum.sort()
+                |> Enum.join("\n")}
 
       nil ->
         File.read(Path.join(root, file))
