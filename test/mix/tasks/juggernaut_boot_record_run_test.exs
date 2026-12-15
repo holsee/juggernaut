@@ -73,6 +73,54 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   end
   """
 
+  # init/1 reads a data file under priv/ at run time, as code that loads a table does.
+  @server_priv """
+  defmodule A.Server do
+    use GenServer
+
+    def start_link(_arg), do: GenServer.start_link(__MODULE__, nil, name: __MODULE__)
+
+    @impl true
+    def init(nil) do
+      limit =
+        :stale_cache
+        |> :code.priv_dir()
+        |> Path.join("limit.txt")
+        |> File.read!()
+        |> String.trim()
+        |> String.to_integer()
+
+      :persistent_term.put({A, :limit}, limit)
+      {:ok, nil}
+    end
+  end
+  """
+
+  # A reads a limit from the application environment.
+  @env_a "defmodule A do\n  def big?(n), do: n > Application.fetch_env!(:stale_cache, :limit)\nend\n"
+
+  # A module whose doc holds an example, which `doctest D` in `test/d_test.exs` runs; with
+  # the A that `test/a_test.exs` tests.
+  @doc_d ~S'''
+  defmodule D do
+    @doc """
+    Doubles.
+
+        iex> D.double(3)
+        6
+    """
+    def double(n), do: n * 2
+  end
+  '''
+
+  defp doctested(d, doctest) do
+    %{
+      "lib/a.ex" => "defmodule A do\n  def big?(n), do: n > 5\nend\n",
+      "lib/d.ex" => d,
+      "test/d_test.exs" => "defmodule DTest do\n  use ExUnit.Case\n  #{doctest}\nend\n"
+    }
+  end
+
   @started_only ~s([core: ["lib/**"], exclude: ["lib/app.ex", "lib/server.ex"]]\n)
 
   # `{case, mix.exs options, files, the change}`: the change gives the files to commit.
@@ -156,6 +204,23 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
          "lib/a.ex" => @term_a,
          ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/table.ex"]]\n)
        }, &edited(&1, "lib/table.ex", "{A, :limit}, 5)", "{A, :limit}, 10)")},
+      # HOL-610, round 4: what an `@on_load` function calls in another file.
+      {:on_load_callee, [],
+       %{
+         "lib/table.ex" => """
+         defmodule A.Table do
+           @on_load :load
+
+           def load do
+             :persistent_term.put({A, :limit}, A.Limits.initial())
+             :ok
+           end
+         end
+         """,
+         "lib/limits.ex" => @limits,
+         "lib/a.ex" => @term_a,
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/table.ex", "lib/limits.ex"]]\n)
+       }, &edited(&1, "lib/limits.ex", "5", "10")},
       # A setup step of the test alias that runs code of the project.
       {:setup_task, [aliases: ~s(["a.seed", "test"])],
        %{
@@ -204,7 +269,29 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
            end
            """
          }
-       end}
+       end},
+      # HOL-610, round 4: a doctest is built from the docs of the module it names.
+      # The edited example, `double(0)`, kills fewer of its mutants than `double(3)` does.
+      {:doctest_example_changed, [], doctested(@doc_d, "doctest D"),
+       &edited(&1, "lib/d.ex", "D.double(3)\n      6", "D.double(0)\n      0")},
+      {:doctest_example_removed, [], doctested(@doc_d, "doctest D"),
+       &edited(&1, "lib/d.ex", "\n      iex> D.double(3)\n      6\n", "")},
+      {:doctest_moduledoc, [],
+       doctested(
+         String.replace(@doc_d, "  @doc \"\"\"\n  Doubles.", "  @moduledoc \"\"\"\n  Doubles."),
+         "doctest D"
+       ), &edited(&1, "lib/d.ex", "D.double(3)\n      6", "D.double(0)\n      0")},
+      {:doctest_other_module, [],
+       Map.put(
+         doctested(String.replace(@doc_d, "D.double(3)", "C.double(3)"), "doctest D"),
+         "lib/c.ex",
+         "defmodule C do\n  def double(n), do: n * 2\nend\n"
+       )
+       |> Map.put(".juggernaut.exs", ~s([core: ["lib/**"], exclude: ["lib/d.ex"]]\n)),
+       &edited(&1, "lib/d.ex", "C.double(3)\n      6", "C.double(0)\n      0")},
+      {:doctest_import, [],
+       doctested(String.replace(@doc_d, "D.double(3)", "double(3)"), "doctest D, import: true"),
+       &edited(&1, "lib/d.ex", "double(3)\n      6", "double(0)\n      0")}
     ]
   end
 
@@ -219,6 +306,18 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     }
 
     [
+      # A doc-only edit to a doctested module drops the results of the file that doctests it
+      # (D's own mutants are not in the core here), and keeps those of a test of E, which
+      # calls D.
+      {:doc_edit_of_a_doctested_module,
+       two
+       |> Map.merge(doctested(@doc_d, "doctest D"))
+       |> Map.merge(%{
+         "lib/e.ex" => "defmodule E do\n  def quad(n), do: D.double(D.double(n))\nend\n",
+         "test/e_test.exs" =>
+           "defmodule ETest do\n  use ExUnit.Case\n\n  test \"quad\" do\n    assert E.quad(1) == 4\n    assert E.quad(2) == 8\n  end\nend\n",
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/d.ex"]]\n)
+       }), &edited(&1, "lib/d.ex", "Doubles.", "Doubles a number."), 0},
       {:function_added_elsewhere, two,
        &edited(&1, "lib/b.ex", "  def double", "  def triple(n), do: n * 3\n\n  def double"), 6},
       {:attribute_added_elsewhere, two,
@@ -272,7 +371,9 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       mimic: mimic(ctx),
       new_module: new_module(ctx),
       struct_field: struct_field(ctx),
-      warm: warm(ctx)
+      doctest_new_function: doctest_new_function(ctx),
+      new_struct_module: new_struct_module(ctx),
+      warm: Map.new(warm_cases(), &warm_case(ctx, &1))
     }
   end
 
@@ -349,6 +450,29 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     %{first: first, added: added, next: run(ctx)}
   end
 
+  # The cost of a new module whose test builds its struct as the test file loads: the start
+  # now runs its `__struct__`, so the run that adds it writes under a new start, and the
+  # next run measures again every result but those, and says why.
+  defp new_struct_module(ctx) do
+    commit!(
+      ctx.root,
+      start_files(ctx, %{"lib/a.ex" => "defmodule A do\n  def big?(n), do: n > 7\nend\n"}, []),
+      true
+    )
+
+    first = run(ctx)
+
+    commit!(ctx.root, %{
+      "lib/c.ex" =>
+        "defmodule C do\n  defstruct n: 1\n\n  def small?(%C{n: n}), do: n < 3\nend\n",
+      "test/c_test.exs" =>
+        "defmodule CTest do\n  use ExUnit.Case\n\n  test \"small?\" do\n    assert C.small?(%C{})\n    refute C.small?(%C{n: 3})\n  end\nend\n"
+    })
+
+    added = run(ctx)
+    %{first: first, added: added, next: run(ctx)}
+  end
+
   # The cost of a struct a test builds: `%A.Cart{}` in a test compiles as the test file
   # loads, so the struct's module is part of the start, and a new field of it drops every
   # cached result (the guide says so).
@@ -386,36 +510,140 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     %{first: first, cached: run(ctx)}
   end
 
-  # The server's warm path: one pool, kept by a long-lived process, serves each run; the
-  # code its workers ran as they started changes between two runs.
-  defp warm(ctx) do
+  # The cost of a doctest: `doctest D` reads D as the test file loads, so D is part of the
+  # start, and a new function in it drops every cached result (the guide says so).
+  defp doctest_new_function(ctx) do
     files =
       start_files(
         ctx,
-        %{
-          "lib/app.ex" => @app,
-          "lib/server.ex" => @server,
-          "lib/limits.ex" => @limits,
-          "lib/a.ex" => @term_a,
-          ".juggernaut.exs" => @started_only
-        },
-        mod: true
+        Map.put(
+          doctested(@doc_d, "doctest D"),
+          "lib/a.ex",
+          "defmodule A do\n  def big?(n), do: n > 8\nend\n"
+        ),
+        []
       )
 
     commit!(ctx.root, files, true)
+    first = run(ctx)
+
+    commit!(ctx.root, %{
+      "lib/d.ex" =>
+        String.replace(
+          @doc_d,
+          "  def double(n), do: n * 2\n",
+          "  def double(n), do: n * 2\n\n  def triple(n), do: n * 3\n"
+        )
+    })
+
+    %{first: first, cached: run(ctx)}
+  end
+
+  # The server's warm path: one pool serves each run while `Juggernaut.Server.pool_key/1`
+  # stays the same, as the server keeps it; then something the workers' start read changes.
+  # `{case, mix.exs options, files, the edit}`.
+  defp warm_cases do
+    limits = %{
+      "lib/app.ex" => @app,
+      "lib/server.ex" => @server,
+      "lib/limits.ex" => @limits,
+      "lib/a.ex" => @term_a,
+      ".juggernaut.exs" => @started_only
+    }
+
+    limits10 = %{"lib/limits.ex" => String.replace(@limits, "5", "10")}
+
+    [
+      # A module whose function ran at start is edited: its beam changes.
+      {:code, [mod: true], limits, limits10},
+      # The same, with a test that leaves the VM's working directory elsewhere.
+      {:cwd, [mod: true],
+       Map.put(limits, "test/a_test.exs", """
+       defmodule ATest do
+         use ExUnit.Case
+
+         setup_all do
+           File.cd!(System.tmp_dir!())
+           :ok
+         end
+
+         test "big?" do
+           assert A.big?(11)
+           refute A.big?(5)
+         end
+       end
+       """), limits10},
+      # init/1 reads a file under priv/ at run time: no beam changes.
+      {:priv, [mod: true],
+       %{
+         "lib/app.ex" => @app,
+         "lib/server.ex" => @server_priv,
+         "priv/limit.txt" => "5\n",
+         "lib/a.ex" => @term_a,
+         ".juggernaut.exs" => @started_only
+       }, %{"priv/limit.txt" => "10\n"}},
+      # The test helper reads a data file under the test paths.
+      {:test_data, [],
+       %{
+         "test/test_helper.exs" =>
+           "ExUnit.start()\nApplication.put_env(:stale_cache, :limit, \"test/limit.txt\" |> File.read!() |> String.trim() |> String.to_integer())\n",
+         "test/limit.txt" => "5\n",
+         "lib/a.ex" => @env_a
+       }, %{"test/limit.txt" => "10\n"}},
+      # A path dependency inside the repository starts first and sets the term.
+      {:path_dep, [deps: ~s({:shared, path: "shared"},)],
+       %{
+         "shared/mix.exs" => """
+         defmodule Shared.MixProject do
+           use Mix.Project
+
+           def project, do: [app: :shared, version: "0.1.0", elixir: "~> 1.20", deps: []]
+
+           def application, do: [mod: {Shared.App, []}]
+         end
+         """,
+         "shared/lib/app.ex" => """
+         defmodule Shared.App do
+           use Application
+
+           def start(_type, _args) do
+             :persistent_term.put({A, :limit}, Shared.Limits.initial())
+             Supervisor.start_link([], strategy: :one_for_one)
+           end
+         end
+         """,
+         "shared/lib/limits.ex" => "defmodule Shared.Limits do\n  def initial, do: 5\nend\n",
+         "lib/a.ex" => @term_a
+       },
+       %{"shared/lib/limits.ex" => "defmodule Shared.Limits do\n  def initial, do: 10\nend\n"}},
+      # A setup step of the test alias runs a script under priv/.
+      {:seed_script, [aliases: ~s(["run priv/seed.exs", "test"])],
+       %{
+         "priv/seed.exs" => "Application.put_env(:stale_cache, :limit, 5)\n",
+         "lib/a.ex" => @env_a
+       }, %{"priv/seed.exs" => "Application.put_env(:stale_cache, :limit, 10)\n"}}
+    ]
+  end
+
+  defp warm_case(ctx, {name, opts, files, edit}) do
+    commit!(ctx.root, start_files(ctx, files, opts), true)
     {:ok, agent} = Agent.start(fn -> nil end)
 
+    # A new pool when the key changes, as `Juggernaut.Server` starts one.
     provider = fn request ->
+      key = Juggernaut.Server.pool_key(request)
+
       Agent.get_and_update(
         agent,
         fn
-          nil ->
+          {pid, ^key} ->
+            {{:ok, pid}, {pid, key}}
+
+          old ->
+            stop_pool(old)
             {:ok, opts} = Engine.pool_options(request, 1)
             {:ok, pid} = Pool.start_link(opts)
-            {{:ok, pid}, pid}
-
-          pid ->
-            {{:ok, pid}, pid}
+            {{:ok, pid}, {pid, key}}
         end,
         :infinity
       )
@@ -423,15 +651,26 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
 
     warm = Map.put(ctx, :pool, provider)
     first = run(warm)
-    commit!(ctx.root, %{"lib/limits.ex" => String.replace(@limits, "5", "10")})
+    commit!(ctx.root, edit)
     edited = run(warm)
-    pool = Agent.get(agent, & &1)
+    {pool, _key} = Agent.get(agent, & &1)
     alive? = Process.alive?(pool)
     # The pool is linked to the agent, so it stops with it; the cold run waits for that.
     ref = Process.monitor(pool)
     Agent.stop(agent, :shutdown)
     assert_receive {:DOWN, ^ref, :process, ^pool, _reason}, 60_000
-    %{first: first, edited: edited, pool_alive?: alive?, cold: run(ctx), truth: truth(ctx)}
+
+    {name,
+     %{first: first, edited: edited, pool_alive?: alive?, cold: run(ctx), truth: truth(ctx)}}
+  end
+
+  defp stop_pool(nil), do: :ok
+
+  defp stop_pool({pid, _key}) do
+    ref = Process.monitor(pid)
+    Process.unlink(pid)
+    Supervisor.stop(pid, :shutdown)
+    assert_receive {:DOWN, ^ref, :process, ^pid, _reason}, 60_000
   end
 
   defp mix_exs(mix, opts) do
@@ -445,9 +684,12 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
           ),
         else: mix
 
-    if opts[:aliases],
-      do: String.replace(mix, "deps: [", "aliases: [test: #{opts[:aliases]}],\n      deps: ["),
-      else: mix
+    mix =
+      if opts[:aliases],
+        do: String.replace(mix, "deps: [", "aliases: [test: #{opts[:aliases]}],\n      deps: ["),
+        else: mix
+
+    if opts[:deps], do: String.replace(mix, "deps: [", "deps: [#{opts[:deps]} "), else: mix
   end
 
   # `files` written and committed; with `reset?`, a case starts: nothing else of the last
@@ -498,8 +740,10 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     argv = ["--full" | argv] ++ ~w(--workers 2 --format agent --seed 7)
     code = CLI.run(Mix.Tasks.Juggernaut, argv, Map.delete(ctx, :mix))
     [json] = drain(:info)
-    _errors = drain(:error)
-    %{code: code, summary: Jason.decode!(json)["summary"]}
+    errors = drain(:error)
+    document = Jason.decode!(json)
+    document["summary"] || flunk("the run gave no summary: #{json} #{inspect(errors)}")
+    %{code: code, summary: document["summary"]}
   end
 
   defp drain(kind) do
@@ -528,16 +772,27 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :compile_time,
         :use_injects_init,
         :on_load,
+        :on_load_callee,
         :setup_task,
         :setup_starts_app,
-        :test_file_body
+        :test_file_body,
+        :doctest_example_changed,
+        :doctest_example_removed,
+        :doctest_moduledoc,
+        :doctest_other_module,
+        :doctest_import
       ] do
     test "an edit to what ran as the workers started is measured: #{name}", %{cases: cases} do
       assert_truth(cases[unquote(name)])
     end
   end
 
-  for name <- [:function_added_elsewhere, :attribute_added_elsewhere, :clause_added_to_a_server] do
+  for name <- [
+        :function_added_elsewhere,
+        :attribute_added_elsewhere,
+        :clause_added_to_a_server,
+        :doc_edit_of_a_doctested_module
+      ] do
     test "an edit to nothing that ran keeps the results it does not touch: #{name}",
          %{kept: kept} do
       %{first: first, cached: cached, dropped: dropped} = kept[unquote(name)]
@@ -567,6 +822,24 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     assert reused(runs.next) == runs.next.summary["counts"]["mutants"]
   end
 
+  test "a new module whose test builds its struct makes the next run measure again, and say why",
+       %{new_struct_module: runs} do
+    assert reused(runs.added) == runs.first.summary["counts"]["mutants"]
+    assert reused(runs.next) < runs.next.summary["counts"]["mutants"]
+
+    assert runs.next.summary["reused"]["miss"]["globals"] =~
+             "the last run that wrote the cache started it over"
+  end
+
+  test "a new function in a doctested module measures every mutant again, and says why",
+       %{doctest_new_function: runs} do
+    assert runs.first.summary["cache_written"]["written"]
+    assert reused(runs.cached) == 0
+
+    assert runs.cached.summary["reused"]["miss"]["globals"] ==
+             "the code that ran as the workers started changed: lib/d.ex"
+  end
+
   test "a new field of a struct a test builds measures every mutant again, and says why",
        %{struct_field: runs} do
     assert runs.first.summary["cache_written"]["written"]
@@ -576,15 +849,18 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
              "the code that ran as the workers started changed: lib/cart.ex"
   end
 
-  test "a warm pool whose start code changed boots again, and records the truth",
-       %{warm: warm} do
-    assert warm.pool_alive?
-    assert counts(warm.edited) == counts(warm.truth)
-    assert counts(warm.cold) == counts(warm.truth)
+  for name <- [:code, :cwd, :priv, :test_data, :path_dep, :seed_script] do
+    test "a warm pool whose start changed (#{name}) starts again, and records the truth",
+         %{warm: warm} do
+      warm = warm[unquote(name)]
+      assert warm.pool_alive?
+      assert counts(warm.edited) == counts(warm.truth)
+      assert counts(warm.cold) == counts(warm.truth)
 
-    assert {warm.cold.code, warm.cold.summary["verdict"]} ==
-             {warm.truth.code, warm.truth.summary["verdict"]}
+      assert {warm.cold.code, warm.cold.summary["verdict"]} ==
+               {warm.truth.code, warm.truth.summary["verdict"]}
 
-    refute counts(warm.first) == counts(warm.truth)
+      refute counts(warm.first) == counts(warm.truth)
+    end
   end
 end
