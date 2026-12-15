@@ -23,8 +23,8 @@ defmodule Juggernaut.Cache.Surroundings do
       `Module.definitions_in/1,2`, `Module.defines?/2,3`).
 
   Any other file is one module whose functions run only once it is loaded. It rests on its
-  code in source order with each function clause stood in for by its kind, name and
-  arities: so on the names of its functions (read at run time by `function_exported?/3`,
+  code in source order with each run of consecutive clauses of one function stood in for
+  by its kind, name and arities: so on the names of its functions (read at run time by `function_exported?/3`,
   `__info__/1`, a LiveView's `handle_params/3`), and on where a clause stands among the
   attributes and the other code (an attribute set again, a decorator, a `for` that defines
   clauses), but not on a function body. Of its documentation attributes, `@derive`,
@@ -74,8 +74,8 @@ defmodule Juggernaut.Cache.Surroundings do
   @spec on_load?(Macro.t()) :: boolean()
   def on_load?(ast), do: :on_load in found(ast, &defined/1)
 
-  # The file in source order, each of the module's clauses stood in for by
-  # `[kind, name, arities]` (a list, which `Macro.prewalk/2` leaves alone), and the
+  # The file in source order, each run of consecutive clauses of one function stood in
+  # for by `[kind, name, arities]` (a list, which `Macro.prewalk/2` leaves alone), and the
   # documentation attributes nothing reads left out; the whole file when it has code
   # outside the module that could run a function of it.
   defp skeleton(ast, info) do
@@ -97,18 +97,32 @@ defmodule Juggernaut.Cache.Surroundings do
       docs = documentation(info)
 
       {key,
-       for node <- exprs(body), not prose?(node, docs) do
-         case clauses do
-           %{^node => clause} -> [clause.kind, clause.name, ModuleScan.arities(clause)]
-           _other -> node
-         end
-       end}
+       body
+       |> exprs()
+       |> Enum.reject(&prose?(&1, docs))
+       |> Enum.map(&entry(&1, clauses))
+       |> merge()}
     else
       {key, body}
     end
   end
 
   defp outline_body(other, _info), do: other
+
+  # A clause stands as its function's kind, name and arities. Consecutive clauses of one
+  # function stand as one entry: a clause added to or removed from a function changes
+  # only that function's hash, and a clause moved past other code still changes this.
+  defp entry(node, clauses) do
+    case clauses do
+      %{^node => clause} -> {:clauses, [clause.kind, clause.name, ModuleScan.arities(clause)]}
+      _other -> node
+    end
+  end
+
+  defp merge([{:clauses, entry} | [{:clauses, entry} | _] = rest]), do: merge(rest)
+  defp merge([{:clauses, entry} | rest]), do: [entry | merge(rest)]
+  defp merge([node | rest]), do: [node | merge(rest)]
+  defp merge([]), do: []
 
   defp prose?({:@, _meta, [{name, _m, _args}]} = node, docs),
     do: name in @prose and node not in docs

@@ -66,9 +66,36 @@ defmodule Juggernaut.Cache.SurroundingsTest do
             {"def code(_), do: 0\n  for k <- [:a], do: def(code(unquote(k)), do: 1)",
              "for k <- [:a], do: def(code(unquote(k)), do: 1)\n  def code(_), do: 0"},
             {"@decorate :auth\n  def show(x), do: x\n  def delete(x), do: x",
-             "def show(x), do: x\n  @decorate :auth\n  def delete(x), do: x"}
+             "def show(x), do: x\n  @decorate :auth\n  def delete(x), do: x"},
+            {"@x 1\n  def k(:a), do: @x\n  @x 2\n  def k(:b), do: @x",
+             "@x 1\n  def k(:a), do: @x\n  def k(:b), do: @x\n  @x 2"},
+            {"def k(:a), do: 1\n  def k(:b), do: 2\n  def m, do: 3",
+             "def k(:a), do: 1\n  def m, do: 3\n  def k(:b), do: 2"},
+            {"def k(:a), do: 1\n  @decorate :auth\n  def k(:b), do: 2",
+             "@decorate :auth\n  def k(:a), do: 1\n  def k(:b), do: 2"},
+            {"def k(:a), do: @x\n  @x 2\n  def k(:b), do: @x",
+             "def k(:a), do: @x\n  def k(:b), do: @x"},
+            {"def k(:a), do: 1\n  def m, do: 3\n  def k(:b), do: 2",
+             "def k(:a), do: 1\n  def k(:b), do: 2\n  def m, do: 3"},
+            {"@tag 1", "@tag 1\n  @tag 1"}
           ],
           do: refute({to, around(shop(from))} == {to, around(shop(to))})
+    end
+
+    # HOL-610, round 3: a clause added to or removed from a function changes that
+    # function's hash only; through the boot record it would drop every result.
+    test "does not rest on how many clauses a function has" do
+      for {from, to} <- [
+            {"def g(:a), do: 1\n  def h(x), do: x",
+             "def g(:a), do: 1\n  def g(:b), do: 2\n  def h(x), do: x"},
+            {"def g(:a), do: 1\n  def g(:b), do: 2\n  def g(:c), do: 3",
+             "def g(:a), do: 1\n  def g(:c), do: 3"},
+            {"@impl true\n  def handle_info(:tick, n), do: n + 1",
+             "@impl true\n  def handle_info(:tick, n), do: n + 1\n  def handle_info(:reset, _n), do: 0"},
+            {"def k(a, b \\\\ 1)\n  def k(a, 1), do: a\n  def k(a, b), do: a + b",
+             "def k(a, b \\\\ 1)\n  def k(a, 2), do: a\n  def k(a, 1), do: a\n  def k(a, b), do: a + b"}
+          ],
+          do: assert({to, around(shop(from))} == {to, around(shop(to))})
     end
 
     # HOL-610, round 2: a function of the module that runs while it compiles or loads.
