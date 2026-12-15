@@ -1226,7 +1226,10 @@ defmodule Juggernaut.Engine do
            request.harness.compile_inputs(sandbox, request.root, deps_path: request.deps_path) do
       externals =
         Map.new(tests.externals, fn {file, paths} ->
-          {file, Enum.map(paths, &CompileInputs.relative(&1, sandbox, request.root))}
+          {file,
+           paths
+           |> Enum.map(&CompileInputs.relative(&1, sandbox, request.root))
+           |> CompileInputs.listed()}
         end)
 
       {:ok, CompileInputs.merge(project, CompileInputs.new(tests.graph, externals))}

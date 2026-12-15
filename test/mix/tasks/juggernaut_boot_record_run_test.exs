@@ -430,7 +430,21 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
        ), &weaker_example(&1, "docs/d.md")},
       {:doctest_file_attr, [],
        doctested_file("docs/d.md", "@docs Path.join(\"docs\", \"d.md\")\n  doctest_file @docs"),
-       &weaker_example(&1, "docs/d.md")}
+       &weaker_example(&1, "docs/d.md")},
+      # HOL-610, round 7b: a document added where a wildcard picks it up, with examples
+      # that kill mutants of D.big?/1 the first document left alive.
+      {:doctest_file_new_doc, [],
+       %{
+         "lib/a.ex" => @plain_a,
+         "lib/d.ex" =>
+           "defmodule D do\n  def double(n), do: n * 2\n  def big?(n), do: n > 5\nend\n",
+         "docs/d.md" => "# D\n\n```elixir\niex> D.double(2)\n4\niex> D.big?(10)\ntrue\n```\n",
+         "test/d_test.exs" =>
+           "defmodule DTest do\n  use ExUnit.Case\n  for f <- Path.wildcard(\"docs/*.md\"), do: doctest_file(f)\n  test \"t\", do: assert(true)\nend\n"
+       },
+       fn _files ->
+         %{"docs/e.md" => "# E\n\n```elixir\niex> D.big?(5)\nfalse\niex> D.big?(6)\ntrue\n```\n"}
+       end}
     ]
   end
 
@@ -1151,7 +1165,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :doctest_import,
         :doctest_file_named,
         :doctest_file_wild,
-        :doctest_file_attr
+        :doctest_file_attr,
+        :doctest_file_new_doc
       ] do
     test "an edit to what ran as the workers started is measured: #{name}", %{cases: cases} do
       assert_truth(cases[unquote(name)])

@@ -795,4 +795,25 @@ defmodule Juggernaut.Cache.FootprintTest do
     assert Footprint.loads(String.replace(plain, "assert(true)", "assert(1 == 1)")) == nil
   end
 
+  # HOL-610, round 7b: a listing (`CompileInputs.listed/1`) rests on the names of the
+  # files in its directory, not on their content.
+  @tag :tmp
+  test "a directory listing rests on the names in it, not their content", %{tmp_dir: root} do
+    File.mkdir_p!(Path.join(root, "docs"))
+    File.write!(Path.join(root, "docs/d.md"), "iex> 1 + 1\n2\n")
+    recorded = Footprint.recorded(Footprint.scan(root, ["docs/"]), [], ["docs/"])
+    assert Map.keys(recorded) == ["docs/"]
+    assert Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+
+    File.write!(Path.join(root, "docs/d.md"), "iex> 1 + 2\n3\n")
+    assert Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+
+    File.write!(Path.join(root, "docs/e.md"), "iex> 2 + 2\n4\n")
+    refute Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+
+    File.rm!(Path.join(root, "docs/e.md"))
+    assert Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+    File.rm!(Path.join(root, "docs/d.md"))
+    refute Footprint.stands?(recorded, Footprint.current(root, [recorded]))
+  end
 end

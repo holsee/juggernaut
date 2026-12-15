@@ -343,8 +343,9 @@ code would not give, and pass where a run without the cache fails:
   to a `@doc` keeps the results. A doctest is seen: `doctest MyMod` makes every change to
   `MyMod`'s file, an example included, drop the results of the tests of that test file, and
   a warm server worker boots again. A document a test file doctests with `doctest_file` is
-  an input of that test file's results, so an edit to it is seen too; a new document that
-  a wildcard picks up is not (the last item of this list).
+  an input of that test file's results, so an edit to it is seen too, and so are the names
+  of the files in its directory: a document added there, which a wildcard picks up, is
+  seen as well.
 - **A doc, a spec or a type that a macro or a function of another file reads while the module
   compiles** (an imported macro that calls `Module.get_attribute(__MODULE__, :moduledoc)`),
   when the module has no `use` and no compile hook.
@@ -391,10 +392,6 @@ code would not give, and pass where a run without the cache fails:
   MyApp.Limits.max()`): it runs before Juggernaut starts counting what ran as the workers
   started, so an edit to that function's body keeps the results. A change to
   `config/runtime.exs` itself is seen.
-- **A new document that a `doctest_file` wildcard matches** (`for doc <-
-  Path.wildcard("docs/*.md"), do: doctest_file(doc)`): the documents a test file read are
-  inputs, but a new one is only in the inputs of the runs after it. The run that adds it
-  can only miss kills its examples make, so only a cached survivor can be stale.
 
 After such a change, `--lane release` gives a verdict from scratch: the release lane
 neither reads nor writes the cache. To drop the old results for later runs too, delete

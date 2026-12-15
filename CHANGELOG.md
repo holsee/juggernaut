@@ -346,9 +346,12 @@ two have a setting that keeps 0.5.2's behaviour. The
 - A Markdown file a test file doctests with `doctest_file` on a path built as it loads
   (`for f <- Path.wildcard("docs/*.md"), do: doctest_file(f)`, or an attribute) is now an
   input of that file's results, so an edited example measures them again instead of
-  reusing kills the old example gave. In the server's warm pool, a worker boots again when
-  such a file, or an `@external_resource` of a test file, changes, as its tests were built
-  from the old one. 0.5.2 has this fault too.
+  reusing kills the old example gave. The names of the files in its directory count too,
+  so a document added there, which a wildcard picks up, measures them again instead of
+  keeping survivors its examples would kill; an edit to another file of that directory
+  does not count. In the server's warm pool, a worker boots again when such a file, or an
+  `@external_resource` of a test file, changes, as its tests were built from the old one.
+  0.5.2 has this fault too.
 - A test file counts whole, so that any edit to it, a test included, measures every
   mutant again, when any module of it has a compile hook (`@on_load`, `@before_compile`,
   `@after_compile`, `@after_verify`, `@on_definition`, also set by
