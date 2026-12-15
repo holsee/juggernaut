@@ -1,0 +1,99 @@
+defmodule Juggernaut.Cache.LoadProofTest do
+  # HOL-610, round 7d, rule D: each form of load code, both ways. A file with a sibling
+  # module (`ZTest.Sib`), a function of its own (`lim/1`) and `code` in its test module's
+  # body.
+  use Juggernaut.UnitCase, async: true
+
+  alias Juggernaut.Cache.LoadProof
+
+  defp file(code) do
+    "defmodule ZTest.Sib do\n  def x, do: 1\nend\n\n" <>
+      "defmodule ZTest do\n  use ExUnit.Case\n\n  defp lim(n) when n > 0, do: n\n\n" <>
+      code <> "\n\n  test \"t\", do: assert(lim(1) == 1)\nend\n"
+  end
+
+  defp provable?(code) do
+    {:ok, ast} = Sourceror.parse_string(file(code))
+    LoadProof.provable?(ast)
+  end
+
+  # Each pair: what provably stays outside the file, and what does not.
+  @pairs [
+    remote: {"Ext.Lim.x()", "ZTest.Sib.x()"},
+    alias: {"alias Ext.Sib, as: S\n  S.x()", "alias ZTest.Sib, as: S\n  S.x()"},
+    plain_alias: {"alias Ext.Lim\n  Lim.x()", "alias ZTest.Sib\n  Sib.x()"},
+    multi_alias: {"alias Ext.{Lim, Max}\n  Max.x()", "alias ZTest.{Other, Sib}\n  Sib.x()"},
+    chained_alias:
+      {"alias Ext.Deep, as: D\n  alias D.Lim, as: L\n  L.x()",
+       "alias ZTest, as: Z\n  alias Z.Sib, as: L\n  L.x()"},
+    elixir_prefix: {"Elixir.Ext.Lim.x()", "Elixir.ZTest.Sib.x()"},
+    atom_module: {~s|:"Elixir.Ext.Lim".x()|, ~s|:"Elixir.ZTest.Sib".x()|},
+    dynamic_stdlib: {"String.upcase(\"a\")", "String.to_atom(\"a\")"},
+    dynamic_list: {"List.first([1])", "List.to_atom(~c\"a\")"},
+    dynamic_module: {"Module.split(Ext)", "Module.concat(ZTest, Sib)"},
+    dynamic_kernel: {"Kernel.inspect(1)", "Kernel.apply(Ext, :x, [])"},
+    dynamic_function: {"Function.identity(1)", "Function.capture(Ext, :x, 0)"},
+    dynamic_code: {"Code.ensure_loaded?(Ext)", "Code.eval_string(\"1\")"},
+    dynamic_atom_target: {~s|:"Elixir.String".upcase("a")|, ~s|:"Elixir.String".to_atom("a")|},
+    erlang: {":erlang.phash2(1)", ":erlang.binary_to_atom(\"a\", :utf8)"},
+    erlang_other: {":timer.seconds(1)", ":erlang.apply(Ext, :x, [])"},
+    value_target: {"Ext.Lim.x()", "mod = Ext.Lim\n  mod.x()"},
+    module_target: {"Ext.Lim.x()", "__MODULE__.Sib.x()"},
+    anonymous: {"inspect(1)", "f = &Ext.x/0\n  f.()"},
+    apply: {"inspect(1)", "apply(Ext, :x, [])"},
+    local: {"inspect(1)", "lim(1)"},
+    test_name: {"test \"n \#{Ext.x()}\", do: :ok", "test \"n \#{ZTest.Sib.x()}\", do: :ok"},
+    test_body: {"test \"b\", do: ZTest.Sib.x()", "test \"b \#{lim(1)}\", do: :ok"},
+    describe_name:
+      {"describe \"d \#{Ext.x()}\" do\n  end", "describe \"d \#{ZTest.Sib.x()}\" do\n  end"},
+    setup_body: {"setup do\n    ZTest.Sib.x()\n  end", "setup ZTest.Sib.x()"},
+    setup_context: {"setup context do\n    {:ok, context}\n  end", "setup lim(1)"},
+    definition: {"def y, do: ZTest.Sib.x()", "@y ZTest.Sib.x()"},
+    unquote_fragment:
+      {"for n <- [1] do\n    test \"u\", do: assert(unquote(n) == 1)\n  end",
+       "for n <- [1] do\n    test \"u\", do: assert(unquote(ZTest.Sib.x()) == n)\n  end"},
+    unquote_splicing:
+      {"for n <- [[1]] do\n    test \"s\", do: assert([unquote_splicing(n)] == [1])\n  end",
+       "for n <- [[1]] do\n    test \"s\", do: assert([unquote_splicing(lim(n))] == [1])\n  end"},
+    setup_unquote:
+      {"for n <- [1] do\n    setup do\n      {:ok, n: unquote(n)}\n    end\n  end",
+       "for n <- [1] do\n    setup do\n      {:ok, n: unquote(lim(n))}\n    end\n  end"},
+    data_reference: {"@owned {ZTest.Sib, :cached}", "@owned ZTest.Sib.x()"},
+    capture: {"@self &__MODULE__.lim/1", "@self (&__MODULE__.lim/1).(1)"},
+    attribute_name: {"@lim 5", "@lim lim(5)"},
+    use: {"use Ext.Case", "use ZTest.Sib"},
+    import: {"import Ext.Lim", "import Elixir.ZTest.Sib"},
+    require: {"require Logger", ~s|require :"Elixir.ZTest.Sib"|},
+    use_multi: {"use Ext.{Lim, Max}", "use Elixir.{Lim, ZTest}"},
+    use_value: {"use Ext.Lim", "mod = Ext.Lim\n  use mod"},
+    use_atom: {~s|require :"Elixir.Logger"|, ~s|use :"Elixir.ZTest.Sib"|},
+    module_name: {"defmodule Inner do\n  end", "defmodule __MODULE__.Inner do\n  end"},
+    atom_module_name:
+      {"defmodule Inner do\n  end", ~s|defmodule :"Elixir.ZTest.Inner" do\n  end|},
+    nested_module:
+      {"defmodule Inner do\n    def x, do: 1\n  end\n  Ext.Inner.x()",
+       "defmodule Inner do\n    def x, do: 1\n  end\n  Inner.x()"}
+  ]
+
+  for {form, {provable, unprovable}} <- @pairs do
+    test "#{form}: provable, and not" do
+      assert {unquote(form), provable?(unquote(provable))} == {unquote(form), true}
+      assert {unquote(form), provable?(unquote(unprovable))} == {unquote(form), false}
+    end
+  end
+
+  test "an atom of no module's parts is no module of the file" do
+    assert provable?(~s|:"Elixir.NoSuchXq.Zz".x()|)
+  end
+
+  test "unprovable/1 names what is not provable, in source order" do
+    {:ok, ast} = Sourceror.parse_string(file("lim(1)\n  String.to_atom(\"a\")\n  ZTest.Sib.x()"))
+    assert LoadProof.unprovable(ast) == [:lim, :to_atom, [:ZTest, :Sib]]
+
+    {:ok, ast} = Sourceror.parse_string(file("mod = Ext\n  mod.x()\n  apply(Ext, :x, [])"))
+    assert LoadProof.unprovable(ast) == [{:dynamic, :x}, :apply]
+
+    {:ok, ast} = Sourceror.parse_string(file("Ext.x()"))
+    assert LoadProof.unprovable(ast) == []
+  end
+end

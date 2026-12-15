@@ -169,6 +169,26 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
 
   # A test file whose test module uses another module of the file, which sets the limit,
   # however it names it.
+  # HOL-610, round 7d: a test name calls a sibling module that sets the limit.
+  defp test_name_test(limit) do
+    """
+    defmodule ZTest.Lim do
+      def limit do
+        Application.put_env(:stale_cache, :limit, #{limit})
+        "limit"
+      end
+    end
+
+    defmodule ZTest do
+      use ExUnit.Case
+
+      test "z \#{ZTest.Lim.limit()}" do
+        assert true
+      end
+    end
+    """
+  end
+
   defp sibling_use_test(limit, directive \\ "use ZTest.Setup") do
     """
     defmodule ZTest.Setup do
@@ -406,6 +426,10 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       {:test_elixir_prefix_use, [],
        %{"lib/a.ex" => @env_a, "test/z_test.exs" => sibling_use_test(5, @prefix_use)},
        fn _files -> %{"test/z_test.exs" => sibling_use_test(10, @prefix_use)} end},
+      # HOL-610, round 7d: a sibling module that sets it is called in a test name, which
+      # runs as the file loads (rule D).
+      {:test_name_sibling, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => test_name_test(5)},
+       fn _files -> %{"test/z_test.exs" => test_name_test(10)} end},
       # HOL-610, round 4: a doctest is built from the docs of the module it names.
       # The edited example, `double(0)`, kills fewer of its mutants than `double(3)` does.
       {:doctest_example_changed, [], doctested(@doc_d, "doctest D"),
@@ -1170,6 +1194,7 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :test_sibling_use,
         :test_alias_as_use,
         :test_elixir_prefix_use,
+        :test_name_sibling,
         :doctest_example_changed,
         :doctest_example_removed,
         :doctest_moduledoc,

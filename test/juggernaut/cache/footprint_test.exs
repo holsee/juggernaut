@@ -517,8 +517,9 @@ defmodule Juggernaut.Cache.FootprintTest do
     end
   end
 
-  # HOL-610, round 5: load code may call a module the test file defines (S2).
-  test "loads/1 keeps whole the helper modules of a test file with load code" do
+  # HOL-610, round 5: load code may call a module the test file defines (S2). Round 7d:
+  # such a call is not provably outside the file (rule D), so the file counts whole.
+  test "loads/1 counts whole a test file whose load code calls a helper module of it" do
     nested =
       "defmodule ZTest do\n  use ExUnit.Case\n\n  defmodule Limit do\n    def value, do: 5\n  end\n\n" <>
         "  Application.put_env(:shop, :limit, Limit.value())\n\n  test \"z\", do: assert(true)\nend\n"
@@ -529,8 +530,8 @@ defmodule Juggernaut.Cache.FootprintTest do
 
     for file <- [nested, sibling] do
       refute Footprint.loads(file) == Footprint.loads(String.replace(file, "do: 5", "do: 10"))
-      # The test case module itself is not: its tests are in the footprints.
-      assert Footprint.loads(file) ==
+
+      refute Footprint.loads(file) ==
                Footprint.loads(String.replace(file, "assert(true)", "assert(1 == 1)"))
     end
 
@@ -859,6 +860,106 @@ defmodule Juggernaut.Cache.FootprintTest do
 
     assert Footprint.loads(plain) == nil
     assert Footprint.loads(String.replace(plain, "assert(true)", "assert(1 == 1)")) == nil
+  end
+
+  # HOL-610, round 7d: deny by default. A test file counts whole unless every call and
+  # module reference of its load code (test and describe names and unquote fragments
+  # included) goes to a module outside the file.
+  test "loads/1 counts whole a test file whose load code reaches into the file" do
+    test_case = "defmodule ZTest do\n  use ExUnit.Case\n"
+    tests = "\n  test \"z\", do: assert(true)\nend\n"
+    put = fn v -> "Application.put_env(:shop, :limit, #{v})" end
+    lim = &"defmodule ZTest.Lim do\n  def limit do\n    #{put.(&1)}\n    1\n  end\nend\n\n"
+
+    using =
+      &"  use ExUnit.CaseTemplate\n\n  using do\n    #{put.(&1)}\n    quote do: :ok\n  end\n"
+
+    files = [
+      test_name:
+        &(lim.(&1) <>
+            test_case <> "  test \"z \#{ZTest.Lim.limit()}\", do: assert(true)\n" <> tests),
+      describe_name:
+        &(lim.(&1) <>
+            test_case <>
+            ~S|  describe "d #{ZTest.Lim.limit()}" do
+    test "y", do: assert(true)
+  end
+| <>
+            tests),
+      unquote_fragment:
+        &(lim.(&1) <>
+            test_case <>
+            "  for n <- [1] do\n    test \"u\", do: assert(unquote(ZTest.Lim.limit()) == unquote(n))\n  end\n" <>
+            tests),
+      atom_case_template:
+        &("defmodule :\"Elixir.ZTest.Case\" do\n" <>
+            using.(&1) <> "end\n\ndefmodule ZTest do\n  use ZTest.Case\n" <> tests),
+      chained_alias:
+        &("defmodule ZTest.Support.Case do\n" <>
+            using.(&1) <>
+            "end\n\n" <>
+            test_case <> "  alias ZTest.Support, as: S\n  alias S.Case, as: C\n  use C\n" <> tests),
+      computed_atom_module:
+        &(test_case <>
+            "  m = String.to_atom(\"Elixir.Module\")\n" <>
+            "  m.put_attribute(__MODULE__, :after_compile, {__MODULE__, :limit})\n" <>
+            "  def limit(_env, _bytecode), do: #{put.(&1)}\n" <> tests),
+      defdelegate_callback:
+        &("defmodule ZTest.Hooks do\n  def after_compile(_env, _bytecode), do: #{put.(&1)}\nend\n\n" <>
+            test_case <>
+            "  use Shop.Hooks\n" <>
+            "  defdelegate __after_compile__(env, bytecode), to: ZTest.Hooks, as: :after_compile\n" <>
+            tests),
+      computed_module_variable:
+        &("defmodule ZTest.Other do\n  use ExUnit.Case\n  def limit, do: #{put.(&1)}\n" <>
+            "  test \"o\", do: assert(true)\nend\n\n" <>
+            test_case <> "  mod = Module.concat(ZTest, Other)\n  mod.limit()\n" <> tests),
+      setup_unquote:
+        &(lim.(&1) <>
+            test_case <>
+            "  for n <- [1] do\n    setup do\n      {:ok, n: unquote(ZTest.Lim.limit()) + unquote(n)}\n    end\n  end\n" <>
+            tests),
+      code_eval_hook:
+        &(test_case <>
+            "  Code.eval_string(\"Module.put_attribute(ZTest, :after_compile, {ZTest, :limit})\")\n" <>
+            "  def limit(_env, _bytecode), do: #{put.(&1)}\n" <> tests)
+    ]
+
+    # Every form, each seen whole: the edit to its body and an edit to a test both count.
+    narrow =
+      for {form, file} <- files,
+          digest <- [Footprint.loads(file.(5))],
+          digest == nil or digest == Footprint.loads(file.(10)) or
+            digest == Footprint.loads(String.replace(file.(5), "assert(true)", "assert(1 == 1)")),
+          do: form
+
+    assert narrow == []
+
+    # Load code that provably goes outside the file keeps its narrow digest: a test edit
+    # is not seen.
+    controls = [
+      for_literals: "  for n <- [1, 2] do\n    test \"n \#{n}\", do: assert(n > 0)\n  end\n",
+      data_read:
+        "  @data File.read!(\"test/data.txt\")\n  test \"d\", do: assert(@data != \"\")\n",
+      async: "  use ExUnit.Case, async: true\n",
+      lib_call: "  @limit Shop.Limits.max()\n  test \"l\", do: assert(@limit > 0)\n",
+      # An unquote fragment is load code checked as any other: a variable and a stdlib call
+      # are outside the file.
+      unquote_variable:
+        "  for n <- [1, 2] do\n    test \"u \#{n}\", do: assert(unquote(n) == unquote(Macro.escape(n)))\n  end\n",
+      # A module of the file named as data, and a capture, run no code.
+      own_module_data:
+        "  @owned {ZTest, :cached}\n  test \"o\", do: assert(elem(@owned, 1) == :cached)\n",
+      own_capture:
+        "  @self &__MODULE__.f/1\n  def f(x), do: x\n  test \"c\", do: assert(@self.(1) == 1)\n"
+    ]
+
+    for {form, code} <- controls do
+      file = test_case <> code <> tests
+
+      assert {form, Footprint.loads(file)} ==
+               {form, Footprint.loads(String.replace(file, "assert(true)", "assert(1 == 1)"))}
+    end
   end
 
   # HOL-610, round 7b: a listing (`CompileInputs.listed/1`) rests on the names of the
