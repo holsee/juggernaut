@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A run of the whole code base (`--full`, outside the inner lane) warns (code
   `unmatched_claim`) of triage claims whose mutant no longer exists or is left out by the
   config, and names them. No report mentioned such a claim before.
+- `new_ignores_since` in the agent document's `summary`, and `new_ignores` and
+  `new_ignores_since` in the `juggernaut` object of `--format json` (see Fixed). The 0.6.0
+  contract allows new keys, and readers ignore keys they do not know; a copy of the 0.6.0
+  schema pinned and used as a strict validator rejects them, and must be refreshed.
 
 ### Changed
 
@@ -27,9 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The coverage probe starts the test files that took longest when last probed first,
   and each worker takes the next file as soon as it is free. The files used to be dealt
   to the workers by name, so a slow file could wait behind others on its worker. On a
-  project with one 6 s test file among 0.9 s ones and 4 workers, a probe of every file
-  took 7.83 s and now takes 6.01 s. A worker is no longer recycled for state its last
-  probe job left when no file is left for it.
+  project with one 6 s test file among 0.9 s ones and 4 workers, a later probe of every
+  file, with the coverage index kept, took 7.83 s and now takes 6.01 s; a first probe,
+  with no times recorded, goes by name and takes as long as before. With state the
+  residue check cannot see (a private ETS table, a library process's state), which test
+  the index credits with a site it reaches only through that state follows the order the
+  files run in, which now follows each file's last probe time and, with several workers,
+  which worker is free first.
 - Each site a test runs during the coverage probe costs about 0.25 µs, where it cost
   7.3 µs: every hit also went to a hit counter that nothing created or read, and raised
   and rescued an error there. The counter is gone.
@@ -91,14 +99,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   last run of the same command). A comment is named when it covers code, or operators, that
   no comment covered then: one written since, one moved or widened, and one whose code was
   edited. The comments are compared, not the mutants, so a new `-file` comment is named by a
-  `--since` run too. A new `new_ignores_since` beside it says which commit they were compared
-  with, and is `null` when there was nothing to compare with: only then can an empty
-  `new_ignores` hide a new comment. Both are in the agent document and, new there, in the
-  `juggernaut` object of `--format json`. The human and markdown summaries and the HTML
-  report show them, and `--format github` puts a `::notice` at each new comment. No exit code
-  changes: a comparison that fails (git cannot show a file) leaves `new_ignores_since`
-  null with a `new_ignores_not_compared` warning, and a compared version that is not valid
-  UTF-8 counts as having no comments, so each comment of that file is named.
+  `--since` run too. `new_ignores_since` (see Added) says which commit they were compared
+  with, and is `null` when they were not compared, so an empty list is not read as "none
+  new". Not compared even then: a comment that a change to `ignore_prefixes` turned on, one
+  in a planned file git ignores, and under `--since` one widened only by a deletion. The
+  human and markdown summaries and the HTML report show them, and `--format github` puts
+  a `::notice` at each new comment. No exit code changes: a comparison that fails (git
+  cannot show a file) leaves `new_ignores_since` null with a `new_ignores_not_compared`
+  warning, and a compared version that is not valid UTF-8 counts as having no comments,
+  so each comment of that file is named.
 - "the baseline drifts on a fresh worker" now names the test file that leaves the state
   behind: the shard's test modules run again one at a time on a fresh worker, and the
   message ends with "test/x_test.exs (XTest) left it: new processes (1): ...", or says
@@ -106,8 +115,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   in the shard and it leaves some of what the shard left. It named only every module of
   the shard. Still exit 3.
 - A boot-lane control whose worker is killed by a signal (SIGKILL from the OOM killer, a
-  SIGTERM) now fails as a control does, naming the signal: "the control's worker died by
-  SIGKILL: …", a harness error, exit 3. It crashed the run with a `FunctionClauseError`.
+  SIGTERM) now fails naming the signal: "the control's worker died by SIGKILL: …", a
+  harness error of category `control` that a retry can help, exit 3. It gave a harness
+  error whose reason was a raw `FunctionClauseError` (category `control`, or
+  `harness_error` for a kill's own control), which no retry was offered for.
 
 ## [0.6.0] - 2026-12-16
 

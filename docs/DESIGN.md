@@ -1593,7 +1593,8 @@ report, never the run: one that fails (git cannot show a file, anything raises) 
 with a `new_ignores_not_compared` warning, and a compared version that is not valid UTF-8
 (a Latin-1 file the change re-encodes; 0.6.1 review: it was exit 3) has no comments, so each
 comment of the file is named. Not seen: a comment that a
-change to `ignore_prefixes` turned on, new `exclude`, `skip_calls` and `raw_calls` entries,
+change to `ignore_prefixes` turned on, one in a planned file git ignores (git lists no such
+file as changed or untracked), new `exclude`, `skip_calls` and `raw_calls` entries,
 and under `--since` a comment that came to cover code only because lines were deleted, as
 such a file is not planned.
 
@@ -2196,8 +2197,12 @@ Baseline and probe:
   the workers by test durations the engine never passed, so all cost 0 and they were
   dealt by name: a slow file could start last behind others on its worker. On a copy of
   `plain_lib` with eight files of 0.9 s and one of 6 s, 4 workers, after a
-  `test_helper.exs` change: the probe took 7.83 s, now 6.01 s (three runs each, within
-  10 ms). A failing test, a job that does not complete or a worker error is exit 3:
+  `test_helper.exs` change, with the index kept: the probe took 7.83 s, now 6.01 s (three
+  runs each, within 10 ms); a first probe, with no times recorded, goes by name and takes
+  as long as before. Which test the index credits with a site it reaches only through state
+  the residue check cannot see (a private ETS table) follows the order the files run in,
+  now each file's last time and, with several workers, which is free first (0.6.1
+  review). A failing test, a job that does not complete or a worker error is exit 3:
   coverage from a broken job would be wrong; no worker takes a file after it, and of the
   files that failed the first in the queue's order is named. A job that drifted has
   recycled its worker; its hits stand.

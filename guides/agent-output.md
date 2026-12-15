@@ -252,7 +252,9 @@ it with 0.
   any other, whose `run_id` is then the latest `--full` run (for `--files`, also the latest
   run of the same command). It is `null` when there was nothing to compare with: no such
   run, a commit git cannot read (a shallow clone), or a run recorded before 0.6.1. An empty
-  `new_ignores` means that none is new only when `new_ignores_since` is not `null`.
+  `new_ignores` means that none is new only when `new_ignores_since` is not `null`; even
+  then it does not see a comment that a change to `ignore_prefixes` turned on, one in a
+  planned file git ignores, or, under `--since`, one widened only by a deletion.
 - `triage_claims` are the equivalence claims that apply (`state` is `applies`, `unacked` or
   `lapsed`). These and `new_ignores` are shown to the people who review the run: say so when
   you add one.

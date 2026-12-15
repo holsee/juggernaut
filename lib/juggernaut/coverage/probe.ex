@@ -8,7 +8,10 @@ defmodule Juggernaut.Coverage.Probe do
   file: the job ran nothing else. The files wait in one queue, longest first by the time
   each took when it was last probed (`order/2`), and each worker takes the next file as
   soon as it is free (HOL-600): the workers run at once, so a slow file holds up only its
-  own worker, and is started first.
+  own worker, and is started first. With state the residue check cannot see (a private
+  ETS table, a library process's state), which test the index credits with a site it
+  reaches only through that state follows the order the files run in, which now follows
+  each file's last probe time and, with several workers, which worker is free first.
 
   A probe job must pass: a test that fails, a job that cannot complete (harness error,
   deadline passed, dead peer) or a worker error stops the probe with an infrastructure
