@@ -33,10 +33,9 @@ defmodule Juggernaut.Server do
 
   A run on the pool booted for its request writes the cache as a cold run does. A run on a
   pool reused from an earlier request reads the cache and never writes it, nor the coverage
-  index: a gate run's `cache_written` says `a warm run does not write the cache` (a
-  `--watch` run is in the inner lane, which only reads, and says `the inner lane only reads
-  the cache`).
-  Its verdict is for the edit loop; a gate decision comes from a cold run, as in CI.
+  index: its `cache_written` says `a warm run does not write the cache`, in any lane. Its
+  verdict is for the edit loop: before a verdict run stop the server, or take the verdict
+  from CI.
 
   Options of `start_link/1`: `:root` (required), `:env` (`System.get_env/0`),
   `:idle_timeout_ms` (default 30 minutes; 0 never), `:workers` (pool size; default from

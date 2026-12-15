@@ -38,6 +38,7 @@ defmodule Juggernaut.Cache.Surroundings do
   `__before_compile__` reads through a `use`.
   """
 
+  alias Juggernaut.Cache.LoadProof
   alias Juggernaut.Mutator.AST
   alias Juggernaut.Mutator.ModuleScan
 
@@ -134,14 +135,15 @@ defmodule Juggernaut.Cache.Surroundings do
     Enum.any?(found(ast, &defined/1), &(&1 in @hooks or &1 in @macros)) or
       found(ast, &hook_callback/1) != [] or
       indirect_module?(ast) or
-      sibling_directed?(ast)
+      sibling_directed?(ast) or
+      not LoadProof.provable?(ast)
   end
 
   defp hook_callback({form, meta, [{:when, _m, [head | _guards]} | body]}),
     do: hook_callback({form, meta, [head | body]})
 
   defp hook_callback({form, _meta, [{name, _m, args} | _body]})
-       when form in [:def, :defp] and name in @hook_callbacks and is_list(args),
+       when form in [:def, :defp, :defdelegate] and name in @hook_callbacks and is_list(args),
        do: [name]
 
   defp hook_callback(_node), do: []

@@ -406,6 +406,67 @@ more"}))) ==
       assert {[_, _], [], _reuse} = looked_up.()
     end
 
+    # HOL-610, round 7d, rule E: what load code reads runs before any job too. The files a
+    # test file's load code names, a document named only as a string and a root *.md
+    # included, are inputs of every result.
+    test "every result rests on the files the load code of a test file names", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+
+      record_ctx =
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: %{
+            results.killed.mutant_id => killed_footprint(),
+            results.survived.mutant_id => survived_footprint()
+          }
+        })
+
+      looked_up = fn ->
+        {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+        Reuse.lookup(reuse, jobs(), lookup)
+      end
+
+      file = "test/other_test.exs"
+      before = File.read!(Path.join(ctx.root, file))
+
+      reads =
+        ~s|use ExUnit.Case\n  Setup.put(File.read!("docs/limit.txt"), File.read!("LIMIT.md"))\n| <>
+          ~s|  Setup.put(File.read!(Path.join(__DIR__, "data/limit.txt")), File.ls!("test/data"))|
+
+      write!(ctx.root, file, String.replace(before, "use ExUnit.Case", reads))
+      write!(ctx.root, "docs/limit.txt", "5\n")
+      write!(ctx.root, "LIMIT.md", "5\n")
+      write!(ctx.root, "test/data/limit.txt", "5\n")
+
+      {[], jobs, reuse} = looked_up.()
+
+      all = %{
+        results.killed.mutant_id => results.killed,
+        results.survived.mutant_id => results.survived
+      }
+
+      assert {:ok, %{written: true, entries: 2}} = Reuse.record(reuse, run(all), jobs, record_ctx)
+      assert {[_, _], [], _reuse} = looked_up.()
+
+      for named <- ["docs/limit.txt", "LIMIT.md", "test/data/limit.txt"] do
+        write!(ctx.root, named, "10\n")
+        assert {named, {[], [_, _], reuse}} = {named, looked_up.()}
+        assert reuse.miss.globals == "what the test files run as they load changed: " <> file
+        write!(ctx.root, named, "5\n")
+        assert {named, {[_, _], [], _reuse}} = {named, looked_up.()}
+      end
+
+      # A named directory rests on the names in it.
+      write!(ctx.root, "test/data/more.txt", "1\n")
+      assert {[], [_, _], _reuse} = looked_up.()
+      File.rm!(Path.join(ctx.root, "test/data/more.txt"))
+      assert {[_, _], [], _reuse} = looked_up.()
+    end
+
     # HOL-610, round 3: a run whose workers ran other code as they started writes under new
     # globals, alone; the next run says why the older results are gone.
     test "a write under another start carries no earlier result, and the next run says so",
@@ -911,7 +972,13 @@ more"}))) ==
 
     # Review C-4: a doc a test names is an input of the results resting on that test only.
     test "a recorded result rests on the docs its test files name, the others do not", ctx do
-      write!(ctx.root, "test/shop_test.exs", ~s|File.read!("STANDARDS.md")\n|)
+      # Read in a test: read by load code, it would be an input of every result (rule E).
+      write!(
+        ctx.root,
+        "test/shop_test.exs",
+        ~s|defmodule ShopTest do\n  use ExUnit.Case\n  test "t", do: File.read!("STANDARDS.md")\nend\n|
+      )
+
       write!(ctx.root, "test/other_test.exs", "# no document\n")
       write!(ctx.root, "STANDARDS.md", "one\n")
       git = tracked_git("STANDARDS.md\0test/shop_test.exs\0test/other_test.exs\0")

@@ -1067,12 +1067,17 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   (a `use`, `require` or `import` of a sibling matters at load only through its macros),
   or defines a hook callback by its default name (`__after_compile__/2`, which a hook a
   project macro sets may call); when it names `Module` other than as the module of a direct
-  call (`alias Module, as: M`, `apply(Module, ...)`, `m = Module`); or when its modules
-  `use`, `import` or `require` one another. The narrower rules do not read the code such a
+  call (`alias Module, as: M`, `m = Module`); or when its modules `use`, `import` or
+  `require` one another. Round 7d inverts the rest (rule D, `Juggernaut.Cache.LoadProof`):
+  load code, test and `describe` names and `unquote` fragments included, is trusted only
+  when every call in it goes to a module the file does not define, after alias expansion;
+  a call into the file, a call on a value, `apply`, an atom or module made at run time and
+  `Code.eval_string/1` count the file whole. Rule E folds the content of the files its load
+  code names as strings into its load digest. The narrower rules do not read the code such a
   file reaches as it loads, and the round 6 and 7 reviews found stale cold kills through
   each way of naming a sibling or `Module`; these rules do not depend on the naming. Such
-  files are rare (one of Juggernaut's 191 test files, which defines a `defmacrop`, and none of
-  its 35 fixture test files); one loses reuse on any edit to it. Only `test`, `property`,
+  files are rare (one of Juggernaut's 191 test files, which defines a `defmacrop`, and one of
+  its 35 fixture test files, which names a module by code); one loses reuse on any edit to it. Only `test`, `property`,
   `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count as tests: a
   library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) is load code, so an
   edit to its body measures every mutant again. On the server's warm pool, a changed
@@ -1080,9 +1085,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   instead of being hot loaded (§10.9).
   Not seen: an `@on_load` that a macro of another file sets (its module loads before
   counting), and code found at run time at start (a `start/2` that calls `boot/0` on every
-  module that exports it) when a module with one is added, a function of a test case module
-  or of another test file's helper that load code calls, and load code that reaches
-  `Module` through an alias, `apply/3` or a helper.
+  module that exports it) when a module with one is added, a function of another test
+  file's module that load code calls, and load code that reaches `Module` through a
+  function outside the file.
 - The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
   result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,
   `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint
@@ -2719,10 +2724,11 @@ internals.
   clauses.
 - A run on the pool booted for its request writes the cache as a cold run does; a run on a
   pool reused from an earlier request reads it and never writes it (§10.9). A warm verdict
-  is for the edit loop; a gate decision comes from a cold run (CI). Known warm-only gaps
-  include a module moved to another file with its code unchanged, an edit to a persisted
-  attribute, project code that `config/runtime.exs` calls, and a document a `doctest_file`
-  wildcard newly matches. A `--watch` run is in the inner lane, which only reads anyway.
+  is for the edit loop; a gate decision comes from a cold run (stop the server, or CI).
+  Known warm-only gaps include a module moved to another file with its code unchanged, an
+  edit to a persisted attribute, project code that `config/runtime.exs` calls, and a
+  document a `doctest_file` wildcard newly matches. Every run on a reused pool, in any
+  lane, says `a warm run does not write the cache` (round 7d).
 
 S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 

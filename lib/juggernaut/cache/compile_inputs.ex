@@ -158,15 +158,15 @@ defmodule Juggernaut.Cache.CompileInputs do
 
   @doc """
   `externals`, the files a test file read as it compiled (named from the root), with the
-  directory of each as a listing: the directory and the file's extension as a pattern
-  (`"docs/*.md"`), which `Juggernaut.Cache.Footprint` reads as the sorted names of the
-  files in it with that extension, not their content. A document added to or removed
-  from that directory then changes the test file's inputs, as a `doctest_file` over a
-  wildcard picks it up, and another kind of file there (a crash dump) does not (HOL-610).
+  directory of each as a listing (`"docs/*"`), which `Juggernaut.Cache.Footprint` reads as
+  the sorted names of the files in it, of any extension, not their content. A document
+  added to or removed from that directory then changes the test file's inputs, as a
+  `doctest_file` over a wildcard picks it up, whatever extensions the wildcard matches
+  (HOL-610, round 7d); so does any other file added there, such as a crash dump.
   """
   @spec listed([file()]) :: [file()]
   def listed(externals) do
-    listings = for file <- externals, do: Path.dirname(file) <> "/*" <> Path.extname(file)
+    listings = for file <- externals, do: Path.dirname(file) <> "/*"
     Enum.uniq(externals ++ listings)
   end
 

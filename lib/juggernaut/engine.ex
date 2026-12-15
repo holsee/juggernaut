@@ -1164,14 +1164,15 @@ defmodule Juggernaut.Engine do
   # write, when the check passes.
   defp cache_phase(state, outcome) do
     case {cache_ctx(state, outcome), Map.get(outcome, :warm, false)} do
-      {nil, _warm} ->
-        {:ok, %{state | cache_written: unwritten(state)}}
-
       # A warm run's workers may measure on state their boot left behind that no reload
       # sees (a module moved between files, a persisted attribute): it reads the cache and
-      # never writes it. A gate's verdict comes from a cold run.
+      # never writes it, and says so in any lane (round 7d). A verdict comes from a cold
+      # run.
       {_ctx, true} ->
-        {:ok, %{state | cache_written: @warm_unwritten}}
+        {:ok, %{state | cache_written: warm_unwritten(state)}}
+
+      {nil, false} ->
+        {:ok, %{state | cache_written: unwritten(state)}}
 
       {ctx, false} ->
         write = fn -> Reuse.record(state.reuse, state.run, outcome.plan.jobs, ctx) end
@@ -1181,6 +1182,10 @@ defmodule Juggernaut.Engine do
 
   defp cached({{:ok, written}, state}), do: {:ok, %{state | cache_written: written}}
   defp cached({{:error, _error} = error, _state}), do: error
+
+  # A run that records nothing, such as a check, says nothing of the cache.
+  defp warm_unwritten(%{request: %{record?: false}}), do: nil
+  defp warm_unwritten(_state), do: @warm_unwritten
 
   # What a run that has no cache phase wrote: nothing, and why (none for a run that
   # records nothing, such as a check).

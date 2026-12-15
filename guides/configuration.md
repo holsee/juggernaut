@@ -316,15 +316,27 @@ What a test file runs as it loads outside its tests (a call in its module body, 
 Setup.load()`, a constant it reads, also through `Module.get_attribute/2`, a helper module
 the file defines when such code runs outside it) counts also when the cache answers every
 job and no worker starts (`what the test files run as they load changed:
-test/setup_test.exs`). A test file counts whole, so that any edit to it, the body of a
-test included, drops every result, when any module of it has a compile hook (`@on_load`,
-`@before_compile`, `@after_compile`, `@after_verify`, `@on_definition`, also set by
-`Module.put_attribute/3`), defines a macro, or defines a hook callback by its default name
-(`__after_compile__/2`, `__on_definition__/6`, `__after_verify__/1`); when it names
+test/setup_test.exs`). So do the files that load code names as a string or reads
+(`File.read!("docs/limit.txt")`, a root `LIMIT.md`, `Path.join(__DIR__, "data/x.json")`),
+from the root or from the test file's directory: a change to one drops every result, as
+the code reading it runs before any job. A path built at run time is not seen. A test file
+counts whole, so that any edit to it, the body of a test included, drops every result,
+when any module of it has a compile hook (`@on_load`, `@before_compile`, `@after_compile`,
+`@after_verify`, `@on_definition`, also set by `Module.put_attribute/3`), defines a macro,
+or defines a hook callback by its default name (`__after_compile__/2`,
+`__on_definition__/6`, `__after_verify__/1`, also by `defdelegate`); when it names
 `Module` other than in a direct call such as `Module.put_attribute(...)` (`alias Module,
-as: M`, `apply(Module, ...)`, `m = Module`); or when its modules `use`, `import` or
-`require` one another, however written: such code runs as the file loads where no
-narrower rule reads it. Only
+as: M`, `m = Module`); or when its modules `use`, `import` or `require` one another,
+however written. Beyond these, its load code is trusted only when it provably stays
+outside the file: every call in it, the names of its tests and `describe` blocks and its
+`unquote` fragments included, must go to `Kernel`, `ExUnit` or a module the file does not
+define (after `alias`, `as:`, a multi-alias or an `Elixir.` prefix), and every module a
+`use`, `import` or `require` names must be one the file does not define. Anything else
+counts the file whole: a call to a module or a function of the file, a call on a value
+(`mod.limit()`, `f.()`, `apply/3`), a module or an atom made at run time
+(`String.to_atom/1`, `Module.concat/2`), code run from a string (`Code.eval_string/1`), or
+a module the file names by an atom or by code. A module named as data (`{MyTest, :key}`)
+or a capture (`&__MODULE__.f/2`) runs nothing and does not count. Only
 `test`, `property`, `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count
 as tests: a library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) counts as
 load code, so an edit to the body of such a test measures every mutant again.
@@ -342,16 +354,20 @@ code would not give, and pass where a run without the cache fails:
 - **A file read while compiling without `@external_resource`**, unless it is one of the
   `cache_inputs` or a document named as a string. Mix does not know of it either (it does
   not recompile when the file changes): declare it with `@external_resource`.
-- **The docs of a compiled module read at run time** (`Code.fetch_docs/1` in a test): an edit
-  to a `@doc` keeps the results. A doctest is seen: `doctest MyMod` makes every change to
-  `MyMod`'s file, an example included, drop the results of the tests of that test file, and
-  a warm server worker boots again. A document a test file doctests with `doctest_file` is
-  an input of that test file's results, so an edit to it is seen too, and so are the names
-  of the files with its extension in its directory: a document added there, which a
-  wildcard picks up, is seen as well (see the last item of this list for where it is not).
-  A newly failing example in a new document is reported only by a run that probes the
-  test file again (delete `_build/juggernaut/coverage`, or run `--full`): until then a run
-  may exit 1 where a fresh one exits 3.
+- **The docs of a compiled module read at run time** (`Code.fetch_docs/1` in a test): an
+  edit to a `@doc` keeps the results. A doctest is seen: `doctest MyMod` makes every
+  change to `MyMod`'s file, an example included, drop the results of the tests of that
+  test file, and a warm server worker boots again. A document a test file doctests with
+  `doctest_file` is an input of that test file's results, so an edit to it is seen too. So
+  are the names of the files, of any extension, in the directory of each file a test file
+  reads while it compiles (each document it doctests and each `@external_resource`): a
+  file added there or removed changes its inputs, a crash dump included. A document added
+  there that a wildcard picks up is seen for the core mutants only: it kills no other
+  mutant until the test file is probed again (see the last item of this list for where it
+  is not seen at all). A newly failing example is reported only after the test file is
+  probed again: delete `_build/juggernaut/coverage`. `--full` probes it again only if no
+  earlier whole run probed that content. Until then a run may exit 0 or 1 where a fresh
+  run exits 3.
 - **A doc, a spec or a type that a macro or a function of another file reads while the module
   compiles** (an imported macro that calls `Module.get_attribute(__MODULE__, :moduledoc)`),
   when the module has no `use` and no compile hook.
@@ -383,13 +399,16 @@ code would not give, and pass where a run without the cache fails:
   the options of a `use` count in no digest, as otherwise every new test file with `async:
   true` would drop every cached result. Set such a value in the test helper or a `setup`
   instead.
-- **A function that a test file's load code calls in a test case module, or in a helper
-  module of another test file**: only the file's own helper modules count. Move such a
-  function into a helper module of the file, or under `test/support`, which is compiled
-  code.
-- **Load code that reaches `Module` through an alias, `apply/3` or a helper** (`alias
-  Module, as: M`, then `M.get_attribute(__MODULE__, :limit)`): the constants it reads
-  that way are not seen. Call `Module` by name.
+- **A function that a test file's load code calls in a module of another test file**: load
+  code may call any module the file does not define. Move such a function under
+  `test/support`, which is compiled code.
+- **Load code that reaches `Module` through a function outside the file** (a helper under
+  `test/support` that calls `Module.get_attribute(module, :limit)` on the module it is
+  given): the constants it reads that way are not seen. Call `Module` by name in the test
+  file.
+- **Load code that calls a function outside the file that reads state the cache
+  cannot hash** (an environment variable not in `cache_env`, the clock, a random number):
+  the call counts, what it returns does not.
 - **A module a test keeps in a module attribute** (`@subject Limit`, then
   `%@subject{}`): the compiler does not report it to the tracer as a module the test
   uses. Name the module where it is used instead.
@@ -406,12 +425,15 @@ code would not give, and pass where a run without the cache fails:
   wildcard's first match): only the directories of the documents it read are listed. Only a
   cached survivor can be stale, as the new examples can only add kills.
 
-After such a change, `--lane release` gives a verdict without the result cache: the release
-lane neither reads nor writes it. It still reads the coverage index (`_build/juggernaut/coverage`)
-to choose which tests run for each mutant; delete that too for a verdict from scratch. To drop the old results for later runs too, delete
-`_build/juggernaut/cache`. `--no-cache` is not enough for that: like the release lane,
-it neither reads nor writes the cache, so the next run that uses the cache reuses the
-old results again.
+After such a change, `--lane release` gives a verdict without the result cache: the
+release lane neither reads nor writes it. It still reads the coverage index
+(`_build/juggernaut/coverage`) to choose which tests run for each mutant. For a verdict
+from scratch, stop the server first (`mix juggernaut.server --stop`), as a running one
+keeps its workers and its sandbox; delete the coverage index too; and after a change to a
+file read while compiling, delete `_build/juggernaut/sandbox` as well. To drop the old
+results for later runs too, delete `_build/juggernaut/cache`. `--no-cache` is not enough
+for that: like the release lane, it neither reads nor writes the cache, so the next run
+that uses the cache reuses the old results again.
 
 ## Environment variables
 

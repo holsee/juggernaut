@@ -718,13 +718,45 @@ defmodule Juggernaut.Engine.Reuse do
 
   # The code each test file runs as it loads, outside its tests (`Footprint.loads/1`), for
   # the files that run any: it runs before any job, and when the cache answers every job no
-  # worker starts to count it, so a change to it drops the whole cache.
+  # worker starts to count it, so a change to it drops the whole cache. So does a change to
+  # a file its load code names (`Footprint.load_names/1`), from the root or from the test
+  # file's directory: what it reads there also runs before any job (round 7d, rule E).
   defp loads(root, test_files) do
     for file <- Enum.sort(test_files),
         {:ok, source} <- [File.read(Path.join(root, file))],
-        digest = Footprint.loads(source),
+        digest <- [Footprint.loads(source)],
         digest != nil,
-        do: {file, digest}
+        do: {file, with_named(root, file, source, digest)}
+  end
+
+  defp with_named(root, file, source, digest) do
+    case named_hashes(root, file, Footprint.load_names(source)) do
+      [] -> digest
+      # juggernaut:ignore[string, tuple] the label only: the digest still changes with the files
+      hashes -> Cache.digest([{"loads", digest} | hashes])
+    end
+  end
+
+  # The content of each named file, or the names in a named directory, by its path.
+  defp named_hashes(root, file, names) do
+    for name <- names,
+        not String.contains?(name, [<<0>>, "\n"]),
+        path <- Enum.uniq([name, Path.join(Path.dirname(file), name)]),
+        hash <- named_hash(Path.join(root, path)),
+        do: {path, hash}
+  end
+
+  defp named_hash(path) do
+    cond do
+      File.regular?(path) ->
+        [Footprint.sha(File.read!(path))]
+
+      File.dir?(path) ->
+        [path |> File.ls!() |> Enum.sort() |> Enum.join(<<0>>) |> Footprint.sha()]
+
+      true ->
+        []
+    end
   end
 
   defp with_loads(data, []), do: data
