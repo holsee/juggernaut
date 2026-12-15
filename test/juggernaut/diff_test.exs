@@ -74,7 +74,9 @@ defmodule Juggernaut.DiffTest do
         # The characters themselves, not their escapes.
         literal = Regex.replace(~r/\\u(?:\{(\w+)\}|(\w{4}))/, unquote(literal), &char/3)
         refute literal =~ "\\u"
-        source = module("def f(a, b), do: {#{literal}, a + b}")
+        # A module of its own: compiling `T` races the other async tests that compile `T`.
+        source =
+          "defmodule Juggernaut.DiffTest.Wide do\ndef f(a, b), do: {#{literal}, a + b}\nend\n"
 
         assert %{mutants: [_ | _] = mutants} = mutate(source, families: [:arithmetic])
         assert Enum.uniq(Enum.map(mutants, & &1.original)) == ["a + b"]
