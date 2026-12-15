@@ -112,10 +112,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   behind: the shard's test modules run again one at a time on a fresh worker, and the
   message ends with "test/x_test.exs (XTest) left it: new processes (1): ...". A module
   is named only when its tests pass alone as they did in the shard and it leaves some of
-  what the shard left; failing that, the first such module that left state of the same
-  kind ("left state of the same kind: ...", as for a process registered under a name
-  made unique per run); failing that, the message says that no module, run alone with
-  its tests passing, left the same state. It named only every module of the shard.
+  what the shard left. Failing that, it names as candidates every such module that added
+  a name of a kind the shard added one of ("left state of the same kind: ...", as for a
+  process registered under a name made unique per run; with several, "these, each run
+  alone with its tests passing, left state of the same kind: (1) ...; (2) ..."); failing
+  that, it says that no module, run alone with its tests passing, left the same state.
+  It named only every module of the shard.
   Still exit 3.
 - A boot-lane control whose worker is killed by a signal (SIGKILL from the OOM killer, a
   SIGTERM) now fails naming the signal: "the control's worker died by SIGKILL: …", a

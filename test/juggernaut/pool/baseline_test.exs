@@ -379,6 +379,67 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert message =~ "no module, run alone with its tests passing, left the same state"
     end
 
+    # The shard [A, B, C] drifts twice with `shard_drift`; then each runs alone, passing,
+    # with its drift. What follows "one test module at a time, ".
+    defp named(shard_drift, a_drift, b_drift, c_drift) do
+      shard = [{ATest, :t1}, {BTest, :t2}, {CTest, :t3}]
+      inventory = Map.new(shard, fn {m, _} = id -> {id, %{file: "test/#{inspect(m)}.exs"}} end)
+      all = result(Enum.map(shard, &passed/1), %{drift: shard_drift})
+
+      worker =
+        fake_worker([
+          {:ok, all},
+          {:ok, all},
+          {:ok, result([passed({ATest, :t1})], %{drift: a_drift})},
+          {:ok, result([passed({BTest, :t2})], %{drift: b_drift})},
+          {:ok, result([passed({CTest, :t3})], %{drift: c_drift})}
+        ])
+
+      assert {:error, %Juggernaut.Error{message: message}} =
+               Baseline.run([{1, worker}], shard, inventory: inventory)
+
+      assert [_drift, named] =
+               String.split(message, ". Run on a fresh worker one test module at a time, ")
+
+      named
+    end
+
+    defp names(list), do: "registered names drifted: added [#{list}], removed []"
+
+    test "every module that left a name of the shard's kind is a candidate, not the first (R9)" do
+      # A starts a process that B stops in the shard; C leaks under a name unique per run.
+      a_drift = [names(":rf_shared"), @grew]
+      c_drift = [names(":rd_uniq_1330"), @grew]
+
+      assert named([names(":rd_uniq_402"), @grew], a_drift, [], c_drift) ==
+               "these, each run alone with its tests passing, left state of the same " <>
+                 "kind: (1) test/ATest.exs (ATest): " <>
+                 Enum.join(a_drift, "; ") <>
+                 "; (2) test/CTest.exs (CTest): " <> Enum.join(c_drift, "; ")
+
+      assert length(asked_ids()) == 5
+    end
+
+    test "when the shard added a name, a module that added none is no candidate (R13)" do
+      # B leaks an unnamed process alone only; C leaks under a name unique per run.
+      b_drift = [@grew, "new processes (1): #PID<0.275.0> started as {:erlang, :apply, 2}"]
+      c_drift = [names(":rd_uniq_1123"), @grew]
+      shard_drift = [names(":rd_uniq_483"), @grew, "new processes (1): x"]
+
+      assert named(shard_drift, [], b_drift, c_drift) ==
+               "test/CTest.exs (CTest) left state of the same kind: " <> Enum.join(c_drift, "; ")
+
+      # The shard's name alone, and a module with processes only.
+      assert named([names(":rd_uniq_483")], [], [@grew], [names(":rd_uniq_1123")]) ==
+               "test/CTest.exs (CTest) left state of the same kind: " <> names(":rd_uniq_1123")
+
+      # A name of another kind is no candidate either.
+      assert named([names(":rd_uniq_483")], [], [], [
+               "named ETS tables drifted: added [:t], removed []"
+             ]) ==
+               "no module, run alone with its tests passing, left the same state"
+    end
+
     test "a module that left state of another kind is not named by kind" do
       b_alone = result([passed({BTest, :t2})], %{drift: ["ports grew: 1 after boot, 2 now"]})
       message = search(b_alone, result([passed({CTest, :t3})]), [@uniq])

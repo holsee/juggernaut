@@ -24,11 +24,12 @@ defmodule Juggernaut.Pool.Baseline do
   too, and the shard's test modules then run on it one at a time, in the shard's order
   (HOL-216). The error names the test file of the first module whose tests passed alone
   as they did in the shard and that left some of what the shard left (a name the shard
-  added, else a kind of state), and what it left; failing that, the first such module
-  that left state of the same kind; failing that, it says that no module did. The search
-  stops at a module run that says nothing, and the error is then as before. It costs at
-  most one more run of the shard, on a run that fails anyway, and a worker recycle for
-  each module whose run alone drifts.
+  added, else a kind of state), and what it left; failing that, as candidates, every
+  such module that added a name of a kind the shard added one of, each with what it
+  left; failing that, it says that no module did. The search stops at a module run that
+  says nothing, and the error is then as before. It costs at most one more run of the
+  shard, on a run that fails anyway, and a worker recycle for each module whose run
+  alone drifts.
   """
 
   alias Juggernaut.Error
@@ -110,10 +111,12 @@ defmodule Juggernaut.Pool.Baseline do
   defp left_by(again, _pid, _job, _shard, _opts), do: again
 
   # `kept`: the drifts, last first, of the modules run so far whose tests passed as in
-  # the shard but that left none of what it left.
+  # the shard but that left none of what it left. Every one of them that left state of
+  # the shard's kind is a candidate: a first one can be a module whose leak shows only
+  # when it runs alone (R9, R13 of the 0.6.1 review's third round).
   defp search([], _pid, _job, _shard, again, kept) do
-    case Enum.find(Enum.reverse(kept), fn {_m, _id, drift} -> same_kind?(drift, again.drift) end) do
-      nil -> :none
+    case Enum.filter(Enum.reverse(kept), fn {_m, _id, drift} -> same_kind?(drift, again.drift) end) do
+      [] -> :none
       found -> {:kind, found}
     end
   end
@@ -165,9 +168,13 @@ defmodule Juggernaut.Pool.Baseline do
       else: not MapSet.disjoint?(alone_kinds, shard_kinds)
   end
 
-  # Whether the drift `alone` has a kind of state of `shard`'s drift.
+  # Whether the drift `alone` added a name of a kind `shard`'s drift added one of
+  # (registered names, named tables, modules): a process leak, which comes with most, is
+  # not enough. A shard's drift that added no name was matched by kind by `overlaps?/2`.
   defp same_kind?(alone, shard),
-    do: not MapSet.disjoint?(elem(marks(alone), 1), elem(marks(shard), 1))
+    do: not MapSet.disjoint?(name_kinds(alone), name_kinds(shard))
+
+  defp name_kinds(drift), do: drift |> marks() |> elem(0) |> MapSet.new(&elem(&1, 0))
 
   defp marks(drift) do
     parsed = Enum.map(drift, &mark/1)
@@ -206,21 +213,35 @@ defmodule Juggernaut.Pool.Baseline do
         String.starts_with?(reason, start) && kind
       end)
 
-  defp culprit_named({how, {module, id, drift}}, inventory) do
-    file =
-      case inventory do
-        %{^id => %{file: file}} -> "#{file} (#{inspect(module)})"
-        _other -> inspect(module)
-      end
+  defp culprit_named({:same, found}, inventory),
+    do: "#{file(found, inventory)} left it: " <> Enum.join(elem(found, 2), "; ")
 
-    left = if how == :same, do: "left it", else: "left state of the same kind"
-    "#{file} #{left}: " <> Enum.join(drift, "; ")
+  defp culprit_named({:kind, [found]}, inventory),
+    do:
+      "#{file(found, inventory)} left state of the same kind: " <>
+        Enum.join(elem(found, 2), "; ")
+
+  # Candidates, not a culprit: which one left the shard's state, no run says.
+  defp culprit_named({:kind, candidates}, inventory) do
+    "these, each run alone with its tests passing, left state of the same kind: " <>
+      (candidates
+       |> Enum.with_index(1)
+       |> Enum.map_join("; ", fn {{_m, _id, drift} = found, n} ->
+         "(#{n}) #{file(found, inventory)}: " <> Enum.join(drift, "; ")
+       end))
   end
 
   defp culprit_named(:none, _inventory),
     do: "no module, run alone with its tests passing, left the same state"
 
   defp culprit_named(:stop, _inventory), do: nil
+
+  defp file({module, id, _drift}, inventory) do
+    case inventory do
+      %{^id => %{file: file}} -> "#{file} (#{inspect(module)})"
+      _other -> inspect(module)
+    end
+  end
 
   defp rerun_failed(pid, job, deadline, %{status: :ok} = first) do
     case failed_ids(first) do

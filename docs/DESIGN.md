@@ -2186,11 +2186,14 @@ Baseline and probe:
   any, else a kind of state (processes, ETS tables, the tree). The message adds "Run on a
   fresh worker one test module at a time, test/x_test.exs (XTest) left it: <its drift>"
   (the file from the inventory the engine passes). When no module left some of it, the
-  search names the
-  first one, with its tests passing as in the shard, that left state of the same kind
-  ("... left state of the same kind: <its drift>"), from the drifts it has kept, with no
-  run more: a process registered under `System.unique_integer` has another name alone
-  than in the shard (R4 of the 0.6.1 review's second round). When none did either, it
+  search names as candidates every one, with its tests passing as in the shard, that
+  added a name of a kind the shard's drift added one of ("... left state of the same
+  kind: <its drift>", or with several "these, each run alone with its tests passing,
+  left state of the same kind: (1) <file>: <drift>; (2) ..."), from the drifts it has
+  kept, with no run more: a process registered under `System.unique_integer` has another
+  name alone than in the shard (R4 of the 0.6.1 review's second round). Every one, not
+  the first, and a name, not a process: a module whose leak shows only when it runs
+  alone came first and was named (R9, R13 of the third round). When none did either, it
   says "no module, run alone with its tests passing, left the same state". 0.6.1
   review: the first version named the first module that drifted alone, also one whose
   tests failed alone and leaked on their failure path (R1), or one whose state another

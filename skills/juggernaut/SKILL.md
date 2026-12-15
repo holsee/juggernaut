@@ -157,9 +157,11 @@ fixed, so do not re-run it; act on it below and report it. By `category`:
   `worker_down` and `worker_error` are retryable, as is a flaky baseline.
 - `baseline`, `the baseline drifts on a fresh worker`: a test leaves state behind. The
   message names the test file whose module, run alone with its tests passing, left some
-  of it ("... test/x_test.exs (XTest) left it: ..."), else one that left state of the
-  same kind ("left state of the same kind: ...", such as a name made unique per run), or
-  says that no module did alone with its tests passing. Make it at test boot, or list a
+  of it ("... test/x_test.exs (XTest) left it: ..."). Failing that, it lists as
+  candidates the modules that left state of the same kind ("left state of the same
+  kind: ...", such as a name made unique per run; several are numbered "(1) ...; (2)
+  ..."): read each one's drift to find which leaves the shard's state. Or it says that
+  no module did alone with its tests passing. Make it at test boot, or list a
   supervisor whose state is meant to last in `lasting_supervisors`.
 - `database`: the shared database ran out of connections. Wait for other runs, or set
   `connections: [budget: N]`.
