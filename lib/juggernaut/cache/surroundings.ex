@@ -48,6 +48,8 @@ defmodule Juggernaut.Cache.Surroundings do
   @macros [:defmacro, :defmacrop]
   # Functions of `Module` that read no definition of the module being compiled.
   @names [:concat, :safe_concat, :split]
+  # Functions of `Module` that write an attribute or a doc and read none.
+  @writers [:register_attribute, :put_attribute, :add_doc]
   # The compile hooks that run code of the module itself as it compiles.
   @compile_hooks [:before_compile, :after_compile, :after_verify, :on_definition]
   # What generates tests or sets them up: no helper module is looked for inside.
@@ -112,9 +114,10 @@ defmodule Juggernaut.Cache.Surroundings do
     code = for {:code, node} <- items, do: node
     constants = for {:constant, name, node} <- items, do: {name, node}
 
-    # A function of `Module` (`get_attribute/2`, `attributes_in/1`) may read any of them.
+    # A function of `Module` (`get_attribute/2`, `attributes_in/1`) may read any of them;
+    # one that only writes (`put_attribute/3`) reads none.
     read =
-      if :all in found(code, &read/1),
+      if :all in found(code, &read_by_load/1),
         do: MapSet.new(constants, &elem(&1, 0)),
         else: reads(code, constants)
 
@@ -422,6 +425,10 @@ defmodule Juggernaut.Cache.Surroundings do
     do: if(elixir_module?(target), do: [:all], else: [])
 
   defp read(_node), do: []
+
+  # As `read/1`, but a function of `Module` that writes an attribute or a doc reads none.
+  defp read_by_load({:., _meta, [_target, name]}) when name in @writers, do: []
+  defp read_by_load(node), do: read(node)
 
   # `alias Module, as: M`, `import Module`: its functions may be called by any name.
   defp module_renamed?({form, _meta, [target | _opts]}) when form in [:alias, :import, :require],

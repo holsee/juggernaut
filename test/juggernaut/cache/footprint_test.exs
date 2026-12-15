@@ -657,6 +657,28 @@ defmodule Juggernaut.Cache.FootprintTest do
     refute Footprint.loads(self.(5)) == Footprint.loads(self.(10))
   end
 
+  # HOL-610, round 6: functions of `Module` that write, and read no attribute (nit 1).
+  test "loads/1 keeps unread constants when load code only writes attributes through Module" do
+    file = fn code ->
+      "defmodule ShopTest do\n  use ExUnit.Case\n  @limit 5\n  #{code}\n\n  test \"t\", do: assert(1 == 1)\nend\n"
+    end
+
+    for code <- [
+          "Module.register_attribute(__MODULE__, :cases, accumulate: true)",
+          "Module.put_attribute(__MODULE__, :cases, Setup.cases())",
+          "Module.add_doc(__MODULE__, 1, :def, {:f, 0}, [], \"f\")"
+        ] do
+      assert {code, Footprint.loads(file.(code))} ==
+               {code, Footprint.loads(String.replace(file.(code), "@limit 5", "@limit 10"))}
+    end
+
+    # One not known to read nothing still reads every constant.
+    code = "Setup.set(Module.open_attribute?(__MODULE__))"
+
+    refute Footprint.loads(file.(code)) ==
+             Footprint.loads(String.replace(file.(code), "@limit 5", "@limit 10"))
+  end
+
   # HOL-610, round 6: the helper search stops at tests (nit 2), and a test module with a
   # compile hook counts whole (nit 3).
   test "loads/1 looks for helpers outside tests, and keeps a module with a compile hook whole" do
