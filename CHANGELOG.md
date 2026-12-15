@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-15
+
 Most of these changes close a way for a run to pass when it should fail, so a project that
 passed on 0.5.2 can now fail. Three of them are breaking (see Changed): a `core` pattern
 that names no file stops the run, a core file with a mutant the build left `unproven` fails
@@ -1781,7 +1783,8 @@ them.
   mutants no other tile counts (ignored, equivalent, not compiling, harness errors, not
   run); it showed only those not run.
 
-[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.5.2...HEAD
+[Unreleased]: https://github.com/holsee/juggernaut/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/holsee/juggernaut/compare/v0.5.2...v0.6.0
 [0.5.2]: https://github.com/holsee/juggernaut/compare/v0.5.1...v0.5.2
 [0.5.1]: https://github.com/holsee/juggernaut/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/holsee/juggernaut/compare/v0.4.1...v0.5.0

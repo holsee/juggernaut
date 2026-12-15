@@ -159,7 +159,7 @@ defmodule Juggernaut.InstallTest do
 
   describe "agents/1" do
     # The sections earlier releases wrote, as they wrote them (HOL-194).
-    @written for version <- ~w(0.1.0 0.2.0 0.5.0 0.5.2),
+    @written for version <- ~w(0.1.0 0.2.0 0.5.0 0.5.2 0.6.0),
                  do: File.read!("lib/juggernaut/install/sections/#{version}.md")
 
     # notbrain's AGENTS.md before its 0.5.1 refresh: its own "Time in tests" section

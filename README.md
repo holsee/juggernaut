@@ -73,7 +73,7 @@ Write the test that tells the mutant from your code, then `mix juggernaut.check 
 it killed. For a faster loop, `mix juggernaut --since HEAD~1` mutates only the clauses you
 changed, and `mix juggernaut --watch` runs the inner lane on every save.
 
-Status: `0.5.2`, pre-1.0. Elixir 1.20, OTP 29.
+Status: `0.6.0`, pre-1.0. Elixir 1.20, OTP 29.
 
 ## Install
 
@@ -83,7 +83,7 @@ With [Igniter](https://hex.pm/packages/igniter) in the project:
 mix igniter.install juggernaut
 ```
 
-This adds `{:juggernaut, "~> 0.5", only: [:dev, :test], runtime: false}`, writes a
+This adds `{:juggernaut, "~> 0.6", only: [:dev, :test], runtime: false}`, writes a
 `.juggernaut.exs` (Ecto projects get the Ecto query and schema macros as `raw_calls`), and ignores
 `/_build/juggernaut/` unless `_build` is ignored already. Running it again changes
 nothing. Options of `mix juggernaut.install`:
@@ -102,7 +102,7 @@ Without Igniter, add the dependency to `mix.exs` by hand:
 ```elixir
 def deps do
   [
-    {:juggernaut, "~> 0.5", only: [:dev, :test], runtime: false}
+    {:juggernaut, "~> 0.6", only: [:dev, :test], runtime: false}
   ]
 end
 ```
@@ -441,7 +441,7 @@ gh skill install holsee/juggernaut juggernaut --agent claude-code
 
 `mix juggernaut.install --agents` writes the skill of the Juggernaut version you depend
 on, and writes it again after an upgrade. `gh skill install` takes the skill of the latest
-tagged release (pin one with `juggernaut@v0.5.2`), adds its own tracking metadata to the
+tagged release (pin one with `juggernaut@v0.6.0`), adds its own tracking metadata to the
 frontmatter, and `gh skill update juggernaut` refreshes it.
 
 ## For coding agents
