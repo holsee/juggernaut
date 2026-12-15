@@ -256,12 +256,64 @@ defmodule Juggernaut.Pool.BaselineTest do
     end
 
     test "a module whose tests fail alone, where they passed in the shard, is not named (R1)" do
-      b_alone =
-        result([failed({BTest, :t2})], %{
-          drift: ["registered names drifted: added [:rf_dep_tmp], removed []"]
-        })
-
+      # What it left on its failure path is even what the shard left.
+      b_alone = result([failed({BTest, :t2})], %{drift: [@leak]})
       assert search(b_alone) =~ "test/CTest.exs (CTest) left it: " <> @leak
+    end
+
+    test "a test that failed in the shard too does not keep its module from being named" do
+      shard = [{ATest, :t1}, {BTest, :t2}]
+      inventory = %{{BTest, :t2} => %{file: "test/b_test.exs"}}
+      again = result([failed({ATest, :t1}), passed({BTest, :t2})], %{drift: [@leak]})
+
+      worker =
+        fake_worker([
+          {:ok, again},
+          {:ok, again},
+          {:ok, result([failed({ATest, :t1})])},
+          {:ok, result([passed({BTest, :t2})], %{drift: [@leak]})},
+          # The shard's failed test, run once more.
+          {:ok, result([failed({ATest, :t1})])}
+        ])
+
+      assert {:error, %Juggernaut.Error{message: message}} =
+               Baseline.run([{1, worker}], shard, inventory: inventory)
+
+      assert message =~ "test/b_test.exs (BTest) left it: "
+    end
+
+    test "what a module left alone overlaps what the shard left by a name, else by a kind" do
+      names = &"registered names drifted: added #{&1}, removed []"
+
+      for {alone, shard, overlaps?} <- [
+            {[names.("[:b, :a]")], [names.("[:a]")], true},
+            {[names.("[:b]")], [names.("[:a]")], false},
+            # The same name of another kind is another thing.
+            {["named ETS tables drifted: added [:a], removed []"], [names.("[:a]")], false},
+            # The shard added no name: the kinds decide.
+            {[names.("[:b]")], ["registered names drifted: added [], removed [:x]"], true},
+            {["new processes (1): #PID<0.1.0> x"], ["processes grew: 1 after boot, 2 now"], true},
+            {["ETS tables grew: 1 after boot, 2 now"], ["processes grew: 1 after boot, 2 now"],
+             false},
+            {["named ETS tables drifted: added [:t], removed []"],
+             ["ETS tables grew: 1 after boot, 2 now"], false},
+            {["ETS tables grew: 3 after boot, 4 now"], ["ETS tables grew: 1 after boot, 2 now"],
+             true},
+            {["Logger level and handlers drifted: :info to :debug"],
+             ["Logger level and handlers drifted: :info to :warning"], true},
+            {["Ecto sandbox owners grew: 0 after boot, 1 now"],
+             ["Ecto sandbox owners grew: 0 after boot, 2 now"], true},
+            {["ports grew: 1 after boot, 2 now"], ["ports grew: 1 after boot, 3 now"], true},
+            {["modules loaded from memory drifted: added [], removed [X]"],
+             ["modules loaded from memory drifted: added [], removed [Y]"], true},
+            {["supervision tree drifted at [[:a]]"], ["supervision tree drifted at [[:b]]"],
+             true},
+            {["processes grew: 1 after boot, 2 now"], ["ports grew: 1 after boot, 2 now"], false},
+            {["something else: 1"], ["something else: 2"], false},
+            {["something else: 1"], ["something else: 1"], true}
+          ] do
+        assert Baseline.overlaps?(alone, shard) == overlaps?, inspect({alone, shard})
+      end
     end
 
     test "a module that left something else than the shard left is not named (R2)" do
