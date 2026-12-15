@@ -2180,12 +2180,13 @@ Baseline and probe:
   fresh worker". HOL-216 (0.6.1): that message named only the shard's modules, so on
   notbot nobody could tell that `client_test.exs` left a process behind, and a run was
   lost finding it. The second drift recycled the worker; the shard's modules now run on
-  it one at a time, in the shard's order, until one's run drifts with its tests passing
-  as they did in the shard's run and leaving some of what that run left: a name it added
-  (registered names, named tables, modules) when the shard's drift added any, else a kind
-  of state (processes, ETS tables, the tree). The message adds "Run on a fresh worker one
-  test module at a time, test/x_test.exs (XTest) left it: <its drift>" (the file from the
-  inventory the engine passes). When no module left some of it, the search names the
+  it one at a time, in the shard's order, and the first whose run drifts with its tests
+  passing as they did in the shard's run and leaving some of what that run left is named:
+  a name it added (registered names, named tables, modules) when the shard's drift added
+  any, else a kind of state (processes, ETS tables, the tree). The message adds "Run on a
+  fresh worker one test module at a time, test/x_test.exs (XTest) left it: <its drift>"
+  (the file from the inventory the engine passes). When no module left some of it, the
+  search names the
   first one, with its tests passing as in the shard, that left state of the same kind
   ("... left state of the same kind: <its drift>"), from the drifts it has kept, with no
   run more: a process registered under `System.unique_integer` has another name alone
@@ -2196,7 +2197,8 @@ Baseline and probe:
   module of the shard removes (R2); the second said "it comes from several together"
   where one module had left a name unique to its run. The search stops at a run that
   says nothing (then the message is as before), and costs at most one more run of the
-  shard, on a run that fails anyway.
+  shard, on a run that fails anyway, and a worker recycle for each module whose run
+  alone drifts (each drift recycles the worker it was on).
 - Probe (`Juggernaut.Coverage.Probe`, E5): one job per test file (its runnable tests,
   switch `-1`, `max_failures: :infinity`). HOL-600 (0.6.1): the files wait in one queue,
   longest first by the time each took when it was last probed (the index record's `us`,

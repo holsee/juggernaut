@@ -21,10 +21,14 @@ defmodule Juggernaut.Pool.Baseline do
   same peer, is one that left the worker as it found it. Drift on that second run too
   fails the baseline (exit 3): the suite leaves state behind that a restore cannot put
   back, so no job on the worker could be trusted. That second drift recycled the worker
-  too, and the shard's test modules then run on it one at a time, in the shard's order,
-  until one's run drifts: the error names that module's test file and what it left
-  (HOL-216), or says that none did alone. The search costs at most one more run of the
-  shard, on a run that fails anyway.
+  too, and the shard's test modules then run on it one at a time, in the shard's order
+  (HOL-216). The error names the test file of the first module whose tests passed alone
+  as they did in the shard and that left some of what the shard left (a name the shard
+  added, else a kind of state), and what it left; failing that, the first such module
+  that left state of the same kind; failing that, it says that no module did. The search
+  stops at a module run that says nothing, and the error is then as before. It costs at
+  most one more run of the shard, on a run that fails anyway, and a worker recycle for
+  each module whose run alone drifts.
   """
 
   alias Juggernaut.Error
