@@ -105,6 +105,27 @@ defmodule Juggernaut.Peer.BootSetupTest do
 
     assert {:ok, %{compile: compile}} = File.cd!(dir, fn -> Boot.tests(acc) end)
     assert compile.graph == %{"test/d_test.exs" => %{"lib/d.ex" => "doctest"}}
+
+    # The stage remembered it (`Reload.remember/2`): a docs-only recompile recycles a warm
+    # worker, as the doctest was built from the old docs.
+    assert Reload.run(dir, []) == {:ok, []}
+    source = File.read!(Path.join(dir, "lib/d.ex"))
+    File.write!(Path.join(dir, "lib/d.ex"), String.replace(source, "Doubles.", "Twice."))
+    Code.put_compiler_option(:docs, true)
+
+    {:ok, [^module], _warnings} =
+      try do
+        Kernel.ParallelCompiler.compile_to_path([Path.join(dir, "lib/d.ex")], ebin,
+          return_diagnostics: true
+        )
+      after
+        Code.put_compiler_option(:docs, docs)
+      end
+
+    assert Reload.stale(dir) == []
+
+    assert Reload.run(dir, []) ==
+             {:recycle, "a module a test file compiled in changed: #{inspect(module)}"}
   after
     :code.del_path(String.to_charlist(Path.join(dir, "ebin")))
     # Nothing remembered of this test's modules.

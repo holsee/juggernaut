@@ -168,6 +168,19 @@ defmodule Juggernaut.Peer.ReloadTest do
     assert reason == "a module a test file compiled in changed: #{inspect(module)}"
   end
 
+  test "a doctested module recycles the worker on a docs-only recompile", context do
+    %{root: root, ebin: ebin, module: module} = context
+    load!(compile!(ebin, module, 1), module)
+    source = Path.join("ebin", "#{module}.erl")
+    assert Reload.remember(root, %{"test/a_test.exs" => %{source => "doctest"}}) == :ok
+    assert Reload.run(root, []) == {:ok, []}
+
+    compile!(ebin, module, 1, "edited")
+    assert Reload.stale(root) == []
+    assert {:recycle, reason} = Reload.run(root, [])
+    assert reason == "a module a test file compiled in changed: #{inspect(module)}"
+  end
+
   # HOL-610, round 6: the worker's application spec is the one it loaded at start, so a
   # module added since would never be counted, and a deleted one would stay loaded.
   test "an application whose module list changed under the root recycles the worker",

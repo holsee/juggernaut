@@ -783,6 +783,8 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       # A doctest example removed, with a weaker one kept.
       {:doctest_removed, [], doctested(@doc_d2, "doctest D"),
        %{"lib/d.ex" => String.replace(@doc_d2, "      iex> D.double(3)\n      6\n\n", "")}},
+      # The macro, struct_default and compile_call cases guard the boot footprint's route: the
+      # module's function also runs as the worker starts, so they recycled before round 5.
       # A macro a test file calls.
       {:macro, [],
        %{

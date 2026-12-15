@@ -129,4 +129,50 @@ defmodule Juggernaut.Peer.CompileTraceTest do
              externals: %{}
            }
   end
+
+  # HOL-610, round 6: one source referenced both ways keeps the stronger kind: a compile
+  # reference over a doctest one, a doctest one over an export one.
+  test "a doctest reference loses to a compile one and wins over an export one",
+       %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    tracers = CompileTrace.start()
+
+    {compiled, exported} =
+      try do
+        {load!(dir, "test/c_test.exs", """
+         defmodule JgTraceCD#{n} do
+           @of Juggernaut.Cache.CompileInputs.of(%Juggernaut.Cache.CompileInputs{}, [])
+           def of, do: @of
+         end
+         """),
+         load!(dir, "test/e_test.exs", """
+         defmodule JgTraceED#{n} do
+           def new, do: %Juggernaut.Cache.CompileInputs{}
+         end
+         """)}
+      after
+        CompileTrace.stop(tracers)
+      end
+
+    tests = [
+      %ExUnit.Test{name: :"doctest c", tags: %{file: compiled, doctest: CompileInputs}},
+      %ExUnit.Test{name: :"doctest e", tags: %{file: exported, doctest: CompileInputs}}
+    ]
+
+    {:module, module, _binary, _term} =
+      Module.create(
+        :"JgTraceDocCD#{n}",
+        quote(do: def(__ex_unit__, do: %ExUnit.TestModule{tests: unquote(Macro.escape(tests))})),
+        Macro.Env.location(__ENV__)
+      )
+
+    assert CompileTrace.doctests([module]) == :ok
+
+    assert %{
+             graph: %{
+               "test/c_test.exs" => %{"lib/juggernaut/cache/compile_inputs.ex" => "compile"},
+               "test/e_test.exs" => %{"lib/juggernaut/cache/compile_inputs.ex" => "doctest"}
+             }
+           } = CompileTrace.collected(dir, @sources)
+  end
 end

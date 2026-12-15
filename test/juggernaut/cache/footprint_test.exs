@@ -704,4 +704,27 @@ defmodule Juggernaut.Cache.FootprintTest do
       refute {hook, Footprint.loads(file.(5))} == {hook, Footprint.loads(file.(10))}
     end
   end
+
+  # HOL-610, round 6: each form that makes a module a test case, alone (nit 4).
+  test "loads/1 takes a module with any one test form or a case template as a test case" do
+    file = fn form, v ->
+      "Setup.wide!()\n\ndefmodule ZTest do\n  #{form}\n  def v, do: #{v}\nend\n"
+    end
+
+    for form <- [
+          "test \"z\", do: assert(true)",
+          "property \"z\", do: assert(true)",
+          "describe \"z\", do: test(\"y\", do: assert(true))",
+          "doctest Shop",
+          "use ExUnit.Case",
+          "use Shop.DataCase, async: true"
+        ] do
+      assert {form, Footprint.loads(file.(form, 5))} == {form, Footprint.loads(file.(form, 6))}
+    end
+
+    # Any other module there is a helper, whole.
+    for form <- ["use GenServer", "import Shop"] do
+      refute {form, Footprint.loads(file.(form, 5))} == {form, Footprint.loads(file.(form, 6))}
+    end
+  end
 end
