@@ -58,6 +58,7 @@ defmodule Juggernaut.Cache.Surroundings do
   # Functions of `Module` that read the functions of the module being compiled.
   @definitions [:get_definition, :definitions_in, :defines?]
   @directives [:alias, :import, :require]
+  @functions [:def, :defp, :defmacro, :defmacrop]
   # Read as variables, but a value known where they are written.
   @special [:__MODULE__, :__DIR__, :__ENV__, :__CALLER__, :__STACKTRACE__]
   # What a test file's module body holds that runs no code as it loads (`loads/1`).
@@ -98,10 +99,14 @@ defmodule Juggernaut.Cache.Surroundings do
 
   @doc """
   The code a test file (`ast`) runs as it loads, outside its tests: what its modules'
-  bodies (and its `describe` blocks') hold but `use`, `import`, `alias`, `require`,
-  `doctest`, `doctest_file`, the tests (`test`, `property`), `setup`, `setup_all`, the
-  functions it defines and attributes set to a constant (`@tag timeout: 1_000`) that no
-  such code reads; and any code outside its modules. A comprehension (`for`,
+  bodies (and its `describe` blocks') hold but the bodies of its tests (`test`,
+  `property`), setups (`setup`, `setup_all`) and functions, and attributes set to a
+  constant (`@tag timeout: 1_000`) that no such code reads; and any code outside its
+  modules. Of `use`, `import`, `alias`, `require`, `doctest`, `doctest_file`, `defdelegate`,
+  a test, a setup or a `describe` block, what it is given counts when it is not a constant:
+  a name, an option or an argument with a call in it (HOL-610, round 7e, rule H); a
+  literal or a variable there (`test "double \#{n}"`, `"\#{c.n}"`) is none. So does every
+  `unquote` fragment out of a `quote` that is not a constant. A comprehension (`for`,
   `Enum.each/2`, piped or not) that only generates tests counts by its generators and
   filters (each clause by the patterns and guards of its own clause of the function
   `Enum.each/2` calls). A module the file defines but its test cases (and not inside a
@@ -113,9 +118,12 @@ defmodule Juggernaut.Cache.Surroundings do
   `Module.put_attribute/3`), defines a macro, or defines a hook callback by its default
   name (`__after_compile__/2`, `__on_definition__/6`, `__after_verify__/1`); when it names
   `Module` other than as the module of a direct call (`alias Module, as: M`,
-  `apply(Module, ...)`, `m = Module`); or when one of its modules is named by a `use`, an
+  `apply(Module, ...)`, `m = Module`); when one of its modules is named by a `use`, an
   `import` or a `require` in it: such load code runs where the rules above do not read it,
-  and these rules do not depend on how a module is named.
+  and these rules do not depend on how a module is named; and when its load code does not
+  provably stay outside the file, or names a module or a function of the file in any form
+  (`Juggernaut.Cache.LoadProof`, rules D and N), which `known` (`LoadProof.loaded?/1` by
+  default) decides for the modules it calls.
   """
   @spec loads(Macro.t(), (atom() -> boolean())) :: [Macro.t()]
   def loads(ast, known \\ &LoadProof.loaded?/1) do
@@ -256,7 +264,7 @@ defmodule Juggernaut.Cache.Surroundings do
 
     # Load code may call a module the file defines: each but its test cases, whole, when
     # load code runs outside it (its own body cannot call its functions).
-    kept ++ Enum.filter(modules(ast), &(helper?(&1) and outside?(ast, &1)))
+    kept ++ Enum.filter(modules(ast), &(helper?(&1) and outside?(ast, &1))) ++ fragments(ast)
   end
 
   # The modules `ast` defines, but none inside a test or a setup.
@@ -317,19 +325,62 @@ defmodule Juggernaut.Cache.Surroundings do
   defp read_attribute({:@, _meta, [{name, _m, context}]}) when is_atom(context), do: [name]
   defp read_attribute(_node), do: []
 
-  defp loaded({form, _meta, [_name, [{key, body}]]} = node)
+  defp loaded({form, _meta, [name, [{key, body}]]} = node)
        when form in [:defmodule, :describe] do
     if AST.literal_value(key) == {:ok, :do},
-      do: body |> exprs() |> Enum.flat_map(&loaded/1),
+      do: args_code(form, [name]) ++ (body |> exprs() |> Enum.flat_map(&loaded/1)),
       else: [{:code, node}]
   end
 
-  defp loaded({form, _meta, args}) when form in @unloaded and is_list(args), do: []
+  defp loaded({form, _meta, args}) when form in @unloaded and is_list(args),
+    do: args_code(form, load_args(form, args))
 
   defp loaded({:@, _meta, [{name, _m, [value]}]} = node),
     do: if(constant?(value), do: [{:constant, name, node}], else: [{:code, node}])
 
   defp loaded(node), do: loaded_call(node)
+
+  # HOL-610, round 7e, rule H: what of such a form runs as the file compiles: the name of a
+  # test or a `describe`, what a setup is given, the options of a directive or a
+  # `defdelegate`; not a function's head or body, nor a test's body.
+  defp load_args(form, _args) when form in @functions, do: []
+  defp load_args(:defdelegate, [_head | opts]), do: opts
+  defp load_args(_form, args), do: Enum.reject(args, &do_block?/1)
+
+  # Code only where it may run something: a literal name, or one built from a variable
+  # (`"double #{n}"`, `"#{c.n}"`), counts in no digest.
+  defp args_code(form, args),
+    do: if(constant?(plain(args)), do: [], else: [{:code, {form, [], args}}])
+
+  defp do_block?(args) when is_list(args), do: Enum.any?(args, &do_pair?/1)
+  defp do_block?(_arg), do: false
+
+  defp do_pair?({key, _body}), do: AST.literal_value(key) == {:ok, :do}
+  defp do_pair?(_node), do: false
+
+  # An interpolated variable, and a field of a variable or an attribute, as the variable.
+  defp plain(code) do
+    Macro.prewalk(code, fn
+      {:"::", _meta, [{{:., _m, [_kernel, :to_string]}, _m2, [value]}, {:binary, _m3, _context}]} ->
+        plain(value)
+
+      {{:., _meta, [{name, _m, var} = value, _field]}, meta, []}
+      when is_atom(name) and is_atom(var) ->
+        if meta[:no_parens], do: value, else: :call
+
+      {{:., _meta, [{:@, _m, [{_name, _m2, _var}]} = value, _field]}, meta, []} ->
+        if meta[:no_parens], do: value, else: :call
+
+      node ->
+        node
+    end)
+  end
+
+  # Every `unquote` fragment out of a `quote`, wherever it stands, runs as the file compiles
+  # (rule H).
+  defp fragments(ast) do
+    for args <- LoadProof.fragments(ast), not constant?(plain(args)), do: {:unquote, [], args}
+  end
 
   # A comprehension or an `Enum.each/2` that may generate tests; any other call is code.
   defp loaded_call({:for, _meta, [_ | _] = args} = node) do

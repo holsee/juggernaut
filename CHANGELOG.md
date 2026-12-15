@@ -369,16 +369,27 @@ two have a setting that keeps 0.5.2's behaviour. The
   name (`__after_compile__/2`, also by `defdelegate`); when it names `Module` other than
   in a direct call (`alias Module, as: M`, `m = Module`); when its modules `use`, `import`
   or `require` one another; and when the code it runs as it loads does not provably stay
-  outside the file. That code, the names of its tests and `describe` blocks and its
-  `unquote` fragments included, is trusted only when every call in it goes to a module the
-  file does not define and the compiled project, Elixir or OTP has; a call to a module or
-  a function of the file, to a module no alias resolves or no build has, a call on a value
-  (`mod.f()`, `f.()`, `apply/3`), a module or an atom made at run time
-  (`String.to_atom/1`, `Module.concat/2`) or `Code.eval_string/1` counts the file whole.
-  Before, such code (a sibling called in a test name, a case template named by an atom, a
-  hook set through a computed `Module`, a `defdelegate` hook callback) kept the results,
-  so a stale kill stood even on a cold run. Such files are rare: one of Juggernaut's 192
-  test files and one of its 35 fixture test files is one. 0.5.2 has this fault too.
+  outside the file. That code, the names of its tests and `describe` blocks, what a setup
+  is given, the options of a `defdelegate` and its `unquote` fragments included, is
+  trusted only when every call in it goes to a module the file does not define and the
+  compiled project, Elixir or OTP has, and it names no module or function of the file in
+  any form; a call to a module or a function of the file, a module or a function of it
+  named as data or captured (`{MyTest, :f}`, `Task.async(MyTest.A, :f, [])`,
+  `&__MODULE__.f/1`, `&f/1`), an alias bound to two modules or to `__MODULE__`, a module
+  no alias resolves or no build has, a call on a value (`mod.f()`, `f.()`, `apply/3`), a
+  module or an atom made at run time (`String.to_atom/1`, `Module.concat/2`) or
+  `Code.eval_string/1` counts the file whole. A field of a variable or an attribute
+  (`c.n`, `@cfg.t`) is data. Before, such code (a sibling called in a test name, a case
+  template named by an atom, a hook set through a computed `Module`, a `defdelegate` hook
+  callback, a test module's function handed to `Enum.each/2`) kept the results, so a
+  stale kill stood even on a cold run. Such files are rare: three of Juggernaut's 192 test
+  files and one of its 35 fixture test files are such. 0.5.2 has this fault too.
+- The code a test file runs as it loads now counts with its whole text, the parts of
+  forms that run nothing else included: the names of tests and `describe` blocks, what a
+  `setup` is given, the options of `use`, `import`, `alias`, `require` and `defdelegate`,
+  and `unquote` fragments out of a `quote`. A literal or a variable there (`test "double
+  #{n}"`) is no code. Before, an edit to a call in a test name or in an `unquote`
+  (`test "x #{Application.put_env(...)}"`) kept every result. 0.5.2 has this fault too.
 - A file that a test file's load code names as a string or reads
   (`File.read!("docs/limit.txt")`, a root `LIMIT.md`), from the root or the test file's
   directory, is now an input of every result, as the code reading it runs before any job.

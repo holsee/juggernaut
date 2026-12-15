@@ -877,6 +877,10 @@ defmodule Juggernaut.Cache.FootprintTest do
     put = fn v -> "Application.put_env(:shop, :limit, #{v})" end
     lim = &"defmodule ZTest.Lim do\n  def limit do\n    #{put.(&1)}\n    1\n  end\nend\n\n"
 
+    test_mod =
+      &("defmodule ZTest.A do\n  use ExUnit.Case\n  def set(_x), do: #{put.(&1)}\n" <>
+          "  def set0, do: #{put.(&1)}\n  test \"a\", do: assert(true)\nend\n\n")
+
     using =
       &"  use ExUnit.CaseTemplate\n\n  using do\n    #{put.(&1)}\n    quote do: :ok\n  end\n"
 
@@ -928,7 +932,55 @@ defmodule Juggernaut.Cache.FootprintTest do
       code_eval_hook:
         &(test_case <>
             "  Code.eval_string(\"Module.put_attribute(ZTest, :after_compile, {ZTest, :limit})\")\n" <>
-            "  def limit(_env, _bytecode), do: #{put.(&1)}\n" <> tests)
+            "  def limit(_env, _bytecode), do: #{put.(&1)}\n" <> tests),
+      # HOL-610, round 7e, rule N: a module or function of the file handed to code outside
+      # it, as data, a capture or an MFA.
+      each_capture_testmod:
+        &(test_mod.(&1) <> test_case <> "  Enum.each([1], &ZTest.A.set/1)\n" <> tests),
+      task_mfa_testmod:
+        &(test_mod.(&1) <> test_case <> "  Task.await(Task.async(ZTest.A, :set0, []))\n" <> tests),
+      mfa_lib:
+        &(test_mod.(&1) <> test_case <> "  Shop.Runner.run_mfa({ZTest.A, :set})\n" <> tests),
+      capture_helper_testname:
+        &(lim.(&1) <>
+            test_case <>
+            "  test \"n \#{Enum.each([1], &ZTest.Lim.limit/1)}\", do: assert(true)\n" <> tests),
+      each_local_capture:
+        &(test_case <>
+            "  def set(_x), do: #{put.(&1)}\n  Enum.each([1], &set/1)\n" <> tests),
+      own_module_data:
+        &(test_mod.(&1) <>
+            test_case <> "  @owned {ZTest.A, :set0}\n  Shop.Runner.run_mfa(@owned)\n" <> tests),
+      own_capture:
+        &(test_case <>
+            "  @self &__MODULE__.f/1\n  def f(_x), do: #{put.(&1)}\n  Shop.Runner.run(@self)\n" <>
+            tests),
+      realias_testmod:
+        &(test_mod.(&1) <>
+            test_case <>
+            "  alias ZTest.A, as: L\n  @one L.set(1)\n  alias Shop.Other, as: L\n" <> tests),
+      alias_module_as:
+        &("defmodule ZTest do\n  use ExUnit.Case\n\n  defmodule A do\n    use ExUnit.Case\n" <>
+            "    def set(_x), do: #{put.(&1)}\n    test \"a\", do: assert(true)\n  end\n\n" <>
+            "  alias __MODULE__, as: M\n  @one M.A.set(1)\n" <> tests),
+      alias_atom_as_testmod:
+        &(test_mod.(&1) <>
+            test_case <> ~s|  alias :"Elixir.ZTest.A", as: L\n  @one L.set(1)\n| <> tests),
+      require_as_testmod:
+        &(test_mod.(&1) <> test_case <> "  require ZTest.A, as: L\n  @one L.set(1)\n" <> tests),
+      defmodule_via_alias:
+        &("alias ZTest.Support, as: S\n\ndefmodule S.A do\n  use ExUnit.Case\n" <>
+            "  def set(_x), do: #{put.(&1)}\n  test \"a\", do: assert(true)\nend\n\n" <>
+            test_case <> "  @one ZTest.Support.A.set(1)\n" <> tests),
+      nested_shadow_app:
+        &(test_case <>
+            "  defmodule Application do\n    use ExUnit.Case\n" <>
+            "    def put_env(_a, _k, _v), do: Elixir.#{put.(&1)}\n  end\n\n" <>
+            "  Application.put_env(:x, :y, 1)\n" <> tests),
+      defdelegate_to_sib:
+        &(lim.(&1) <>
+            test_case <>
+            "  defdelegate cnt(x), to: (ZTest.Lim.limit(); Enum), as: :count\n" <> tests)
     ]
 
     # Every form, each seen whole: the edit to its body and an edit to a test both count.
@@ -953,11 +1005,14 @@ defmodule Juggernaut.Cache.FootprintTest do
       # are outside the file.
       unquote_variable:
         "  for n <- [1, 2] do\n    test \"u \#{n}\", do: assert(unquote(n) == unquote(Macro.escape(n)))\n  end\n",
-      # A module of the file named as data, and a capture, run no code.
-      own_module_data:
-        "  @owned {ZTest, :cached}\n  test \"o\", do: assert(elem(@owned, 1) == :cached)\n",
-      own_capture:
-        "  @self &__MODULE__.f/1\n  def f(x), do: x\n  test \"c\", do: assert(@self.(1) == 1)\n"
+      # A capture of a function outside the file, and fields of a variable or an
+      # attribute, are outside the file too (round 7e).
+      outside_capture: "  Enum.each([1], &Shop.Limits.check/1)\n",
+      for_field:
+        "  for c <- [%{n: 1, o: 2}] do\n    test \"double \#{c.n}\", do: assert(unquote(c.n) * 2 == unquote(c.o))\n  end\n",
+      attribute_field: "  @cfg %{t: 1000}\n  @moduletag timeout: @cfg.t\n",
+      runtime_quote:
+        "  defp helper, do: 1\n  test \"q\", do: assert(Code.eval_quoted(quote(do: unquote(helper()) + 1)) == {2, []})\n"
     ]
 
     for {form, code} <- controls do
@@ -985,6 +1040,47 @@ defmodule Juggernaut.Cache.FootprintTest do
     body = String.replace(file, "assert(true)", ~s|File.read!("b.txt")|)
     assert Footprint.load_names(body) == ["b.txt", "t"]
     assert Footprint.load_names(body, fn _ -> true end) == []
+  end
+
+  # HOL-610, round 7e, rule H: the narrow digest holds the text of all load code, the parts
+  # of forms that otherwise run nothing as the file loads included; a literal or a
+  # variable there is no code.
+  test "loads/1 digests the load code in test names, setups, options and unquote fragments" do
+    file = &"defmodule ZTest do\n  #{&1}\n\n  test \"z\", do: assert(true)\nend\n"
+    put = &"Application.put_env(:shop, :limit, #{&1})"
+    use_case = "use ExUnit.Case\n  "
+
+    forms = [
+      test_name: &(use_case <> "test \"z \#{#{put.(&1)}}\", do: assert(true)"),
+      test_unquote: &(use_case <> "test \"u\", do: assert(unquote(#{put.(&1)}) == :ok)"),
+      setup_unquote: &(use_case <> "setup do\n    _ = unquote(#{put.(&1)})\n    :ok\n  end"),
+      describe_name:
+        &(use_case <> "describe \"d \#{#{put.(&1)}}\" do\n    test \"y\", do: assert(true)\n  end"),
+      setup_list: &(use_case <> "setup (#{put.(&1)}; [])"),
+      use_options: &"use ExUnit.Case, async: (#{put.(&1)}; false)",
+      import_options: &(use_case <> "import Shop, only: (#{put.(&1)}; [])"),
+      defdelegate_to: &(use_case <> "defdelegate cnt(x), to: (#{put.(&1)}; Enum), as: :count"),
+      def_unquote: &(use_case <> "def one, do: unquote(#{put.(&1)})")
+    ]
+
+    for {form, code} <- forms do
+      digest = loads(file.(code.(5)))
+      assert {form, is_binary(digest)} == {form, true}
+      refute {form, digest} == {form, loads(file.(code.(10)))}
+    end
+
+    # No code: a literal name, a variable or its field in one, an attribute of literals.
+    for code <- [
+          use_case <> "test \"plain\", %{a: a}, do: assert(a)",
+          use_case <> "setup [:a, :b]\n  setup_all :start\n  doctest Shop",
+          use_case <>
+            "for n <- [1, 2] do\n    test \"n \#{n}\", do: assert(unquote(n) > 0)\n  end",
+          use_case <>
+            "for c <- [%{n: 1}] do\n    describe \"d \#{c.n}\" do\n      test \"t \#{c.n}\", do: :ok\n    end\n  end",
+          use_case <> "@cfg %{t: \"x\"}\n  test \"\#{@cfg.t}\", do: :ok",
+          "use ExUnit.Case, async: true\n  import Shop, only: [total: 1]\n  alias Shop.Cart, as: C"
+        ],
+        do: assert({code, loads(file.(code))} == {code, nil})
   end
 
   # HOL-610, round 7d, rule E: the strings the load code of a test file holds, the paths it

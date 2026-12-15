@@ -80,8 +80,49 @@ defmodule Juggernaut.Cache.LoadProofTest do
     setup_unquote:
       {"for n <- [1] do\n    setup do\n      {:ok, n: unquote(n)}\n    end\n  end",
        "for n <- [1] do\n    setup do\n      {:ok, n: unquote(lim(n))}\n    end\n  end"},
-    data_reference: {"@owned {ZTest.Sib, :cached}", "@owned ZTest.Sib.x()"},
-    capture: {"@self &__MODULE__.lim/1", "@self (&__MODULE__.lim/1).(1)"},
+    data_reference: {"@owned {Ext.Lim, :cached}", "@owned {ZTest.Sib, :cached}"},
+    capture: {"@self &Ext.Lim.f/1", "@self &__MODULE__.lim/1"},
+    # HOL-610, round 7e, rule N: any mention of a module or function of the file, in any
+    # spelling, data and captures included; and an alias that cannot be followed.
+    capture_local: {"Enum.each([1], &Ext.f/1)", "Enum.each([1], &lim/1)"},
+    capture_own: {"Enum.each([1], &Ext.f/1)", "Enum.each([1], &ZTest.Sib.x/1)"},
+    capture_self: {"Enum.each([1], &Ext.f/1)", "Enum.each([1], &__MODULE__.lim/1)"},
+    capture_callee: {"_ = &Ext.f/0", "_ = &ZTest.Sib.x().y/0"},
+    data_own: {"Ext.run({Ext.Lim, :x})", "Ext.run({ZTest.Sib, :x})"},
+    data_self: {"Ext.run({Ext.Lim, :lim})", "Ext.run({__MODULE__, :lim})"},
+    data_atom: {~s|Ext.run(:"Elixir.Ext.Lim")|, ~s|Ext.run(:"Elixir.ZTest.Sib")|},
+    mfa_task: {"Task.async(Ext.Lim, :x, [])", "Task.async(ZTest.Sib, :x, [])"},
+    mfa_rpc: {":rpc.call(node(), Ext.Lim, :x, [])", ":rpc.call(node(), ZTest.Sib, :x, [])"},
+    module_itself:
+      {"Module.put_attribute(__MODULE__, :x, 1)", "Module.put_attribute(ZTest.Sib, :x, 1)"},
+    realias_after:
+      {"alias Ext.Lim, as: L\n  L.x()", "alias Ext.Lim, as: L\n  L.x()\n  alias ZTest.Sib, as: L"},
+    realias_before:
+      {"alias Ext.Lim, as: L\n  L.x()", "alias ZTest.Sib, as: L\n  alias Ext.Lim, as: L\n  L.x()"},
+    realias_same:
+      {"alias Ext.Lim, as: L\n  alias Ext.Lim, as: L\n  L.x()",
+       "alias Ext.Lim, as: L\n  alias Ext.Max, as: L\n  L.x()"},
+    alias_module: {"alias Ext.Lim, as: M\n  M.x()", "alias __MODULE__, as: M\n  M.Sib.x()"},
+    require_as: {"require Ext.Lim, as: L\n  L.x()", "require ZTest.Sib, as: L\n  L.x()"},
+    defmodule_via_alias:
+      {"alias Ext.Deep, as: D\n  defmodule D.Inner do\n  end\n  Ext.Deep.Other.x()",
+       "alias Ext.Deep, as: D\n  defmodule D.Inner do\n  end\n  Ext.Deep.Inner.x()"},
+    nested_shadow:
+      {"defmodule Inner do\n  end\n  Application.get_env(:a, :b)",
+       "defmodule Application do\n  end\n  Application.get_env(:a, :b)"},
+    defdelegate_to:
+      {"defdelegate cnt(x), to: Enum, as: :count",
+       "defdelegate cnt(x), to: (ZTest.Sib.x(); Enum), as: :count"},
+    defdelegate_own:
+      {"defdelegate cnt(x), to: Enum, as: :count", "defdelegate y, to: ZTest.Sib, as: :x"},
+    field_variable:
+      {"for c <- [%{n: 1}] do\n    test \"f \#{c.n}\", do: :ok\n  end",
+       "for c <- [%{n: 1}] do\n    test \"f \#{c.n()}\", do: :ok\n  end"},
+    field_attribute:
+      {"@cfg %{t: 1}\n  @moduletag timeout: @cfg.t", "@cfg Ext\n  @moduletag timeout: @cfg.t()"},
+    def_unquote: {"def one, do: unquote(Ext.x())", "def one, do: unquote(ZTest.Sib.x())"},
+    quote_fragment:
+      {"test \"q\", do: quote(do: unquote(lim(1)))", "@q quote(do: unquote(lim(1)))"},
     attribute_name: {"@lim 5", "@lim lim(5)"},
     use: {"use Ext.Case", "use ZTest.Sib"},
     import: {"import Ext.Lim", "import Elixir.ZTest.Sib"},
