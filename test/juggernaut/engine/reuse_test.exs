@@ -222,6 +222,81 @@ more"}))) ==
       assert Enum.all?(reused, &(&1.reused_from == ran.id))
     end
 
+    # HOL-610, round 2: a GenServer's `init/1` or a closure made as the app starts runs in no
+    # job, yet decides what every job sees.
+    test "every result rests on the code that ran as the workers started", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      boot = "defmodule Boot do\n  def init, do: 5\n  def other, do: 1\nend\n"
+      write!(ctx.root, "lib/boot.ex", boot)
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+
+      all = %{
+        results.killed.mutant_id => results.killed,
+        results.survived.mutant_id => results.survived
+      }
+
+      footprints = %{
+        results.killed.mutant_id => killed_footprint(),
+        results.survived.mutant_id => survived_footprint()
+      }
+
+      record_ctx = fn started ->
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: footprints,
+          boot: started
+        })
+      end
+
+      started = [{"lib/boot.ex", Boot, :init, 0}]
+
+      looked_up = fn ->
+        {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+        Reuse.lookup(reuse, jobs(), lookup)
+      end
+
+      {[], jobs, reuse} = looked_up.()
+
+      assert {:ok, %{written: true, entries: 2}} =
+               Reuse.record(reuse, run(all), jobs, record_ctx.(started))
+
+      assert {[_, _], [], _reuse} = looked_up.()
+
+      # Code of the file that did not run at the start keeps the results.
+      write!(ctx.root, "lib/boot.ex", String.replace(boot, "do: 1", "do: 2"))
+      assert {[_, _], [], _reuse} = looked_up.()
+
+      # An edit to what ran drops every result, with the reason.
+      write!(ctx.root, "lib/boot.ex", String.replace(boot, "do: 5", "do: 10"))
+      assert {[], [_, _] = jobs, reuse} = looked_up.()
+
+      assert reuse.miss.globals ==
+               "the code that ran as the workers started changed: lib/boot.ex"
+
+      # Once recorded again, only what the new start measured is reused: no result of the
+      # old start comes back.
+      killed = %{results.killed.mutant_id => results.killed}
+
+      assert {:ok, %{written: true, entries: 1}} =
+               Reuse.record(reuse, run(killed), jobs, record_ctx.(started))
+
+      assert {[%{status: :killed}], [_], _reuse} = looked_up.()
+
+      # A start that could not be measured writes nothing.
+      {[_], jobs, reuse} = looked_up.()
+
+      assert Reuse.record(reuse, run(all), jobs, record_ctx.(:incomplete)) ==
+               {:ok,
+                %{
+                  written: false,
+                  entries: 0,
+                  reason: "the code that ran as the workers started could not be measured"
+                }}
+    end
+
     # HOL-183: the compile-time inputs come from a subprocess in the sandbox, so they are
     # read only when there is a result to record, and a run that cannot read them writes
     # nothing rather than entries that would miss a change to them.

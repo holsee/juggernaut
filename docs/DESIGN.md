@@ -1014,6 +1014,15 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   through another module of its own file, line numbers, a sigil's delimiter, and `m.a`
   against `m.a()` (keeping `no_parens` would change the hash of nearly every function once,
   and every triage claim would lapse, for a case that changes only which error is raised).
+- Boot record (0.6.0, HOL-610): a worker counts the functions run from before the app
+  starts until its test files are loaded (`Peer.Footprint.arm_boot/1`, `take_boot/0`), as
+  a GenServer's `init/1` or a closure made then runs in no job. The union over the pool's
+  workers is recorded as a footprint in `inputs.json`, and the next run's globals take its
+  function hashes only while it stands (`Engine.Reuse`): an edit to that code drops the
+  whole cache, and the miss names its files. A run whose workers ran other code as they
+  started writes its results under new globals, without the earlier ones, so no result of
+  an older start comes back. A start that could not be counted (a module loaded again
+  while it ran) writes nothing.
 - The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
   result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,
   `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint

@@ -111,6 +111,7 @@ defmodule Juggernaut.Peer.Boot do
           tests: %{{module(), atom()} => test_info()},
           databases: [String.t()],
           boot_sites: [pos_integer()],
+          boot_footprint: [Footprint.function_ref()] | :incomplete | nil,
           compile: %{graph: map(), externals: map()},
           env: %{String.t() => String.t() | nil},
           clocks: %{atom() => non_neg_integer()},
@@ -372,9 +373,12 @@ defmodule Juggernaut.Peer.Boot do
   # A boot-lane worker starts with its mutant on. Any other worker records the sites hit
   # from here to the end of the `tests` stage (the app starting, the test helpers and the
   # test files loading): the boot set, which no job can test, since none of it runs again.
+  # It counts the functions run in that time too, which every cached result rests on
+  # (`Juggernaut.Peer.Footprint.take_boot/0`).
   defp start(acc) do
     if acc.opts.switch == 0 do
       Recorder.arm_boot()
+      Footprint.arm_boot(List.wrap(Keyword.get(acc.project, :app)))
       Switch.set(Switch.probe())
     else
       mark_switched(acc.opts[:progress])
@@ -429,7 +433,8 @@ defmodule Juggernaut.Peer.Boot do
        |> Map.put(:modules, modules)
        |> Map.put(:compile, CompileTrace.collected(root, sources))
        |> Map.put(:pending_files, pending)
-       |> Map.put(:boot_sites, boot_sites(acc.opts.switch))}
+       |> Map.put(:boot_sites, boot_sites(acc.opts.switch))
+       |> Map.put(:boot_footprint, boot_footprint(acc.opts.switch))}
     end
   end
 
@@ -531,6 +536,9 @@ defmodule Juggernaut.Peer.Boot do
 
   defp boot_sites(_switch), do: []
 
+  defp boot_footprint(0), do: Footprint.take_boot()
+  defp boot_footprint(_switch), do: nil
+
   @doc """
   The test files under `paths`: `.exs` files kept by `filters` (Mix's
   `test_load_filters`: regexes or one-argument functions; default: ending in
@@ -575,6 +583,7 @@ defmodule Juggernaut.Peer.Boot do
        tests: tests,
        databases: databases(app),
        boot_sites: acc.boot_sites,
+       boot_footprint: acc.boot_footprint,
        compile: acc.compile,
        env: Map.new(Map.get(acc.opts, :env_names, []), &{&1, System.get_env(&1)}),
        memory: :erlang.memory(:total),

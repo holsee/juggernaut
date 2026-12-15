@@ -759,7 +759,8 @@ defmodule Juggernaut.Engine do
         main: main,
         recycles: recycles,
         live: live,
-        tests: test_inputs(infos)
+        tests: test_inputs(infos),
+        boot: boot_footprint(infos)
       }
 
       {:ok, outcome, state}
@@ -1183,6 +1184,7 @@ defmodule Juggernaut.Engine do
       store: state.store,
       test_paths: test_paths(request.config),
       footprints: main.footprints,
+      boot: Map.get(outcome, :boot, :incomplete),
       compile_inputs: fn -> compile_inputs(request, outcome.tests) end
     }
 
@@ -1207,6 +1209,17 @@ defmodule Juggernaut.Engine do
 
       {:ok, CompileInputs.merge(project, CompileInputs.new(tests.graph, externals))}
     end
+  end
+
+  # The functions every worker ran as it started (`Juggernaut.Peer.Boot`), which every
+  # cached result rests on, or `:incomplete` when one of them could not count them. A
+  # harness that does not count them gives none.
+  defp boot_footprint(infos) do
+    footprints = Enum.map(infos, fn {_index, info} -> Map.get(info, :boot_footprint, []) end)
+
+    if footprints != [] and Enum.all?(footprints, &is_list/1),
+      do: footprints |> Enum.concat() |> Enum.uniq(),
+      else: :incomplete
   end
 
   # What the first worker traced while its test files loaded (`Juggernaut.Peer.Boot`):

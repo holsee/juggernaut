@@ -516,7 +516,9 @@ defmodule Juggernaut.Cache do
   # A file named twice is harmless: the entry keeps each file once.
   defp result_files(%Result{tests: tests}), do: Enum.map(tests, & &1.file)
 
-  defp under?({file, _module, _fun, _arity}, paths),
+  @doc "Whether the source of a function `{file, module, fun, arity}` is under one of `paths`."
+  @spec under?(Footprint.function_ref(), [String.t()]) :: boolean()
+  def under?({file, _module, _fun, _arity}, paths),
     do:
       Enum.any?(
         paths,

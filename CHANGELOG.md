@@ -262,6 +262,12 @@ two have a setting that keeps 0.5.2's behaviour. The
   past an attribute or a decorator, or an edit to an inlined function (`@compile {:inline,
   ...}`), to a function `@on_load` runs, to an anonymous function made outside the job, or
   to a default argument. 0.5.2 has these faults too.
+- A cached result no longer outlives an edit to code that ran as the workers started: the
+  application's `start/2`, a GenServer's `init/1`, a closure made then, the test helper.
+  Such code runs in no job, yet every job sees what it did; 0.5.2 has this fault too. The
+  cost: an edit to code that runs at start measures every mutant again, and
+  `summary.reused.miss.globals` names its files (`the code that ran as the workers started
+  changed: lib/my_app/application.ex`).
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

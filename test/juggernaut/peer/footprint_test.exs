@@ -45,6 +45,16 @@ defmodule Juggernaut.Peer.FootprintTest do
     assert {:unused, 0} in target_refs(footprint)
   end
 
+  # HOL-610, round 2: what ran as the worker started, which every result rests on.
+  test "what ran from arm_boot/1 on is taken once, and counting ends" do
+    assert Footprint.arm_boot([:juggernaut]) == :ok
+    FootprintTarget.total(1)
+
+    assert {:total, 1} in target_refs(Footprint.take_boot())
+    assert {_result, nil} = Footprint.measure(false, [], fn -> FootprintTarget.unused() end)
+    assert Footprint.take_boot() == :incomplete
+  end
+
   test "an unmeasured run gives no footprint" do
     assert Footprint.measure(false, [], fn -> :ran end) == {:ran, nil}
   end

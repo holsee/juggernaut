@@ -286,6 +286,13 @@ while it compiles or loads: it defines more than one module (nested ones, `defim
 `:inline`), or reads its own functions (`Module.get_definition/2`,
 `Module.definitions_in/1`, `Module.defines?/2`). Comments and layout never count.
 
+Every result also rests on the code that ran as the workers started: the application's
+`start/2`, a GenServer's `init/1`, a closure made then, the test helper, and what the test
+files run as they load. Juggernaut keeps a record of it beside the cache
+(`_build/juggernaut/cache/results/inputs.json`), and an edit to any function of it drops
+every cached result, named in `summary.reused.miss.globals` (`the code that ran as the
+workers started changed: lib/my_app/application.ex`).
+
 When a data file, a named document, a `cache_env` value, `mix.lock`, or a file under
 `config/`, under `priv/` or under the test paths (but a test file) changes, the sandbox
 compiles the project again whole before any mutant runs, in every lane and with

@@ -147,6 +147,37 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
        end
        """
      }, "lib/a.ex", "  def big?", "  def wide, do: true\n\n  def big?"},
+    # Round 2: code that ran as the workers started, here as a test file loaded.
+    {:started_server,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         use GenServer
+
+         def start, do: GenServer.start(__MODULE__, nil, name: __MODULE__)
+
+         @impl true
+         def init(nil), do: {:ok, 5}
+
+         @impl true
+         def handle_call(:limit, _from, limit), do: {:reply, limit, limit}
+
+         def big?(n), do: n > GenServer.call(__MODULE__, :limit)
+       end
+       """,
+       "test/a_test.exs" => """
+       defmodule ATest do
+         use ExUnit.Case
+
+         {:ok, _server} = A.start()
+
+         test "big?" do
+           assert A.big?(11)
+           refute A.big?(5)
+         end
+       end
+       """
+     }, "lib/a.ex", "{:ok, 5}", "{:ok, 10}"},
     {:struct_of_a_module_with_no_plain_name,
      %{
        "lib/b.ex" => """

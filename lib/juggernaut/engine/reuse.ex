@@ -23,11 +23,19 @@ defmodule Juggernaut.Engine.Reuse do
       hashes recorded are those of the code that was tested. What it wrote, or why
       nothing, is reported (`t:written/0`), and the inputs of the globals are written
       beside the cache (`Juggernaut.Cache.Inputs`).
+
+  The globals hold the code that ran as the workers started too
+  (`Juggernaut.Peer.Footprint.take_boot/0`): a GenServer's `init/1`, or a closure made
+  then, runs in no job, yet every job sees what it did. A run records it beside the cache,
+  hashed as a footprint is, and the next run's globals take it only while it stands, so an
+  edit to it drops every cached result. A run whose workers ran other code as they started
+  writes its results under new globals, without those of the runs before.
   """
 
   alias Juggernaut.Cache
   alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Cache.Docs
+  alias Juggernaut.Cache.Footprint
   alias Juggernaut.Cache.Inputs
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Cache.Weakening
@@ -54,6 +62,8 @@ defmodule Juggernaut.Engine.Reuse do
           build_key: String.t(),
           unwritable: String.t() | nil,
           inputs: Inputs.t() | nil,
+          globals_of:
+            {String.t() | nil, String.t(), [{String.t(), String.t()}], String.t()} | nil,
           miss: miss() | nil,
           unkeyed: [String.t()],
           warnings: [map()]
@@ -116,6 +126,7 @@ defmodule Juggernaut.Engine.Reuse do
          docs: docs,
          build_key: build_key(request.root, built_from, env, test_paths),
          inputs: nil,
+         globals_of: nil,
          miss: nil,
          unkeyed: unkeyed,
          warnings: glob_warnings ++ Enum.map(unkeyed, &unkeyed_warning/1)
@@ -611,7 +622,10 @@ defmodule Juggernaut.Engine.Reuse do
     # Compiled by now: what each protocol dispatch reaches (review C-3).
     protocols = Cache.protocols(Sandbox.dir(ctx.root))
     data = with_protocols(reuse.data, protocols)
-    globals = Cache.globals_of(ctx.fingerprint, ctx.current.globals, priv, data)
+    path = Layout.cache_file(ctx.store)
+    boot = standing_boot(Inputs.read(path), ctx.root)
+    globals_of = {ctx.fingerprint, ctx.current.globals, priv, data}
+    globals = globals(globals_of, boot)
 
     inputs =
       Inputs.new(
@@ -621,10 +635,10 @@ defmodule Juggernaut.Engine.Reuse do
         priv,
         reuse.data_hashes,
         reuse.env_hashes,
-        protocols
+        protocols,
+        boot
       )
 
-    path = Layout.cache_file(ctx.store)
     files = Enum.map(jobs, & &1.mutant.file)
     cache = Cache.load(path, globals, files)
     weakened = Weakening.check(ctx.root, Cache.commits(cache), ctx.test_paths, ctx.git)
@@ -647,6 +661,7 @@ defmodule Juggernaut.Engine.Reuse do
         tests: ctx.current.tests,
         weakening: Enum.map(weakened.findings, &finding/1),
         inputs: inputs,
+        globals_of: globals_of,
         miss: %{
           globals: globals_miss(path, inputs),
           mutants: outcome.stats.reasons,
@@ -655,6 +670,30 @@ defmodule Juggernaut.Engine.Reuse do
     }
 
     {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, reuse}
+  end
+
+  # The globals of `globals_of` (the config fingerprint, the index's globals, priv/ and the
+  # data digest) and the code that ran as the workers started (`boot`, a recorded
+  # footprint): of that, only its function hashes, which an edit elsewhere in a file keeps.
+  # With none recorded they are the globals of the other parts alone.
+  defp globals({fingerprint, index, priv, data}, boot) when boot == %{},
+    do: Cache.globals_of(fingerprint, index, priv, data)
+
+  defp globals({fingerprint, index, priv, data}, boot) do
+    started = Map.new(boot, fn {file, recorded} -> {file, recorded["functions"]} end)
+    started = started |> :erlang.term_to_binary([:deterministic]) |> Footprint.sha()
+    # juggernaut:ignore[string, tuple] the label only: the digest still changes with the code
+    data = Cache.digest([{"data", data}, {"boot", started}])
+    Cache.globals_of(fingerprint, index, priv, data)
+  end
+
+  # Of the code recorded as run when the workers last started (`previous.boot`), the files
+  # that still stand: all of them, unless an edit to that code drops the cache.
+  defp standing_boot(nil, _root), do: %{}
+
+  defp standing_boot(%{boot: boot}, root) do
+    current = Footprint.current(root, [boot])
+    Map.filter(boot, fn {file, recorded} -> Footprint.stands?(%{file => recorded}, current) end)
   end
 
   # The data digest with the protocols the sandbox was compiled with: a protocol
@@ -766,13 +805,43 @@ defmodule Juggernaut.Engine.Reuse do
          },
          entries = Cache.entries(items, record_ctx),
          true <- entries != %{} || {:ok, not_written("no new result to record")},
+         {:boot, boot} <- boot(ctx),
+         {cache, inputs} = started(reuse, cache, boot),
          # Only the shards of the files that gained an entry are written again.
          # juggernaut:ignore[call_removal] a shard named twice is written twice, the same
          files = entries |> Map.values() |> Enum.map(& &1["file"]) |> Enum.uniq(),
          :ok <- Cache.write(path, Cache.put(cache, entries), files),
-         :ok <- write_inputs(path, reuse.inputs) do
+         :ok <- write_inputs(path, inputs) do
       {:ok, %{written: true, entries: map_size(entries), reason: nil}}
     end
+  end
+
+  # The footprint of the code the workers ran as they started, as the files are now
+  # (`Juggernaut.Engine` gives the functions, `:incomplete` when one worker could not count
+  # them): without it an entry would miss an edit to that code, so nothing is written.
+  defp boot(ctx) do
+    with refs when is_list(refs) <- Map.get(ctx, :boot, []),
+         refs = Enum.filter(refs, &Cache.under?(&1, ctx.config.paths)),
+         files = refs |> Enum.map(&elem(&1, 0)) |> Enum.uniq(),
+         boot = Footprint.recorded(Footprint.scan(ctx.root, files), refs),
+         true <- Footprint.complete?(boot, refs) do
+      {:boot, boot}
+    else
+      _incomplete ->
+        {:ok, not_written("the code that ran as the workers started could not be measured")}
+    end
+  end
+
+  # The cache and its inputs under the code that ran as the workers started this time.
+  # When that is not what the cache was looked up under, nothing looked up rests on it:
+  # the run's results go under new globals, alone.
+  defp started(reuse, cache, boot) do
+    globals = globals(reuse.globals_of, boot)
+    inputs = reuse.inputs && %{reuse.inputs | globals: globals, boot: boot}
+
+    if globals == cache.globals,
+      do: {cache, inputs},
+      else: {%Cache{globals: globals}, inputs}
   end
 
   # The compile-time inputs entries rest on (HOL-183), read once there is a result to

@@ -14,6 +14,11 @@ defmodule Juggernaut.Peer.Footprint do
   job) makes the footprint `:incomplete`: the controller then records no cache entry,
   never one resting on part of what ran.
 
+  What ran as the worker started is counted too (`arm_boot/1`, `take_boot/0`): from before
+  the app starts until the test files are loaded. A GenServer's `init/1`, or a closure made
+  then, runs in no job, yet every job sees what it did, so every cached result rests on it
+  (`Juggernaut.Engine.Reuse`).
+
   This module runs inside workers and is never mutated.
   """
 
@@ -50,6 +55,34 @@ defmodule Juggernaut.Peer.Footprint do
   def arm_apps do
     Boot.state().apps |> modules_of() |> arm()
     :ok
+  end
+
+  @doc """
+  Arms call counting for `apps` before they start, so that `take_boot/0` gives what ran
+  from here on. Returns `:ok`.
+  """
+  @spec arm_boot([atom()]) :: :ok
+  def arm_boot(apps) do
+    apps |> modules_of() |> arm()
+    :ok
+  end
+
+  @doc """
+  The functions run since `arm_boot/1` (as `measure/3` gives them, or `:incomplete`), and
+  ends counting: a measured job arms it again (`arm_apps/0`). `:incomplete` when counting
+  was not armed.
+  """
+  @spec take_boot() :: [function_ref()] | :incomplete
+  def take_boot do
+    case :persistent_term.get(@key, nil) do
+      nil ->
+        :incomplete
+
+      armed ->
+        refs = read(armed)
+        disarm()
+        refs
+    end
   end
 
   @doc "The loaded modules of `apps` whose source is under the current directory."
