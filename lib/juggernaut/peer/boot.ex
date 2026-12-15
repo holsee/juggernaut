@@ -12,7 +12,9 @@ defmodule Juggernaut.Peer.Boot do
        find nothing to do; it was most of a boot (2 s of a 4.4 s boot on a small fixture),
        paid again by every recycle and boot-lane job. The worker's environment
        (`MIX_TEST_PARTITION`) was set by `:peer` before this, so the config sees it;
-    2. `:setup` - the `worker_setup` tasks (by default the steps of the project's `test`
+    2. `:setup` - on any worker but a boot-lane one, start counting the functions run
+       (`Juggernaut.Peer.Footprint.arm_boot/1`, until the `:tests` stage ends); then the
+       `worker_setup` tasks (by default the steps of the project's `test`
        alias other than `test`, such as `ecto.create` and `ecto.migrate`), each retried
        `retries` times, `backoff_ms` apart and doubling, before the boot fails;
     3. `:start` - on a boot-lane worker, mark the `progress` file (`mark_switched/1`)
@@ -111,6 +113,7 @@ defmodule Juggernaut.Peer.Boot do
           tests: %{{module(), atom()} => test_info()},
           databases: [String.t()],
           boot_sites: [pos_integer()],
+          boot_footprint: [Footprint.function_ref()] | :incomplete | nil,
           compile: %{graph: map(), externals: map()},
           env: %{String.t() => String.t() | nil},
           clocks: %{atom() => non_neg_integer()},
@@ -303,7 +306,18 @@ defmodule Juggernaut.Peer.Boot do
     end
   end
 
-  defp setup(acc) do
+  @doc """
+  The `:setup` stage: runs the setup steps (`setup_steps/2`), each retried (`retried/4`).
+  Any worker but a boot-lane one (switch 0) first arms counting, so the functions run from
+  here to the end of the `:tests` stage are in what started, which every cached result
+  rests on (`Juggernaut.Peer.Footprint.take_boot/0`): a setup step (the test alias's `run
+  priv/seeds.exs`, one that starts the app) runs the project's code too.
+  """
+  @spec setup(map()) :: {:ok, map()} | {:error, String.t()}
+  def setup(acc) do
+    if acc.opts.switch == 0,
+      do: Footprint.arm_boot(List.wrap(Keyword.get(acc.project, :app)))
+
     acc.opts.setup
     |> setup_steps(Keyword.get(acc.project, :aliases, []))
     |> Enum.reduce_while({:ok, acc}, fn step, ok ->
@@ -399,7 +413,15 @@ defmodule Juggernaut.Peer.Boot do
     :ok
   end
 
-  defp tests(acc) do
+  @doc """
+  The `:tests` stage: loads the test helper and the test files (`test_files/2`, those
+  `split_files/2` leaves for boot) with the compile tracer on, and puts in `acc` the
+  test modules, what the files compiled in (`:compile`, `Juggernaut.Peer.CompileTrace`,
+  the doctested modules included), the pending files and, for a worker that counted its
+  start, the boot sites and the boot footprint.
+  """
+  @spec tests(map()) :: {:ok, map()} | {:error, String.t()}
+  def tests(acc) do
     ExUnit.start(autorun: false)
     paths = Keyword.get(acc.project, :test_paths, ["test"])
     # What the test files compile in from the project (HOL-183), traced while they load.
@@ -420,16 +442,28 @@ defmodule Juggernaut.Peer.Boot do
       end
 
     with {:ok, modules, pending} <- loaded do
+      # A module whose `@on_load` function may read what the app or the test helper set
+      # loads now, as under `mix test` on first use (`Footprint.arm_boot/1`).
+      if acc.opts.switch == 0, do: Footprint.load_later()
+      # Taken first: what follows calls `module_info/1` of every module, which did not run
+      # as the app started.
+      started = boot_footprint(acc.opts.switch)
+      :ok = CompileTrace.doctests(modules)
       root = File.cwd!()
       app = Keyword.fetch!(acc.project, :app)
       sources = CompileTrace.sources(List.wrap(Application.spec(app, :modules)), root)
+      compile = CompileTrace.collected(root, sources)
+      # What a warm worker must not hot load (`Reload.run/2`): a module the test helper
+      # loaded from memory (`Mimic.copy/1`), and one a test file compiled in, as they stand.
+      :ok = Reload.remember(root, compile.graph, compile.externals)
 
       {:ok,
        acc
        |> Map.put(:modules, modules)
-       |> Map.put(:compile, CompileTrace.collected(root, sources))
+       |> Map.put(:compile, compile)
        |> Map.put(:pending_files, pending)
-       |> Map.put(:boot_sites, boot_sites(acc.opts.switch))}
+       |> Map.put(:boot_sites, boot_sites(acc.opts.switch))
+       |> Map.put(:boot_footprint, started)}
     end
   end
 
@@ -531,6 +565,9 @@ defmodule Juggernaut.Peer.Boot do
 
   defp boot_sites(_switch), do: []
 
+  defp boot_footprint(0), do: Footprint.take_boot()
+  defp boot_footprint(_switch), do: nil
+
   @doc """
   The test files under `paths`: `.exs` files kept by `filters` (Mix's
   `test_load_filters`: regexes or one-argument functions; default: ending in
@@ -575,6 +612,7 @@ defmodule Juggernaut.Peer.Boot do
        tests: tests,
        databases: databases(app),
        boot_sites: acc.boot_sites,
+       boot_footprint: acc.boot_footprint,
        compile: acc.compile,
        env: Map.new(Map.get(acc.opts, :env_names, []), &{&1, System.get_env(&1)}),
        memory: :erlang.memory(:total),

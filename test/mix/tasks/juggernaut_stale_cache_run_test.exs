@@ -40,6 +40,157 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
   end
   """
 
+  # HOL-610: code of A's own file (or, the last, of a file it builds a struct of) that A.big?
+  # rests on but that is in no function A.big? runs. The change moves the limit, so a kill of
+  # `>` → `>=` no longer holds: `{case, files, the file changed, from, to}`.
+  @in_file [
+    {:computed_name,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         name = :limit
+         def unquote(name)(), do: 5
+         def big?(n), do: n > limit()
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"},
+    {:own_macro,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         defmacrop limit, do: 5
+         def big?(n), do: n > limit()
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"},
+    {:module_macro,
+     %{
+       "lib/a.ex" => """
+       defmodule A.Macros do
+         defmacro limit, do: 5
+       end
+
+       defmodule A do
+         require A.Macros
+         def big?(n), do: n > A.Macros.limit()
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"},
+    {:module_call,
+     %{
+       "lib/a.ex" => """
+       defmodule A.Limits do
+         def limit, do: 5
+       end
+
+       defmodule A do
+         @limit A.Limits.limit()
+         def big?(n), do: n > @limit
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"},
+    {:unquoted_call,
+     %{
+       "lib/a.ex" => """
+       defmodule A.Limits do
+         def limit, do: 5
+       end
+
+       defmodule A do
+         require A.Limits, as: L
+         def big?(n), do: n > unquote(L.limit())
+       end
+       """
+     }, "lib/a.ex", "do: 5", "do: 10"},
+    {:nested_struct,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         defmodule State do
+           defstruct limit: 5
+         end
+
+         def big?(n), do: n > %State{}.limit
+       end
+       """
+     }, "lib/a.ex", "limit: 5", "limit: 10"},
+    # Seen through Inspect.A, which the source does not write: its key rests on the content
+    # of the file. The hashes test @derive itself (`Juggernaut.Cache.SurroundingsTest`).
+    {:derived_inspect,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         @derive {Inspect, only: [:a]}
+         defstruct a: 1, b: 2
+         def big?(n), do: n + 8 > String.length(inspect(%__MODULE__{}))
+       end
+       """
+     }, "lib/a.ex", "only: [:a]", "only: [:a, :b]"},
+    {:read_moduledoc,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         @moduledoc "12345"
+         def big?(n), do: n > String.length(@moduledoc)
+       end
+       """
+     }, "lib/a.ex", "12345", "1234567890"},
+    # Round 2: a function added that the code finds by name, as LiveView finds
+    # `handle_params/3`.
+    {:added_function,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         def big?(n), do: n > limit()
+
+         defp limit, do: if(function_exported?(__MODULE__, :wide, 0), do: 10, else: 5)
+       end
+       """
+     }, "lib/a.ex", "  def big?", "  def wide, do: true\n\n  def big?"},
+    # Round 2: code that ran as the workers started, here as a test file loaded.
+    {:started_server,
+     %{
+       "lib/a.ex" => """
+       defmodule A do
+         use GenServer
+
+         def start, do: GenServer.start(__MODULE__, nil, name: __MODULE__)
+
+         @impl true
+         def init(nil), do: {:ok, 5}
+
+         @impl true
+         def handle_call(:limit, _from, limit), do: {:reply, limit, limit}
+
+         def big?(n), do: n > GenServer.call(__MODULE__, :limit)
+       end
+       """,
+       "test/a_test.exs" => """
+       defmodule ATest do
+         use ExUnit.Case
+
+         {:ok, _server} = A.start()
+
+         test "big?" do
+           assert A.big?(11)
+           refute A.big?(5)
+         end
+       end
+       """
+     }, "lib/a.ex", "{:ok, 5}", "{:ok, 10}"},
+    {:struct_of_a_module_with_no_plain_name,
+     %{
+       "lib/b.ex" => """
+       defmodule B do
+         defmodule __MODULE__.State do
+           defstruct limit: 5
+         end
+       end
+       """,
+       "lib/a.ex" => "defmodule A do\n  def big?(n), do: n > %B.State{}.limit\nend\n"
+     }, "lib/b.ex", "limit: 5", "limit: 10"}
+  ]
+
   setup_all do
     root = FixtureProject.copy!("stale_cache", "stale_cache", git: true)
     cover = PoolHelpers.cover_root!("stale_cache")
@@ -60,6 +211,7 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
     }
 
     %{
+      in_file: Map.new(@in_file, &in_file(ctx, &1)),
       e3: e3(ctx),
       e4: e4(ctx),
       e7: e7(ctx),
@@ -70,6 +222,12 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
       e17: e17(ctx),
       e21: e21(ctx)
     }
+  end
+
+  defp in_file(ctx, {name, files, changed, from, to}) do
+    commit!(ctx.root, Map.put_new(files, "test/a_test.exs", @test_a), true)
+    edited = String.replace(files[changed], from, to)
+    {name, steps(ctx, fn -> commit!(ctx.root, %{changed => edited}) end)}
   end
 
   # A root document read while compiling, named as a string, with no @external_resource:
@@ -398,6 +556,13 @@ defmodule Mix.Tasks.JuggernautStaleCacheRunTest do
     refute counts(first) == counts(truth)
     assert counts(cached) == counts(truth)
     assert {cached.code, cached.summary["verdict"]} == {truth.code, truth.summary["verdict"]}
+  end
+
+  for {name, _files, _changed, _from, _to} <- @in_file do
+    test "HOL-610: an edit to code outside the functions that ran is measured: #{name}",
+         %{in_file: runs} do
+      assert_truth(runs[unquote(name)])
+    end
   end
 
   test "C-1: a root document read while compiling recompiles the sandbox", %{e3: e3} do

@@ -328,4 +328,26 @@ defmodule Juggernaut.EngineTest do
     ran = Map.new(1..3, &{"m#{&1}", %Result{mutant_id: "m#{&1}", status: :killed}})
     assert {[], [_, _]} = Engine.boot_share(jobs, 2, ran)
   end
+
+  # HOL-610: every cached result rests on what each worker ran as it started.
+  test "boot_footprint/1 is the union over the workers, :incomplete if one could not count" do
+    a = {"lib/a.ex", A, :start, 2}
+    b = {"lib/b.ex", B, :init, 1}
+
+    assert Enum.sort(
+             Engine.boot_footprint([{1, %{boot_footprint: [a, b]}}, {2, %{boot_footprint: [b]}}])
+           ) == [a, b]
+
+    assert Engine.boot_footprint([
+             {1, %{boot_footprint: [a]}},
+             {2, %{boot_footprint: :incomplete}}
+           ]) ==
+             :incomplete
+
+    assert Engine.boot_footprint([{1, %{boot_footprint: [a]}}, {2, %{boot_footprint: nil}}]) ==
+             :incomplete
+
+    assert Engine.boot_footprint([{1, %{}}]) == []
+    assert Engine.boot_footprint([]) == :incomplete
+  end
 end

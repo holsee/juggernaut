@@ -39,7 +39,7 @@ defmodule Juggernaut.CacheTest do
       assert Map.keys(entry["tests"]) == ["test/shop_test.exs"]
 
       assert entry["footprint"]["lib/shop.ex"]["functions"] |> Map.keys() |> Enum.sort() ==
-               ["Elixir.Shop|price/1", "Elixir.Shop|total/1"]
+               ["#around", "Elixir.Shop|price/1", "Elixir.Shop|total/1"]
 
       refute Map.has_key?(entry["footprint"], "deps/x/x.ex")
     end
@@ -52,7 +52,7 @@ defmodule Juggernaut.CacheTest do
       assert Map.keys(entry["tests"]) == ["test/other_test.exs"]
 
       assert entry["footprint"]["lib/shop.ex"]["functions"] |> Map.keys() |> Enum.sort() ==
-               ["Elixir.Shop|price/1", "Elixir.Shop|unused/1"]
+               ["#around", "Elixir.Shop|price/1", "Elixir.Shop|unused/1"]
     end
 
     test "a survivor whose job was not traced is not recorded",

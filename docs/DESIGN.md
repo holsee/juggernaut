@@ -978,12 +978,101 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
 `Juggernaut.Engine.Reuse`, `Juggernaut.Peer.Footprint`):
 
 - Function hash: SHA-256 of the function's module *context* (every module-body expression
-  that is not a function clause, a nested module or a doc attribute: `use`, `import`,
-  `alias`, attributes, `defstruct`) and all its clauses, Sourceror AST, metadata stripped.
+  that is not read as a function clause or a nested module, nor is a doc attribute: `use`,
+  `import`, `alias`, attributes, `defstruct`) and all its clauses, Sourceror AST, metadata
+  stripped. What `ModuleScan` reads as no clause (`def unquote(name)(x)`), as a wrong one
+  (`def unquote(head)`, `def f(unquote_splicing(args))`) or as no module (`defmodule
+  :my_mod`, `defimpl P, for: [A, B]`) is therefore context (0.6.0, HOL-610): before, it was
+  in no hash at all, and the computed function's own key resolved to a context without it.
   Rationale: a function reads `@attr` and calls through aliases, so an edit there must
-  change its hash; comments and layout do not. A function the source does not write
-  (`__struct__/0`, a default-argument arity, a schemata copy) resolves to its module's
-  context hash, a module the file does not define to `"file:" <> content sha`.
+  change its hash; comments and layout do not. An arity a default argument makes resolves
+  to the hash of the clauses that declare the default, an anonymous function or a
+  comprehension (`-run/1-fun-0-`) to the hash of the function that holds it (HOL-610). Any
+  other function the source does not write (`__struct__/0`, a schemata copy) resolves to
+  its module's context hash, a module the file does not define to `"file:" <> content sha`.
+- Surroundings (0.6.0, HOL-610; `Juggernaut.Cache.Surroundings`): code of a file is also
+  compiled into that file's own functions, which no function hash shows and the xref graph
+  does not either, as it has no edge from a file to itself. Each file with a function in
+  the footprint, or recorded under `#exports`, is recorded under `#around` too: the hash of
+  the code around the file's functions. Kept apart from the function hash, which triage and
+  warm-safe claims rest on, so that those claims do not lapse. It is all the code of the
+  file, metadata stripped, when a function of the file can run while it compiles or loads,
+  as found by form, never by name (finding it by name missed `unquote(Limits.max())`,
+  `require Limits, as: L` and more): the file defines more than one module (`defimpl`,
+  `defprotocol` and `Module.create` count, in any form and place) or any macro; it has code
+  outside its module but `alias`, `import` and `require`; or the module has a compile hook
+  attribute (`Module.put_attribute/3` of a hook, of `:compile` or of a name not written as
+  a literal counts too), `@compile` with `:inline` or a value worked out as it compiles
+  (`@compile @opts`; the compiler copies an inlined function into its callers, so it is
+  never counted as run), or reads its own definitions
+  (`Module.get_definition`, `definitions_in`, `defines?`). The cost: 2 of the 208 files here count whole, and 72 of the 635 dependency files with a
+  function [M].
+  Any other file is one module, and its `#around` is the file in source order with each
+  clause stood in for by `[kind, name, arities]`, one entry for a function whose clauses all
+  stand together (nothing between them; HOL-610 round 4: else a clause moved from one run
+  of them to another, past an attribute, would change nothing): the
+  names of its functions, which code reads at run time (`function_exported?/3`,
+  `__info__/1`), and where each clause stands among the attributes, decorators and `for`s,
+  but no function body and, for a function whose clauses stand together, not how many
+  clauses it has (a clause added, removed or reordered changes only its hash). Of its
+  documentation attributes, `@derive`, `@behaviour`, `@callback`, `@macrocallback` and
+  `@optional_callbacks` count always; `@doc`, `@moduledoc`, `@typedoc`, `@spec`, `@type`,
+  `@typep`, `@opaque` and `@impl` when the module reads the attribute, has a `use`, or
+  calls `Module` (but `concat`, `safe_concat` and `split`), else not, as they then change
+  no compiled function. (A changed `@derive` was seen before too: the implementation it
+  generates is a module the source does not define, so its key is the whole file's.) A
+  doctest is seen: `doctest Mod` makes Mod's file, with Mod's own compile-time inputs and
+  not what Mod calls at run time, a whole compile-time input of its test file (a `doctest`
+  edge, `Peer.CompileTrace.doctests/1`). Not seen: a compile hook or an inline that a
+  `use` or an imported macro sets, docs read at run time (`Code.fetch_docs/1`), a
+  documentation attribute that a macro or function of another file reads without a `use`,
+  a function body that a `__before_compile__` of another file reads, a file that a module
+  body reaches only through another module of its own file, line numbers, a sigil's
+  delimiter, and `m.a` against `m.a()` (keeping `no_parens` would change the hash of nearly
+  every function once, and every triage claim would lapse, for a case that changes only
+  which error is raised).
+- Boot record (0.6.0, HOL-610): a worker counts the functions run from the start of its
+  setup steps until its test files are loaded (`Peer.Footprint.arm_boot/1`, `take_boot/0`),
+  as a GenServer's `init/1` or a closure made then runs in no job; arming restarts the
+  counters, so its own `module_info/1` calls are not counted. A module loaded again in that
+  time (Mimic.copy/1 in a test helper) counts as run, every function of it. The union over
+  the pool's workers is recorded as a footprint in `inputs.json`, with the compile-time
+  inputs of its files (whole or by exports, as an entry's) and every file with a function
+  `@on_load` runs (it ran as its module loaded; such modules load once the test helper
+  and the test files have loaded, with counting on, after what the app or the helper set as
+  they would on first use without it, so what the function
+  calls in other files is counted), and the next run's globals take it only while it
+  stands (`Engine.Reuse`). It rests on `#around` too (an `init/1` may call
+  `function_exported?/3`), so any edit to one of its files drops the whole cache, and the
+  miss names the file, unless the edit is inside a function of the file that did not run
+  (or adds or removes a clause of one whose clauses stand together, with no attribute
+  between them) and the file does not count whole: a file that counts whole
+  drops it on any edit to its code, and a compile-time input or an `@on_load` file on any
+  change, a comment included. The modules the test files use as they load (a struct built
+  as `%S{}`, an import, a doctested module) are in it, so a new function in a doctested
+  module measures every mutant again; and a module that a test starts or stops using as it
+  loads (a new `doctest`, the first `%S{}` of an existing struct, a new import, or a new
+  schema with its test) makes the run after the one that adds it measure every mutant
+  again, as that run writes under a new start. A run whose workers ran other code as they
+  started writes its results under new globals, without the earlier ones, so no result of
+  an older start comes back; `inputs.json` keeps why (`restarted`), for the next run that
+  misses. A start that could not be counted writes nothing. The globals also hold a digest
+  of what each test file runs as it loads, outside its tests (`Cache.Footprint.loads/1`):
+  when the cache answers every job, no worker starts, so the boot record alone would miss a
+  new test file whose body changes global state; it holds each constant such code reads
+  (also through `Module.get_attribute/2`), every module the file defines but its test cases
+  when such code runs outside it (a helper it may call; none inside a test or a setup), and
+  a module of the file with a compile hook (`@after_compile`). Only `test`, `property`,
+  `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count as tests: a
+  library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) is load code, so an
+  edit to its body measures every mutant again. On the server's warm pool, a changed
+  module whose file ran as a worker started, or that a test file was compiled against, recycles that worker
+  instead of being hot loaded (§10.9).
+  Not seen: an `@on_load` that a macro of another file sets (its module loads before
+  counting), and code found at run time at start (a `start/2` that calls `boot/0` on every
+  module that exports it) when a module with one is added, a function of a test case module
+  or of another test file's helper that load code calls, and load code that reaches
+  `Module` through an alias, `apply/3` or a helper.
 - The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
   result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,
   `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint
@@ -1115,8 +1204,10 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   project). Test files are not compiled by Mix, and the reporter's struct case is in a
   test (`refute A.big?(%B{})`), so each worker traces its test files as it loads them
   (`Juggernaut.Peer.CompileTrace`, a compiler tracer): a macro, a function called in
-  the module body, and a module named in the body (`doctest Mod`) count as
-  `compile`/`export`, a struct expansion anywhere as `export`, a call inside a test as
+  the module body, and a module named in the body count as `compile`/`export`, `doctest
+  Mod` as `doctest` (Mod's file whole, with its own compile-time inputs), the document
+  `doctest_file` reads (tagged with its path, which a wildcard or an attribute may build)
+  as an external resource of the file, a struct expansion anywhere as `export`, a call inside a test as
   nothing (the footprint has it). Not traced: a module alias kept in a test's module
   attribute (`@subject Mod`), which the compiler reports inside `__info__/1`.
   Considered and rejected: the md5 of each footprint module's beam (the spike the issue
@@ -2495,8 +2586,27 @@ Baseline and probe:
 ### 10.9 Hot loading (server and watch)
 
 After a recompile, for each changed beam: `:code.soft_purge/1`, then load; if soft purge
-returns false, recycle the worker (deps:code-loading). A changed test file recycles the
-workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
+returns false, recycle the worker (deps:code-loading). A changed beam whose source file
+ran as the worker started (its boot footprint, §7.3), or any changed beam when that is
+not known, recycles the worker too: what the start did (a GenServer's state, a
+persistent term) stays as the old code made it (HOL-610). A warm worker must measure
+what a fresh one would, so it hot loads a changed module only when nothing it built at
+start depends on more than that module's code; otherwise it recycles: a module loaded from
+memory (`Mimic.copy/1`) whose beam changed, and a module a loaded test file depends on as
+the compile trace records it (§7.3): through its exports (a struct) on a code change, at
+compile time (a macro, a call as the file compiles, `doctest Mod`) on any change to its
+beam, docs included, as a doctest is built from them (`Peer.Reload.remember/2`). A module
+added or deleted recycles it too: counting reads the modules of the application spec the
+worker loaded at start, so a new one would never be counted and a deleted one would stay
+loaded. So does a change to a file a loaded test file read as it compiled (a document it
+doctests, an `@external_resource`), whose tests were built from it. A changed test file starts a new pool.
+An edit that adds or removes a mutant renumbers the metamutants of the later files of the run, so they compile
+again with their sources unchanged: a worker recycles when one of them ran as it started or
+a test file was compiled against it, and the reason says `renumbered` (its checkout source
+was not modified since the worker loaded it). The beam compare stays: hot loading such a
+module keeps what its start or its test files were built from, and HOL-610's round 5
+review measured wrong warm results without the recycle. Load the
+metamutants of one compile unit with `:code.atomic_load/1`.
 
 ## 11. Views
 
@@ -2603,8 +2713,18 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   the pools booted (`pools`); its size is the server's
   `--workers` or the config's, never a run's `--workers`. Before a warm run's jobs each
   worker loads the beams whose MD5 changed (`:code.soft_purge/1` then
-  `:code.atomic_load/1`; old code still running recycles the worker) and disarms call
-  counting, which arms again on the next measured job. Worker recycles of earlier runs
+  `:code.atomic_load/1`; old code still running, a changed module whose file ran as the
+  worker started, a changed module loaded from memory, or one a loaded test file was
+  compiled against, docs included, a change to the modules an application lists (one
+  added or deleted, as counting reads the spec loaded at start), or a change to a file a
+  loaded test file read as it compiled (a document it doctests), recycles the worker, and
+  the reason says `renumbered` when only the mutant numbers moved, §10.9) and disarms call
+  counting,
+  which arms again on the next measured job. The pool key also holds the sandbox build key
+  (`_build/juggernaut.key`: files under `priv/`, git-ignored ones included, the data
+  files and named documents, in-repo path dependencies and `cache_env` values), so a change
+  to what the start may
+  read outside the code starts a new pool. Worker recycles of earlier runs
   are not reported by a later one.
 - The client sends the values of its `JUGGERNAUT_*` variables and only the names of the
   others; `refuse_env` runs on those names before a job is queued (exit 2, the name

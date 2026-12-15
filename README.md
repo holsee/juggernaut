@@ -412,9 +412,18 @@ its position. The server holds the checkout's lock, so there is never a second p
 `--no-server` run while it is up exits 3. It listens on 127.0.0.1 only, and every request
 carries the token in `_build/juggernaut/server/token`. Each request loads
 `.juggernaut.exs` again and checks the client's variable names against `refuse_env`; a
-change to `.juggernaut.exs`, `mix.lock`, `mix.exs`, anything under `config/` or a test
-file gets a fresh pool, so an attached run always sees the same config as a standalone
-one.
+change to `.juggernaut.exs`, `mix.lock`, `mix.exs`, anything under `config/` or `priv/`
+(git-ignored files included), a test file, a data file, a named document, an in-repo path
+dependency or a `cache_env` value gets a fresh pool, so an attached run always sees the
+same config as a standalone one. A worker boots again, instead of loading the new code,
+when a changed module ran as it started, was loaded from memory (`Mimic.copy/1`), or is one
+a test file was compiled against (a macro, a struct, a doctested module, its docs
+included); when a module was added to the project or deleted; and when a file a test file
+read as it compiled changed (a document it doctests, an `@external_resource`): a warm run
+measures what a fresh one would. An edit that adds or removes a mutant renumbers the
+mutants of the files after it in the run, so a worker whose start ran one of those files,
+or whose test files were compiled against one, boots again too; the recycle says
+`renumbered`.
 
 ## Use with an AI agent
 

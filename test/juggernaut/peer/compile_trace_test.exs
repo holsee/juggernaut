@@ -97,4 +97,106 @@ defmodule Juggernaut.Peer.CompileTraceTest do
     sources = CompileTrace.sources([CompileInputs, Enum], root)
     assert sources == %{CompileInputs => "lib/juggernaut/cache/compile_inputs.ex"}
   end
+
+  # HOL-610, round 4: `doctest Mod` builds its tests from Mod's docs as the test file
+  # compiles, so any change to Mod's file (an example edited, removed) changes the tests.
+  # Round 5: a `"doctest"` reference, not a `"compile"` one, as Mod's code does not run then.
+  test "a module a test file doctests is a doctest reference of it", %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    file = Path.join(dir, "test/d_test.exs")
+
+    tests = [
+      %ExUnit.Test{
+        name: :"doctest Inputs.new/8 (1)",
+        tags: %{file: file, doctest: Juggernaut.Cache.Inputs}
+      },
+      %ExUnit.Test{name: :"test other", tags: %{file: file}}
+    ]
+
+    {:module, module, _binary, _term} =
+      Module.create(
+        :"JgTraceDoc#{n}",
+        quote(do: def(__ex_unit__, do: %ExUnit.TestModule{tests: unquote(Macro.escape(tests))})),
+        Macro.Env.location(__ENV__)
+      )
+
+    tracers = CompileTrace.start()
+    CompileTrace.stop(tracers)
+    assert CompileTrace.doctests([module]) == :ok
+
+    assert CompileTrace.collected(dir, @sources) == %{
+             graph: %{"test/d_test.exs" => %{"lib/juggernaut/cache/inputs.ex" => "doctest"}},
+             externals: %{}
+           }
+  end
+
+  # HOL-610, round 6: one source referenced both ways keeps the stronger kind: a compile
+  # reference over a doctest one, a doctest one over an export one.
+  test "a doctest reference loses to a compile one and wins over an export one",
+       %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    tracers = CompileTrace.start()
+
+    {compiled, exported} =
+      try do
+        {load!(dir, "test/c_test.exs", """
+         defmodule JgTraceCD#{n} do
+           @of Juggernaut.Cache.CompileInputs.of(%Juggernaut.Cache.CompileInputs{}, [])
+           def of, do: @of
+         end
+         """),
+         load!(dir, "test/e_test.exs", """
+         defmodule JgTraceED#{n} do
+           def new, do: %Juggernaut.Cache.CompileInputs{}
+         end
+         """)}
+      after
+        CompileTrace.stop(tracers)
+      end
+
+    tests = [
+      %ExUnit.Test{name: :"doctest c", tags: %{file: compiled, doctest: CompileInputs}},
+      %ExUnit.Test{name: :"doctest e", tags: %{file: exported, doctest: CompileInputs}}
+    ]
+
+    {:module, module, _binary, _term} =
+      Module.create(
+        :"JgTraceDocCD#{n}",
+        quote(do: def(__ex_unit__, do: %ExUnit.TestModule{tests: unquote(Macro.escape(tests))})),
+        Macro.Env.location(__ENV__)
+      )
+
+    assert CompileTrace.doctests([module]) == :ok
+
+    assert %{
+             graph: %{
+               "test/c_test.exs" => %{"lib/juggernaut/cache/compile_inputs.ex" => "compile"},
+               "test/e_test.exs" => %{"lib/juggernaut/cache/compile_inputs.ex" => "doctest"}
+             }
+           } = CompileTrace.collected(dir, @sources)
+  end
+
+  # HOL-610, round 6: `doctest_file` tags its tests with the document's path, which may be
+  # built as the file loads (a wildcard, an attribute): an external resource of the file.
+  test "a document a test file doctests is an external resource of it", %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    file = Path.join(dir, "test/d_test.exs")
+    tests = [%ExUnit.Test{name: :"doctest d.md (1)", tags: %{file: file, doctest: "docs/d.md"}}]
+
+    {:module, module, _binary, _term} =
+      Module.create(
+        :"JgTraceDocFile#{n}",
+        quote(do: def(__ex_unit__, do: %ExUnit.TestModule{tests: unquote(Macro.escape(tests))})),
+        Macro.Env.location(__ENV__)
+      )
+
+    tracers = CompileTrace.start()
+    CompileTrace.stop(tracers)
+    assert File.cd!(dir, fn -> CompileTrace.doctests([module]) end) == :ok
+
+    assert CompileTrace.collected(dir, @sources) == %{
+             graph: %{},
+             externals: %{"test/d_test.exs" => ["docs/d.md"]}
+           }
+  end
 end

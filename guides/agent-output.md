@@ -218,8 +218,13 @@ it with 0.
   results cached with no record of their inputs (by 0.4 or earlier), `"the cache was written
   before 0.5.0 (...)"`; or what changed since the cache was written, such as
   `"data files changed: personas/chief.md"`, `"priv/ changed: ..."`, `"mix.lock, config/
-  or the test support changed"` or `"the configuration changed (...)"`. Any of these
-  drops every cached result. `mutants` counts the jobs whose entry did not stand, by
+  or the test support changed"`, `"the configuration changed (...)"`, `"the code that ran as
+  the workers started changed: lib/my_app/application.ex"` or `"what the test files run as
+  they load changed: test/setup_test.exs"`. Any of these drops every cached result. When
+  something was cached but a job missed, and the last run that wrote the cache started it
+  over under new inputs (its workers ran other code as they started), `globals` says so:
+  `"the last run that wrote the cache started it over, without the results before it:
+  ..."`, with what changed. `mutants` counts the jobs whose entry did not stand, by
   reason: `new` (no entry), `code` (a function its result rests on changed), `tests` (a
   test file it rests on changed), `coverage` (a survivor now reached by a test outside its
   files), `weakened` (tests weakened since its commit) and `boot` (a boot-set mutant,
@@ -235,8 +240,10 @@ it with 0.
   started and ended on a clean, committed tree, so the reason names what stopped it: the
   inner lane only reads, the release lane and `--no-cache` neither read nor write,
   `uncommitted changes in ...` (when the run started, or during it), `HEAD moved during the
-  run`, `no new result to record`, or `the run ended with an error`. `null` for a run
-  recorded before 0.5.0.
+  run`, `no new result to record`, `every result came from the cache`, `no mutant job ran,
+  so there was nothing to record`, `the compile-time inputs could not be read: ...`, `the
+  code that ran as the workers started could not be measured` (a worker that could not
+  count it), or `the run ended with an error`. `null` for a run recorded before 0.5.0.
 
 ### `survivors`
 

@@ -14,10 +14,19 @@ defmodule Juggernaut.Server do
   Each job loads `.juggernaut.exs` again, and the `refuse_env` check runs on the client's
   variable names before the job is queued. The pool boots with the first job (its compile
   builds the sandbox the workers load) and is reused while the config fingerprint, the
-  pool size, `mix.exs`, `config/` and the test files stay the same (`pool_key/1`);
-  otherwise it is stopped and a new one boots. A stopped acceptor stops the server.
-  Workers load the beams a run's compile changed before its jobs
-  (`Juggernaut.Pool.Worker.reload/1`).
+  pool size, `mix.exs`, `config/`, the test files and the sandbox build key (files under
+  `priv/`, git-ignored ones included, the data files and named documents, in-repo path
+  dependencies and `cache_env` values) stay the same (`pool_key/1`); otherwise it is
+  stopped and a new one boots. A stopped acceptor stops the server. Workers load the beams
+  a run's compile changed before its jobs (`Juggernaut.Pool.Worker.reload/1`), but a
+  worker boots again instead when a changed module ran as it started, was loaded from
+  memory (`Mimic.copy/1`), or is one a test file was compiled against (a macro, a struct, a
+  doctested module, docs included), when a module of the project was added or deleted, and
+  when a file a test file read as it compiled changed (a document it doctests, an
+  `@external_resource`), so a warm run measures what a fresh one would. An edit that adds
+  or removes a mutant renumbers the mutants of the later files of the run: their workers
+  boot again when one of them ran as they started or a test file was compiled against it,
+  and the recycle says `renumbered`.
 
   Options of `start_link/1`: `:root` (required), `:env` (`System.get_env/0`),
   `:idle_timeout_ms` (default 30 minutes; 0 never), `:workers` (pool size; default from
@@ -36,6 +45,7 @@ defmodule Juggernaut.Server do
   alias Juggernaut.Error
   alias Juggernaut.FileGuard
   alias Juggernaut.Pool
+  alias Juggernaut.Sandbox
   alias Juggernaut.Server.Protocol
   alias Juggernaut.Server.Queue
   alias Juggernaut.Server.Shell
@@ -445,14 +455,19 @@ defmodule Juggernaut.Server do
 
   @doc """
   What a warm pool rests on: the config fingerprint (which covers `mix.lock`), the pool
-  size and the files workers load once, at boot (paths and contents): `mix.exs`, every
+  size, the files workers load once, at boot (paths and contents): `mix.exs`, every
   file under `config/` (the application config `loadconfig` and `app.config` read) and
-  the test files. A request with another key gets a new pool. The size is the server's
+  the test files, and the key the sandbox was last built under
+  (`Juggernaut.Sandbox.build_key/1`): `priv/`, the other files under the test paths, the
+  data files, the path dependencies in the repository and the `cache_env` values, which a
+  worker's start may read too (HOL-610). The run's compile writes that key before it asks
+  for the pool. A request with another key gets a new pool. The size is the server's
   `--workers`, else the config's: a run's own `--workers` does not resize a warm pool.
   """
   @spec pool_key(map()) :: term()
   def pool_key(request) do
-    {request.config.fingerprint, request[:workers], boot_hash(request.root, request.config)}
+    {request.config.fingerprint, request[:workers], boot_hash(request.root, request.config),
+     Sandbox.build_key(Sandbox.dir(request.root))}
   end
 
   defp boot_hash(root, config) do

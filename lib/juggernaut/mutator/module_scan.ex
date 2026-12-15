@@ -3,10 +3,13 @@ defmodule Juggernaut.Mutator.ModuleScan do
   Finds the modules of a parsed file and what the walk needs to know about each one:
   its aliases, imports, local functions, whether it is a `GenServer`, its function
   clauses in source order, the module-body expressions that run at compile time, and its
-  `context`: every module-body expression other than a function clause, a nested module
-  or a documentation attribute (what a function's behaviour may depend on besides its
-  own clauses: `use`, `import`, `alias`, attributes, `defstruct`), which
-  `Juggernaut.Cache.Footprint` hashes with each function.
+  `context`: what a function's behaviour may depend on besides its own clauses (`use`,
+  `import`, `alias`, attributes, `defstruct`), which `Juggernaut.Cache.Footprint` hashes
+  with each function. It is every module-body expression but those read as a function
+  clause or a nested module, each hashed as itself, and the documentation attributes
+  (`documentation`). A function with a computed name (`def unquote(name)(x)`) is read as no
+  clause or a wrong one, and a module with no plain name (`defmodule :my_mod`, `defimpl P,
+  for: [A, B]`) as no module, so they are context (HOL-610).
 
   A nested `defmodule` is a module of its own, named inside its parent. `defimpl` is
   named `Protocol.Target`. Clause indices count every `def`, `defp`, `defmacro` and
@@ -43,12 +46,17 @@ defmodule Juggernaut.Mutator.ModuleScan do
           genserver?: boolean(),
           clauses: [clause()],
           compile_time: [Macro.t()],
-          context: [Macro.t()]
+          context: [Macro.t()],
+          documentation: [Macro.t()]
         }
 
   @doc "The modules defined in `ast`, outermost first, in source order."
   @spec modules(Macro.t()) :: [info()]
   def modules(ast), do: ast |> collect(nil, %{}) |> Enum.reverse()
+
+  @doc "The code of `ast` outside every module `modules/1` reads, unless nested in one."
+  @spec outside(Macro.t()) :: [Macro.t()]
+  def outside(ast), do: for(expr <- block(ast), nested(expr, nil, %{}) == [], do: expr)
 
   defp collect({:defmodule, _meta, [name, [{_do, body}]]}, parent, aliases) do
     case AST.alias_module(name, aliases, parent) do
@@ -109,6 +117,7 @@ defmodule Juggernaut.Mutator.ModuleScan do
   defp scan(module, body, outer_aliases) do
     exprs = block(body)
     aliases = Enum.reduce(exprs, outer_aliases, &alias_entry(&1, &2, module))
+    nested = Enum.map(exprs, &{&1, nested(&1, module, aliases)})
 
     info = %{
       module: module,
@@ -118,14 +127,15 @@ defmodule Juggernaut.Mutator.ModuleScan do
       genserver?: Enum.any?(exprs, &genserver?(&1, aliases, module)),
       clauses: [],
       compile_time: [],
-      context: Enum.reject(exprs, &context_excluded?/1)
+      context: for({expr, []} <- nested, not context_excluded?(expr), do: expr),
+      documentation: Enum.filter(exprs, &documentation?/1)
     }
 
     info = exprs |> Enum.reduce({info, false, %{}}, &body_entry/2) |> elem(0) |> finish()
-    nested = Enum.flat_map(exprs, &nested(&1, module, aliases))
-    nested ++ [info]
+    Enum.flat_map(nested, &elem(&1, 1)) ++ [info]
   end
 
+  # The modules a module-body expression is read as: none for any other code.
   defp nested({form, _meta, _args} = node, module, aliases) when form in [:defmodule, :defimpl],
     do: collect(node, module, aliases)
 
@@ -137,7 +147,9 @@ defmodule Juggernaut.Mutator.ModuleScan do
     %{info | clauses: clauses, locals: locals, compile_time: Enum.reverse(info.compile_time)}
   end
 
-  defp arities(%{name: name, arity: arity, node: {_kind, _meta, [head | _rest]}}) do
+  @doc "The name and every arity of `clause`: one for each default argument it leaves out."
+  @spec arities(clause()) :: [{atom(), arity()}]
+  def arities(%{name: name, arity: arity, node: {_kind, _meta, [head | _rest]}}) do
     defaults = head |> head_args() |> Enum.count(&match?({:\\, _meta, _args}, &1))
     for n <- (arity - defaults)..arity//1, do: {name, n}
   end
@@ -167,10 +179,21 @@ defmodule Juggernaut.Mutator.ModuleScan do
   defp compile_time?({form, _meta, _args}) when form in @directives, do: false
   defp compile_time?(_node), do: true
 
-  defp context_excluded?({kind, _meta, [_head | _rest]}) when kind in @defs, do: true
-  defp context_excluded?({form, _meta, _args}) when form in [:defmodule, :defimpl], do: true
-  defp context_excluded?({:@, _meta, [{name, _m, _args}]}) when name in @doc_attributes, do: true
-  defp context_excluded?(_node), do: false
+  # A clause is left out only when its functions are those its head names: `clause/4` reads
+  # no clause in `def unquote(name)(x)`, and the wrong one in `def unquote(head)` and
+  # `def f(unquote_splicing(args))`.
+  defp context_excluded?({kind, _meta, [head | _rest]}) when kind in @defs do
+    case head_call(head) do
+      {:ok, :unquote, _args} -> false
+      {:ok, _name, args} -> not Enum.any?(args, &match?({:unquote_splicing, _meta, _args}, &1))
+      :error -> false
+    end
+  end
+
+  defp context_excluded?(node), do: documentation?(node)
+
+  defp documentation?({:@, _meta, [{name, _m, _args}]}), do: name in @doc_attributes
+  defp documentation?(_node), do: false
 
   defp clause(module, {kind, meta, [head | rest]} = node, impl?, counts) do
     case head_call(head) do

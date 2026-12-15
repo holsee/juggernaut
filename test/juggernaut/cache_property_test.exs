@@ -6,10 +6,11 @@ defmodule Juggernaut.CachePropertyTest do
   `Juggernaut.CacheHelpers` project; a cached result must be reused exactly when no
   applied edit touches what it rests on.
 
-  The catalogue: an edit outside any function (a comment, a new function, a blank line)
-  keeps every entry; an edit in a footprint function brings down every entry whose
-  job ran it (`price/1` ran in both jobs, `total/1` in the kill's only); an edit in the
-  survivor's function brings down the survivor only; an edit in what the module
+  The catalogue: an edit outside any function (a comment, a blank line) keeps every entry;
+  a new function brings down every entry whose job ran code of its file, as code can find
+  a function by its name (HOL-610); an edit in a footprint function brings down every
+  entry whose job ran it (`price/1` ran in both jobs, `total/1` in the kill's only); an
+  edit in the survivor's function brings down the survivor only; an edit in what the module
   gives its functions (an attribute) brings down both; a change to the killing test file,
   or its deletion, brings down the kill only; a change to the survivor's test file brings
   down the survivor only; a change to `priv/`, `config/`, `mix.lock`, the test helper or
@@ -35,7 +36,7 @@ defmodule Juggernaut.CachePropertyTest do
   defp catalogue do
     [
       {:comment, :none, &replace(&1, "def total", "# note #{&2}\n  def total")},
-      {:new_function, :none,
+      {:new_function, :all,
        &replace(&1, "def price", "def extra#{&2}(y), do: y + #{&2}\n\n  def price")},
       {:blank_lines, :none,
        fn root, _n -> replace(root, "defmodule Shop do\n", "defmodule Shop do\n\n\n") end},

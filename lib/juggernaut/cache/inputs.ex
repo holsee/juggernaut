@@ -11,7 +11,12 @@ defmodule Juggernaut.Cache.Inputs do
   short hash, the `cache_env` variables, each with a short hash of its value (never the
   value), and the protocols the sandbox was compiled with, each with a short hash of its
   implementations (`Juggernaut.Cache.protocols/1`), so `changed/3` can name what dropped
-  the cache.
+  the cache. It also keeps the code that ran as the workers started, as a recorded
+  footprint (`boot`, `Juggernaut.Engine.Reuse`): the next run checks it before any lookup;
+  and a short hash of the code each test file runs as it loads, outside its tests
+  (`loads`, `Juggernaut.Cache.Footprint.loads/1`), for the files that have such code.
+  When a write started the cache over under other globals than the run looked up
+  (`restarted`), it keeps why.
   """
 
   alias Juggernaut.Store
@@ -27,12 +32,16 @@ defmodule Juggernaut.Cache.Inputs do
           priv: %{String.t() => String.t()},
           data: %{String.t() => String.t()},
           env: %{String.t() => String.t()},
-          protocols: %{String.t() => String.t()}
+          protocols: %{String.t() => String.t()},
+          boot: Juggernaut.Cache.Footprint.recorded(),
+          loads: %{String.t() => String.t()},
+          restarted: String.t() | nil
         }
 
   @doc """
   The inputs of `globals`: its parts, with files (and the `cache_env` variables and the
-  protocols) as `{name, sha}` pairs.
+  protocols) as `{name, sha}` pairs, and the footprint of the code that ran as the
+  workers started.
   """
   @spec new(
           String.t(),
@@ -41,9 +50,10 @@ defmodule Juggernaut.Cache.Inputs do
           [{String.t(), String.t()}],
           [{String.t(), String.t()}],
           [{String.t(), String.t()}],
-          [{String.t(), String.t()}]
+          [{String.t(), String.t()}],
+          Juggernaut.Cache.Footprint.recorded()
         ) :: t()
-  def new(globals, config, index, priv, data, env \\ [], protocols \\ []) do
+  def new(globals, config, index, priv, data, env \\ [], protocols \\ [], boot \\ %{}) do
     %{
       globals: globals,
       config: config,
@@ -51,9 +61,26 @@ defmodule Juggernaut.Cache.Inputs do
       priv: short(priv),
       data: short(data),
       env: short(env),
-      protocols: short(protocols)
+      protocols: short(protocols),
+      boot: boot,
+      loads: %{},
+      restarted: nil
     }
   end
+
+  @doc """
+  `inputs` with the code that test files run as they load (`{test file, sha}` pairs, for
+  the files that have such code).
+  """
+  @spec with_loads(t(), [{String.t(), String.t()}]) :: t()
+  def with_loads(inputs, loads), do: %{inputs | loads: short(loads)}
+
+  @doc """
+  `inputs`, under which a write started the cache over, without the results looked up
+  under `looked_up`, with the reason (`changed/3`) for the next run to give.
+  """
+  @spec restarted(t(), t()) :: t()
+  def restarted(inputs, looked_up), do: %{inputs | restarted: changed(looked_up, inputs)}
 
   # 16 hex digits are enough to tell a changed file apart, and keep the file small.
   defp short(pairs), do: Map.new(pairs, fn {file, sha} -> {file, String.slice(sha, 0, 16)} end)
@@ -74,7 +101,10 @@ defmodule Juggernaut.Cache.Inputs do
         "priv" => inputs.priv,
         "data" => inputs.data,
         "env" => inputs.env,
-        "protocols" => inputs.protocols
+        "protocols" => inputs.protocols,
+        "boot" => inputs.boot,
+        "loads" => inputs.loads,
+        "restarted" => inputs.restarted
       })
 
     # juggernaut:ignore[string] the guard's label, named only for a write that leaves its root, which file/1 never does
@@ -93,7 +123,10 @@ defmodule Juggernaut.Cache.Inputs do
           priv: files(map["priv"]),
           data: files(map["data"]),
           env: files(map["env"]),
-          protocols: files(map["protocols"])
+          protocols: files(map["protocols"]),
+          boot: files(map["boot"]),
+          loads: files(map["loads"]),
+          restarted: if(is_binary(map["restarted"]), do: map["restarted"])
         }
 
       _missing_or_other ->
@@ -131,7 +164,17 @@ defmodule Juggernaut.Cache.Inputs do
         files_changed("priv/ changed", previous.priv, current.priv),
         files_changed("data files changed", previous.data, current.data),
         files_changed("environment variables changed", previous.env, current.env),
-        files_changed("protocol implementations changed", previous.protocols, current.protocols)
+        files_changed("protocol implementations changed", previous.protocols, current.protocols),
+        files_changed(
+          "the code that ran as the workers started changed",
+          previous.boot,
+          current.boot
+        ),
+        files_changed(
+          "what the test files run as they load changed",
+          previous.loads,
+          current.loads
+        )
       ]
       |> Enum.filter(&is_binary/1)
 

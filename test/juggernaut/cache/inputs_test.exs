@@ -13,7 +13,11 @@ defmodule Juggernaut.Cache.InputsTest do
       Keyword.get(opts, :priv, [{"priv/repo/seeds.exs", String.duplicate("a", 64)}]),
       Keyword.get(opts, :data, [{"data/a.txt", String.duplicate("b", 64)}]),
       Keyword.get(opts, :env, [{"FLAG", String.duplicate("d", 64)}]),
-      Keyword.get(opts, :protocols, [{"Enumerable", String.duplicate("e", 64)}])
+      Keyword.get(opts, :protocols, [{"Enumerable", String.duplicate("e", 64)}]),
+      Keyword.get(opts, :boot, %{"lib/a.ex" => %{"sha" => "s", "functions" => %{"A|f/0" => "h"}}})
+    )
+    |> Inputs.with_loads(
+      Keyword.get(opts, :loads, [{"test/z_test.exs", String.duplicate("f", 64)}])
     )
   end
 
@@ -30,7 +34,10 @@ defmodule Juggernaut.Cache.InputsTest do
     File.write!(Inputs.file(dir), ~s({"format": 2, "globals": "g"}))
     assert Inputs.read(dir) == nil
     File.write!(Inputs.file(dir), ~s({"format": 1, "globals": "g", "priv": 3}))
-    assert %{globals: "g", priv: %{}, data: %{}, config: nil, protocols: %{}} = Inputs.read(dir)
+
+    assert %{globals: "g", priv: %{}, data: %{}, config: nil, protocols: %{}, loads: %{}} =
+             Inputs.read(dir)
+
     File.write!(Inputs.file(dir), ~s({"format": 1, "globals": 5}))
     assert Inputs.read(dir) == nil
   end
@@ -74,6 +81,14 @@ defmodule Juggernaut.Cache.InputsTest do
       assert Inputs.changed(previous, inputs(globals: "g2", data: data)) ==
                "data files changed: data/1.txt, data/2.txt, data/3.txt, data/4.txt, " <>
                  "data/5.txt and 3 more"
+
+      assert Inputs.changed(previous, inputs(globals: "g2", boot: %{})) ==
+               "the code that ran as the workers started changed: lib/a.ex"
+
+      assert Inputs.changed(previous, inputs(globals: "g2", loads: [])) ==
+               "what the test files run as they load changed: test/z_test.exs"
+
+      assert %{loads: %{"test/z_test.exs" => "ffffffffffffffff"}} = previous
 
       assert Inputs.changed(previous, inputs(globals: "g2")) == "the cache inputs changed"
     end

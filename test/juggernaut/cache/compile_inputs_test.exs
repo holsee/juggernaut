@@ -42,6 +42,21 @@ defmodule Juggernaut.Cache.CompileInputsTest do
     assert CompileInputs.of(t, ["lib/a.ex"]) == {["lib/c.ex"], ["lib/b.ex"]}
   end
 
+  # HOL-610, round 5: `doctest D` builds tests from D's docs: D's file counts whole, with
+  # what D compiles in, not what D calls when it runs, which the footprint holds.
+  test "a doctest dependency counts the file whole, with its own compile-time inputs only" do
+    t =
+      inputs(%{
+        "test/d_test.exs" => %{"lib/d.ex" => "doctest"},
+        "lib/d.ex" => %{"lib/m.ex" => "compile", "lib/s.ex" => "export", "lib/e.ex" => "runtime"},
+        "lib/m.ex" => %{},
+        "lib/s.ex" => %{},
+        "lib/e.ex" => %{}
+      })
+
+    assert CompileInputs.of(t, ["test/d_test.exs"]) == {["lib/d.ex", "lib/m.ex"], ["lib/s.ex"]}
+  end
+
   test "cycles end, and a file in its own cycle is its own input" do
     t =
       inputs(%{

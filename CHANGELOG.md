@@ -244,6 +244,106 @@ two have a setting that keeps 0.5.2's behaviour. The
   results of the code and tests that build its struct. Reading the graph costs about a second, only in runs that
   write the cache; a run that cannot read it writes nothing and says why in
   `summary.cache_written`.
+- A cached result no longer outlives an edit to a function whose name is computed
+  (`def unquote(name)(x)`), or to the struct of a nested module with no plain name
+  (`defmodule __MODULE__.State`). The hashes it rests on left such code out, so a kill could
+  be reused after the edit that undid it; 0.5.2 has this fault too. A triage or warm-safe
+  claim on a function of a module with such code lapses once and must be made again. Every
+  cached result is measured once more after the upgrade, as after any upgrade.
+- A cached result no longer outlives a change that one part of a file compiles into
+  another: the defaults of a nested struct (`%State{}`), a macro of the same file, a value
+  another module of the file works out (`@limit Limits.max()`, `unquote(Limits.max())`), or
+  a doc the code reads (`def help, do: @moduledoc`). Mix's graph, which has no edge from a
+  file to itself, does not show these. Three kinds of edit drop more cached results than
+  before. In a file that defines more than one module (`defimpl` and `defprotocol` count),
+  any macro, a compile hook, an inlined function (also set by `Module.put_attribute/3`,
+  piped or not, by `@compile @opts` or by `@compile Opts.fast()`) or code outside its
+  module, every edit to its code drops the results of the tests that ran code of it.
+  Adding, removing or moving a function does too; adding or removing a clause next to the
+  others of its function, with no attribute between them, does not. In a module with a
+  `use` (a schema, a LiveView, a GenServer), so does an edit to a doc, a spec or a type;
+  when such a module is also part of what ran as the workers started (a GenServer the app
+  starts, a schema a test builds as it loads), that edit drops every cached result. A
+  comment or the layout never does.
+- A cached result no longer outlives an edit to a doctest example. `doctest MyMod` builds
+  its tests from `MyMod`'s docs as the test file compiles, yet a `@doc` is in no hash, so
+  changing or removing an example kept a kill the new example no longer makes. Any change
+  to `MyMod`'s file now drops the results of the tests of the file that doctests it. A
+  doctested module is also part of what ran as the workers started, so a new function in
+  it, a doc edit in one with a `use`, or any edit in one whose file counts whole or holds
+  other modules measures every mutant again. 0.5.2 has this fault too.
+- A cached result no longer outlives a function added to or removed from a file it ran code
+  of (code can find one by name, as a LiveView finds `handle_params/3`), a function moved
+  past an attribute or a decorator, or an edit to an inlined function (`@compile {:inline,
+  ...}`), to a function `@on_load` runs, to an anonymous function made outside the job (also
+  in a function `defoverridable` renamed), or to a default argument. 0.5.2 has these faults
+  too.
+- A cached result no longer outlives an edit to code that ran as the workers started: the
+  application's `start/2`, a GenServer's `init/1`, a closure made then, code under `paths`
+  that a `worker_setup` step (the test alias's `run priv/seeds.exs`) runs, or that the test
+  helper or a test file runs as it loads, a value compiled into such code (`@limit
+  Limits.initial()`, an `init/1` a `use` injects), and a function `@on_load` runs, with what
+  it calls in other files.
+  A module of the project that the test helper compiles again (`Mimic.copy/1`) counts as
+  run, every function of it. What a test file runs as it loads, outside its tests (a call
+  in its module body, an attribute set by a call or read through `Module.get_attribute/2`,
+  a helper module of the file that such code may call, and a module of the file with a
+  compile hook such as `@after_compile`), counts even when the cache
+  answers every job and no worker starts. Such code runs in no job, yet every job sees what
+  it did; 0.5.2 has this fault too. Only `test`, `property`, `describe`, `setup`,
+  `setup_all`, `doctest` and `doctest_file` count as tests there: a library's test macro
+  (Wallaby's `feature`, Mock's `test_with_mock`) counts as load code, so an edit to the
+  body of such a test measures every mutant again. The cost: any edit to a file whose
+  code ran at start measures every mutant again, unless it is inside a function of the
+  file that did not run and the file does not count whole; a file that counts whole does on
+  any edit to its code, and a file compiled into that code or one with an `@on_load` function on any change, a
+  comment included. The modules a test file uses as it loads (a struct it builds as
+  `%Cart{}`, a module it imports, a module it doctests) are among them, so a new field of
+  such a struct, or a new function in a doctested module, does too. A module that a test
+  starts or stops using as it loads (a new `doctest`, the first `%Cart{}` of an existing
+  struct, a new import, or a new schema with its test) makes the run after the one that
+  adds it measure every mutant again.
+  `summary.reused.miss.globals` names the files (`the code that ran as the workers started
+  changed: lib/my_app/application.ex`, `what the test files run as they load changed:
+  test/my_app/setup_test.exs`).
+  A run whose workers ran other code as they started writes its results alone, without the
+  earlier ones, and the next run that misses says so in `miss.globals` (`the last run that
+  wrote the cache started it over, ...`).
+- The server's warm pool (`mix juggernaut.server`, `--watch`) boots a worker again when
+  code that ran as it started changed, instead of loading the new code into it. A
+  GenServer's state, or a term put at start, stayed as the old code made it, so the run
+  measured mutants against the old start and could pass where a fresh run fails; with the
+  cache on, those results were also kept for later runs. The server also starts a new pool
+  when a file the start may read changes outside the code: a file under `priv/` (a table
+  `init/1` loads, a script the test alias runs, a built asset git ignores), test data the
+  test helper reads, a path dependency in the repository, or a `cache_env` value; such a
+  file counts for the cache too. 0.5.2 has this fault too.
+  An edit that adds or removes a mutant renumbers the mutants of the files after it in the
+  run, so those files compile again: a worker boots again when one of them ran as it
+  started or a test file was compiled against it, and the recycle reason then says
+  `renumbered` (its source is unchanged).
+- In the server's warm pool, a module of the project that the test helper loads from memory
+  (`Mimic.copy/1`) was never loaded again when its code changed, so the run measured the
+  old code and the cache kept its results. A worker now boots again once such a module's
+  beam changes. 0.5.2 has this fault too.
+- In the server's warm pool, a doc-only edit to a doctested module kept the doctests the
+  workers built at start from the old examples, so a stale kill was measured and cached.
+  A worker now boots again, instead of loading the new code, when a module that a test
+  file was compiled against changes: any change to a doctested module, a macro, or a
+  module called as the file compiles, docs included, and a code change to a module whose
+  struct a test builds. 0.5.2 has this fault too.
+- In the server's warm pool, a module added to `lib/` after the workers started was never
+  counted in the results that ran it, as the workers kept the module list of their start:
+  after an extract-module refactor, an edit to the new module reused kills it no longer
+  gave, and a run could pass where a fresh one fails. A deleted module stayed loaded, so
+  the run passed where a fresh one stops. A worker now boots again when the modules of an
+  application of the project change. 0.5.2 has this fault too.
+- A Markdown file a test file doctests with `doctest_file` on a path built as it loads
+  (`for f <- Path.wildcard("docs/*.md"), do: doctest_file(f)`, or an attribute) is now an
+  input of that file's results, so an edited example measures them again instead of
+  reusing kills the old example gave. In the server's warm pool, a worker boots again when
+  such a file, or an `@external_resource` of a test file, changes, as its tests were built
+  from the old one. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

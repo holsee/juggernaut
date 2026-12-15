@@ -265,10 +265,61 @@ with `@external_resource`. Juggernaut reads these from Mix (`mix xref graph`) an
 test files as they load, so a change to any of them drops the results that rest on it. A
 file reached only by an export dependency (a struct a test builds, a module it imports)
 counts by its exports, as Mix recompiles for them: its modules' attributes and struct, and
-its functions' names. An edit inside one of its function bodies keeps the results. A
-change to the implementations of a protocol (a `defimpl` added, removed or moved) drops
+its functions' names, and by the code around its functions (below). An edit inside one of
+its function bodies keeps the results, unless the file counts whole. A change to the implementations of a protocol (a `defimpl` added, removed or moved) drops
 every result, since dispatch is linked when protocols are consolidated, in no file a
 result rests on.
+
+Within one file, a result rests on the functions its tests ran and on the code around the
+file's functions, in source order: the attributes, the structs, `@derive`, and the name and
+arity of every function, though not its body. So adding or removing a function drops the
+results of the tests that ran code of that file (code can find a function by its name, as
+`function_exported?/3` and a LiveView's `handle_params/3` do), and so does moving a function
+past an attribute or a decorator. A doc or a typespec counts only in a module that can read
+it (`def help, do: @moduledoc`, a `use`, `Module.get_attribute`). So in a schema, a
+LiveView or a GenServer an edit to a doc, a spec or a type drops those results too, and
+every result when the module is also part of what ran as the workers started (below: a
+GenServer the app starts, a schema a test builds as it loads). A file
+counts whole, so that any edit to its code drops them, when one of its functions can run
+while it compiles or loads: it defines more than one module (nested ones, `defimpl` and
+`defprotocol` count) or any macro; it has code outside its module other than `alias`,
+`import` and `require`; or its module has a compile hook (`@on_load`, `@before_compile`,
+`@after_compile`, `@after_verify`, `@on_definition`, also set by `Module.put_attribute/3`,
+piped or not, or by it with a name that is not written out), inlines functions
+(`@compile` with `:inline`, or with a value worked out as it compiles, such as `@compile
+@opts` or `@compile Opts.fast()`), or reads its own functions
+(`Module.get_definition/2`, `Module.definitions_in/1`, `Module.defines?/2`). Comments and
+layout never count.
+
+Every result also rests on the code that ran as the workers started: what a
+`worker_setup` step runs (the test alias's `run priv/seeds.exs`), the application's
+`start/2`, a GenServer's `init/1`, a closure made then, the test helper, and what the test
+files run as they load, with the files compiled into that code, the functions `@on_load`
+runs and what they call. Juggernaut keeps a record of it beside the cache
+(`_build/juggernaut/cache/results/inputs.json`). Any edit to a file of it drops every
+cached result, unless the edit is inside a function of the file that did not run (or adds
+or removes a clause of one whose clauses stand together, with no attribute between them)
+and the file does not count whole. A file of it that counts whole (see above: a nested
+module, a macro, a hook) drops them on any edit to its code; a file compiled into that
+code, or one with an `@on_load` function, drops them on any change, a comment included. A
+module that the test helper compiles again (`Mimic.copy/1`) counts as run, every function
+of it. The modules a test file uses as it loads are part of
+it: a struct it builds as `%Cart{}`, a module it imports, a module it doctests. So a new
+field of an Ecto schema that a test builds that way drops every result, and so does a new
+function in a doctested module. A module that a test starts or stops using as it loads (a
+new `doctest`, the first `%Cart{}` of an existing struct, a new import, or a new schema
+with its test) changes what ran at start too: the run that adds it keeps the older
+results, and the run after it measures every mutant again. The miss is named in
+`summary.reused.miss.globals` (`the code that ran as the workers started changed:
+lib/my_app/application.ex`, `the last run that wrote the cache started it over, ...`).
+What a test file runs as it loads outside its tests (a call in its module body, `@data
+Setup.load()`, a constant it reads, also through `Module.get_attribute/2`, a helper module
+the file defines when such code runs outside it, and a module of the file with a compile
+hook such as `@after_compile`) counts also when the cache answers every job and no worker
+starts (`what the test files run as they load changed: test/setup_test.exs`). Only
+`test`, `property`, `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count
+as tests: a library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) counts as
+load code, so an edit to the body of such a test measures every mutant again.
 
 When a data file, a named document, a `cache_env` value, `mix.lock`, or a file under
 `config/`, under `priv/` or under the test paths (but a test file) changes, the sandbox
@@ -283,6 +334,45 @@ code would not give, and pass where a run without the cache fails:
 - **A file read while compiling without `@external_resource`**, unless it is one of the
   `cache_inputs` or a document named as a string. Mix does not know of it either (it does
   not recompile when the file changes): declare it with `@external_resource`.
+- **The docs of a compiled module read at run time** (`Code.fetch_docs/1` in a test): an edit
+  to a `@doc` keeps the results. A doctest is seen: `doctest MyMod` makes every change to
+  `MyMod`'s file, an example included, drop the results of the tests of that test file, and
+  a warm server worker boots again.
+- **A doc, a spec or a type that a macro or a function of another file reads while the module
+  compiles** (an imported macro that calls `Module.get_attribute(__MODULE__, :moduledoc)`),
+  when the module has no `use` and no compile hook.
+- **A file that a module body reaches only through another module of its own file**
+  (`@limit Limits.max()`, where `Limits` in the same file calls `Other.max()` of another).
+- **The body of a function that another file reads while the module compiles**, through a
+  `use` whose `__before_compile__` calls `Module.get_definition/2`: the names of the
+  functions count, their bodies do not.
+- **A compile hook or an inline that a `use` or an imported macro sets** (a `__using__`
+  that puts `@on_load`, `@on_definition` or `@compile {:inline, ...}`): it is not in the
+  file's source, so the file does not count whole. An edit to an inlined function keeps
+  the results of the tests that ran its callers, and an edit to a function body that such
+  an `@on_definition` hook reads keeps the results that rest on what the hook made.
+- **Code that newly runs at start because it is found at run time**: a `start/2` that
+  calls `boot/0` on every module of the app that exports it, when a module with one is
+  added. The record holds only what ran when it was made, and the new module is not in it.
+- **Code that reads its own line** (`__ENV__.line`, a stacktrace, a macro that keeps
+  `__CALLER__.line` or the line of its argument): a comment or a blank line above it
+  moves the line, and the results stand.
+- **A sigil's delimiter and a heredoc's indentation** (`~s(a)` against `~s|a|`), which only
+  a sigil macro of your own or `Macro.to_string/1` can tell apart.
+- **`m.a` against `m.a()`**: the same code to the hash, though for a map without the key,
+  or a value that is not a map, they raise different errors.
+- **The options of a case template that it applies as the test file loads** (`use
+  MyApp.Case, limit: 5`, whose `__using__` puts the limit in the application environment):
+  the options of a `use` count in no digest, as otherwise every new test file with `async:
+  true` would drop every cached result. Set such a value in the test helper or a `setup`
+  instead.
+- **A function that a test file's load code calls in a test case module, or in a helper
+  module of another test file**: only the file's own helper modules count. Move such a
+  function into a helper module of the file, or under `test/support`, which is compiled
+  code.
+- **Load code that reaches `Module` through an alias, `apply/3` or a helper** (`alias
+  Module, as: M`, then `M.get_attribute(__MODULE__, :limit)`): the constants it reads
+  that way are not seen. Call `Module` by name.
 - **A module a test keeps in a module attribute** (`@subject Limit`, then
   `%@subject{}`): the compiler does not report it to the tracer as a module the test
   uses. Name the module where it is used instead.

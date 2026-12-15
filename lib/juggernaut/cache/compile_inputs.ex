@@ -18,6 +18,10 @@ defmodule Juggernaut.Cache.CompileInputs do
       modules' contexts, where a struct is defined, and its functions' names, not their
       bodies), with B's own compile-time inputs, not with what B calls at run time: only
       B's definition is compiled in;
+    * a `doctest` dependency on B (`doctest B` in a test file, which builds tests from B's
+      docs as it compiles) counts B's file whole, with B's own compile-time inputs, not
+      with what B calls at run time: B's code does not run then, and what the doctests
+      run is in the footprint;
     * a `runtime` dependency does not count: the footprint hashes what runs.
 
   The external resources of the file and of each of those files count too.
@@ -34,7 +38,7 @@ defmodule Juggernaut.Cache.CompileInputs do
 
   defstruct graph: %{}, externals: %{}
 
-  @kinds ["compile", "export", "runtime"]
+  @kinds ["compile", "doctest", "export", "runtime"]
 
   @doc """
   The inputs of `graph` (file → the files it depends on, each with its kind: `"compile"`,
@@ -114,7 +118,8 @@ defmodule Juggernaut.Cache.CompileInputs do
   defp union(a, b), do: Map.merge(a, b, fn _file, k1, k2 -> if k1 == k2, do: k1, else: :whole end)
 
   # The files `file`'s compiled code depends on, by kind (`of/2`): through each `compile`
-  # edge, everything the target reaches, whole; through each `export` edge, the target's
+  # edge, everything the target reaches, whole; through each `doctest` edge, the target
+  # whole and its own compile-time inputs; through each `export` edge, the target's
   # exports and its own compile-time inputs. `seen` ends export cycles. Plain maps, not
   # `MapSet`s: Dialyzer reads a `MapSet` carried through the recursion as an opaque
   # mismatch.
@@ -127,6 +132,13 @@ defmodule Juggernaut.Cache.CompileInputs do
     |> Enum.reduce(%{}, fn
       {to, "compile"}, acc ->
         union(acc, Map.new(Map.keys(reach(graph, [to], %{})), &{&1, :whole}))
+
+      {to, "doctest"}, acc ->
+        acc = union(acc, %{to => :whole})
+
+        if Map.has_key?(seen, to),
+          do: acc,
+          else: union(acc, compile_time(graph, to, seen))
 
       {to, "export"}, acc ->
         acc = union(acc, %{to => :exports})

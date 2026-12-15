@@ -222,6 +222,252 @@ more"}))) ==
       assert Enum.all?(reused, &(&1.reused_from == ran.id))
     end
 
+    # HOL-610, round 2: a GenServer's `init/1` or a closure made as the app starts runs in no
+    # job, yet decides what every job sees.
+    test "every result rests on the code that ran as the workers started", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      boot = "defmodule Boot do\n  def init, do: 5\n  def other, do: 1\nend\n"
+      write!(ctx.root, "lib/boot.ex", boot)
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+
+      all = %{
+        results.killed.mutant_id => results.killed,
+        results.survived.mutant_id => results.survived
+      }
+
+      footprints = %{
+        results.killed.mutant_id => killed_footprint(),
+        results.survived.mutant_id => survived_footprint()
+      }
+
+      record_ctx = fn started ->
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: footprints,
+          boot: started
+        })
+      end
+
+      started = [{"lib/boot.ex", Boot, :init, 0}]
+
+      looked_up = fn ->
+        {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+        Reuse.lookup(reuse, jobs(), lookup)
+      end
+
+      {[], jobs, reuse} = looked_up.()
+
+      assert {:ok, %{written: true, entries: 2}} =
+               Reuse.record(reuse, run(all), jobs, record_ctx.(started))
+
+      assert {[_, _], [], _reuse} = looked_up.()
+
+      # Code of the file that did not run at the start keeps the results.
+      write!(ctx.root, "lib/boot.ex", String.replace(boot, "do: 1", "do: 2"))
+      assert {[_, _], [], _reuse} = looked_up.()
+
+      # An edit to what ran drops every result, with the reason.
+      write!(ctx.root, "lib/boot.ex", String.replace(boot, "do: 5", "do: 10"))
+      assert {[], [_, _] = jobs, reuse} = looked_up.()
+
+      assert reuse.miss.globals ==
+               "the code that ran as the workers started changed: lib/boot.ex"
+
+      # Once recorded again, only what the new start measured is reused: no result of the
+      # old start comes back.
+      killed = %{results.killed.mutant_id => results.killed}
+
+      assert {:ok, %{written: true, entries: 1}} =
+               Reuse.record(reuse, run(killed), jobs, record_ctx.(started))
+
+      assert {[%{status: :killed}], [_], _reuse} = looked_up.()
+
+      # A start that could not be measured writes nothing.
+      {[_], jobs, reuse} = looked_up.()
+
+      assert Reuse.record(reuse, run(all), jobs, record_ctx.(:incomplete)) ==
+               {:ok,
+                %{
+                  written: false,
+                  entries: 0,
+                  reason: "the code that ran as the workers started could not be measured"
+                }}
+    end
+
+    # HOL-610, round 3: a value compiled into the code that ran at the start, and a function
+    # `@on_load` runs as its module loads, before any counting.
+    test "the start's record rests on its compile-time inputs and on what @on_load runs", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      boot = "defmodule Boot do\n  @limit Limits.initial()\n  def init, do: @limit\nend\n"
+      write!(ctx.root, "lib/boot.ex", boot)
+      write!(ctx.root, "lib/limits.ex", "defmodule Limits do\n  def initial, do: 5\nend\n")
+
+      write!(
+        ctx.root,
+        "lib/table.ex",
+        "defmodule Table do\n  @on_load :load\n  def load, do: :ok\nend\n"
+      )
+
+      compile = CompileInputs.new(%{"lib/boot.ex" => %{"lib/limits.ex" => "compile"}}, %{})
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+
+      all = %{
+        results.killed.mutant_id => results.killed,
+        results.survived.mutant_id => results.survived
+      }
+
+      record_ctx =
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: %{
+            results.killed.mutant_id => killed_footprint(),
+            results.survived.mutant_id => survived_footprint()
+          },
+          boot: [{"lib/boot.ex", Boot, :init, 0}],
+          compile_inputs: fn -> {:ok, compile} end
+        })
+
+      looked_up = fn ->
+        {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+        Reuse.lookup(reuse, jobs(), lookup)
+      end
+
+      {[], jobs, reuse} = looked_up.()
+      assert {:ok, %{written: true, entries: 2}} = Reuse.record(reuse, run(all), jobs, record_ctx)
+      assert {[_, _], [], _reuse} = looked_up.()
+
+      for {file, from, to} <- [
+            {"lib/limits.ex", "do: 5", "do: 10"},
+            {"lib/table.ex", ":ok", ":loaded"}
+          ] do
+        before = File.read!(Path.join(ctx.root, file))
+        write!(ctx.root, file, String.replace(before, from, to))
+        assert {[], [_, _], reuse} = looked_up.()
+        assert reuse.miss.globals == "the code that ran as the workers started changed: " <> file
+        write!(ctx.root, file, before)
+      end
+
+      assert {[_, _], [], _reuse} = looked_up.()
+    end
+
+    # HOL-610, round 3: a test file's module body runs as the file loads, before any job.
+    # A new one, or new code in one, may change what every job sees, yet when the cache
+    # answers every job no worker starts to count it.
+    test "every result rests on the code the test files run as they load", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+
+      record_ctx =
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: %{
+            results.killed.mutant_id => killed_footprint(),
+            results.survived.mutant_id => survived_footprint()
+          }
+        })
+
+      looked_up = fn ->
+        {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+        Reuse.lookup(reuse, jobs(), lookup)
+      end
+
+      {[], jobs, reuse} = looked_up.()
+
+      all = %{
+        results.killed.mutant_id => results.killed,
+        results.survived.mutant_id => results.survived
+      }
+
+      assert {:ok, %{written: true, entries: 2}} = Reuse.record(reuse, run(all), jobs, record_ctx)
+      assert {[_, _], [], _reuse} = looked_up.()
+
+      file = "test/other_test.exs"
+      before = File.read!(Path.join(ctx.root, file))
+
+      write!(
+        ctx.root,
+        file,
+        String.replace(before, "use ExUnit.Case", "use ExUnit.Case\n  Setup.wide!()")
+      )
+
+      assert {[], [_, _], reuse} = looked_up.()
+      assert reuse.miss.globals == "what the test files run as they load changed: " <> file
+
+      write!(ctx.root, file, before)
+      assert {[_, _], [], _reuse} = looked_up.()
+    end
+
+    # HOL-610, round 3: a run whose workers ran other code as they started writes under new
+    # globals, alone; the next run says why the older results are gone.
+    test "a write under another start carries no earlier result, and the next run says so",
+         ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+
+      write!(
+        ctx.root,
+        "lib/boot.ex",
+        "defmodule Boot do\n  def init, do: 5\n  def other, do: 1\nend\n"
+      )
+
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+
+      record_ctx = fn started ->
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: %{
+            results.killed.mutant_id => killed_footprint(),
+            results.survived.mutant_id => survived_footprint()
+          },
+          boot: started
+        })
+      end
+
+      looked_up = fn ->
+        {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+        Reuse.lookup(reuse, jobs(), lookup)
+      end
+
+      {[], jobs, reuse} = looked_up.()
+      killed = %{results.killed.mutant_id => results.killed}
+      first = [{"lib/boot.ex", Boot, :init, 0}]
+
+      assert {:ok, %{written: true, entries: 1}} =
+               Reuse.record(reuse, run(killed), jobs, record_ctx.(first))
+
+      # The cache it looks up still holds the killed result; this start ran other code.
+      {[%{status: :killed}], [_] = jobs, reuse} = looked_up.()
+      assert reuse.miss.globals == nil
+      survived = %{results.survived.mutant_id => results.survived}
+      other = [{"lib/boot.ex", Boot, :other, 0}]
+
+      assert {:ok, %{written: true, entries: 1}} =
+               Reuse.record(reuse, run(survived), jobs, record_ctx.(other))
+
+      assert {[%{status: :survived}], [_], reuse} = looked_up.()
+
+      assert reuse.miss.globals ==
+               "the last run that wrote the cache started it over, without the results " <>
+                 "before it: the code that ran as the workers started changed: lib/boot.ex"
+
+      # HOL-610, round 4: a run that every job of hits missed nothing, so names no reason.
+      {:ok, again} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      hit = Enum.filter(jobs(), &(&1.mutant.id == results.survived.mutant_id))
+      assert {[%{status: :survived}], [], again} = Reuse.lookup(again, hit, lookup)
+      assert again.miss.globals == nil
+    end
+
     # HOL-183: the compile-time inputs come from a subprocess in the sandbox, so they are
     # read only when there is a result to record, and a run that cannot read them writes
     # nothing rather than entries that would miss a change to them.
