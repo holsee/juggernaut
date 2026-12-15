@@ -396,8 +396,6 @@ defmodule Juggernaut.Peer.Boot do
     end
 
     Mix.Task.run("app.start")
-    # A module whose `@on_load` function may read what the app set (`Footprint.arm_boot/1`).
-    if acc.opts.switch == 0, do: Footprint.load_later()
     {:ok, acc}
   end
 
@@ -444,6 +442,9 @@ defmodule Juggernaut.Peer.Boot do
       end
 
     with {:ok, modules, pending} <- loaded do
+      # A module whose `@on_load` function may read what the app or the test helper set
+      # loads now, as under `mix test` on first use (`Footprint.arm_boot/1`).
+      if acc.opts.switch == 0, do: Footprint.load_later()
       # Taken first: what follows calls `module_info/1` of every module, which did not run
       # as the app started.
       started = boot_footprint(acc.opts.switch)

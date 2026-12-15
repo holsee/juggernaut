@@ -71,7 +71,7 @@ defmodule Juggernaut.Peer.Footprint do
     # The sandbox, where the worker starts: a test may leave the working directory elsewhere.
     :persistent_term.put(@root, File.cwd!())
     # A module's `@on_load` function runs as it loads: such modules load later, once the
-    # app has started (`load_later/0`).
+    # app has started and the test helper has run (`load_later/0`).
     {later, first} =
       apps
       |> Enum.flat_map(&List.wrap(Application.spec(&1, :modules)))
@@ -86,9 +86,11 @@ defmodule Juggernaut.Peer.Footprint do
 
   @doc """
   Loads the modules with an `@on_load` function that `arm_boot/1` left, and counts them
-  from then on; `:ok`. The worker calls it right after the app starts, with counting on:
-  what the function calls is then in what started, and it runs after the app's start as
-  it would without counting (it may read what `start/2` set).
+  from then on; `:ok`. The worker calls it once the test helper and the test files have
+  loaded, with counting on: what the function calls is then in what started, and it runs
+  after the app's start and the helper as it would on first use without counting (it may
+  read what `start/2` or the helper set). A module the app or the helper used first has
+  loaded by then, uncounted.
   """
   @spec load_later() :: :ok
   def load_later do

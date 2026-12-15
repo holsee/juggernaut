@@ -678,10 +678,21 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
          "lib/table.ex" => table.("Application.get_env(:stale_cache, :limit)"),
          "lib/a.ex" => a,
          ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/app.ex", "lib/table.ex"]]\n)
+       }},
+      # HOL-610, round 6: the `@on_load` function reads what the test helper set, as under
+      # `mix test` the module loads on first use, after the helper.
+      {:onload_after_helper,
+       %{
+         "test/test_helper.exs" =>
+           "ExUnit.start()\nApplication.put_env(:stale_cache, :limit, 5)\n",
+         "lib/table.ex" => table.("Application.get_env(:stale_cache, :limit)"),
+         "lib/a.ex" => a,
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/table.ex"]]\n)
        }}
     ]
     |> Map.new(fn {name, files} ->
-      commit!(ctx.root, start_files(ctx, files, mod: true), true)
+      opts = if Map.has_key?(files, "lib/app.ex"), do: [mod: true], else: []
+      commit!(ctx.root, start_files(ctx, files, opts), true)
 
       {name, attempt(fn -> run(ctx) end)}
     end)
@@ -1087,6 +1098,13 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   test "an @on_load function that reads what the app's start set runs after it",
        %{onload: onload} do
     assert %{code: code, summary: summary} = onload.onload_after_start
+    assert code in [0, 1]
+    assert summary["counts"]["killed"] > 0
+  end
+
+  test "an @on_load function that reads what the test helper set runs after it",
+       %{onload: onload} do
+    assert %{code: code, summary: summary} = onload.onload_after_helper
     assert code in [0, 1]
     assert summary["counts"]["killed"] > 0
   end
