@@ -69,6 +69,8 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     first_cache = cache(cache_file)
     first_run = latest(store)
     second = run(ctx, ~w(--full))
+    # The gate wrote its cached kills again, measured afresh (HOL-610).
+    second_cache = cache(cache_file)
     lookups = drain_lookups()
 
     inner = run(ctx, ["--lane", "inner", "--files", @text])
@@ -114,6 +116,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
       first_cache: first_cache,
       first_run: first_run,
       second: second,
+      second_cache: second_cache,
       lookups: lookups,
       inner: inner,
       after_inner: after_inner,
@@ -385,7 +388,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
   test "the inner lane reads the cache but never writes it", context do
     assert context.inner.summary["counts"]["reused"] > 0
 
-    assert context.after_inner == context.first_cache
+    assert context.after_inner == context.second_cache
   end
 
   test "--no-cache and the release lane neither read nor reuse", context do
@@ -397,16 +400,17 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     sign = "Elixir.PlainLib.Core|sign/1"
     core_keys = for m <- context.first_run.mutants, m.file == @core, into: MapSet.new(), do: m.key
 
+    # A gate reuses no kill (HOL-610): the other results not resting on the edit.
     expected =
       Enum.count(entries(context), fn {key, entry} ->
-        MapSet.member?(core_keys, key) and
+        MapSet.member?(core_keys, key) and entry["result"]["status"] != "killed" and
           not Map.has_key?(entry["footprint"][@core]["functions"], sign)
       end)
 
     assert expected > 0
     assert context.edited.summary["counts"]["reused"] == expected
     # The tree was dirty: nothing was written.
-    assert context.after_edit == context.first_cache
+    assert context.after_edit == context.second_cache
   end
 
   test "weakened tests stop reuse and are surfaced in the summary", context do
