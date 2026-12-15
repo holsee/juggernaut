@@ -599,4 +599,38 @@ defmodule Juggernaut.Cache.FootprintTest do
     refute Footprint.loads(file.(kept)) ==
              Footprint.loads(file.(String.replace(kept, "[1, 2]", "[1, 3]")))
   end
+
+  # HOL-610, round 6: `Enum.each/2` runs each clause's body with that clause's heads (S2).
+  test "loads/1 leaves out the tests an Enum.each block generates, clause by clause" do
+    file = fn code ->
+      "defmodule BTest do\n  use ExUnit.Case\n\n  #{code}\nend\n"
+    end
+
+    tagged =
+      "Enum.each([2, 3], fn n ->\n    @tag n: n\n    test \"double \#{n}\" do\n      assert B.double(n) == n * 2\n    end\n  end)"
+
+    two =
+      "Enum.each([{1, 2}, {2, 4}], fn {i, o} ->\n    test \"a \#{i}\", do: assert(B.double(i) == o)\n    test \"b \#{i}\", do: assert(is_integer(B.double(i)))\n  end)"
+
+    for code <- [tagged, two] do
+      assert {code, Footprint.loads(file.(code))} == {code, nil}
+      edited = String.replace(code, "B.double(", "B.double(0 + ")
+      assert {code, Footprint.loads(file.(edited))} == {code, nil}
+    end
+
+    # Over generators the digest holds, a test body edit keeps it.
+    called = String.replace(tagged, "[2, 3]", "Setup.cases()")
+    assert is_binary(Footprint.loads(file.(called)))
+
+    assert Footprint.loads(file.(called)) ==
+             Footprint.loads(file.(String.replace(called, "n * 2", "2 * n")))
+
+    # A call moved from one clause to another changes it.
+    moved = fn one, other ->
+      "Enum.each([1, 2], fn\n    1 ->\n      #{one}\n      test \"one\", do: assert(true)\n\n    n ->\n      #{other}\n      test \"n \#{n}\", do: assert(n > 0)\n  end)"
+    end
+
+    refute Footprint.loads(file.(moved.("Setup.wide!()", ":ok"))) ==
+             Footprint.loads(file.(moved.(":ok", "Setup.wide!()")))
+  end
 end

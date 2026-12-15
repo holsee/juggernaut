@@ -96,9 +96,9 @@ defmodule Juggernaut.Cache.Surroundings do
   functions it defines and attributes set to a constant (`@tag timeout: 1_000`) that no
   such code reads; and any code outside its modules. A comprehension (`for`,
   `Enum.each/2`, piped or not) that only generates tests counts by its generators and
-  filters (the patterns and guards of the function `Enum.each/2` calls). When there is
-  such code, every module the file defines but its test cases counts whole too, as that
-  code may call it. It runs before any job, so it may change what every job sees.
+  filters (each clause by the patterns and guards of its own clause of the function
+  `Enum.each/2` calls). When there is such code, every module the file defines but its
+  test cases counts whole too, as that code may call it. It runs before any job, so it may change what every job sees.
   """
   @spec loads(Macro.t()) :: [Macro.t()]
   def loads(ast) do
@@ -197,16 +197,12 @@ defmodule Juggernaut.Cache.Surroundings do
 
   defp loaded(node), do: [{:code, node}]
 
-  # `Enum.each/2` over a function that may generate tests: its patterns and guards are
-  # heads, as a comprehension's generators and filters are.
-  defp each(enum, clauses) do
-    heads = [enum | Enum.map(clauses, fn {:->, _meta, [args, _body]} -> args end)]
-
-    generated(
-      heads,
-      {:__block__, [], Enum.map(clauses, fn {:->, _meta, [_args, body]} -> body end)}
-    )
-  end
+  # `Enum.each/2` over a function that may generate tests: each clause's patterns and
+  # guards are heads of its body, as a comprehension's generators and filters are. Clause
+  # by clause, so a call moved from one clause to another counts.
+  defp each(enum, clauses),
+    do:
+      Enum.flat_map(clauses, fn {:->, _meta, [args, body]} -> generated([enum | args], body) end)
 
   # A comprehension that may generate tests: its generators and filters run, its body only
   # where it is code of the kinds kept here.
