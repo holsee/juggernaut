@@ -1211,10 +1211,15 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  # The functions every worker ran as it started (`Juggernaut.Peer.Boot`), which every
-  # cached result rests on, or `:incomplete` when one of them could not count them. A
-  # harness that does not count them gives none.
-  defp boot_footprint(infos) do
+  @doc """
+  The functions the workers ran as they started (`Juggernaut.Peer.Boot`), over the boot
+  `infos` of every worker (`{index, info}`), which every cached result rests on: their
+  union, or `:incomplete` when one of them could not count them, or there is none. A
+  harness that does not count them gives none.
+  """
+  @spec boot_footprint([{pos_integer(), map()}]) ::
+          [Juggernaut.Peer.Footprint.function_ref()] | :incomplete
+  def boot_footprint(infos) do
     footprints = Enum.map(infos, fn {_index, info} -> Map.get(info, :boot_footprint, []) end)
 
     if footprints != [] and Enum.all?(footprints, &is_list/1),

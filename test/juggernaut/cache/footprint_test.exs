@@ -186,6 +186,17 @@ defmodule Juggernaut.Cache.FootprintTest do
     assert fun(hashes, "Elixir.Broken|f/0") == "file:" <> hashes.sha
   end
 
+  # HOL-610: a new function is seen by the code around the file's functions, not by them.
+  test "adding a function keeps every function's hash, and changes the code around them" do
+    source = "defmodule A do\n  def big?(n), do: n > 5\n\n  def small?(n), do: n < 2\nend\n"
+
+    added =
+      String.replace(source, "\n  def small?", "\n  def mid?(n), do: n == 3\n\n  def small?")
+
+    assert Map.drop(hashes(added).functions, ["Elixir.A|mid?/1"]) == hashes(source).functions
+    refute hashes(added).around == hashes(source).around
+  end
+
   test "a file's exports hash its modules' contexts and its functions' names, not their bodies" do
     exports = fun(hashes(@source), "#exports")
     assert "exports:" <> _hash = exports
