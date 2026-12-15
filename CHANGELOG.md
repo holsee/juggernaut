@@ -15,7 +15,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `new_ignores_since` in the agent document's `summary`, and `new_ignores` and
   `new_ignores_since` in the `juggernaut` object of `--format json` (see Fixed). The 0.6.0
   contract allows new keys, and readers ignore keys they do not know; a copy of the 0.6.0
-  schema pinned and used as a strict validator rejects them, and must be refreshed.
+  schema pinned and used as a strict validator rejects them, and must be refreshed. It
+  rejects `unfinished_run` and `index_moved_aside` too (see Fixed), new keys in objects the
+  schema closes, though they appear only when a run was left unfinished or a coverage index
+  was moved aside.
 
 ### Changed
 
