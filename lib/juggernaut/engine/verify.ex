@@ -126,7 +126,8 @@ defmodule Juggernaut.Engine.Verify do
   job runs. One with none of them there (`:missing`), or whose normal job is the boot
   lane's (`:boot`, a warm-first job included), joins `fresh`.
   """
-  @spec matched(split(), %{jobs: [map()], boot: [Mutant.t()]}) :: split()
+  @spec matched(split(), %{:jobs => [map()], :boot => [Mutant.t()], optional(atom()) => term()}) ::
+          split()
   def matched(split, %{jobs: jobs, boot: boot}) do
     booted = MapSet.new(boot, & &1.id)
     normal = Map.new(jobs, &{&1.mutant.id, &1})
