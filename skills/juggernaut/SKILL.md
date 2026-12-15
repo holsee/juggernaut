@@ -159,13 +159,15 @@ fixed, so do not re-run it; act on it below and report it. By `category`:
   test/x_test.exs (XTest) left it: ..." names the file whose module, run alone with its
   tests giving the results they gave in the shard, added a name the shard's drift added
   ("<file>, its tests failing alone as in the shard": the leak may be on the failing
-  path, before its cleanup). Otherwise the message lists candidates ("a candidate, run
-  alone ...", or "N candidates, each run alone ...: <file>: <drift> -- <file>: <drift>",
-  the first 5, then "and N more: <files>"): each left state of the same kind alone,
-  which does not prove it left the shard's. Compare each one's drift with the shard's
-  (what it started, its `started as`) before you change it. Or it says that no module,
-  run alone with no test failing that passed in the shard, did. Make it at test boot, or
-  list a supervisor whose state is meant to last in `lasting_supervisors`.
+  path, before its cleanup). It left that name alone, not surely in the shard: compare
+  its `started as` with the shard's first, and run again after the fix to see the drift
+  gone. Otherwise the message lists candidates ("a candidate, run alone ...", or "N
+  candidates, each run alone ...: <file>: <drift> -- <file>: <drift>", the first 5, then
+  "and N more: <files>"): each left state of the same kind alone, which does not prove
+  it left the shard's. Compare each one's drift with the shard's (what it started, its
+  `started as`) before you change it. Or it says that no module, run alone with no test
+  failing that passed in the shard, did. Make it at test boot, or list a supervisor
+  whose state is meant to last in `lasting_supervisors`.
 - `database`: the shared database ran out of connections. Wait for other runs, or set
   `connections: [budget: N]`.
 - `pool`: with `retry: true` (`a worker did not boot within`, a worker that stopped
