@@ -287,6 +287,23 @@ defmodule Juggernaut.Cache.FootprintTest do
     end
 
     assert Footprint.loads(test_file.("")) == nil
+
+    # Attributes of constants, in any form, and tests a comprehension generates run nothing.
+    for code <- [
+          "@known %{\"a\" => {:killed, 1}, b: [1, 2]}",
+          "@files ~w(lib/a.ex lib/b.ex)",
+          "@seeds 1..40",
+          "@mutant %Shop.Mutant{id: \"a\", line: -1}",
+          "@both [@known, @files]",
+          "@source ~S\"\"\"\n  defmodule A do\n  end\n  \"\"\"",
+          "for n <- 1..3 do\n    test \"report \#{n}\", do: assert(n > 0)\n  end",
+          "for n <- 1..3 do\n    @tag n: n\n    test \"report \#{n}\", do: assert(n > 0)\n  end"
+        ],
+        do: assert({code, Footprint.loads(test_file.(code))} == {code, nil})
+
+    assert is_binary(Footprint.loads(test_file.("for n <- Setup.cases(), do: test(\"x\")")))
+
+    assert is_binary(Footprint.loads(test_file.("for n <- 1..3 do\n    Setup.wide!(n)\n  end")))
     assert Footprint.loads(String.replace(test_file.(""), "== 0", "== 1")) == nil
 
     for code <- [

@@ -54,6 +54,8 @@ defmodule Juggernaut.Cache.Surroundings do
   # Read as variables, but a value known where they are written.
   @special [:__MODULE__, :__DIR__, :__ENV__, :__CALLER__, :__STACKTRACE__]
   # What a test file's module body holds that runs no code as it loads (`loads/1`).
+  # The forms of a constant (`constant?/1`).
+  @constant [:__block__, :{}, :__aliases__, :%{}, :%, :.., :..//, :<<>>, :@, :-, :+, :<-]
   @unloaded [:use, :import, :alias, :require, :doctest, :test, :property, :setup, :setup_all] ++
               [:def, :defp, :defmacro, :defmacrop, :defdelegate]
 
@@ -102,14 +104,40 @@ defmodule Juggernaut.Cache.Surroundings do
   defp loaded({:@, _meta, [{_name, _m, [value]}]} = node),
     do: if(constant?(value), do: [], else: [node])
 
+  # A comprehension that generates tests: its generators and filters run, its body only
+  # where it is code of the kinds kept here.
+  defp loaded({:for, _meta, [_ | _] = args} = node) do
+    case List.last(args) do
+      [{key, body}] ->
+        heads = Enum.drop(args, -1)
+
+        inner =
+          if AST.literal_value(key) == {:ok, :do},
+            do: body |> exprs() |> Enum.flat_map(&loaded/1),
+            else: [body]
+
+        if inner == [] and constant?(heads), do: [], else: [{:for, [], [heads, inner]}]
+
+      _other ->
+        [node]
+    end
+  end
+
   defp loaded(node), do: [node]
 
-  # A literal, or lists, tuples and module names of literals: no call and no variable.
+  # Literals, and the lists, tuples, maps, structs, ranges, sigils, attributes and variables
+  # made of them: no call. A variable reads what other code kept here bound.
   defp constant?(node) do
     {_node, constant?} =
       Macro.prewalk(node, true, fn
-        {form, _meta, _args} = node, acc when form in [:__block__, :{}, :__aliases__] ->
+        {form, _meta, _args} = node, acc when form in @constant ->
           {node, acc}
+
+        {form, _meta, context} = node, acc when is_atom(form) and is_atom(context) ->
+          {node, acc}
+
+        {form, _meta, [_string, _modifiers]} = node, acc when is_atom(form) ->
+          {node, acc and String.starts_with?(Atom.to_string(form), "sigil_")}
 
         {_form, meta, _args} = node, _acc when is_list(meta) ->
           {node, false}
