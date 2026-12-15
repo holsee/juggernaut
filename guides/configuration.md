@@ -406,8 +406,9 @@ code would not give, and pass where a run without the cache fails:
   wildcard's first match): only the directories of the documents it read are listed. Only a
   cached survivor can be stale, as the new examples can only add kills.
 
-After such a change, `--lane release` gives a verdict from scratch: the release lane
-neither reads nor writes the cache. To drop the old results for later runs too, delete
+After such a change, `--lane release` gives a verdict without the result cache: the release
+lane neither reads nor writes it. It still reads the coverage index (`_build/juggernaut/coverage`)
+to choose which tests run for each mutant; delete that too for a verdict from scratch. To drop the old results for later runs too, delete
 `_build/juggernaut/cache`. `--no-cache` is not enough for that: like the release lane,
 it neither reads nor writes the cache, so the next run that uses the cache reuses the
 old results again.

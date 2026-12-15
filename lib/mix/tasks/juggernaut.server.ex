@@ -64,9 +64,10 @@ defmodule Mix.Tasks.Juggernaut.Server do
   recycle says `renumbered`). A run's own `--workers` does not resize a warm pool.
   A run on a pool reused from an earlier request reads the cache and never writes it
   (`cache_written` says `a warm run does not write the cache`): its verdict is for the edit
-  loop, and a gate decision comes from a cold run, as in CI. Two changes are known to give
-  a warm run a result a fresh one would not: a module moved to another file with its code
-  unchanged, and an edit to a persisted attribute.
+  loop, and a gate decision comes from a cold run, as in CI. Known gaps, where a warm run
+  gives a result a fresh one would not, include a module moved to another file with its
+  code unchanged, an edit to a persisted attribute, project code that
+  `config/runtime.exs` calls, and a document a `doctest_file` wildcard newly matches.
   With `--watch` it also runs the inner lane on every saved change and lives as long as the
   watch (the idle timeout is off). It stops after `--idle-timeout` without requests (not
   with `--watch`), on `--stop`, or on Ctrl-C.

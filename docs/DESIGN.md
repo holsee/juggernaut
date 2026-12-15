@@ -2614,9 +2614,10 @@ review measured wrong warm results without the recycle. Load the
 metamutants of one compile unit with `:code.atomic_load/1`.
 
 A warm run reads the cache and never writes it (HOL-610 round 7): a reload recycles on
-what it can see, and the round 6 review found two more routes it does not: a module moved
-to another file with its code unchanged, and an edit to a persisted attribute (one read
-through `__info__(:attributes)`). Rather than chase each route, a run
+what it can see, and the round 6 and 7 reviews found routes it does not: a module moved
+to another file with its code unchanged, an edit to a persisted attribute (one read
+through `__info__(:attributes)`), project code that `config/runtime.exs` calls (HOL-629)
+and a document a `doctest_file` wildcard newly matches. Rather than chase each route, a run
 whose workers did not all boot fresh for it (a pool reused from an earlier request, so any
 run where a worker was hot loaded) writes no result, no coverage index and no warm record,
 and says so in `cache_written` (`a warm run does not write the cache`). A pool the server
@@ -2711,9 +2712,10 @@ internals.
   clauses.
 - A run on the pool booted for its request writes the cache as a cold run does; a run on a
   pool reused from an earlier request reads it and never writes it (§10.9). A warm verdict
-  is for the edit loop; a gate decision comes from a cold run (CI). Known warm-only gaps: a
-  module moved to another file with its code unchanged, and an edit to a persisted
-  attribute.
+  is for the edit loop; a gate decision comes from a cold run (CI). Known warm-only gaps
+  include a module moved to another file with its code unchanged, an edit to a persisted
+  attribute, project code that `config/runtime.exs` calls, and a document a `doctest_file`
+  wildcard newly matches. A `--watch` run is in the inner lane, which only reads anyway.
 
 S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
 
