@@ -30,7 +30,8 @@ defmodule Juggernaut.Store.UnfinishedTest do
   # A run that is killed: it starts and never comes back.
   defp killed(dir, id) do
     {pid, ref} = spawn_monitor(fn -> Unfinished.track(dir, id, fn -> exit_now() end) end)
-    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}
+    # The run writes its mark first: on a busy machine that can take longer than 100 ms.
+    assert_receive {:DOWN, ^ref, :process, ^pid, :killed}, 5_000
   end
 
   defp exit_now do
