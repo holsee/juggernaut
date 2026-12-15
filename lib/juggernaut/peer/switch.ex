@@ -12,10 +12,10 @@ defmodule Juggernaut.Peer.Switch do
   mutants it holds, and branches on the answer: `0` runs the original code, `i` runs the
   site's `i`th mutant. Switches of one site are consecutive, so the call needs no map.
 
-  Hits are counted per site (the site's first switch) in a public ETS table created by
-  `arm_hits/0`, and handed to `Juggernaut.Peer.Recorder.hit/1`, which records which test
-  each hit is owed to. Without the tables a probe hit is dropped, so a metamutant never
-  fails because recording is off. Updating the key costs well under a millisecond at the
+  A probe hit is handed to `Juggernaut.Peer.Recorder.hit/1` with the site's first
+  switch, which records which test it is owed to. Without the recorder's table a probe
+  hit is dropped, so a metamutant never fails because recording is off. Updating the key
+  costs well under a millisecond at the
   process counts of a large Phoenix app (`docs/dependencies/code-loading.md`): set it once
   per job, never per test.
 
@@ -25,7 +25,6 @@ defmodule Juggernaut.Peer.Switch do
   alias Juggernaut.Peer.Recorder
 
   @key :juggernaut_active
-  @hits :juggernaut_site_hits
   @probe -1
 
   @doc "The `:persistent_term` key holding the active switch."
@@ -60,37 +59,7 @@ defmodule Juggernaut.Peer.Switch do
   end
 
   defp record(first) do
-    count(first)
     Recorder.hit(first)
     0
-  end
-
-  defp count(first) do
-    :ets.update_counter(@hits, first, 1, {first, 0})
-  rescue
-    ArgumentError -> 0
-  end
-
-  @doc """
-  Creates the hit table (public, owned by the caller) if it does not exist, and empties
-  it if it does.
-  """
-  @spec arm_hits() :: :ok
-  def arm_hits do
-    case :ets.whereis(@hits) do
-      :undefined -> :ets.new(@hits, [:named_table, :public, :set, write_concurrency: true])
-      _table -> :ets.delete_all_objects(@hits)
-    end
-
-    :ok
-  end
-
-  @doc "Hit counts recorded so far, by site (its first switch). Empty without the table."
-  @spec hits() :: %{pos_integer() => pos_integer()}
-  def hits do
-    case :ets.whereis(@hits) do
-      :undefined -> %{}
-      _table -> @hits |> :ets.tab2list() |> Map.new()
-    end
   end
 end

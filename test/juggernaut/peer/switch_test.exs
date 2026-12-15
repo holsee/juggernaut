@@ -6,6 +6,7 @@ defmodule Juggernaut.Peer.SwitchTest do
   # runs on: left out of Juggernaut's own mutation runs (test_helper.exs).
   @moduletag :harness
 
+  alias Juggernaut.Peer.Recorder
   alias Juggernaut.Peer.Switch
 
   setup do
@@ -33,24 +34,19 @@ defmodule Juggernaut.Peer.SwitchTest do
     assert Switch.site(1, 5) == 0
   end
 
-  test "probe mode records each site's hits and runs the original code" do
-    Switch.arm_hits()
+  test "probe mode hands each site's hit to the recorder and runs the original code" do
+    on_exit(&Recorder.disarm/0)
+    Recorder.start_job(self(), [])
     Switch.set(Switch.probe())
 
     assert Switch.site(4, 2) == 0
     assert Switch.site(4, 2) == 0
     assert Switch.site(9, 1) == 0
-    assert Switch.hits() == %{4 => 2, 9 => 1}
-
-    Switch.arm_hits()
-    assert Switch.hits() == %{}
+    assert Enum.map(Recorder.finish_job(), &elem(&1, 0)) == [4, 9]
   end
 
-  test "a probe hit without the hit table is dropped, not raised" do
-    {pid, ref} = spawn_monitor(fn -> Switch.arm_hits() end)
-    assert_receive {:DOWN, ^ref, :process, ^pid, :normal}
-    # The table died with its owner.
-    assert Switch.hits() == %{}
+  test "a probe hit with no recorder is dropped, not raised" do
+    Recorder.disarm()
     Switch.set(Switch.probe())
     assert Switch.site(3, 1) == 0
   end

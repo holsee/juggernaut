@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   project with one 6 s test file among 0.9 s ones and 4 workers, a probe of every file
   took 7.83 s and now takes 6.01 s. A worker is no longer recycled for state its last
   probe job left when no file is left for it.
+- Each site a test runs during the coverage probe costs about 0.25 µs, where it cost
+  7.3 µs: every hit also went to a hit counter that nothing created or read, and raised
+  and rescued an error there. The counter is gone.
 
 ### Fixed
 

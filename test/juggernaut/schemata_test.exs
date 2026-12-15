@@ -7,6 +7,7 @@ defmodule Juggernaut.SchemataTest do
   @moduletag :harness
 
   alias Juggernaut.Diff
+  alias Juggernaut.Peer.Recorder
   alias Juggernaut.Peer.Switch
   alias Juggernaut.Schemata
   alias Juggernaut.Schemata.Unit
@@ -160,12 +161,13 @@ defmodule Juggernaut.SchemataTest do
   test "in probe mode sites record their hits and run the code as written",
        %{inputs: inputs, units: units} do
     original = oracle(inputs, %{file: nil})
-    Switch.arm_hits()
+    on_exit(&Recorder.disarm/0)
+    Recorder.start_job(self(), [])
     Switch.set(Switch.probe())
 
     assert outcomes("Elixir") == original
     sites = units |> Enum.map(& &1.sites) |> Enum.reduce(%{}, &Map.merge/2)
-    hits = Switch.hits()
+    hits = Recorder.finish_job() |> Map.new(fn {site, _label} -> {site, true} end)
 
     assert map_size(hits) > 0
     assert Enum.all?(Map.keys(hits), &Map.has_key?(sites, &1))

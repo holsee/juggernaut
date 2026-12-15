@@ -1763,8 +1763,11 @@ written after the clock stops, so they are in neither.
 - Every site reads the switch through `Juggernaut.Peer.Switch.site(first, count)`, where
   `first..first+count-1` are the site's switches (consecutive by construction). It
   returns `0` for the original code or `i` for the site's `i`th mutant; in probe mode
-  it counts a hit for `first` in a public ETS table (`arm_hits/0`, `hits/0`) and
-  returns `0`. A hit without the table is dropped, never raised. E3 decision: a remote
+  it hands `first` to `Juggernaut.Peer.Recorder.hit/1` and returns `0`. A hit without the
+  recorder's table is dropped, never raised. HOL-600 (0.6.1): it also counted each hit in
+  a table of its own (`arm_hits/0`, `hits/0`) that no worker ever created, so every
+  probe hit raised and rescued an `ArgumentError`; nothing read the counts, and the
+  counter is gone: a probe hit took 7.3 µs, now 0.25 µs (20 000 hits, five runs each). E3 decision: a remote
   call per site instead of the hoisted `jg_active` variable of the first design.
   Reasons: no variable is introduced into user code (no capture, shadowing or
   unused-variable hazards), the original stays the first branch with no catch-all (so
@@ -3530,8 +3533,8 @@ host, one run each):
   dispatches through a `Registry` the same way); the runner's use of the probe and boot lane (scheduling, kill kinds,
   `Result.selection`, the `--lane` rules, history `selection` counts: E6); folding the
   baseline into the probe (E6); writing the index from a run (E6 runner; the index
-  functions exist); nearest miss from hit counts (the per-site counter is kept, not yet
-  per test; V2); index refresh from a real file edit end to end (tested with an edited
+  functions exist); nearest miss from hit counts (per test, from the
+  recorder; the per-site counter was never armed and is gone, HOL-600; V2); index refresh from a real file edit end to end (tested with an edited
   hash); test-file hashes of a project with several `test_paths` other than `test`
   (supported, untested); a GenServer started during a probe job is unattributed until
   the next job (above).
