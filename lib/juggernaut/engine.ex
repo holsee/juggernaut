@@ -483,7 +483,7 @@ defmodule Juggernaut.Engine do
          code: :new_ignores_not_compared,
          message:
            "new ignore comments were not compared " <>
-             why <>
+             String.trim_trailing(why, ".") <>
              ", so the reports say that nothing was compared (new_ignores_since is null)",
          file: nil,
          line: nil

@@ -1322,7 +1322,12 @@ end
       File.write!(Path.join(dir, "lib/demo.ex"), @ignored)
       git!(dir, ["commit", "-qam", "ignore"])
 
-      for {failure, why} <- [{:error, "cannot read lib/demo.ex"}, {:raise, "boom"}] do
+      for {failure, why} <- [
+            {:error, "cannot read lib/demo.ex"},
+            # Git ends a sentence with a full stop; the warning goes on after it.
+            {:error, "fatal: invalid object name 'nosuchref'."},
+            {:raise, "boom"}
+          ] do
         git = fn
           ["-c", "core.safecrlf=false", "cat-file" | _args], _root when failure == :raise ->
             raise why
@@ -1344,7 +1349,7 @@ end
                  for({:warning, %{code: :new_ignores_not_compared} = w} <- events(), do: w)
 
         assert message =~ "new ignore comments were not compared with "
-        assert message =~ why
+        assert message =~ String.trim_trailing(why, ".") <> ", so the reports say"
       end
     end
 
