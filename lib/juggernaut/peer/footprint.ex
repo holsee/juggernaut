@@ -12,7 +12,8 @@ defmodule Juggernaut.Peer.Footprint do
 
   A function whose counting is off when read (its module was loaded again during the
   job) makes the footprint `:incomplete`: the controller then records no cache entry,
-  never one resting on part of what ran.
+  never one resting on part of what ran. What ran as the worker started counts every
+  function of such a module as run instead (`take_boot/0`).
 
   What ran as the worker started is counted too (`arm_boot/1`, `take_boot/0`): from before
   the app starts until the test files are loaded. A GenServer's `init/1`, or a closure made
@@ -44,7 +45,7 @@ defmodule Juggernaut.Peer.Footprint do
     %{session: session} = armed = :persistent_term.get(@key, nil) || arm(modules_of(apps))
     :trace.function(session, {:_, :_, :_}, :restart, [:call_count])
     result = fun.()
-    {result, read(armed)}
+    {result, read(armed, :job)}
   end
 
   @doc """
@@ -70,8 +71,9 @@ defmodule Juggernaut.Peer.Footprint do
   end
 
   @doc """
-  The functions run since `arm_boot/1` (as `measure/3` gives them, or `:incomplete`), and
-  ends counting: a measured job arms it again (`arm_apps/0`). `:incomplete` when counting
+  The functions run since `arm_boot/1`, as `measure/3` gives them but with every function
+  of a module loaded again since (a test helper's Mimic.copy/1) counted as run, and ends
+  counting: a measured job arms it again (`arm_apps/0`). `:incomplete` when counting
   was not armed.
   """
   @spec take_boot() :: [function_ref()] | :incomplete
@@ -81,7 +83,7 @@ defmodule Juggernaut.Peer.Footprint do
         :incomplete
 
       armed ->
-        refs = read(armed)
+        refs = read(armed, :boot)
         disarm()
         refs
     end
@@ -143,16 +145,22 @@ defmodule Juggernaut.Peer.Footprint do
     end
   end
 
-  defp read(%{session: session, functions: functions}) do
+  # A function whose counting is off (its module was loaded again) makes a job's footprint
+  # `:incomplete` (`:job`); the start (`:boot`) counts it as run, so a module a test helper
+  # compiles again (Mimic.copy/1) rests whole on every function of it.
+  defp read(%{session: session, functions: functions}, off) do
     Enum.reduce_while(functions, [], fn {module, fun, arity, source}, acc ->
-      case :trace.info(session, {module, fun, arity}, :call_count) do
-        {:call_count, count} when is_integer(count) and count > 0 ->
+      case {:trace.info(session, {module, fun, arity}, :call_count), off} do
+        {{:call_count, count}, _off} when is_integer(count) and count > 0 ->
           {:cont, [{source, module, fun, arity} | acc]}
 
-        {:call_count, count} when is_integer(count) ->
+        {{:call_count, count}, _off} when is_integer(count) ->
           {:cont, acc}
 
-        _off ->
+        {_off, :boot} ->
+          {:cont, [{source, module, fun, arity} | acc]}
+
+        {_off, :job} ->
           {:halt, :incomplete}
       end
     end)

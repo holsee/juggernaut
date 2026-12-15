@@ -268,6 +268,8 @@ two have a setting that keeps 0.5.2's behaviour. The
   that a `worker_setup` step (the test alias's `run priv/seeds.exs`) runs, or that the test
   helper or a test file runs as it loads, a value compiled into such code (`@limit
   Limits.initial()`, an `init/1` a `use` injects), and a function `@on_load` runs.
+  A module of the project that the test helper compiles again (`Mimic.copy/1`) counts as
+  run, every function of it.
   Such code runs in no job, yet every job sees what it did; 0.5.2 has this fault too. The
   cost: an edit to code that runs at start measures every mutant again, and
   `summary.reused.miss.globals` names its files (`the code that ran as the workers started

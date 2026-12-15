@@ -94,6 +94,25 @@ defmodule Juggernaut.Peer.FootprintTest do
     {:module, _} = :code.load_file(FootprintTarget)
   end
 
+  # HOL-610, round 3: a test helper that compiles a module of the project again as the
+  # tests load (Mimic.copy/1). A job gives no footprint then; the start counts every
+  # function of the module as run, so the cache is still written and rests on them all.
+  test "a module loaded again as the worker starts counts whole in what started" do
+    assert Footprint.arm_boot([:juggernaut]) == :ok
+    {:module, _} = :code.load_binary(FootprintTarget, ~c"", object_code())
+    boot = Footprint.take_boot()
+
+    assert is_list(boot)
+
+    assert Enum.sort(target_refs(boot)) ==
+             Enum.sort(for {f, a} <- FootprintTarget.module_info(:functions), do: {f, a})
+
+    refute Enum.any?(boot, &match?({_source, Juggernaut.Cache, _f, _a}, &1))
+  after
+    :code.purge(FootprintTarget)
+    {:module, _} = :code.load_file(FootprintTarget)
+  end
+
   defp object_code do
     {FootprintTarget, binary, _file} = :code.get_object_code(FootprintTarget)
     binary
