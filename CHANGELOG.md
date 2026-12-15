@@ -287,7 +287,10 @@ two have a setting that keeps 0.5.2's behaviour. The
   code that ran as it started changed, instead of loading the new code into it. A
   GenServer's state, or a term put at start, stayed as the old code made it, so the run
   measured mutants against the old start and could pass where a fresh run fails; with the
-  cache on, those results were also kept for later runs. 0.5.2 has this fault too.
+  cache on, those results were also kept for later runs. The server also starts a new pool
+  when a file the start may read changes outside the code: a file under `priv/` (a table
+  `init/1` loads, a script the test alias runs), test data the test helper reads, a path
+  dependency in the repository, or a `cache_env` value. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

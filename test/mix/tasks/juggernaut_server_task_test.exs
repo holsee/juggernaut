@@ -123,7 +123,9 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
     Server.stop(again)
   end
 
-  test "the pool key follows mix.exs, config/ and the test files", %{ctx: ctx} do
+  test "the pool key follows mix.exs, config/, the test files and the sandbox build key", %{
+    ctx: ctx
+  } do
     File.write!(Path.join(ctx.root, "mix.exs"), "# project\n")
     File.mkdir_p!(Path.join(ctx.root, "test"))
     File.write!(Path.join(ctx.root, "test/a_test.exs"), "# a\n")
@@ -147,6 +149,16 @@ defmodule Mix.Tasks.JuggernautServerTaskTest do
 
     File.write!(Path.join(ctx.root, "test/a_test.exs"), "# a, edited\n")
     refute key.() == mix_edited
+
+    # HOL-610: the sandbox build key holds what else the start may read (priv/, test
+    # data, data files, path dependencies in the repository, cache_env), and this run's
+    # compile writes it before the pool is asked for.
+    test_edited = key.()
+    Juggernaut.Sandbox.put_build_key(Juggernaut.Sandbox.dir(ctx.root), "k1")
+    built = key.()
+    refute built == test_edited
+    Juggernaut.Sandbox.put_build_key(Juggernaut.Sandbox.dir(ctx.root), "k2")
+    refute key.() == built
     refute Server.pool_key(%{root: ctx.root, config: config, workers: 3}) == key.()
   end
 

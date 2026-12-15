@@ -111,6 +111,15 @@ defmodule Juggernaut.Sandbox do
     :ok = Store.write_atomic(Path.expand(key_file(sandbox)), key, guard)
   end
 
+  @doc "The key `sandbox` was last built under (`put_build_key/2`), or nil."
+  @spec build_key(Path.t()) :: String.t() | nil
+  def build_key(sandbox) do
+    case File.read(key_file(sandbox)) do
+      {:ok, key} -> key
+      {:error, _reason} -> nil
+    end
+  end
+
   defp key_file(sandbox), do: Path.join([sandbox, "_build", "juggernaut.key"])
 
   @doc """

@@ -36,6 +36,7 @@ defmodule Juggernaut.Server do
   alias Juggernaut.Error
   alias Juggernaut.FileGuard
   alias Juggernaut.Pool
+  alias Juggernaut.Sandbox
   alias Juggernaut.Server.Protocol
   alias Juggernaut.Server.Queue
   alias Juggernaut.Server.Shell
@@ -445,14 +446,19 @@ defmodule Juggernaut.Server do
 
   @doc """
   What a warm pool rests on: the config fingerprint (which covers `mix.lock`), the pool
-  size and the files workers load once, at boot (paths and contents): `mix.exs`, every
+  size, the files workers load once, at boot (paths and contents): `mix.exs`, every
   file under `config/` (the application config `loadconfig` and `app.config` read) and
-  the test files. A request with another key gets a new pool. The size is the server's
+  the test files, and the key the sandbox was last built under
+  (`Juggernaut.Sandbox.build_key/1`): `priv/`, the other files under the test paths, the
+  data files, the path dependencies in the repository and the `cache_env` values, which a
+  worker's start may read too (HOL-610). The run's compile writes that key before it asks
+  for the pool. A request with another key gets a new pool. The size is the server's
   `--workers`, else the config's: a run's own `--workers` does not resize a warm pool.
   """
   @spec pool_key(map()) :: term()
   def pool_key(request) do
-    {request.config.fingerprint, request[:workers], boot_hash(request.root, request.config)}
+    {request.config.fingerprint, request[:workers], boot_hash(request.root, request.config),
+     Sandbox.build_key(Sandbox.dir(request.root))}
   end
 
   defp boot_hash(root, config) do
