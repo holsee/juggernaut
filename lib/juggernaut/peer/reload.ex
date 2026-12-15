@@ -25,7 +25,7 @@ defmodule Juggernaut.Peer.Reload do
   @doc """
   Loads again every module loaded from under `root` (the sandbox) whose beam on disk
   differs from the loaded code. `boot` is what ran as the worker started (sources
-  relative to the current directory), `:incomplete` or `nil` when that is not known.
+  relative to `root`), `:incomplete` or `nil` when that is not known.
   Returns `{:ok, modules}` (possibly empty) or `{:recycle, reason}`.
   """
   @spec run(Path.t(), [Footprint.function_ref()] | :incomplete | nil) ::
@@ -35,25 +35,25 @@ defmodule Juggernaut.Peer.Reload do
 
     case stale(root) do
       [] -> {:ok, []}
-      modules -> started(modules, boot)
+      modules -> started(modules, boot, root)
     end
   end
 
-  defp started(modules, boot) when is_list(boot) do
+  # Named from the sandbox, where the worker started, wherever a test left the directory.
+  defp started(modules, boot, root) when is_list(boot) do
     ran = MapSet.new(boot, &elem(&1, 0))
-    cwd = File.cwd!()
 
-    case Enum.find(modules, &(Footprint.source(&1, cwd) in ran)) do
+    case Enum.find(modules, &(Footprint.source(&1, root) in ran)) do
       nil ->
         reload(modules)
 
       module ->
         {:recycle,
-         "the code that ran as the worker started changed: #{Footprint.source(module, cwd)}"}
+         "the code that ran as the worker started changed: #{Footprint.source(module, root)}"}
     end
   end
 
-  defp started(_modules, _unknown),
+  defp started(_modules, _unknown, _root),
     do: {:recycle, "code changed, and what ran as the worker started is not known"}
 
   @doc "The loaded modules whose beam file under `root` differs from the loaded code."

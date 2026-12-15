@@ -103,4 +103,18 @@ defmodule Juggernaut.Peer.ReloadTest do
       assert Reload.run(root, :incomplete) == {:ok, []}
     end)
   end
+
+  # HOL-610, round 4: a test may leave the worker's working directory elsewhere.
+  test "what ran at the start is matched under the root, wherever the working directory is",
+       context do
+    %{root: root, ebin: ebin, module: module} = context
+    load!(compile!(ebin, module, 1), module)
+    compile!(ebin, module, 2)
+    ran = {Path.join("ebin", "#{module}.erl"), module, :v, 0}
+
+    File.cd!(System.tmp_dir!(), fn ->
+      assert {:recycle, reason} = Reload.run(root, [ran])
+      assert reason =~ "ebin/#{module}.erl"
+    end)
+  end
 end

@@ -27,6 +27,7 @@ defmodule Juggernaut.Peer.Footprint do
 
   @key {__MODULE__, :armed}
   @name :juggernaut_footprint
+  @root {__MODULE__, :root}
 
   @type function_ref :: {String.t(), module(), atom(), arity()}
 
@@ -64,6 +65,8 @@ defmodule Juggernaut.Peer.Footprint do
   """
   @spec arm_boot([atom()]) :: :ok
   def arm_boot(apps) do
+    # The sandbox, where the worker starts: a test may leave the working directory elsewhere.
+    :persistent_term.put(@root, File.cwd!())
     %{session: session} = apps |> modules_of() |> arm()
     # Arming calls each module's `module_info/1`: none of that ran as the app started.
     :trace.function(session, {:_, :_, :_}, :restart, [:call_count])
@@ -115,7 +118,7 @@ defmodule Juggernaut.Peer.Footprint do
 
   defp do_arm(modules) do
     session = :trace.session_create(@name, self(), [])
-    root = File.cwd!()
+    root = root()
 
     functions =
       for module <- modules,
@@ -169,6 +172,13 @@ defmodule Juggernaut.Peer.Footprint do
       refs -> Enum.reverse(refs)
     end
   end
+
+  @doc """
+  The directory sources are named from: where the worker started (`arm_boot/1`), else the
+  current directory.
+  """
+  @spec root() :: Path.t()
+  def root, do: :persistent_term.get(@root, nil) || File.cwd!()
 
   @doc "Ends counting and forgets the armed state (for tests)."
   @spec disarm() :: :ok

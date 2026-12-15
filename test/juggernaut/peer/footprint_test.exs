@@ -113,6 +113,20 @@ defmodule Juggernaut.Peer.FootprintTest do
     {:module, _} = :code.load_file(FootprintTarget)
   end
 
+  # HOL-610, round 4: a test may leave the worker's working directory elsewhere; the
+  # sources are still named from where the worker started.
+  test "arming again after the working directory moved names the sources from the start" do
+    assert Footprint.arm_boot([:juggernaut]) == :ok
+    _boot = Footprint.take_boot()
+
+    {_result, footprint} =
+      File.cd!(System.tmp_dir!(), fn ->
+        Footprint.measure(true, [:juggernaut], fn -> FootprintTarget.total(1) end)
+      end)
+
+    assert Enum.sort(target_refs(footprint)) == [double: 1, total: 1]
+  end
+
   defp object_code do
     {FootprintTarget, binary, _file} = :code.get_object_code(FootprintTarget)
     binary
