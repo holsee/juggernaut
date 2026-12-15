@@ -17,8 +17,8 @@ defmodule Juggernaut.Peer.CompileTrace do
     * `"export"`: a struct expanded anywhere, and a module named outside any function
       (`@subject Mod`);
 
-  a module the file doctests (`doctest Mod`) is a `"compile"` reference too
-  (`doctests/1`), as its tests are built from Mod's docs;
+  a module the file doctests (`doctest Mod`) is a `"doctest"` reference (`doctests/1`), as
+  its tests are built from Mod's docs (Mod's file counts whole, with what it compiles in);
 
   and the external resources of each module it defines. `collected/2` gives them as a
   `Juggernaut.Cache.CompileInputs` graph, by file relative to the root.
@@ -81,7 +81,7 @@ defmodule Juggernaut.Peer.CompileTrace do
 
   @doc """
   Records, for each test of the loaded test `modules` that `doctest Mod` made (ExUnit tags
-  it `doctest: Mod`), Mod as a `"compile"` reference of the test's file: the doctests are
+  it `doctest: Mod`), Mod as a `"doctest"` reference of the test's file: the doctests are
   built from Mod's docs as the file compiles, so any change to Mod's file, a doc example
   included, changes them. The tracer sees only that the file names Mod.
   """
@@ -91,7 +91,7 @@ defmodule Juggernaut.Peer.CompileTrace do
         function_exported?(module, :__ex_unit__, 0),
         %ExUnit.Test{tags: %{doctest: doctested, file: file}} <- module.__ex_unit__().tests,
         is_atom(doctested),
-        do: :ets.insert(@table, {file, {:compile, doctested}})
+        do: :ets.insert(@table, {file, {:doctest, doctested}})
 
     :ok
   end
@@ -104,9 +104,9 @@ defmodule Juggernaut.Peer.CompileTrace do
   @doc """
   What was traced since `start/0`, for the files under `root`: `graph` (file → the
   source of each referenced module of `sources`, module → source relative to `root`,
-  with its kind, `"compile"` over `"export"`) and `externals` (file → the external
-  resources of its modules, expanded from the current directory and named from `root`
-  where they are under it).
+  with its kind, `"compile"` over `"doctest"` over `"export"`) and `externals` (file → the
+  external resources of its modules, expanded from the current directory and named from
+  `root` where they are under it).
   """
   @spec collected(Path.t(), %{module() => String.t()}) :: %{
           graph: %{String.t() => %{String.t() => String.t()}},
@@ -121,7 +121,7 @@ defmodule Juggernaut.Peer.CompileTrace do
 
     graph =
       for {file, {kind, module}} <- rows,
-          kind in [:compile, :export],
+          kind in [:compile, :doctest, :export],
           source = Map.get(sources, module),
           source != nil,
           source != file,
@@ -142,6 +142,10 @@ defmodule Juggernaut.Peer.CompileTrace do
   defp kind(kind), do: Atom.to_string(kind)
 
   defp stronger(edges, source, :compile), do: Map.put(edges, source, "compile")
+
+  defp stronger(edges, source, :doctest),
+    do: Map.update(edges, source, "doctest", &if(&1 == "compile", do: &1, else: "doctest"))
+
   defp stronger(edges, source, :export), do: Map.put_new(edges, source, "export")
 
   defp named(resource, root) do

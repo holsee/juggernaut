@@ -100,7 +100,8 @@ defmodule Juggernaut.Peer.CompileTraceTest do
 
   # HOL-610, round 4: `doctest Mod` builds its tests from Mod's docs as the test file
   # compiles, so any change to Mod's file (an example edited, removed) changes the tests.
-  test "a module a test file doctests is a whole compile-time input of it", %{tmp_dir: dir} do
+  # Round 5: a `"doctest"` reference, not a `"compile"` one, as Mod's code does not run then.
+  test "a module a test file doctests is a doctest reference of it", %{tmp_dir: dir} do
     n = System.unique_integer([:positive])
     file = Path.join(dir, "test/d_test.exs")
 
@@ -124,7 +125,7 @@ defmodule Juggernaut.Peer.CompileTraceTest do
     assert CompileTrace.doctests([module]) == :ok
 
     assert CompileTrace.collected(dir, @sources) == %{
-             graph: %{"test/d_test.exs" => %{"lib/juggernaut/cache/inputs.ex" => "compile"}},
+             graph: %{"test/d_test.exs" => %{"lib/juggernaut/cache/inputs.ex" => "doctest"}},
              externals: %{}
            }
   end

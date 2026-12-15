@@ -29,6 +29,8 @@ defmodule Juggernaut.Peer.Reload do
 
   @copied {__MODULE__, :copied}
   @compiled_in {__MODULE__, :compiled_in}
+  # The kinds of dependency on which any change to the beam counts.
+  @whole ["compile", "doctest"]
 
   @doc """
   Loads again every module loaded from under `root` (the sandbox) whose beam on disk
@@ -67,9 +69,9 @@ defmodule Juggernaut.Peer.Reload do
     * each module of a file the loaded test files depend on (`graph`, from
       `Juggernaut.Peer.CompileTrace.collected/2`): the test file was compiled against it
       at start, so the worker recycles once it changes. For a `"compile"` dependency (a
-      macro, a call as the file compiles, a doctest) any change to its beam counts, its
-      docs included, as a doctest is built from them; for an `"export"` one (a struct) a
-      change to its code.
+      macro, a call as the file compiles) or a `"doctest"` one any change to its beam
+      counts, its docs included, as a doctest is built from them; for an `"export"` one
+      (a struct) a change to its code.
   """
   @spec remember(Path.t(), %{String.t() => %{String.t() => String.t()}}) :: :ok
   def remember(root, graph \\ %{}) do
@@ -79,13 +81,14 @@ defmodule Juggernaut.Peer.Reload do
   end
 
   # Each loaded module of a file a test file depends on (`graph`, a
-  # `Juggernaut.Peer.CompileTrace` graph): for a `"compile"` dependency (a macro, a
-  # doctest, a call as the file compiles) the md5 of its whole beam, docs included; for an
-  # `"export"` one (a struct, a module named) `:export`, as only its code counts.
+  # `Juggernaut.Peer.CompileTrace` graph): for a `"compile"` or `"doctest"` dependency (a
+  # macro, a call as the file compiles, a doctest) the md5 of its whole beam, docs
+  # included; for an `"export"` one (a struct, a module named) `:export`, as only its
+  # code counts.
   defp compiled_in(graph, root) do
     kinds =
       for {_file, edges} <- graph, {source, kind} <- edges, reduce: %{} do
-        acc -> Map.update(acc, source, kind, &if(&1 == "compile", do: &1, else: kind))
+        acc -> Map.update(acc, source, kind, &if(&1 in @whole, do: &1, else: kind))
       end
 
     for {module, path} <- :code.all_loaded(),
@@ -94,12 +97,12 @@ defmodule Juggernaut.Peer.Reload do
         kind = Map.get(kinds, Footprint.source(module, root)),
         kind != nil,
         into: %{} do
-      if kind == "compile", do: {module, whole(module)}, else: {module, :export}
+      if kind in @whole, do: {module, whole(module)}, else: {module, :export}
     end
   end
 
   # The modules a test file compiled in whose beam changed since `remember/2`: any change
-  # to a `"compile"` one, a code change (`stale`) to an `"export"` one.
+  # to a `"compile"` or `"doctest"` one, a code change (`stale`) to an `"export"` one.
   defp compiled_in(stale) do
     remembered = :persistent_term.get(@compiled_in, %{})
 
