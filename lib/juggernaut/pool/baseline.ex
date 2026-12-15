@@ -22,14 +22,14 @@ defmodule Juggernaut.Pool.Baseline do
   fails the baseline (exit 3): the suite leaves state behind that a restore cannot put
   back, so no job on the worker could be trusted. That second drift recycled the worker
   too, and the shard's test modules then run on it one at a time, in the shard's order
-  (HOL-216). The error says a module left it only when its tests gave alone the results
-  they gave in the shard (failing alone as there is said) and it added a name the
-  shard's drift added. Every other such module whose drift is of the shard's kind (a
-  name of a kind the shard added one of, when it added names) is a candidate, worded as
-  one, the first 5 with what they left; with neither, the error says that no module did.
-  The search stops at a module run that says nothing, and the error is then as before.
-  It costs at most one more run of the shard, on a run that fails anyway, and a worker
-  recycle for each module whose run alone drifts.
+  (HOL-216). The error says a module left it only when no test of it failed alone that
+  passed in the shard (a module failing alone as it did there is said to) and it added a
+  name the shard's drift added. Every other such module whose drift is of the shard's
+  kind (a name of a kind the shard added one of, when it added names) is a candidate,
+  worded as one, the first 5 with what they left; with neither, the error says that no
+  module did. The search stops at a module run that says nothing, and the error is then
+  as before. It costs at most one more run of the shard, on a run that fails anyway, and
+  a worker recycle for each module whose run alone drifts.
   """
 
   alias Juggernaut.Error
@@ -93,13 +93,13 @@ defmodule Juggernaut.Pool.Baseline do
 
   # A run that drifted on the fresh worker: the shard's modules run alone, in its order,
   # on the worker that drift recycled (`culprit`: nil when a run says nothing). One left
-  # it only when its tests passed as they did in that run and it added a name that run
-  # added: that is the only fact a run shows (R1, R2 of the 0.6.1 review: a module whose
-  # tests fail alone may leak on their failure path, and one may leave state another
-  # module of the shard removes). Every other module that left state of the same kind is
-  # a candidate, and the search goes on past it: a leak may show only alone, or a name be
-  # unique per run (R4, R9, R13, and N1d of the review's rounds 2 to 4). Each module runs
-  # once.
+  # it only when no test of it failed alone that passed in that run and it added a name
+  # that run added: that is the only fact a run shows (R1, R2 of the 0.6.1 review: a
+  # module whose tests fail alone may leak on their failure path, and one may leave
+  # state another module of the shard removes). Every other module that left state of
+  # the same kind is a candidate, and the search goes on past it: a leak may show only
+  # alone, or a name be unique per run (R4, R9, R13, and N1d of the review's rounds 2 to
+  # 4). Each module runs once.
   defp left_by(%{status: :ok, drift: [_ | _]} = again, pid, job, shard, opts) do
     culprit =
       shard
