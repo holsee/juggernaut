@@ -541,4 +541,20 @@ defmodule Juggernaut.Cache.FootprintTest do
 
     assert Footprint.loads(plain) == nil
   end
+
+  # HOL-610, round 5: load code may read a constant through `Module` (S3).
+  test "loads/1 keeps every constant when load code reads attributes through Module" do
+    file = fn code ->
+      "defmodule ShopTest do\n  use ExUnit.Case\n  @limit 5\n  #{code}\n\n  test \"t\", do: assert(1 == 1)\nend\n"
+    end
+
+    for code <- [
+          "Application.put_env(:shop, :limit, Module.get_attribute(__MODULE__, :limit))",
+          "Application.put_env(:shop, :attrs, Module.attributes_in(__MODULE__))",
+          "__MODULE__ |> Module.get_last_attribute(:limit) |> Setup.set()"
+        ] do
+      refute {code, Footprint.loads(file.(code))} ==
+               {code, Footprint.loads(String.replace(file.(code), "@limit 5", "@limit 10"))}
+    end
+  end
 end

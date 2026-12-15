@@ -98,7 +98,14 @@ defmodule Juggernaut.Cache.Surroundings do
   def loads(ast) do
     items = ast |> exprs() |> Enum.flat_map(&loaded/1)
     code = for {:code, node} <- items, do: node
-    read = reads(code, for({:constant, name, node} <- items, do: {name, node}))
+    constants = for {:constant, name, node} <- items, do: {name, node}
+
+    # A function of `Module` (`get_attribute/2`, `attributes_in/1`) may read any of them.
+    read =
+      if :all in found(code, &read/1),
+        do: MapSet.new(constants, &elem(&1, 0)),
+        else: reads(code, constants)
+
     kept = for item <- items, kept?(item, read), do: elem(item, tuple_size(item) - 1)
 
     # Load code may call a module the file defines: each but its test cases, whole.
