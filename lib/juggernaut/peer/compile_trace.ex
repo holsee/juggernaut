@@ -92,15 +92,18 @@ defmodule Juggernaut.Peer.CompileTrace do
     for module <- modules,
         function_exported?(module, :__ex_unit__, 0),
         %ExUnit.Test{tags: %{doctest: doctested, file: file}} <- module.__ex_unit__().tests,
-        do: :ets.insert(@table, {file, doctest_item(doctested)})
+        item <- doctest_item(doctested),
+        do: :ets.insert(@table, {file, item})
 
     :ok
   end
 
   # `doctest Mod` tags its tests with Mod, `doctest_file` with the document's path, from
-  # the directory the file loaded in.
-  defp doctest_item(doctested) when is_atom(doctested), do: {:doctest, doctested}
-  defp doctest_item(document), do: {:external, [Path.expand(document)]}
+  # the directory the file loaded in. A tag a test sets itself (`@tag doctest: 1`) is
+  # neither.
+  defp doctest_item(doctested) when is_atom(doctested), do: [{:doctest, doctested}]
+  defp doctest_item(document) when is_binary(document), do: [{:external, [Path.expand(document)]}]
+  defp doctest_item(_other), do: []
 
   defp put(env, module, kind) when is_atom(module) do
     :ets.insert(@table, {env.file, {kind, module}})
