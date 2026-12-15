@@ -32,7 +32,8 @@ defmodule Juggernaut.Coverage do
     * `:current` (required) - the project's hashes (`Juggernaut.Coverage.Index.current/4`),
       to which the keys of `mutants` are added (`Juggernaut.Coverage.Index.keys_by_source/1`);
     * `:index` - the index read from disk (`nil` when none);
-    * `:durations`, `:seed`, `:timeout_ms` - as `Juggernaut.Coverage.Probe.run/3`.
+    * `:seed`, `:timeout_ms` - as `Juggernaut.Coverage.Probe.run/3`, which is given each
+      file's cost from `:index` (`costs/1`).
   """
   @spec run([Mutant.t()], keyword()) :: {:ok, result()} | {:error, Error.t()}
   def run(mutants, opts) do
@@ -52,7 +53,10 @@ defmodule Juggernaut.Coverage do
            Probe.run(
              Keyword.fetch!(opts, :workers),
              Map.take(inventory, to_probe(stale, inventory)),
-             Keyword.take(opts, [:durations, :seed, :timeout_ms])
+             [
+               {:costs, costs(Keyword.get(opts, :index))}
+               | Keyword.take(opts, [:seed, :timeout_ms])
+             ]
            ) do
       records =
         Map.new(probed, fn {file, r} -> {file, Index.record(r, file, current, site_mutants)} end)
@@ -69,6 +73,15 @@ defmodule Juggernaut.Coverage do
        }}
     end
   end
+
+  @doc """
+  Each test file's cost (µs), the time its last probe took, from the `index` read before
+  the run: also of a record a change made stale, since a file's time changes less than
+  its hash.
+  """
+  @spec costs(Index.t() | nil) :: %{String.t() => non_neg_integer()}
+  def costs(nil), do: %{}
+  def costs(%Index{files: files}), do: Map.new(files, fn {file, record} -> {file, record.us} end)
 
   defp to_probe({:all, _reason}, inventory), do: Map.keys(inventory)
   defp to_probe({:files, stale}, _inventory), do: Map.keys(stale)

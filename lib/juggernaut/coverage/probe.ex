@@ -5,16 +5,17 @@ defmodule Juggernaut.Coverage.Probe do
 
   Each test file is one job, so a hit the recorder owes to the job itself (`:job`: a
   `setup_all` process, an `on_exit` runner, a process either started) is owed to that
-  file: the job ran nothing else. A worker runs its files one after another, and the
-  workers run at once.
-
-  `plan/3` can pack files longest first by their tests' durations, but a run passes none:
-  every file costs the same, so each worker gets the same number of files, dealt out by
-  name, however long they take.
+  file: the job ran nothing else. The files wait in one queue, longest first by the time
+  each took when it was last probed (`order/2`), and each worker takes the next file as
+  soon as it is free (HOL-600): the workers run at once, so a slow file holds up only its
+  own worker, and is started first.
 
   A probe job must pass: a test that fails, a job that cannot complete (harness error,
   deadline passed, dead peer) or a worker error stops the probe with an infrastructure
-  error (exit 3), since the coverage of a broken job would be wrong. The error's details
+  error (exit 3), since the coverage of a broken job would be wrong. No worker takes a
+  file after that; the others finish theirs, and of the files that failed, the first in
+  the queue's order is named, so a failure names the same file however the workers ran.
+  The error's details
   name the file, the worker and the `reason` (`tests_failed`, `harness_error`, `timeout`,
   `worker_down` or `worker_error`); failing tests add the tests and their failure
   messages (`Juggernaut.Failures.details/1`) and a `hint`; a job past its deadline adds
@@ -33,8 +34,9 @@ defmodule Juggernaut.Coverage.Probe do
 
   So that the next file seldom has to run twice, each probe job also reports what it
   leaves (the runner's `left`: the same check, after the job): a job that leaves such
-  state recycles its worker at once when the worker has more files to probe, so the next
-  file starts on a fresh worker and its first run stands. The check before each job
+  state recycles its worker once the worker has taken its next file, so the next file
+  starts on a fresh worker and its first run stands, and a worker whose queue is empty
+  is not recycled for nothing. The check before each job
   still runs, for state that changes between jobs. A recycle then costs one boot, where
   it cost a boot and the next file's run; with spares (`Juggernaut.Pool.Worker`) the boot
   starts from a parked VM.
@@ -64,40 +66,69 @@ defmodule Juggernaut.Coverage.Probe do
 
   @doc """
   Probes `files` (`%{test_file => [id]}`, the runnable tests of each file) on `workers`
-  (`[{index, pid}]`). Options: `:durations` (µs by test id, for packing), `:seed` (0),
-  `:timeout_ms` (per test, 60 000). Returns each file's hits, with a job's own hits as
-  `{:file, file}`, its clock and worker.
+  (`[{index, pid}]`). Options: `:costs` (µs by test file, the time its last probe took,
+  for the order), `:seed` (0), `:timeout_ms` (per test, 60 000). Returns each file's
+  hits, with a job's own hits as `{:file, file}`, its clock and worker.
   """
   @spec run([{pos_integer(), GenServer.server()}], %{String.t() => [id()]}, keyword()) ::
           {:ok, %{String.t() => file_result()}} | {:error, Error.t()}
   def run(workers, files, opts \\ []) do
-    files
-    |> plan(Keyword.get(opts, :durations, %{}), length(workers))
-    |> Enum.zip(workers)
-    |> Task.async_stream(fn {planned, worker} -> run_worker(worker, planned, files, opts) end,
+    order = order(files, Keyword.get(opts, :costs, %{}))
+    # The queue: the next file's place in `order`, and whether a job failed.
+    queue = %{files: List.to_tuple(order), next: :atomics.new(2, signed: false)}
+
+    workers
+    |> Task.async_stream(&run_worker(&1, queue, files, opts),
       timeout: :infinity,
       max_concurrency: max(length(workers), 1)
     )
-    |> Enum.reduce_while({:ok, %{}}, fn
-      {:ok, {:ok, results}}, {:ok, acc} -> {:cont, {:ok, Map.merge(acc, results)}}
-      {:ok, {:error, error}}, _acc -> {:halt, {:error, error}}
-    end)
+    |> Enum.map(fn {:ok, worker_result} -> worker_result end)
+    |> outcome()
   end
 
-  defp run_worker({index, pid}, planned, files, opts) do
-    last = length(planned)
+  # The first file in order that failed, else every file's result.
+  defp outcome(worker_results) do
+    case for({:error, n, error} <- worker_results, do: {n, error}) do
+      [] -> {:ok, worker_results |> Enum.map(&elem(&1, 1)) |> Enum.reduce(%{}, &Map.merge/2)}
+      failed -> {:error, failed |> Enum.min_by(&elem(&1, 0)) |> elem(1)}
+    end
+  end
 
-    planned
-    |> Enum.with_index(1)
-    |> Enum.reduce_while({:ok, %{}}, fn {file, n}, {:ok, acc} ->
-      case run_file(pid, file, Map.fetch!(files, file), n < last, opts) do
-        {:ok, result} -> {:cont, {:ok, Map.put(acc, file, Map.put(result, :worker, index))}}
-        {:error, failure} -> {:halt, {:error, probe_error(file, index, failure)}}
+  defp run_worker({index, pid}, queue, files, opts),
+    do: take(queue, {index, pid}, nil, files, opts, %{})
+
+  # The worker's next file, after the recycle the last one asked for (`tidy/3`).
+  defp take(queue, {index, pid} = worker, last, files, opts, acc) do
+    with {:ok, n, file} <- next(queue),
+         :ok <- tidy(pid, last) do
+      case run_file(pid, file, Map.fetch!(files, file), opts) do
+        {:ok, result, left} ->
+          acc = Map.put(acc, file, Map.put(result, :worker, index))
+          take(queue, worker, left && {left, file, n}, files, opts, acc)
+
+        {:error, failure} ->
+          stop(queue, n, probe_error(file, index, failure))
       end
-    end)
+    else
+      :empty -> {:ok, acc}
+      {:error, {n, file, failure}} -> stop(queue, n, probe_error(file, index, failure))
+    end
   end
 
-  defp run_file(pid, file, ids, more?, opts) do
+  defp next(%{files: files, next: next}) do
+    n = :atomics.add_get(next, 1, 1)
+
+    if n <= tuple_size(files) and :atomics.get(next, 2) == 0,
+      do: {:ok, n, elem(files, n - 1)},
+      else: :empty
+  end
+
+  defp stop(%{next: next}, n, error) do
+    :atomics.put(next, 2, 1)
+    {:error, n, error}
+  end
+
+  defp run_file(pid, file, ids, opts) do
     timeout_ms = Keyword.get(opts, :timeout_ms, 60_000)
 
     job = %{
@@ -113,8 +144,8 @@ defmodule Juggernaut.Coverage.Probe do
 
     with {:ok, result} <- run_job(pid, job, deadline_ms),
          {:ok, result} <- cold(pid, result, job, deadline_ms),
-         :ok <- tidy(pid, result, more?) do
-      file_result(file, result)
+         {:ok, file_result} <- file_result(file, result) do
+      {:ok, file_result, leaves(result)}
     end
   end
 
@@ -134,19 +165,25 @@ defmodule Juggernaut.Coverage.Probe do
 
   defp cold(_pid, result, _job, _deadline_ms), do: {:ok, result}
 
-  # A job that left such state recycles its worker before the worker's next file (none
-  # when it was the last, or when its drift recycled the worker already).
-  defp tidy(pid, %{left: [reason | _]} = result, true) do
-    if Worker.recycle_reason(result) do
-      :ok
-    else
-      pid
-      |> Worker.recycle("a probe job left state a restore cannot put back: " <> reason)
-      |> message()
+  # What a job left that its worker must be recycled for before its next file: nothing
+  # when its drift recycled the worker already.
+  defp leaves(%{left: [reason | _]} = result),
+    do: if(!Worker.recycle_reason(result), do: reason)
+
+  defp leaves(_result), do: nil
+
+  # The recycle a worker's last job asked for, once the worker has taken its next file; a
+  # recycle that fails is the failure of that job's file.
+  defp tidy(_pid, nil), do: :ok
+
+  defp tidy(pid, {reason, file, n}) do
+    case pid
+         |> Worker.recycle("a probe job left state a restore cannot put back: " <> reason)
+         |> message() do
+      :ok -> :ok
+      {:error, failure} -> {:error, {n, file, failure}}
     end
   end
-
-  defp tidy(_pid, _result, _more?), do: :ok
 
   # A drifted job has recycled its worker already.
   defp fresh(pid, result, reason) do
@@ -226,28 +263,19 @@ defmodule Juggernaut.Coverage.Probe do
   end
 
   @doc """
-  The files of `files` packed into `n` lists, longest first by the sum of their tests'
-  `durations` (each file to the list with the least total so far, the lower index on a
-  tie; a file of the same cost by name).
+  The order in which `files` are probed: a file that was never probed (no cost in
+  `costs`, µs by file) first, as it may be the longest; then longest first; by name on a
+  tie.
   """
-  @spec plan(%{String.t() => [id()]}, %{id() => non_neg_integer()}, pos_integer()) ::
-          [[String.t()]]
-  def plan(files, durations, n) do
+  @spec order(%{String.t() => [id()]}, %{String.t() => non_neg_integer()}) :: [String.t()]
+  def order(files, costs) do
     files
-    |> Enum.map(fn {file, ids} ->
-      {file, ids |> Enum.map(&Map.get(durations, &1, 0)) |> Enum.sum()}
+    |> Map.keys()
+    |> Enum.sort_by(fn file ->
+      case Map.fetch(costs, file) do
+        {:ok, cost} -> {1, -cost, file}
+        :error -> {0, 0, file}
+      end
     end)
-    |> Enum.sort_by(fn {file, cost} -> {-cost, file} end)
-    |> Enum.reduce(List.duplicate({0, []}, n), &place/2)
-    |> Enum.map(fn {_load, planned} -> Enum.reverse(planned) end)
-  end
-
-  defp place({file, cost}, bins) do
-    {_bin, index} =
-      bins
-      |> Enum.with_index()
-      |> Enum.min_by(fn {{load, planned}, index} -> {load, length(planned), index} end)
-
-    List.update_at(bins, index, fn {load, planned} -> {load + cost, [file | planned]} end)
   end
 end

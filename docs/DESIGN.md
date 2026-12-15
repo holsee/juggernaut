@@ -2168,15 +2168,27 @@ Baseline and probe:
   the re-run happens on the same VM. Drift again is exit 3 "the baseline drifts on a
   fresh worker".
 - Probe (`Juggernaut.Coverage.Probe`, E5): one job per test file (its runnable tests,
-  switch `-1`, `max_failures: :infinity`), files packed longest first by duration
-  onto the workers (the run passes none yet, so by number of files), each worker running its files one after another. A failing
-  test, a job that does not complete or a worker error is exit 3: coverage from a broken
-  job would be wrong. A job that drifted has recycled its worker; its hits stand.
+  switch `-1`, `max_failures: :infinity`). HOL-600 (0.6.1): the files wait in one queue,
+  longest first by the time each took when it was last probed (the index record's `us`,
+  kept for a record a change made stale; a file never probed first, then by name), and
+  each worker takes the next file when it is free. Before, the files were packed onto
+  the workers by test durations the engine never passed, so all cost 0 and they were
+  dealt by name: a slow file could start last behind others on its worker. On a copy of
+  `plain_lib` with eight files of 0.9 s and one of 6 s, 4 workers, after a
+  `test_helper.exs` change: the probe took 7.83 s, now 6.01 s (three runs each, within
+  10 ms). A failing test, a job that does not complete or a worker error is exit 3:
+  coverage from a broken job would be wrong; no worker takes a file after it, and of the
+  files that failed the first in the queue's order is named. A job that drifted has
+  recycled its worker; its hits stand.
   D4: a probe job also reports what it leaves (`left`, the residue check after the job);
-  one that leaves residue recycles its worker before the worker's next file, so that file
-  runs once on a fresh worker instead of running, finding the residue and running again
-  (notcomputer's probe recycled 58 times on `Notcomputer.Debug.Buffer` and
-  `Backend.Fake` state, each a boot plus a second run). The entry check still runs.
+  one that leaves residue recycles its worker once the worker has taken its next file, so
+  that file runs once on a fresh worker instead of running, finding the residue and
+  running again (notcomputer's probe recycled 58 times on `Notcomputer.Debug.Buffer` and
+  `Backend.Fake` state, each a boot plus a second run); a worker that finds the queue
+  empty is not recycled. The entry check still runs.
+  Passing the probe's per-test times to the baseline was tried and dropped: the baseline
+  took 1.81 s with them and without them on the same project, as dealing the tests in
+  order already spread its four slow tests over the four workers.
 - Recorder (`Juggernaut.Peer.Recorder`, E5): a public ETS set owned by a holder process
   of its own (a `:peer` call's process exits when the call returns). `Switch.site/2` in
   probe mode calls `Recorder.hit(first)`, which stores `{site, label}` once, in the

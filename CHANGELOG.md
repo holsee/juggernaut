@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `.juggernaut.exs` also when there was none.
 - A change in how many mutants one file has seldom makes the next run compile the files
   after it again: each file's mutants are numbered with room to grow.
+- The coverage probe starts the test files that took longest when last probed first,
+  and each worker takes the next file as soon as it is free. The files used to be dealt
+  to the workers by name, so a slow file could wait behind others on its worker. On a
+  project with one 6 s test file among 0.9 s ones and 4 workers, a probe of every file
+  took 7.83 s and now takes 6.01 s. A worker is no longer recycled for state its last
+  probe job left when no file is left for it.
 
 ### Fixed
 

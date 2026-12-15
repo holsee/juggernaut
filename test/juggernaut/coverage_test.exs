@@ -6,6 +6,14 @@ defmodule Juggernaut.CoverageTest do
 
   defp mutant(id, switch), do: %Mutant{id: id, key: "key-#{id}", switch: switch, file: "lib/a.ex"}
 
+  test "a test file costs what its last probe took, by the index read before the run" do
+    record = &%{hash: "h", sources: %{}, keys: %{}, hit_sources: [], hits: %{}, us: &1}
+    index = %Juggernaut.Coverage.Index{files: %{"test/a_test.exs" => record.(900)}}
+
+    assert Coverage.costs(index) == %{"test/a_test.exs" => 900}
+    assert Coverage.costs(nil) == %{}
+  end
+
   test "the inventory keeps runnable tests by file, sorted" do
     tests = %{
       {A, :"test 2"} => %{file: "test/a_test.exs", line: 9, excluded?: false},

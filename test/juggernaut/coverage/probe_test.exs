@@ -9,22 +9,67 @@ defmodule Juggernaut.Coverage.ProbeTest do
     "test/c_test.exs" => [{C, :"test 4"}]
   }
 
-  describe "plan/3" do
-    test "packs files longest first, each to the least loaded worker" do
-      durations = %{
-        {A, :"test 1"} => 50,
-        {A, :"test 2"} => 50,
-        {B, :"test 3"} => 70,
-        {C, :"test 4"} => 30
-      }
-
-      assert Probe.plan(@files, durations, 2) ==
-               [["test/a_test.exs"], ["test/b_test.exs", "test/c_test.exs"]]
+  describe "order/2" do
+    test "longest first by the time each file's last probe took" do
+      costs = %{"test/a_test.exs" => 100, "test/b_test.exs" => 70, "test/c_test.exs" => 300}
+      assert Probe.order(@files, costs) == ~w(test/c_test.exs test/a_test.exs test/b_test.exs)
     end
 
-    test "with no durations, files are dealt by name; extra workers get none" do
-      assert Probe.plan(@files, %{}, 4) ==
-               [["test/a_test.exs"], ["test/b_test.exs"], ["test/c_test.exs"], []]
+    test "a file never probed first, then by name on a tie" do
+      costs = %{"test/a_test.exs" => 100, "test/b_test.exs" => 100}
+      assert Probe.order(@files, costs) == ~w(test/c_test.exs test/a_test.exs test/b_test.exs)
+      assert Probe.order(@files, %{}) == ~w(test/a_test.exs test/b_test.exs test/c_test.exs)
+    end
+  end
+
+  describe "the workers share one queue" do
+    test "a worker that is free takes the next file, whichever worker it is" do
+      slow = fake_worker([{:wait, {:ok, job([], [])}}])
+      fast = fake_worker([{:ok, job([], [])}, {:ok, job([], [])}])
+      costs = %{"test/a_test.exs" => 300, "test/b_test.exs" => 200, "test/c_test.exs" => 100}
+
+      probe = Task.async(fn -> Probe.run([{1, slow}, {2, fast}], @files, costs: costs) end)
+      assert_receive {:asked, ^fast, {:run, %{only_test_ids: b}, _deadline}}
+      assert_receive {:asked, ^fast, {:run, %{only_test_ids: c}, _deadline}}
+      assert {MapSet.to_list(b), MapSet.to_list(c)} == {[{B, :"test 3"}], [{C, :"test 4"}]}
+      send(slow, :go)
+
+      assert {:ok, results} = Task.await(probe)
+      workers = Map.new(results, fn {file, result} -> {file, result.worker} end)
+      assert workers == %{"test/a_test.exs" => 1, "test/b_test.exs" => 2, "test/c_test.exs" => 2}
+    end
+
+    test "an error stops the queue; the file first in order is named" do
+      failing = fn message -> {:ok, %{status: :harness_error, message: message}} end
+      first = fake_worker([{:wait, failing.("a broke")}])
+      second = fake_worker([failing.("b broke")])
+      costs = %{"test/a_test.exs" => 300, "test/b_test.exs" => 200, "test/c_test.exs" => 100}
+
+      probe = Task.async(fn -> Probe.run([{1, first}, {2, second}], @files, costs: costs) end)
+      assert_receive {:asked, ^second, {:run, _job, _deadline}}
+      send(first, :go)
+
+      assert {:error, %Juggernaut.Error{details: %{file: "test/a_test.exs"}}} =
+               Task.await(probe)
+
+      # The file left in the queue was never run.
+      refute {C, :"test 4"} in asked_ids()
+    end
+
+    test "a job that leaves state recycles nothing when the queue is empty" do
+      leaves = Map.put(job([], []), :left, ["the state of S differs from boot"])
+      first = fake_worker([{:wait, {:ok, leaves}}])
+      second = fake_worker([{:ok, job([], [])}, {:ok, job([], [])}])
+      costs = %{"test/a_test.exs" => 300, "test/b_test.exs" => 200, "test/c_test.exs" => 100}
+
+      probe = Task.async(fn -> Probe.run([{1, first}, {2, second}], @files, costs: costs) end)
+      assert_receive {:asked, ^second, {:run, %{only_test_ids: b}, _deadline}}
+      assert_receive {:asked, ^second, {:run, %{only_test_ids: c}, _deadline}}
+      assert {MapSet.to_list(b), MapSet.to_list(c)} == {[{B, :"test 3"}], [{C, :"test 4"}]}
+      send(first, :go)
+
+      assert {:ok, _results} = Task.await(probe)
+      refute_received {:asked, _worker, {:recycle, _reason}}
     end
   end
 
@@ -198,7 +243,8 @@ defmodule Juggernaut.Coverage.ProbeTest do
   end
 
   # A fake worker: answers each request with the next reply and tells the test what it
-  # was asked.
+  # was asked, both as `{:asked, request}` and as `{:asked, worker, request}`. A reply
+  # `{:wait, reply}` is given once the test sends the worker `:go`.
   defp fake_worker(replies) do
     test = self()
 
@@ -207,11 +253,30 @@ defmodule Juggernaut.Coverage.ProbeTest do
         receive do
           {:"$gen_call", from, request} ->
             send(test, {:asked, request})
-            GenServer.reply(from, reply)
+            send(test, {:asked, self(), request})
+            GenServer.reply(from, ready(reply))
         end
       end)
     end)
   end
+
+  # The tests of every job the fake workers were asked to run since the last call.
+  defp asked_ids do
+    receive do
+      {:asked, _worker, {:run, %{only_test_ids: ids}, _deadline}} ->
+        MapSet.to_list(ids) ++ asked_ids()
+    after
+      0 -> []
+    end
+  end
+
+  defp ready({:wait, reply}) do
+    receive do
+      :go -> reply
+    end
+  end
+
+  defp ready(reply), do: reply
 
   defp job(hits, residue, drift \\ []) do
     %{
