@@ -306,11 +306,15 @@ defmodule Juggernaut.Peer.Boot do
     end
   end
 
-  # Any worker but a boot-lane one counts the functions run from here to the end of the
-  # `tests` stage, which every cached result rests on
-  # (`Juggernaut.Peer.Footprint.take_boot/0`): a setup step (the test alias's `run
-  # priv/seeds.exs`, one that starts the app) runs the project's code too.
-  defp setup(acc) do
+  @doc """
+  The `:setup` stage: runs the setup steps (`setup_steps/2`), each retried (`retried/4`).
+  Any worker but a boot-lane one (switch 0) first arms counting, so the functions run from
+  here to the end of the `:tests` stage are in what started, which every cached result
+  rests on (`Juggernaut.Peer.Footprint.take_boot/0`): a setup step (the test alias's `run
+  priv/seeds.exs`, one that starts the app) runs the project's code too.
+  """
+  @spec setup(map()) :: {:ok, map()} | {:error, String.t()}
+  def setup(acc) do
     if acc.opts.switch == 0,
       do: Footprint.arm_boot(List.wrap(Keyword.get(acc.project, :app)))
 

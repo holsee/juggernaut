@@ -460,6 +460,12 @@ more"}))) ==
       assert reuse.miss.globals ==
                "the last run that wrote the cache started it over, without the results " <>
                  "before it: the code that ran as the workers started changed: lib/boot.ex"
+
+      # HOL-610, round 4: a run that every job of hits missed nothing, so names no reason.
+      {:ok, again} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+      hit = Enum.filter(jobs(), &(&1.mutant.id == results.survived.mutant_id))
+      assert {[%{status: :survived}], [], again} = Reuse.lookup(again, hit, lookup)
+      assert again.miss.globals == nil
     end
 
     # HOL-183: the compile-time inputs come from a subprocess in the sandbox, so they are
