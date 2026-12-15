@@ -59,10 +59,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   to tell it by.
 - A store restored with only `_build/juggernaut/coverage`, as CI restores the coverage
   index into an empty `_build`, has no `LAYOUT` file, so it was moved aside and the run
-  started an empty store, saying nothing: the `changed` scope followed no changed test
-  through the index, and a weakened test whose name maps to no source could pass. Such a
-  store is now kept: when it holds only directories a run writes or rebuilds alone, each
-  a real directory the run can write, and its index reads, its `LAYOUT` is written. Any
+  started an empty store. The `changed` scope then followed no changed test through the
+  index, only by name, saying of the move nothing but a `test_followed_by_name` warning
+  that the index did not know the changed test, and a weakened test whose name maps to no
+  source could pass. Such a store is now kept: when it holds only directories a run writes
+  or rebuilds alone, each a real directory the run can write, `coverage/` holds only
+  regular files (no links), and its index reads, its `LAYOUT` is written. Any
   other store is still moved aside, and when it held a coverage index the run now warns of
   it (`index_moved_aside`, with the index's new path) on stderr, in the stream and in a
   `Warning` line of the human, markdown and GitHub summaries; the agent document's `scope`

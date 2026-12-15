@@ -5,7 +5,7 @@ defmodule Juggernaut.Store.Layout do
   `ensure/1` creates the directory and its `LAYOUT` file. A directory with no `LAYOUT` that
   holds only directories a layout-1 store holds and can rebuild alone (`advise`, `cache`,
   `coverage`, `history`, `report`, `runs`), each a real directory it can write, one of them
-  `coverage/` with an index that reads (`Juggernaut.Coverage.Index.read/1`), is adopted: its
+  `coverage/`, holding only regular files (no links), with an index that reads (`Juggernaut.Coverage.Index.read/1`), is adopted: its
   `LAYOUT` is written and it is kept, so CI can restore the coverage index alone (HOL-320).
   A directory with another layout version (or with other content but no `LAYOUT`) is moved
   aside to a sibling

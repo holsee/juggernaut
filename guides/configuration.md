@@ -158,8 +158,8 @@ restore the `_build/juggernaut/coverage` directory alone, into an empty `_build`
 store's `LAYOUT` file need not be carried. A store with no `LAYOUT` is adopted (its
 `LAYOUT` is written and it is kept) when it holds only directories a run writes or
 rebuilds alone (`coverage`, `advise`, `cache`, `history`, `report`, `runs`), each a real
-directory, not a link, that the run can write, and its `coverage/index.etf` reads under
-this Juggernaut's index format.
+directory, not a link, that the run can write, `coverage/` holds only regular files (none
+of them a link), and its `coverage/index.etf` reads under this Juggernaut's index format.
 
 Any other store with no `LAYOUT`, or one of another layout, is moved aside to a sibling
 `juggernaut-old-<UTC timestamp>` and a fresh store is started, as before. One moved aside
