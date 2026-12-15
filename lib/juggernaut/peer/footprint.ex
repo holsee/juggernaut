@@ -36,7 +36,7 @@ defmodule Juggernaut.Peer.Footprint do
   @doc """
   Runs `fun` and returns `{its result, the footprint}` when `measure?`, else
   `{its result, nil}`. The footprint is a list of `{source, module, fun, arity}` (sources
-  relative to the current directory) or `:incomplete`. `apps` are the project's
+  relative to the root, `root/0`) or `:incomplete`. `apps` are the project's
   applications.
   """
   @spec measure(boolean(), [atom()], (-> result)) ::
@@ -152,7 +152,7 @@ defmodule Juggernaut.Peer.Footprint do
     end
   end
 
-  @doc "The loaded modules of `apps` whose source is under the current directory."
+  @doc "The modules of `apps` that can be loaded, loaded."
   @spec modules_of([atom()]) :: [module()]
   def modules_of(apps) do
     for app <- apps,
@@ -162,7 +162,7 @@ defmodule Juggernaut.Peer.Footprint do
   end
 
   @doc """
-  Turns call counting on for `modules` (those with a source under the current directory)
+  Turns call counting on for `modules` (those with a source under the root, `root/0`)
   once per VM, and returns the armed state: the session and every function counted.
   """
   @spec arm([module()]) :: %{

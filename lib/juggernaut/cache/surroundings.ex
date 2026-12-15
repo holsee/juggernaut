@@ -82,8 +82,9 @@ defmodule Juggernaut.Cache.Surroundings do
   end
 
   @doc """
-  Whether `ast` has a function to run as its module loads (`@on_load`): it runs before any
-  counting starts (`Juggernaut.Peer.Footprint`), so no footprint holds it.
+  Whether `ast` has a function to run as its module loads (`@on_load`): it runs before its
+  own module is counted (`Juggernaut.Peer.Footprint`), so no footprint holds it; what it
+  calls is counted.
   """
   @spec on_load?(Macro.t()) :: boolean()
   def on_load?(ast), do: :on_load in found(ast, &defined/1)

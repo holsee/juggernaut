@@ -253,18 +253,22 @@ two have a setting that keeps 0.5.2's behaviour. The
   a doc the code reads (`def help, do: @moduledoc`). Mix's graph, which has no edge from a
   file to itself, does not show these. Three kinds of edit drop more cached results than
   before. In a file that defines more than one module (`defimpl` and `defprotocol` count),
-  any macro, a compile hook, an inlined function (also set by `Module.put_attribute/3` or
-  `@compile @opts`) or code outside its module, every edit to its code drops the results of
-  the tests that ran code of it. Adding, removing or moving a function does too; adding or
-  removing a clause next to the others of its function, with no attribute between them,
-  does not. In a module with a `use`
-  (a schema, a LiveView, a GenServer), so does an edit to a doc, a spec or a type. A
+  any macro, a compile hook, an inlined function (also set by `Module.put_attribute/3`,
+  piped or not, by `@compile @opts` or by `@compile Opts.fast()`) or code outside its
+  module, every edit to its code drops the results of the tests that ran code of it.
+  Adding, removing or moving a function does too; adding or removing a clause next to the
+  others of its function, with no attribute between them, does not. In a module with a
+  `use` (a schema, a LiveView, a GenServer), so does an edit to a doc, a spec or a type;
+  when such a module is also part of what ran as the workers started (a GenServer the app
+  starts, a schema a test builds as it loads), that edit drops every cached result. A
   comment or the layout never does.
 - A cached result no longer outlives an edit to a doctest example. `doctest MyMod` builds
   its tests from `MyMod`'s docs as the test file compiles, yet a `@doc` is in no hash, so
   changing or removing an example kept a kill the new example no longer makes. Any change
-  to `MyMod`'s file now drops the results of the tests of the file that doctests it, and
-  only those. 0.5.2 has this fault too.
+  to `MyMod`'s file now drops the results of the tests of the file that doctests it. A
+  doctested module is also part of what ran as the workers started, so a new function in
+  it, a doc edit in one with a `use`, or any edit in one whose file counts whole or holds
+  other modules measures every mutant again. 0.5.2 has this fault too.
 - A cached result no longer outlives a function added to or removed from a file it ran code
   of (code can find one by name, as a LiveView finds `handle_params/3`), a function moved
   past an attribute or a decorator, or an edit to an inlined function (`@compile {:inline,
@@ -279,17 +283,19 @@ two have a setting that keeps 0.5.2's behaviour. The
   it calls in other files.
   A module of the project that the test helper compiles again (`Mimic.copy/1`) counts as
   run, every function of it. What a test file runs as it loads, outside its tests (a call
-  in its module body, an attribute set by a call, and a helper module of the file that such
-  code may call), counts even when the cache answers every job and no worker starts. Such code runs in no job, yet every job sees what it
-  did; 0.5.2 has this fault too. The cost: any edit to a file whose code ran at start
+  in its module body, an attribute set by a call or read through `Module.get_attribute/2`,
+  and a helper module of the file that such code may call), counts even when the cache
+  answers every job and no worker starts. Such code runs in no job, yet every job sees what
+  it did; 0.5.2 has this fault too. The cost: any edit to a file whose code ran at start
   measures every mutant again, unless it is inside a function of the file that did not run
   and the file does not count whole; a file that counts whole does on any edit to its code,
   and a file compiled into that code or one with an `@on_load` function on any change, a
   comment included. The modules a test file uses as it loads (a struct it builds as
   `%Cart{}`, a module it imports, a module it doctests) are among them, so a new field of
-  such a struct, or a new function in a doctested module, does too; a new module whose
-  struct a test builds as it loads (a new schema with its test) makes the run after the
-  one that adds it measure every mutant again.
+  such a struct, or a new function in a doctested module, does too. A module that a test
+  starts or stops using as it loads (a new `doctest`, the first `%Cart{}` of an existing
+  struct, a new import, or a new schema with its test) makes the run after the one that
+  adds it measure every mutant again.
   `summary.reused.miss.globals` names the files (`the code that ran as the workers started
   changed: lib/my_app/application.ex`, `what the test files run as they load changed:
   test/my_app/setup_test.exs`).
@@ -302,8 +308,9 @@ two have a setting that keeps 0.5.2's behaviour. The
   measured mutants against the old start and could pass where a fresh run fails; with the
   cache on, those results were also kept for later runs. The server also starts a new pool
   when a file the start may read changes outside the code: a file under `priv/` (a table
-  `init/1` loads, a script the test alias runs), test data the test helper reads, a path
-  dependency in the repository, or a `cache_env` value. 0.5.2 has this fault too.
+  `init/1` loads, a script the test alias runs, a built asset git ignores), test data the
+  test helper reads, a path dependency in the repository, or a `cache_env` value; such a
+  file counts for the cache too. 0.5.2 has this fault too.
 - In the server's warm pool, a module of the project that the test helper loads from memory
   (`Mimic.copy/1`) was never loaded again when its code changed, so the run measured the
   old code and the cache kept its results. A worker now boots again once such a module's

@@ -52,12 +52,15 @@ defmodule Mix.Tasks.Juggernaut.Server do
   so a run with `--no-server` meanwhile is refused (exit 3) rather than booting a second
   pool. Requests queue first in, first out; a client waiting behind others is told its
   position. The pool boots with the first run (that run's compile builds the sandbox the
-  workers load) and is kept while the config fingerprint, `mix.exs`, `config/` and the
-  test files stay the same; before each run its workers load the beams the run's compile
-  changed. A run's own `--workers` does not resize a warm pool. With `--watch` it also
-  runs the inner lane on every saved change and lives as long as the watch (the idle
-  timeout is off). It stops after `--idle-timeout` without requests (not with `--watch`),
-  on `--stop`, or on Ctrl-C.
+  workers load) and is kept while the config fingerprint, `mix.exs`, `config/`, the test
+  files, files under `priv/`, test data, in-repo path dependencies and `cache_env` values
+  stay the same; before each run its workers load the beams the run's compile changed, or
+  boot again when a changed module ran as they started, was loaded from memory
+  (`Mimic.copy/1`), or is one a test file was compiled against (a macro, a struct, a
+  doctested module, docs included). A run's own `--workers` does not resize a warm pool.
+  With `--watch` it also runs the inner lane on every saved change and lives as long as the
+  watch (the idle timeout is off). It stops after `--idle-timeout` without requests (not
+  with `--watch`), on `--stop`, or on Ctrl-C.
 
   ## Options
 

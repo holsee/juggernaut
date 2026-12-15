@@ -1014,8 +1014,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   calls `Module` (but `concat`, `safe_concat` and `split`), else not, as they then change
   no compiled function. (A changed `@derive` was seen before too: the implementation it
   generates is a module the source does not define, so its key is the whole file's.) A
-  doctest is seen: `doctest Mod` makes Mod's file a whole compile-time input of its test
-  file (`Peer.CompileTrace.doctests/1`). Not seen: a compile hook or an inline that a
+  doctest is seen: `doctest Mod` makes Mod's file, with Mod's own compile-time inputs and
+  not what Mod calls at run time, a whole compile-time input of its test file (a `doctest`
+  edge, `Peer.CompileTrace.doctests/1`). Not seen: a compile hook or an inline that a
   `use` or an imported macro sets, docs read at run time (`Code.fetch_docs/1`), a
   documentation attribute that a macro or function of another file reads without a `use`,
   a function body that a `__before_compile__` of another file reads, a file that a module
@@ -1032,23 +1033,29 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   inputs of its files (whole or by exports, as an entry's) and every file with a function
   `@on_load` runs (it ran as its module loaded; such modules load right after the app
   starts, with counting on, as they would on first use without it, so what the function
-  calls in other files is counted), and the next run's globals take it only while it stands (`Engine.Reuse`). It rests on `#around` too (an `init/1` may call
+  calls in other files is counted), and the next run's globals take it only while it
+  stands (`Engine.Reuse`). It rests on `#around` too (an `init/1` may call
   `function_exported?/3`), so any edit to one of its files drops the whole cache, and the
   miss names the file, unless the edit is inside a function of the file that did not run
-  (or a clause added to one) and the file does not count whole: a file that counts whole
+  (or adds or removes a clause of one whose clauses stand together, with no attribute
+  between them) and the file does not count whole: a file that counts whole
   drops it on any edit to its code, and a compile-time input or an `@on_load` file on any
   change, a comment included. The modules the test files use as they load (a struct built
   as `%S{}`, an import, a doctested module) are in it, so a new function in a doctested
-  module, or a new module whose struct a test builds as it loads, measures every mutant
-  again (the latter on the run after the one that adds it, which writes under a new
-  start). A run whose workers ran other code as they started writes its results under new
-  globals, without the earlier ones, so no result of an older start comes back;
-  `inputs.json` keeps why (`restarted`), for the next run that misses. A start that could
-  not be counted writes nothing. The globals also hold a digest of what each test
-  file runs as it loads, outside its tests (`Cache.Footprint.loads/1`): when the cache
-  answers every job, no worker starts, so the boot record alone would miss a new test file
-  whose body changes global state. On the server's warm pool, a changed module whose file
-  ran as a worker started recycles that worker instead of being hot loaded (§10.9).
+  module measures every mutant again; and a module that a test starts or stops using as it
+  loads (a new `doctest`, the first `%S{}` of an existing struct, a new import, or a new
+  schema with its test) makes the run after the one that adds it measure every mutant
+  again, as that run writes under a new start. A run whose workers ran other code as they
+  started writes its results under new globals, without the earlier ones, so no result of
+  an older start comes back; `inputs.json` keeps why (`restarted`), for the next run that
+  misses. A start that could not be counted writes nothing. The globals also hold a digest
+  of what each test file runs as it loads, outside its tests (`Cache.Footprint.loads/1`):
+  when the cache answers every job, no worker starts, so the boot record alone would miss a
+  new test file whose body changes global state; it holds each constant such code reads
+  (also through `Module.get_attribute/2`) and, when there is such code, every module the
+  file defines but its test cases. On the server's warm pool, a changed module whose file
+  ran as a worker started, or that a test file was compiled against, recycles that worker
+  instead of being hot loaded (§10.9).
   Not seen: an `@on_load` that a macro of another file sets (its module loads before
   counting), and code found at run time at start (a `start/2` that calls `boot/0` on every
   module that exports it) when a module with one is added.
@@ -1183,8 +1190,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   project). Test files are not compiled by Mix, and the reporter's struct case is in a
   test (`refute A.big?(%B{})`), so each worker traces its test files as it loads them
   (`Juggernaut.Peer.CompileTrace`, a compiler tracer): a macro, a function called in
-  the module body, and a module named in the body (`doctest Mod`) count as
-  `compile`/`export`, a struct expansion anywhere as `export`, a call inside a test as
+  the module body, and a module named in the body count as `compile`/`export`, `doctest
+  Mod` as `doctest` (Mod's file whole, with its own compile-time inputs), a struct expansion
+  anywhere as `export`, a call inside a test as
   nothing (the footprint has it). Not traced: a module alias kept in a test's module
   attribute (`@subject Mod`), which the compiler reports inside `__info__/1`.
   Considered and rejected: the md5 of each footprint module's beam (the spike the issue

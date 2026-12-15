@@ -866,7 +866,8 @@ defmodule Juggernaut.Engine.Reuse do
   # them): without it an entry would miss an edit to that code, so nothing is written. Like
   # an entry, it rests on the compile-time inputs of its files too (`@limit
   # Limits.initial()` in a module that ran), and on every file under `paths` with a function
-  # `@on_load` runs, which ran as its module loaded, before any counting.
+  # `@on_load` runs: it runs as its module loads, before that module is counted (what it
+  # calls is counted).
   defp boot(ctx, compile) do
     with refs when is_list(refs) <- Map.get(ctx, :boot, []),
          refs = Enum.filter(refs, &Cache.under?(&1, ctx.config.paths)),
