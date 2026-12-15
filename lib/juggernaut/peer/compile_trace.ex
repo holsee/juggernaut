@@ -83,18 +83,24 @@ defmodule Juggernaut.Peer.CompileTrace do
   Records, for each test of the loaded test `modules` that `doctest Mod` made (ExUnit tags
   it `doctest: Mod`), Mod as a `"doctest"` reference of the test's file: the doctests are
   built from Mod's docs as the file compiles, so any change to Mod's file, a doc example
-  included, changes them. The tracer sees only that the file names Mod.
+  included, changes them. The tracer sees only that the file names Mod. A document
+  `doctest_file` reads (tagged with its path, which may be built as the file loads) is an
+  external resource of the file.
   """
   @spec doctests([module()]) :: :ok
   def doctests(modules) do
     for module <- modules,
         function_exported?(module, :__ex_unit__, 0),
         %ExUnit.Test{tags: %{doctest: doctested, file: file}} <- module.__ex_unit__().tests,
-        is_atom(doctested),
-        do: :ets.insert(@table, {file, {:doctest, doctested}})
+        do: :ets.insert(@table, {file, doctest_item(doctested)})
 
     :ok
   end
+
+  # `doctest Mod` tags its tests with Mod, `doctest_file` with the document's path, from
+  # the directory the file loaded in.
+  defp doctest_item(doctested) when is_atom(doctested), do: {:doctest, doctested}
+  defp doctest_item(document), do: {:external, [Path.expand(document)]}
 
   defp put(env, module, kind) when is_atom(module) do
     :ets.insert(@table, {env.file, {kind, module}})

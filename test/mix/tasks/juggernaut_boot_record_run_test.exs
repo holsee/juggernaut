@@ -152,6 +152,20 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     }
   end
 
+  # HOL-610, round 6: a Markdown file a test file doctests (`doctest_file`), at `path`, named
+  # in the test file as `named`. The examples run D.double/1, which has no docs.
+  defp doctested_file(path, named) do
+    %{
+      "lib/a.ex" => "defmodule A do\n  def big?(n), do: n > 5\nend\n",
+      "lib/d.ex" => "defmodule D do\n  def double(n), do: n * 2\nend\n",
+      path => "# D\n\n```elixir\niex> D.double(3)\n6\n```\n",
+      "test/d_test.exs" => "defmodule DTest do\n  use ExUnit.Case\n  #{named}\nend\n"
+    }
+  end
+
+  defp weaker_example(files, path),
+    do: %{path => String.replace(files[path], "D.double(3)\n6", "D.double(0)\n0")}
+
   @started_only ~s([core: ["lib/**"], exclude: ["lib/app.ex", "lib/server.ex"]]\n)
 
   # `{case, mix.exs options, files, the change}`: the change gives the files to commit.
@@ -354,7 +368,19 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
        &edited(&1, "lib/d.ex", "C.double(3)\n      6", "C.double(0)\n      0")},
       {:doctest_import, [],
        doctested(String.replace(@doc_d, "D.double(3)", "double(3)"), "doctest D, import: true"),
-       &edited(&1, "lib/d.ex", "double(3)\n      6", "double(0)\n      0")}
+       &edited(&1, "lib/d.ex", "double(3)\n      6", "double(0)\n      0")},
+      # A document a test file doctests: named as a string, on a path built as it loads (a
+      # wildcard, an attribute), which only the doctest's tag names.
+      {:doctest_file_named, [], doctested_file("README.md", "doctest_file \"README.md\""),
+       &weaker_example(&1, "README.md")},
+      {:doctest_file_wild, [],
+       doctested_file(
+         "docs/d.md",
+         "for f <- Path.wildcard(\"docs/*.md\"), do: doctest_file(f)"
+       ), &weaker_example(&1, "docs/d.md")},
+      {:doctest_file_attr, [],
+       doctested_file("docs/d.md", "@docs Path.join(\"docs\", \"d.md\")\n  doctest_file @docs"),
+       &weaker_example(&1, "docs/d.md")}
     ]
   end
 
@@ -850,7 +876,16 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
          "lib/old.ex" => "defmodule Old do\n  def limit, do: 5\nend\n",
          "lib/a.ex" => "defmodule A do\n  def big?(n), do: n > Old.limit()\nend\n",
          ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/old.ex"]]\n)
-       }, %{"lib/old.ex" => :delete}}
+       }, %{"lib/old.ex" => :delete}},
+      # A document a test file doctests on a path built as it loads, edited.
+      {:doctest_file_wild, [],
+       doctested_file(
+         "docs/d.md",
+         "for f <- Path.wildcard(\"docs/*.md\"), do: doctest_file(f)"
+       ), weaker_example(doctested_file("docs/d.md", ""), "docs/d.md")},
+      {:doctest_file_attr, [],
+       doctested_file("docs/d.md", "@docs Path.join(\"docs\", \"d.md\")\n  doctest_file @docs"),
+       weaker_example(doctested_file("docs/d.md", ""), "docs/d.md")}
     ]
   end
 
@@ -1038,7 +1073,10 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :doctest_example_removed,
         :doctest_moduledoc,
         :doctest_other_module,
-        :doctest_import
+        :doctest_import,
+        :doctest_file_named,
+        :doctest_file_wild,
+        :doctest_file_attr
       ] do
     test "an edit to what ran as the workers started is measured: #{name}", %{cases: cases} do
       assert_truth(cases[unquote(name)])
@@ -1157,7 +1195,9 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :onload_warm,
         :new_module_two_saves,
         :new_module_gate,
-        :new_module_all_gate
+        :new_module_all_gate,
+        :doctest_file_wild,
+        :doctest_file_attr
       ] do
     test "a warm pool whose start changed (#{name}) starts again, and records the truth",
          %{warm: warm} do

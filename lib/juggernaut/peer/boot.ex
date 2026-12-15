@@ -455,7 +455,7 @@ defmodule Juggernaut.Peer.Boot do
       compile = CompileTrace.collected(root, sources)
       # What a warm worker must not hot load (`Reload.run/2`): a module the test helper
       # loaded from memory (`Mimic.copy/1`), and one a test file compiled in, as they stand.
-      :ok = Reload.remember(root, compile.graph)
+      :ok = Reload.remember(root, compile.graph, compile.externals)
 
       {:ok,
        acc

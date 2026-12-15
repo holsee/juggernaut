@@ -263,4 +263,26 @@ defmodule Juggernaut.Peer.ReloadTest do
     assert reason == "a module a test file compiled in changed: #{inspect(module)}"
     assert module.v() == 1
   end
+
+  # HOL-610, round 6: a file a test file read as it compiled (a document it doctests, an
+  # `@external_resource`): the worker built its tests from it at start.
+  test "a test file's external resource recycles the worker once it changes", context do
+    %{root: root} = context
+    doc = Path.join(root, "docs/d.md")
+    File.mkdir_p!(Path.dirname(doc))
+    File.write!(doc, "iex> 1\n1\n")
+    externals = %{"test/d_test.exs" => ["docs/d.md"]}
+    assert Reload.remember(root, %{}, externals) == :ok
+    assert Reload.run(root, []) == {:ok, []}
+
+    File.write!(doc, "iex> 1\n2\n")
+
+    assert Reload.run(root, []) ==
+             {:recycle, "a file a test file was compiled from changed: docs/d.md"}
+
+    File.rm!(doc)
+
+    assert Reload.run(root, []) ==
+             {:recycle, "a file a test file was compiled from changed: docs/d.md"}
+  end
 end

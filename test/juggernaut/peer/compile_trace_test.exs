@@ -175,4 +175,28 @@ defmodule Juggernaut.Peer.CompileTraceTest do
              }
            } = CompileTrace.collected(dir, @sources)
   end
+
+  # HOL-610, round 6: `doctest_file` tags its tests with the document's path, which may be
+  # built as the file loads (a wildcard, an attribute): an external resource of the file.
+  test "a document a test file doctests is an external resource of it", %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    file = Path.join(dir, "test/d_test.exs")
+    tests = [%ExUnit.Test{name: :"doctest d.md (1)", tags: %{file: file, doctest: "docs/d.md"}}]
+
+    {:module, module, _binary, _term} =
+      Module.create(
+        :"JgTraceDocFile#{n}",
+        quote(do: def(__ex_unit__, do: %ExUnit.TestModule{tests: unquote(Macro.escape(tests))})),
+        Macro.Env.location(__ENV__)
+      )
+
+    tracers = CompileTrace.start()
+    CompileTrace.stop(tracers)
+    assert File.cd!(dir, fn -> CompileTrace.doctests([module]) end) == :ok
+
+    assert CompileTrace.collected(dir, @sources) == %{
+             graph: %{},
+             externals: %{"test/d_test.exs" => ["docs/d.md"]}
+           }
+  end
 end

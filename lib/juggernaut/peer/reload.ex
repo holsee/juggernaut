@@ -31,6 +31,7 @@ defmodule Juggernaut.Peer.Reload do
 
   @copied {__MODULE__, :copied}
   @compiled_in {__MODULE__, :compiled_in}
+  @read_in {__MODULE__, :read_in}
   # The kinds of dependency on which any change to the beam counts.
   @whole ["compile", "doctest"]
 
@@ -47,20 +48,23 @@ defmodule Juggernaut.Peer.Reload do
 
     stale = stale(root)
 
-    case {listed(root), copied(root), compiled_in(stale)} do
-      {app, _copied, _compiled_in} when app != nil ->
+    cond do
+      app = listed(root) ->
         {:recycle, "the modules of an application changed: #{inspect(app)}"}
 
-      {nil, [module | _], _compiled_in} ->
+      file = read_in(root) ->
+        {:recycle, "a file a test file was compiled from changed: #{file}"}
+
+      module = List.first(copied(root)) ->
         {:recycle, "a module loaded from memory changed: #{inspect(module)}"}
 
-      {nil, [], [module | _]} ->
+      module = List.first(compiled_in(stale)) ->
         {:recycle, "a module a test file compiled in changed: #{inspect(module)}"}
 
-      {nil, [], []} when stale == [] ->
+      stale == [] ->
         {:ok, []}
 
-      {nil, [], []} ->
+      true ->
         started(stale, boot, root)
     end
   end
@@ -76,13 +80,37 @@ defmodule Juggernaut.Peer.Reload do
       at start, so the worker recycles once it changes. For a `"compile"` dependency (a
       macro, a call as the file compiles) or a `"doctest"` one any change to its beam
       counts, its docs included, as a doctest is built from them; for an `"export"` one
-      (a struct) a change to its code.
+      (a struct) a change to its code;
+    * each file a loaded test file read as it compiled (`externals`, file → the files,
+      named from `root` or absolute): a document it doctests (`doctest_file`), an
+      `@external_resource`. The tests were built from it, so the worker recycles once it
+      changes.
   """
-  @spec remember(Path.t(), %{String.t() => %{String.t() => String.t()}}) :: :ok
-  def remember(root, graph \\ %{}) do
+  @spec remember(
+          Path.t(),
+          %{String.t() => %{String.t() => String.t()}},
+          %{String.t() => [String.t()]}
+        ) :: :ok
+  def remember(root, graph \\ %{}, externals \\ %{}) do
     root = Path.expand(root)
     :persistent_term.put(@copied, Map.new(in_memory(root)))
     :persistent_term.put(@compiled_in, compiled_in(graph, root))
+    files = externals |> Map.values() |> List.flatten() |> Enum.uniq()
+    :persistent_term.put(@read_in, Map.new(files, &{&1, digest(&1, root)}))
+  end
+
+  # The first file a test file read as it compiled that changed since `remember/3`.
+  defp read_in(root) do
+    Enum.find_value(:persistent_term.get(@read_in, %{}), fn {file, md5} ->
+      if digest(file, root) != md5, do: file
+    end)
+  end
+
+  defp digest(file, root) do
+    case File.read(Path.expand(file, root)) do
+      {:ok, binary} -> :erlang.md5(binary)
+      {:error, _reason} -> nil
+    end
   end
 
   # Each loaded module of a file a test file depends on (`graph`, a

@@ -1192,8 +1192,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   test (`refute A.big?(%B{})`), so each worker traces its test files as it loads them
   (`Juggernaut.Peer.CompileTrace`, a compiler tracer): a macro, a function called in
   the module body, and a module named in the body count as `compile`/`export`, `doctest
-  Mod` as `doctest` (Mod's file whole, with its own compile-time inputs), a struct expansion
-  anywhere as `export`, a call inside a test as
+  Mod` as `doctest` (Mod's file whole, with its own compile-time inputs), the document
+  `doctest_file` reads (tagged with its path, which a wildcard or an attribute may build)
+  as an external resource of the file, a struct expansion anywhere as `export`, a call inside a test as
   nothing (the footprint has it). Not traced: a module alias kept in a test's module
   attribute (`@subject Mod`), which the compiler reports inside `__info__/1`.
   Considered and rejected: the md5 of each footprint module's beam (the spike the issue
@@ -2584,7 +2585,8 @@ compile time (a macro, a call as the file compiles, `doctest Mod`) on any change
 beam, docs included, as a doctest is built from them (`Peer.Reload.remember/2`). A module
 added or deleted recycles it too: counting reads the modules of the application spec the
 worker loaded at start, so a new one would never be counted and a deleted one would stay
-loaded. A changed test file recycles the workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
+loaded. So does a change to a file a loaded test file read as it compiled (a document it
+doctests, an `@external_resource`), whose tests were built from it. A changed test file recycles the workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
 
 ## 11. Views
 

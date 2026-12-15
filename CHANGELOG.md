@@ -328,6 +328,12 @@ two have a setting that keeps 0.5.2's behaviour. The
   gave, and a run could pass where a fresh one fails. A deleted module stayed loaded, so
   the run passed where a fresh one stops. A worker now boots again when the modules of an
   application of the project change. 0.5.2 has this fault too.
+- A Markdown file a test file doctests with `doctest_file` on a path built as it loads
+  (`for f <- Path.wildcard("docs/*.md"), do: doctest_file(f)`, or an attribute) is now an
+  input of that file's results, so an edited example measures them again instead of
+  reusing kills the old example gave. In the server's warm pool, a worker boots again when
+  such a file, or an `@external_resource` of a test file, changes, as its tests were built
+  from the old one. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it
