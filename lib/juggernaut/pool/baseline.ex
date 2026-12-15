@@ -22,14 +22,14 @@ defmodule Juggernaut.Pool.Baseline do
   fails the baseline (exit 3): the suite leaves state behind that a restore cannot put
   back, so no job on the worker could be trusted. That second drift recycled the worker
   too, and the shard's test modules then run on it one at a time, in the shard's order
-  (HOL-216). The error says a module left it only when its tests passed alone as they
-  did in the shard and it added a name the shard's drift added. Every other such module
-  whose drift is of the shard's kind (a name of a kind the shard added one of, when it
-  added names) is a candidate, worded as one, the first 5 with what they left; with
-  neither, the error says that no module did. The search stops at a module run that
-  says nothing, and the error is then as before. It costs at most one more run of the
-  shard, on a run that fails anyway, and a worker recycle for each module whose run
-  alone drifts.
+  (HOL-216). The error says a module left it only when its tests gave alone the results
+  they gave in the shard (failing alone as there is said) and it added a name the
+  shard's drift added. Every other such module whose drift is of the shard's kind (a
+  name of a kind the shard added one of, when it added names) is a candidate, worded as
+  one, the first 5 with what they left; with neither, the error says that no module did.
+  The search stops at a module run that says nothing, and the error is then as before.
+  It costs at most one more run of the shard, on a run that fails anyway, and a worker
+  recycle for each module whose run alone drifts.
   """
 
   alias Juggernaut.Error
@@ -125,11 +125,13 @@ defmodule Juggernaut.Pool.Baseline do
     end
   end
 
-  # `{:same, found}` when `module`'s tests, run alone, passed as in the shard's run
-  # `again` and added a name that run added; `{:other, found}` when they passed and left
-  # state of its kind; :skip when they left nothing of it, or failed where they passed in
-  # the shard; :stop when the run says nothing (a harness error, a deadline passed, a
-  # dead peer, a worker error).
+  # `{:same, found}` when `module`'s tests, run alone, gave the results they gave in the
+  # shard's run `again` (none failing that passed there) and added a name that run added;
+  # `{:other, found}` when they gave those results and left state of its kind; :skip when
+  # they left nothing of it, or failed where they passed in the shard; :stop when the run
+  # says nothing (a harness error, a deadline passed, a dead peer, a worker error).
+  # `found`: the module, its first test, its drift, and whether its tests failed alone
+  # (as they did in the shard: a leak on a failure path, V6 of the 0.6.1 review).
   defp module_drift(pid, job, shard, module, again) do
     ids = Enum.filter(shard, &(test_module(&1) == module))
 
@@ -137,8 +139,8 @@ defmodule Juggernaut.Pool.Baseline do
       {:ok, %{status: :ok, drift: [_ | _] = drift} = alone} ->
         cond do
           failed_ids(alone) -- failed_ids(again) != [] -> :skip
-          same_name?(drift, again.drift) -> {:same, {module, hd(ids), drift}}
-          same_kind?(drift, again.drift) -> {:other, {module, hd(ids), drift}}
+          same_name?(drift, again.drift) -> {:same, found(module, ids, drift, alone)}
+          same_kind?(drift, again.drift) -> {:other, found(module, ids, drift, alone)}
           true -> :skip
         end
 
@@ -149,6 +151,8 @@ defmodule Juggernaut.Pool.Baseline do
         :stop
     end
   end
+
+  defp found(module, ids, drift, alone), do: {module, hd(ids), drift, failed_ids(alone) != []}
 
   @doc false
   # Whether the drift `alone` added a name (registered names, named tables, modules) that
@@ -213,20 +217,20 @@ defmodule Juggernaut.Pool.Baseline do
   # Candidates shown with what they left; past them, only their files.
   @shown 5
 
-  defp culprit_named({:same, found}, inventory),
-    do: "#{file(found, inventory)} left it: " <> Enum.join(elem(found, 2), "; ")
+  defp culprit_named({:same, {_m, _id, drift, failing} = found}, inventory) do
+    said = if failing, do: failing(true) <> ",", else: ""
+    "#{file(found, inventory)}#{said} left it: " <> Enum.join(drift, "; ")
+  end
 
   # Candidates, not a culprit: which one left the shard's state, no run says.
   defp culprit_named({:kind, [found]}, inventory),
-    do:
-      "a candidate, run alone with its tests passing, left state of the same kind: " <>
-        left(found, inventory)
+    do: "a candidate, #{ran([found])}, left state of the same kind: " <> left(found, inventory)
 
   defp culprit_named({:kind, candidates}, inventory) do
     {shown, more} = Enum.split(candidates, @shown)
 
-    "#{length(candidates)} candidates, each run alone with its tests passing, left state " <>
-      "of the same kind: " <>
+    "#{length(candidates)} candidates, each #{ran(candidates)}, left state of the same " <>
+      "kind: " <>
       Enum.map_join(shown, " -- ", &left(&1, inventory)) <>
       if(more == [],
         do: "",
@@ -234,15 +238,27 @@ defmodule Juggernaut.Pool.Baseline do
       )
   end
 
+  # Modules whose tests failed alone as in the shard were run too.
   defp culprit_named(:none, _inventory),
-    do: "no module, run alone with its tests passing, left the same state"
+    do: "no module, run alone with no test failing that passed in the shard, left the same state"
 
   defp culprit_named(:stop, _inventory), do: nil
 
-  defp left({_module, _id, drift} = found, inventory),
-    do: "#{file(found, inventory)}: " <> Enum.join(drift, "; ")
+  # What the named modules' runs alone had in common with the shard's run: what the code
+  # checks, not more.
+  defp ran(found) do
+    if Enum.any?(found, &elem(&1, 3)),
+      do: "run alone with no test failing that passed in the shard",
+      else: "run alone with its tests passing"
+  end
 
-  defp file({module, id, _drift}, inventory) do
+  defp failing(true), do: ", its tests failing alone as in the shard"
+  defp failing(false), do: ""
+
+  defp left({_module, _id, drift, failing} = found, inventory),
+    do: "#{file(found, inventory)}#{failing(failing)}: " <> Enum.join(drift, "; ")
+
+  defp file({module, id, _drift, _failing}, inventory) do
     case inventory do
       %{^id => %{file: file}} -> "#{file} (#{inspect(module)})"
       _other -> inspect(module)

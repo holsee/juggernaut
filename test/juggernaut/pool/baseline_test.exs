@@ -386,7 +386,9 @@ defmodule Juggernaut.Pool.BaselineTest do
 
       message = search(b_alone, result([passed({CTest, :t3})]), [@uniq])
       refute message =~ "(BTest) left"
-      assert message =~ "no module, run alone with its tests passing, left the same state"
+
+      assert message =~
+               "no module, run alone with no test failing that passed in the shard, left the same state"
     end
 
     # The shard [A, B, C] drifts twice with `shard_drift`; then each runs alone, passing,
@@ -429,21 +431,38 @@ defmodule Juggernaut.Pool.BaselineTest do
         if(more == [], do: "", else: " -- and #{length(more)} more: " <> Enum.join(more, ", "))
     end
 
+    # The words for candidates of which some failed alone as in the shard (`{file, drift}`,
+    # the file with what it says of the tests).
+    defp failing_one(file, drift),
+      do:
+        "a candidate, run alone with no test failing that passed in the shard, left state " <>
+          "of the same kind: #{file}: " <> Enum.join(drift, "; ")
+
+    @failing ", its tests failing alone as in the shard"
+
     # Modules M1Test, M2Test... in a shard that drifts twice with `shard_drift`, then each
-    # alone with its drift (`{:fail, drift}`: its test fails alone). What follows "one test
-    # module at a time, ", and the number of runs.
+    # alone with its drift (`{:fail, drift}`: its test fails alone; `{:both, drift}`: it
+    # fails in the shard and alone, and is run once more after the search). What follows
+    # "one test module at a time, ", and the number of runs.
     defp alone(shard_drift, drifts) do
       shard = for n <- 1..length(drifts), do: {Module.concat(["M#{n}Test"]), :t}
       inventory = Map.new(shard, fn {m, _} = id -> {id, %{file: "test/#{inspect(m)}.exs"}} end)
-      all = result(Enum.map(shard, &passed/1), %{drift: shard_drift})
+      both = for {id, {:both, _drift}} <- Enum.zip(shard, drifts), do: id
+      outcomes = Enum.map(shard, &if(&1 in both, do: failed(&1), else: passed(&1)))
+      all = result(outcomes, %{drift: shard_drift})
 
       replies =
         Enum.zip_with(shard, drifts, fn
-          id, {:fail, drift} -> {:ok, result([failed(id)], %{drift: drift})}
-          id, drift -> {:ok, result([passed(id)], %{drift: drift})}
+          id, {failing, drift} when failing in [:fail, :both] ->
+            {:ok, result([failed(id)], %{drift: drift})}
+
+          id, drift ->
+            {:ok, result([passed(id)], %{drift: drift})}
         end)
 
-      worker = fake_worker([{:ok, all}, {:ok, all} | replies])
+      # The shard's failed tests, run once more: they fail again.
+      rerun = if both == [], do: [], else: [{:ok, result(Enum.map(both, &failed/1))}]
+      worker = fake_worker([{:ok, all}, {:ok, all} | replies ++ rerun])
       # Longest first: the shard keeps the order M1Test, M2Test..., not M1Test, M10Test...
       durations = shard |> Enum.with_index() |> Map.new(fn {id, n} -> {id, 1000 - n} end)
 
@@ -482,6 +501,40 @@ defmodule Juggernaut.Pool.BaselineTest do
 
       # M0: the one leaker is still a candidate, not the module that left it.
       assert alone(leak, [[], leak]) == {one("test/M2Test.exs (M2Test)", leak), 4}
+    end
+
+    test "a candidate whose tests fail alone as in the shard is said to (V1, V6)" do
+      leak = [@grew, @spawned]
+
+      # V1: the only candidate fails in the shard and alone.
+      assert alone(leak, [{:both, leak}, []]) ==
+               {failing_one("test/M1Test.exs (M1Test)" <> @failing, leak), 5}
+
+      # V6: its assertion fails before the cleanup that would stop its agent.
+      assert alone([@grew, @agent], [[], {:both, [@grew]}]) ==
+               {failing_one("test/M2Test.exs (M2Test)" <> @failing, [@grew]), 5}
+    end
+
+    test "in a list of candidates, the one whose tests fail alone is marked (V2)" do
+      leak = [@grew, @spawned]
+
+      assert {named, 5} = alone(leak, [{:both, leak}, leak])
+
+      assert named ==
+               "2 candidates, each run alone with no test failing that passed in the shard, " <>
+                 "left state of the same kind: test/M1Test.exs (M1Test)" <>
+                 @failing <>
+                 ": " <>
+                 Enum.join(leak, "; ") <>
+                 " -- test/M2Test.exs (M2Test): " <> Enum.join(leak, "; ")
+    end
+
+    test "a module whose tests fail alone as in the shard and that left its name left it (V3)" do
+      drift = [names(":nf_leak"), @grew]
+
+      assert alone(drift, [[], {:both, drift}]) ==
+               {"test/M2Test.exs (M2Test)" <> @failing <> ", left it: " <> Enum.join(drift, "; "),
+                5}
     end
 
     test "a decoy that is the only candidate is worded as one (M4n)" do
@@ -541,14 +594,16 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert named([names(":rd_uniq_483")], [], [], [
                "named ETS tables drifted: added [:t], removed []"
              ]) ==
-               "no module, run alone with its tests passing, left the same state"
+               "no module, run alone with no test failing that passed in the shard, left the same state"
     end
 
     test "a module that left state of another kind is not named by kind" do
       b_alone = result([passed({BTest, :t2})], %{drift: ["ports grew: 1 after boot, 2 now"]})
       message = search(b_alone, result([passed({CTest, :t3})]), [@uniq])
       refute message =~ "(BTest) left"
-      assert message =~ "no module, run alone with its tests passing, left the same state"
+
+      assert message =~
+               "no module, run alone with no test failing that passed in the shard, left the same state"
     end
 
     test "drift again on the fresh worker names the test files that may leave it (HOL-216)" do
@@ -629,8 +684,8 @@ defmodule Juggernaut.Pool.BaselineTest do
       assert message ==
                "the baseline drifts on a fresh worker: worker 1, after the 2 tests of " <>
                  "[ATest, BTest]: registered names drifted: added [:x]. Run on a fresh " <>
-                 "worker one test module at a time, no module, run alone with its tests " <>
-                 "passing, left the same state"
+                 "worker one test module at a time, no module, run alone with no test " <>
+                 "failing that passed in the shard, left the same state"
     end
 
     test "a first run that drifted and recycled the worker is named in the summary" do
