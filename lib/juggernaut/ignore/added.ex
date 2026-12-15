@@ -18,7 +18,9 @@ defmodule Juggernaut.Ignore.Added do
   A comment is new (`added/2`) when a line of code it covers was not covered, for each of
   the operators it names, at that commit. The lines of the two versions are paired by their
   text, so a comment that only moved with its code is not new, and one moved to other code
-  is. Neither is one whose reason or prefix changed, or whose filter got narrower. A line
+  is. Neither is one whose reason or prefix changed, or whose filter got narrower, on a line
+  of its own or at the end of a line (that comment is cut off its line before the lines
+  are paired). A line
   edited since, or written inside a region, is code it did not cover before. A `-file`
   comment covers the file whatever is written in it later, so it is new once. A comment that
   covers nothing is never new: the run warns that it ignores nothing.
@@ -166,13 +168,44 @@ defmodule Juggernaut.Ignore.Added do
   @doc "The directives of the version `now` of a file that are new against the version `was`."
   @spec added(version(), version()) :: [Directive.t()]
   def added({now_lines, now}, {was_lines, was}) do
-    texts = Enum.map(now_lines, &String.trim/1)
-    before = pairs(Enum.map(was_lines, &String.trim/1), texts)
+    texts = now_lines |> uncommented(now) |> Enum.map(&String.trim/1)
+    before = was_lines |> uncommented(was) |> Enum.map(&String.trim/1) |> pairs(texts)
     code = for {text, line} <- Enum.with_index(texts, 1), code?(text), do: line
     Enum.filter(now, &new?(&1, was, before, code))
   end
 
   defp code?(text), do: text != "" and not String.starts_with?(text, "#")
+
+  # The lines with each comment at the end of a line cut off, so that a line whose comment
+  # alone changed (its reason, prefix, filter or spacing) pairs with its old self, and the
+  # filters decide whether it is new.
+  defp uncommented(lines, directives) do
+    trailing =
+      for %Directive{scope: :line, first: line, comment_line: line, prefix: prefix} <- directives,
+          into: %{},
+          do: {line, prefix}
+
+    if trailing == %{} do
+      lines
+    else
+      lines
+      |> Enum.with_index(1)
+      |> Enum.map(fn {text, n} -> cut(text, trailing[n]) end)
+    end
+  end
+
+  # The line up to the `#` that opens the comment holding `prefix`.
+  defp cut(text, nil), do: text
+
+  defp cut(text, prefix) do
+    with {at, _length} <- :binary.match(text, prefix),
+         [_ | _] = hashes <- :binary.matches(binary_part(text, 0, at), "#") do
+      {hash, _length} = List.last(hashes)
+      binary_part(text, 0, hash)
+    else
+      _no_comment -> text
+    end
+  end
 
   # Past this many changed lines, between the head and the tail both versions share, a
   # diff costs seconds (Myers' is quadratic in the change): only the lines found once in

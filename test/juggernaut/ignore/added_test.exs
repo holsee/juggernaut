@@ -31,6 +31,24 @@ defmodule Juggernaut.Ignore.AddedTest do
       assert added(was, "f(1)\n# mutare:ignore\ng(2)\n") == []
     end
 
+    test "one at the end of its line is the same comment whatever its reason, prefix or spacing" do
+      was = "f(1)\ng(2) # juggernaut:ignore why\nh(3)\n"
+
+      assert added(was, "f(1)\ng(2) # juggernaut:ignore another reason\nh(3)\n") == []
+      assert added(was, "f(1)\ng(2) # mutare:ignore why\nh(3)\n") == []
+      assert added(was, "f(1)\ng(2)   #juggernaut:ignore why\nh(3)\n") == []
+      assert added(was, "f(1)\ng(2) # juggernaut:ignore[integer] why\nh(3)\n") == []
+      # Wider, or on other code, it is new.
+      assert added(
+               "f(1)\ng(2) # juggernaut:ignore[integer] why\n",
+               "f(1)\ng(2) # juggernaut:ignore why\n"
+             ) == [2]
+
+      assert added(was, "f(1)\ng(3) # juggernaut:ignore why\nh(3)\n") == [2]
+      # A "#" in the code before it is kept.
+      assert added(~s[f("#1")\n], ~s[f("#1") # juggernaut:ignore why\n]) == [1]
+    end
+
     test "one written since is new" do
       assert added("f(1)\ng(2)\n", "f(1)\n# juggernaut:ignore why\ng(2)\n") == [2]
       assert added("f(1)\ng(2)\n", "f(1) # juggernaut:ignore why\ng(2)\n") == [1]
