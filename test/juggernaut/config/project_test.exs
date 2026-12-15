@@ -85,21 +85,36 @@ defmodule Juggernaut.Config.ProjectTest do
 
     assert {:ok, %{paths: ["apps/a/lib"]}} = load_in(dir, app)
 
-    # The default paths.
-    File.rm!(Path.join(dir, ".juggernaut.exs"))
     File.rm_rf!(Path.join(dir, "lib"))
+
+    # Paths named in .juggernaut.exs: the message names it.
+    File.write!(Path.join(dir, ".juggernaut.exs"), ~s([paths: ["lib"]]))
+    assert {:error, %Error{type: :config} = error} = load_in(dir, app)
+
+    assert error.message =~
+             ~s(.juggernaut.exs: :paths entry "lib" does not exist, and this is an umbrella root)
+
+    # The default paths, with no .juggernaut.exs: the message names the default.
+    File.rm!(Path.join(dir, ".juggernaut.exs"))
     assert {:error, %Error{type: :config} = error} = load_in(dir, app)
     assert ExitCode.of(error) == 2
-    assert error.message =~ ~s(:paths entry "lib" does not exist, and this is an umbrella root)
+
+    assert error.message =~
+             ~s(the default :paths entry "lib" does not exist, and this is an umbrella root)
+
+    refute error.message =~ ".juggernaut.exs:"
+    refute error.details[:file]
     assert error.message =~ ~s(paths in .juggernaut.exs (paths: ["apps/my_app/lib"]\))
     assert error.message =~ ~s(test_paths in the root mix.exs (test_paths: ["apps/my_app/test"]\))
 
-    # Elsewhere the message is the old one.
+    # Elsewhere the message is the old one, naming where the paths came from: here a
+    # .juggernaut.exs that does not set them.
     plain = Path.join(dir, "plain")
     app = mix_project(plain, :jg_no_lib_demo, "")
     File.rm_rf!(Path.join(plain, "lib"))
+    File.write!(Path.join(plain, ".juggernaut.exs"), "[plan_limit: 500]")
     assert {:error, %Error{} = error} = load_in(plain, app)
-    assert error.message =~ ~s(:paths entry "lib" does not exist)
+    assert error.message == ~s(the default :paths entry "lib" does not exist)
     refute error.message =~ "umbrella"
   end
 

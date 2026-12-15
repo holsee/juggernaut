@@ -19,6 +19,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `lib`) says that umbrella projects are not supported, and which settings let plain apps run
   from there: `paths` in `.juggernaut.exs` and `test_paths` in the root `mix.exs`. It stops
   with exit 2 as before, and a run that worked in an umbrella root still does.
+- A `paths` entry that does not exist is named as the default when `.juggernaut.exs` does
+  not set `paths` (`the default :paths entry "lib" does not exist`). The message named
+  `.juggernaut.exs` also when there was none.
 - A change in how many mutants one file has seldom makes the next run compile the files
   after it again: each file's mutants are numbered with room to grow.
 

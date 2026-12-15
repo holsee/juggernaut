@@ -138,7 +138,7 @@ defmodule Juggernaut.Config do
   @spec load(Path.t(), %{String.t() => String.t()}) :: {:ok, t()} | {:error, Error.t()}
   def load(root, env \\ System.get_env()) do
     with {:ok, opts, file, given} <- Loader.load(root),
-         :ok <- check_paths(root, opts[:paths]) do
+         :ok <- check_paths(root, opts[:paths], :paths in given) do
       config =
         struct!(__MODULE__, [
           {:root, root},
@@ -206,10 +206,12 @@ defmodule Juggernaut.Config do
   # `./test/` is `test`: the plan matches changed files to these by prefix.
   defp normalise(path), do: path |> Path.split() |> Enum.reject(&(&1 == ".")) |> Path.join()
 
-  defp check_paths(root, paths) do
+  # The error names where the paths came from: .juggernaut.exs, or the default.
+  defp check_paths(root, paths, given?) do
     case Enum.find(paths, &(not File.dir?(Path.join(root, &1)))) do
       nil -> :ok
-      missing -> {:error, Loader.error(missing_path(missing, umbrella?(root)))}
+      missing when given? -> {:error, Loader.error(missing_path(missing, umbrella?(root)))}
+      missing -> {:error, Error.config("the default " <> missing_path(missing, umbrella?(root)))}
     end
   end
 
