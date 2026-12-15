@@ -331,8 +331,11 @@ the file defines when such code runs outside it) counts also when the cache answ
 job and no worker starts (`what the test files run as they load changed:
 test/setup_test.exs`). So do the files that load code names as a string or reads
 (`File.read!("docs/limit.txt")`, a root `LIMIT.md`, `Path.join(__DIR__, "data/x.json")`),
-from the root or from the test file's directory: a change to one drops every result, as
-the code reading it runs before any job. A path built at run time is not seen. A test file
+from the root or from the test file's directory, and the `@external_resource` files of a
+test file that runs load code: a change to one drops every result, as the code reading it
+runs before any job, and the miss names it. A named directory rests on the names in it,
+but not the project root or a directory outside it. A path built at run time is not seen
+(below). A test file
 counts whole, so that any edit to it, the body of a test included, drops every result,
 when any module of it has a compile hook (`@on_load`, `@before_compile`, `@after_compile`,
 `@after_verify`, `@on_definition`, also set by `Module.put_attribute/3`), defines a macro,
@@ -350,8 +353,14 @@ dependency) or one of Elixir and OTP. Anything else counts the file whole: a cal
 module or a function of the file, a module no alias resolves or no build has, a call on a
 value (`mod.limit()`, `f.()`, `apply/3`), a module or an atom made at run time
 (`String.to_atom/1`, `Module.concat/2`), code run from a string (`Code.eval_string/1`), or
-a module the file names by an atom or by code. A module named as data (`{MyTest, :key}`)
-or a capture (`&__MODULE__.f/2`) runs nothing and does not count. Only
+a module the file names by an atom or by code. So does any mention of a module or a
+function of the file, whatever runs it: as data (`{MyTest, :key}`, `Task.async(MyTest.A,
+:f, [])`), captured (`&__MODULE__.f/2`, `&f/1`), or through an alias bound to two modules
+or to `__MODULE__`. A field of a variable or an attribute (`c.n`, `@cfg.t`) is data. The
+digest holds the text of all load code: the names of tests and `describe` blocks, what a
+`setup` is given, the options of `use`, `import`, `alias`, `require` and `defdelegate`,
+and `unquote` fragments out of a `quote`, but a literal or a variable there (`test
+"double #{n}"`), which is no code. Only
 `test`, `property`, `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count
 as tests: a library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) counts as
 load code, so an edit to the body of such a test measures every mutant again.
@@ -377,8 +386,10 @@ where a run without the cache fails:
   test file, and a warm server worker boots again. A document a test file doctests with
   `doctest_file` is an input of that test file's results, so an edit to it is seen too. So
   are the names of the files, of any extension, in the directory of each file a test file
-  reads while it compiles (each document it doctests and each `@external_resource`): a
-  file added there or removed changes its inputs, a crash dump included. A document added
+  reads while it compiles (each document it doctests and each `@external_resource`),
+  untracked, git-ignored and hidden files and subdirectories included, in a directory
+  inside the project: a file added there or removed changes its inputs, a crash dump
+  included, and the miss is reported as `code`. A document added
   there that a wildcard picks up is seen for the core mutants only: it kills no other
   mutant until the test file is probed again (see the last item of this list for where it
   is not seen at all). A newly failing example is reported only after the test file is
@@ -413,9 +424,15 @@ where a run without the cache fails:
   or a value that is not a map, they raise different errors.
 - **The options of a case template that it applies as the test file loads** (`use
   MyApp.Case, limit: 5`, whose `__using__` puts the limit in the application environment):
-  the options of a `use` count in no digest, as otherwise every new test file with `async:
-  true` would drop every cached result. Set such a value in the test helper or a `setup`
+  literal options of a `use` count in no digest, as otherwise every new test file with
+  `async: true` would drop every cached result. Options with a call in them count. Set such a value in the test helper or a `setup`
   instead.
+- **A path that load code builds**: a file is seen only when one plain string names it
+  whole: a string literal (`"docs/limit.txt"`, `Path.join(__DIR__, "data/x.json")`), a
+  `~s`, `~S` or `~c` sigil without interpolation, a string in a constant attribute the load
+  code reads, or a literal `@external_resource`. A path built from parts
+  (`Path.join("docs", "limit.txt")`, `"docs/" <> name`) or by interpolation is not seen.
+  Name the file whole, or declare it with `@external_resource`.
 - **Load code that reaches `Module` through a function outside the file** (a helper under
   `test/support` that calls `Module.get_attribute(module, :limit)` on the module it is
   given): the constants it reads that way are not seen. Call `Module` by name in the test

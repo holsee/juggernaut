@@ -425,8 +425,9 @@ mutants of the files after it in the run, so a worker whose start ran one of tho
 or whose test files were compiled against one, boots again too; the recycle says
 `renumbered`.
 
-A warm run reads the cache and never writes it: every run on a pool reused from an earlier
-request, in any lane, reports `cache_written` false with the reason `a warm run does not
+A warm run never writes the cache (in the gate or inner lane it reads it; the release lane
+and `--no-cache` read nothing): every run on a pool reused from an earlier request, in any
+lane, reports `cache_written` false with the reason `a warm run does not
 write the cache`, and only the run that booted the pool writes as a cold run does. A
 `--watch` run with no lane given is in the inner lane. A warm verdict is for the edit
 loop: before any verdict run (the gate, the release lane before a tag, `--no-cache`),

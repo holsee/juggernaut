@@ -103,8 +103,10 @@ every selected test.
   struct default, a macro, `@attr B.f()`, a `use`, an `@external_resource` file) drops
   the results that rest on it. No key covers a file read while compiling without
   `@external_resource`, or an environment variable that `cache_env` does not name: after
-  such a change, run `--lane release`, and delete `_build/juggernaut/cache` to drop the
-  old results (`--no-cache` does not refresh them).
+  such a change, stop the server (`mix juggernaut.server --stop`), delete
+  `_build/juggernaut/sandbox` and `_build/juggernaut/coverage`, then run the release lane
+  (configuration.md, "What the cache does not see"); delete `_build/juggernaut/cache` to
+  drop the old results (`--no-cache` does not refresh them).
 - A run that reused less than you expected says why: `summary.reused.miss.globals` is
   what dropped the whole cache (such as `data files changed: ...`), `miss.mutants` counts
   the misses by reason (`new`, `code`, `tests`, `coverage`, `weakened`, `boot`), and

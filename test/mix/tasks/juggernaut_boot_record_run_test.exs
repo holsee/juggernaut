@@ -104,6 +104,17 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   @env_a "defmodule A do\n  def big?(n), do: n > Application.fetch_env!(:stale_cache, :limit)\nend\n"
 
   # HOL-610, round 7d: load code reads the limit from a document named only as a string.
+  @names_root """
+  defmodule ZTest do
+    use ExUnit.Case
+    @root Path.expand("..", __DIR__)
+
+    test "z" do
+      assert File.dir?(@root)
+    end
+  end
+  """
+
   @reads_document """
   defmodule ZTest do
     use ExUnit.Case
@@ -204,6 +215,26 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       end
     end
     """
+  end
+
+  # Load code that sets the limit `A` reads, in a form rule D trusts (round 7e, rule H).
+  defp put_test(limit, form) do
+    put = "Application.put_env(:stale_cache, :limit, #{limit})"
+
+    body =
+      case form do
+        :name ->
+          "  test \"z \#{#{put}}\" do\n    assert true\n  end\n"
+
+        :unquote ->
+          "  test \"z\" do\n    assert unquote(#{put}) == :ok\n  end\n"
+
+        :setup ->
+          "  setup do\n    _ = unquote(#{put})\n    :ok\n  end\n\n" <>
+            "  test \"z\" do\n    assert true\n  end\n"
+      end
+
+    "defmodule ZTest do\n  use ExUnit.Case\n\n" <> body <> "end\n"
   end
 
   defp sibling_use_test(limit, directive \\ "use ZTest.Setup") do
@@ -451,6 +482,15 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       {:load_reads_document, [],
        %{"lib/a.ex" => @env_a, "test/z_test.exs" => @reads_document, "docs/limit.txt" => "5\n"},
        fn _files -> %{"docs/limit.txt" => "10\n"} end},
+      # HOL-610, round 7e, rule H: load code that sets it in a test name, an unquote
+      # fragment or a setup's unquote fragment, each a form rule D trusts as it calls only
+      # outside the file; its text is in the digest.
+      {:test_name_put, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => put_test(5, :name)},
+       fn _files -> %{"test/z_test.exs" => put_test(10, :name)} end},
+      {:unquote_put, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => put_test(5, :unquote)},
+       fn _files -> %{"test/z_test.exs" => put_test(10, :unquote)} end},
+      {:setup_unquote_put, [], %{"lib/a.ex" => @env_a, "test/z_test.exs" => put_test(5, :setup)},
+       fn _files -> %{"test/z_test.exs" => put_test(10, :setup)} end},
       # HOL-610, round 4: a doctest is built from the docs of the module it names.
       # The edited example, `double(0)`, kills fewer of its mutants than `double(3)` does.
       {:doctest_example_changed, [], doctested(@doc_d, "doctest D"),
@@ -526,6 +566,14 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
            "defmodule ETest do\n  use ExUnit.Case\n\n  test \"quad\" do\n    assert E.quad(1) == 4\n    assert E.quad(2) == 8\n  end\nend\n",
          ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/d.ex"]]\n)
        }), &edited(&1, "lib/d.ex", "Doubles.", "Doubles a number."), 0},
+      # HOL-610, round 7e, rule E: load code names the root and the directory above it
+      # (`".."`); a file added there, not tracked, is read by no test.
+      {:root_untracked, Map.put(two, "test/z_test.exs", @names_root),
+       fn _files -> {:untracked, %{"erl_crash.dump" => "=erl_crash_dump:0.5\n"}} end, 0},
+      {:parent_untracked, Map.put(two, "test/z_test.exs", @names_root),
+       fn _files ->
+         {:untracked, %{"../jg_sibling_#{System.unique_integer([:positive])}.txt" => "1\n"}}
+       end, 0},
       {:function_added_elsewhere, two,
        &edited(&1, "lib/b.ex", "  def double", "  def triple(n), do: n * 3\n\n  def double"), 6},
       {:attribute_added_elsewhere, two,
@@ -623,8 +671,30 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
     commit!(ctx.root, files, true)
     no_coverage_index(ctx)
     first = run(ctx)
-    commit!(ctx.root, change.(files))
-    {name, %{first: first, cached: run(ctx), dropped: dropped}}
+
+    added =
+      case change.(files) do
+        {:untracked, added} ->
+          untracked!(ctx.root, added)
+
+        changed ->
+          commit!(ctx.root, changed)
+          []
+      end
+
+    cached = run(ctx)
+    Enum.each(added, &File.rm!/1)
+    {name, %{first: first, cached: cached, dropped: dropped}}
+  end
+
+  # Files written but not committed, one outside the project too: their paths.
+  defp untracked!(root, files) do
+    for {file, content} <- files do
+      path = Path.expand(file, root)
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, content)
+      path
+    end
   end
 
   # The cases share one copy: a coverage index an earlier case left is not probed again
@@ -1217,6 +1287,9 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :test_elixir_prefix_use,
         :test_name_sibling,
         :load_reads_document,
+        :test_name_put,
+        :unquote_put,
+        :setup_unquote_put,
         :doctest_example_changed,
         :doctest_example_removed,
         :doctest_moduledoc,
@@ -1237,7 +1310,9 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
         :attribute_added_elsewhere,
         :clause_added_to_a_server,
         :doc_edit_of_a_doctested_module,
-        :doctest_reach
+        :doctest_reach,
+        :root_untracked,
+        :parent_untracked
       ] do
     test "an edit to nothing that ran keeps the results it does not touch: #{name}",
          %{kept: kept} do

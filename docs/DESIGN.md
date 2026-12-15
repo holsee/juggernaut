@@ -1066,12 +1066,20 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   when every call in it goes to a module the file does not define, after alias expansion,
   that the sandbox built or the VM loads (`Juggernaut.Cache.known/1`); a call into the
   file, an unknown module, a call on a value, `apply`, an atom or module made at run time and
-  `Code.eval_string/1` count the file whole. Rule E folds the content of the files its load
-  code names as strings into its load digest. The narrower rules do not read the code such a
+  `Code.eval_string/1` count the file whole. Round 7e adds rule N: any mention of a module
+  or function of the file in load code (data, an MFA, a capture, `__MODULE__`, an alias
+  bound twice or to `__MODULE__`) counts it whole, checked before resolution; and rule H:
+  the narrow digest holds the text of all load code, test names, setup arguments,
+  directive and `defdelegate` options and `unquote` fragments out of a `quote` included,
+  but literals and variables. Rule E folds the content of the files its load code names
+  as strings, and its literal `@external_resource` files, into the load inputs, one entry
+  per path so that a miss names it; a named directory counts only inside the project and
+  not at its root. The narrower rules do not read the code such a
   file reaches as it loads, and the round 6 and 7 reviews found stale cold kills through
   each way of naming a sibling or `Module`; these rules do not depend on the naming. Such
-  files are rare (one of Juggernaut's 192 test files, which defines a `defmacrop`, and one of
-  its 35 fixture test files, which names a module by code); one loses reuse on any edit to it. Only `test`, `property`,
+  files are rare (three of Juggernaut's 192 test files: one defines a `defmacrop`, two hand
+  their own module or function to code at load; and one of its 35 fixture test files, which
+  names a module by code); one loses reuse on any edit to it. Only `test`, `property`,
   `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count as tests: a
   library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) is load code, so an
   edit to its body measures every mutant again. On the server's warm pool, a changed
@@ -1079,8 +1087,11 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   instead of being hot loaded (§10.9).
   Not seen: an `@on_load` that a macro of another file sets (its module loads before
   counting), and code found at run time at start (a `start/2` that calls `boot/0` on every
-  module that exports it) when a module with one is added, and load code that reaches
-  `Module` through a function outside the file.
+  module that exports it) when a module with one is added, load code that reaches
+  `Module` through a function outside the file, and a path load code builds from parts
+  (`Path.join("docs", "x.txt")`, interpolation): a file is seen only when one plain string
+  names it whole (a string literal, a `~s`, `~S` or `~c` sigil without interpolation, a
+  constant attribute load code reads, a literal `@external_resource`; HOL-610 round 7e).
 - The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
   result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,
   `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint
@@ -2618,7 +2629,8 @@ module keeps what its start or its test files were built from, and HOL-610's rou
 review measured wrong warm results without the recycle. Load the
 metamutants of one compile unit with `:code.atomic_load/1`.
 
-A warm run reads the cache and never writes it (HOL-610 round 7): a reload recycles on
+A warm run never writes the cache (HOL-610 round 7; in the gate or inner lane it reads it,
+the release lane and `--no-cache` read nothing): a reload recycles on
 what it can see, and the round 6 and 7 reviews found routes it does not: a module moved
 to another file with its code unchanged, an edit to a persisted attribute (one read
 through `__info__(:attributes)`), project code that `config/runtime.exs` calls (HOL-629)
@@ -2753,10 +2765,11 @@ internals.
   (I23), the config load, and the sync/compile/hot-load step.
 - Idle timeout stops the server (releases DB connections; plan Q9). Never two pools.
 - `--watch`: polls mtimes under `paths`, `test_paths` and `config/` every 500 ms
-  (no new dependency), debounces 300 ms, and queues an inner-lane run of the changed
-  clauses.
+  (no new dependency), debounces 300 ms, and queues a run of the changed clauses, in the
+  inner lane when no `--lane` is given (the command line's lane otherwise).
 - A run on the pool booted for its request writes the cache as a cold run does; a run on a
-  pool reused from an earlier request reads it and never writes it (§10.9). A warm verdict
+  pool reused from an earlier request never writes it (§10.9; in the gate or inner lane it
+  reads it, the release lane and `--no-cache` read nothing). A warm verdict
   is for the edit loop; a gate decision comes from a cold run (stop the server, or CI).
   Known warm-only gaps include a module moved to another file with its code unchanged, an
   edit to a persisted attribute, project code that `config/runtime.exs` calls, and a
@@ -2825,7 +2838,7 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   server's own last frame says so, when the job crashed and when the token is refused, and
   a run the server refuses before it is queued is written to `--output` by the server; a watch prints it and keeps
   watching); `--watch` queues runs of the inner
-  lane's default scope (`--since base`), not of the exact changed files; a running job
+  lane's default scope when no `--lane` is given (`--since base`), not of the exact changed files; a running job
   is not cancelled when its client disconnects (it may be mid-way through the pool; a
   waiting one is dropped and those behind it are told their new positions);
   `events.ndjson` is not written.
