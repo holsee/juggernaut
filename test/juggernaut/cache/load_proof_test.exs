@@ -23,6 +23,10 @@ defmodule Juggernaut.Cache.LoadProofTest do
     alias: {"alias Ext.Sib, as: S\n  S.x()", "alias ZTest.Sib, as: S\n  S.x()"},
     plain_alias: {"alias Ext.Lim\n  Lim.x()", "alias ZTest.Sib\n  Sib.x()"},
     multi_alias: {"alias Ext.{Lim, Max}\n  Max.x()", "alias ZTest.{Other, Sib}\n  Sib.x()"},
+    alias_options:
+      {"alias Ext.Lim, warn: false\n  Lim.x()", "alias ZTest.Sib, warn: false\n  Sib.x()"},
+    alias_atom:
+      {~s|alias :"Elixir.Ext.Lim"\n  Lim.x()|, ~s|alias :"Elixir.ZTest.Sib"\n  Sib.x()|},
     chained_alias:
       {"alias Ext.Deep, as: D\n  alias D.Lim, as: L\n  L.x()",
        "alias ZTest, as: Z\n  alias Z.Sib, as: L\n  L.x()"},
