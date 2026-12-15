@@ -415,7 +415,15 @@ defmodule Juggernaut.Peer.Boot do
     :ok
   end
 
-  defp tests(acc) do
+  @doc """
+  The `:tests` stage: loads the test helper and the test files (`test_files/2`, those
+  `split_files/2` leaves for boot) with the compile tracer on, and puts in `acc` the
+  test modules, what the files compiled in (`:compile`, `Juggernaut.Peer.CompileTrace`,
+  the doctested modules included), the pending files and, for a worker that counted its
+  start, the boot sites and the boot footprint.
+  """
+  @spec tests(map()) :: {:ok, map()} | {:error, String.t()}
+  def tests(acc) do
     ExUnit.start(autorun: false)
     paths = Keyword.get(acc.project, :test_paths, ["test"])
     # What the test files compile in from the project (HOL-183), traced while they load.
