@@ -71,7 +71,7 @@ mix juggernaut.explain ID        # one survivor in full, and why no test caught 
 
 Write the test that tells the mutant from your code, then `mix juggernaut.check ID` to see
 it killed. For a faster loop, `mix juggernaut --since HEAD~1` mutates only the clauses you
-changed, and `mix juggernaut --watch` runs the inner lane on every save.
+changed, and `mix juggernaut --watch` runs the inner lane (or the lane given) on every save.
 
 Status: `0.5.2`, pre-1.0. Elixir 1.20, OTP 29.
 
@@ -400,8 +400,8 @@ also covers tests that call `ExUnit.run/0` themselves.
 
 ```sh
 mix juggernaut.server            # in one terminal; Ctrl-C, --stop or --idle-timeout ends it
-mix juggernaut --files lib/a.ex  # elsewhere: attaches, same output and exit code
-mix juggernaut --watch           # starts or attaches; the inner lane on every saved change
+mix juggernaut --files lib/a.ex  # elsewhere: attaches; same output and exit code but for the known warm gaps
+mix juggernaut --watch           # starts or attaches; a run on every saved change, inner lane unless --lane
 ```
 
 The server keeps one pool of workers between runs. The workers boot with the first run
@@ -425,14 +425,14 @@ mutants of the files after it in the run, so a worker whose start ran one of tho
 or whose test files were compiled against one, boots again too; the recycle says
 `renumbered`.
 
-A warm run reads the cache and never writes it: a gate run on a pool reused from an
-earlier request reports `cache_written` false with the reason `a warm run does not write
-the cache`, and only the run that booted the pool writes as a cold run does. A `--watch`
-run is in the inner lane, which only reads the cache, and says `the inner lane only reads
-the cache`. A warm verdict is for the edit loop; take a gate decision from a cold run, as
-CI makes, or stop the server first (`mix juggernaut.server --stop`). Known gaps, where a
-warm run gives a result a fresh one would not, include a module moved to another file
-with its code unchanged, an edit to a persisted attribute (one read through
+A warm run reads the cache and never writes it: every run on a pool reused from an earlier
+request, in any lane, reports `cache_written` false with the reason `a warm run does not
+write the cache`, and only the run that booted the pool writes as a cold run does. A
+`--watch` run with no lane given is in the inner lane. A warm verdict is for the edit
+loop: before any verdict run (the gate, the release lane before a tag, `--no-cache`),
+stop the server (`mix juggernaut.server --stop`), or take the verdict from CI. Known
+gaps, where a warm run gives a result a fresh one would not, include a module moved to
+another file with its code unchanged, an edit to a persisted attribute (one read through
 `__info__(:attributes)`), project code that `config/runtime.exs` calls, and a document a
 `doctest_file` wildcard newly matches.
 
@@ -485,6 +485,11 @@ changed since the tag; it misses a weakened test, which the wider
 `JUGGERNAUT_BASE=<last tag> mix juggernaut --lane release --core` catches by taking the
 changed files whole and the code changed tests cover, at more mutants), and leave `--full` (every file) to a person who asks for it. A run
 cut by `--budget` or `--max-mutants` is `incomplete`, never a pass.
+
+Before any verdict run (the gate before a handover or merge, the release lane before a
+tag, or `--no-cache`), stop the server with `mix juggernaut.server --stop`, or take the
+verdict from CI. Do it every time: a run on a reused server pool says so
+(`cache_written.reason` is `a warm run does not write the cache`) only once it has run.
 
 Exit 3 is never a verdict about your tests: report it rather than change tests for it.
 Do not add ignore comments or triage claims to make a gate pass without saying so; both
