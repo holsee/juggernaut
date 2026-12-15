@@ -313,9 +313,13 @@ results, and the run after it measures every mutant again. The miss is named in
 `summary.reused.miss.globals` (`the code that ran as the workers started changed:
 lib/my_app/application.ex`, `the last run that wrote the cache started it over, ...`).
 What a test file runs as it loads outside its tests (a call in its module body, `@data
-Setup.load()`, a constant it reads, also through `Module.get_attribute/2`, and a helper
-module of the file it may call) counts also when the cache answers every job and no
-worker starts (`what the test files run as they load changed: test/setup_test.exs`).
+Setup.load()`, a constant it reads, also through `Module.get_attribute/2`, a helper module
+the file defines when such code runs outside it, and a module of the file with a compile
+hook such as `@after_compile`) counts also when the cache answers every job and no worker
+starts (`what the test files run as they load changed: test/setup_test.exs`). Only
+`test`, `property`, `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count
+as tests: a library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) counts as
+load code, so an edit to the body of such a test measures every mutant again.
 
 When a data file, a named document, a `cache_env` value, `mix.lock`, or a file under
 `config/`, under `priv/` or under the test paths (but a test file) changes, the sandbox
@@ -362,6 +366,13 @@ code would not give, and pass where a run without the cache fails:
   the options of a `use` count in no digest, as otherwise every new test file with `async:
   true` would drop every cached result. Set such a value in the test helper or a `setup`
   instead.
+- **A function that a test file's load code calls in a test case module, or in a helper
+  module of another test file**: only the file's own helper modules count. Move such a
+  function into a helper module of the file, or under `test/support`, which is compiled
+  code.
+- **Load code that reaches `Module` through an alias, `apply/3` or a helper** (`alias
+  Module, as: M`, then `M.get_attribute(__MODULE__, :limit)`): the constants it reads
+  that way are not seen. Call `Module` by name.
 - **A module a test keeps in a module attribute** (`@subject Limit`, then
   `%@subject{}`): the compiler does not report it to the tracer as a module the test
   uses. Name the module where it is used instead.

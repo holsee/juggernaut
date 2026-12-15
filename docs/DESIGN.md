@@ -1053,13 +1053,19 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   of what each test file runs as it loads, outside its tests (`Cache.Footprint.loads/1`):
   when the cache answers every job, no worker starts, so the boot record alone would miss a
   new test file whose body changes global state; it holds each constant such code reads
-  (also through `Module.get_attribute/2`) and, when there is such code, every module the
-  file defines but its test cases. On the server's warm pool, a changed module whose file
-  ran as a worker started, or that a test file was compiled against, recycles that worker
+  (also through `Module.get_attribute/2`), every module the file defines but its test cases
+  when such code runs outside it (a helper it may call; none inside a test or a setup), and
+  a module of the file with a compile hook (`@after_compile`). Only `test`, `property`,
+  `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count as tests: a
+  library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) is load code, so an
+  edit to its body measures every mutant again. On the server's warm pool, a changed
+  module whose file ran as a worker started, or that a test file was compiled against, recycles that worker
   instead of being hot loaded (§10.9).
   Not seen: an `@on_load` that a macro of another file sets (its module loads before
   counting), and code found at run time at start (a `start/2` that calls `boot/0` on every
-  module that exports it) when a module with one is added.
+  module that exports it) when a module with one is added, a function of a test case module
+  or of another test file's helper that load code calls, and load code that reaches
+  `Module` through an alias, `apply/3` or a helper.
 - The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
   result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,
   `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint
@@ -2586,7 +2592,14 @@ beam, docs included, as a doctest is built from them (`Peer.Reload.remember/2`).
 added or deleted recycles it too: counting reads the modules of the application spec the
 worker loaded at start, so a new one would never be counted and a deleted one would stay
 loaded. So does a change to a file a loaded test file read as it compiled (a document it
-doctests, an `@external_resource`), whose tests were built from it. A changed test file recycles the workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
+doctests, an `@external_resource`), whose tests were built from it. A changed test file starts a new pool.
+An edit that adds or removes a mutant renumbers the metamutants of the later files of the run, so they compile
+again with their sources unchanged: a worker recycles when one of them ran as it started or
+a test file was compiled against it, and the reason says `renumbered` (its checkout source
+was not modified since the worker loaded it). The beam compare stays: hot loading such a
+module keeps what its start or its test files were built from, and HOL-610's round 5
+review measured wrong warm results without the recycle. Load the
+metamutants of one compile unit with `:code.atomic_load/1`.
 
 ## 11. Views
 
@@ -2695,12 +2708,15 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   worker loads the beams whose MD5 changed (`:code.soft_purge/1` then
   `:code.atomic_load/1`; old code still running, a changed module whose file ran as the
   worker started, a changed module loaded from memory, or one a loaded test file was
-  compiled against, docs included, or a change to the modules an application lists (one
-  added or deleted, as counting reads the spec loaded at start), recycles the worker,
-  §10.9) and disarms call counting,
+  compiled against, docs included, a change to the modules an application lists (one
+  added or deleted, as counting reads the spec loaded at start), or a change to a file a
+  loaded test file read as it compiled (a document it doctests), recycles the worker, and
+  the reason says `renumbered` when only the mutant numbers moved, §10.9) and disarms call
+  counting,
   which arms again on the next measured job. The pool key also holds the sandbox build key
-  (`_build/juggernaut.key`: files under `priv/`, git-ignored ones included, test data,
-  in-repo path dependencies and `cache_env` values), so a change to what the start may
+  (`_build/juggernaut.key`: files under `priv/`, git-ignored ones included, the data
+  files and named documents, in-repo path dependencies and `cache_env` values), so a change
+  to what the start may
   read outside the code starts a new pool. Worker recycles of earlier runs
   are not reported by a later one.
 - The client sends the values of its `JUGGERNAUT_*` variables and only the names of the

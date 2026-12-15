@@ -287,10 +287,13 @@ two have a setting that keeps 0.5.2's behaviour. The
   a helper module of the file that such code may call, and a module of the file with a
   compile hook such as `@after_compile`), counts even when the cache
   answers every job and no worker starts. Such code runs in no job, yet every job sees what
-  it did; 0.5.2 has this fault too. The cost: any edit to a file whose code ran at start
-  measures every mutant again, unless it is inside a function of the file that did not run
-  and the file does not count whole; a file that counts whole does on any edit to its code,
-  and a file compiled into that code or one with an `@on_load` function on any change, a
+  it did; 0.5.2 has this fault too. Only `test`, `property`, `describe`, `setup`,
+  `setup_all`, `doctest` and `doctest_file` count as tests there: a library's test macro
+  (Wallaby's `feature`, Mock's `test_with_mock`) counts as load code, so an edit to the
+  body of such a test measures every mutant again. The cost: any edit to a file whose
+  code ran at start measures every mutant again, unless it is inside a function of the
+  file that did not run and the file does not count whole; a file that counts whole does on
+  any edit to its code, and a file compiled into that code or one with an `@on_load` function on any change, a
   comment included. The modules a test file uses as it loads (a struct it builds as
   `%Cart{}`, a module it imports, a module it doctests) are among them, so a new field of
   such a struct, or a new function in a doctested module, does too. A module that a test

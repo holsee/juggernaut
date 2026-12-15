@@ -15,13 +15,18 @@ defmodule Juggernaut.Server do
   variable names before the job is queued. The pool boots with the first job (its compile
   builds the sandbox the workers load) and is reused while the config fingerprint, the
   pool size, `mix.exs`, `config/`, the test files and the sandbox build key (files under
-  `priv/`, git-ignored ones included, test data, in-repo path dependencies and `cache_env`
-  values) stay the same (`pool_key/1`); otherwise it is stopped and a new one boots. A
-  stopped acceptor stops the server. Workers load the beams a run's compile changed before
-  its jobs (`Juggernaut.Pool.Worker.reload/1`), but a worker boots again instead when a
-  changed module ran as it started, was loaded from memory (`Mimic.copy/1`), or is one a
-  test file was compiled against (a macro, a struct, a doctested module, docs included),
-  so a warm run measures what a fresh one would.
+  `priv/`, git-ignored ones included, the data files and named documents, in-repo path
+  dependencies and `cache_env` values) stay the same (`pool_key/1`); otherwise it is
+  stopped and a new one boots. A stopped acceptor stops the server. Workers load the beams
+  a run's compile changed before its jobs (`Juggernaut.Pool.Worker.reload/1`), but a
+  worker boots again instead when a changed module ran as it started, was loaded from
+  memory (`Mimic.copy/1`), or is one a test file was compiled against (a macro, a struct, a
+  doctested module, docs included), when a module of the project was added or deleted, and
+  when a file a test file read as it compiled changed (a document it doctests, an
+  `@external_resource`), so a warm run measures what a fresh one would. An edit that adds
+  or removes a mutant renumbers the mutants of the later files of the run: their workers
+  boot again when one of them ran as they started or a test file was compiled against it,
+  and the recycle says `renumbered`.
 
   Options of `start_link/1`: `:root` (required), `:env` (`System.get_env/0`),
   `:idle_timeout_ms` (default 30 minutes; 0 never), `:workers` (pool size; default from
