@@ -406,6 +406,62 @@ more"}))) ==
       assert {[_, _], [], _reuse} = looked_up.()
     end
 
+    # HOL-610, round 3: a run whose workers ran other code as they started writes under new
+    # globals, alone; the next run says why the older results are gone.
+    test "a write under another start carries no earlier result, and the next run says so",
+         ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+
+      write!(
+        ctx.root,
+        "lib/boot.ex",
+        "defmodule Boot do\n  def init, do: 5\n  def other, do: 1\nend\n"
+      )
+
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+
+      record_ctx = fn started ->
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: %{
+            results.killed.mutant_id => killed_footprint(),
+            results.survived.mutant_id => survived_footprint()
+          },
+          boot: started
+        })
+      end
+
+      looked_up = fn ->
+        {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+        Reuse.lookup(reuse, jobs(), lookup)
+      end
+
+      {[], jobs, reuse} = looked_up.()
+      killed = %{results.killed.mutant_id => results.killed}
+      first = [{"lib/boot.ex", Boot, :init, 0}]
+
+      assert {:ok, %{written: true, entries: 1}} =
+               Reuse.record(reuse, run(killed), jobs, record_ctx.(first))
+
+      # The cache it looks up still holds the killed result; this start ran other code.
+      {[%{status: :killed}], [_] = jobs, reuse} = looked_up.()
+      assert reuse.miss.globals == nil
+      survived = %{results.survived.mutant_id => results.survived}
+      other = [{"lib/boot.ex", Boot, :other, 0}]
+
+      assert {:ok, %{written: true, entries: 1}} =
+               Reuse.record(reuse, run(survived), jobs, record_ctx.(other))
+
+      assert {[%{status: :survived}], [_], reuse} = looked_up.()
+
+      assert reuse.miss.globals ==
+               "the last run that wrote the cache started it over, without the results " <>
+                 "before it: the code that ran as the workers started changed: lib/boot.ex"
+    end
+
     # HOL-183: the compile-time inputs come from a subprocess in the sandbox, so they are
     # read only when there is a result to record, and a run that cannot read them writes
     # nothing rather than entries that would miss a change to them.

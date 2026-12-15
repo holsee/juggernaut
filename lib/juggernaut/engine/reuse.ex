@@ -665,7 +665,7 @@ defmodule Juggernaut.Engine.Reuse do
         inputs: inputs,
         globals_of: globals_of,
         miss: %{
-          globals: globals_miss(path, inputs),
+          globals: globals_miss(path, inputs, outcome.misses),
           mutants: outcome.stats.reasons,
           unkeyed: reuse.unkeyed
         }
@@ -725,11 +725,23 @@ defmodule Juggernaut.Engine.Reuse do
         {"data", data} | Enum.map(loads, fn {file, sha} -> {"loads:" <> file, sha} end)
       ])
 
-  # Why nothing was cached under these globals, or nil when something was.
-  defp globals_miss(path, inputs) do
-    if File.dir?(Shard.dir(path, inputs.globals)),
-      do: nil,
-      else: Inputs.changed(Inputs.read(path), inputs, Shard.cached?(path))
+  # Why nothing was cached under these globals, or nil when something was: then, when a job
+  # missed and the last write started the cache over (`started/3`), why it did.
+  defp globals_miss(path, inputs, misses) do
+    previous = Inputs.read(path)
+
+    cond do
+      not File.dir?(Shard.dir(path, inputs.globals)) ->
+        Inputs.changed(previous, inputs, Shard.cached?(path))
+
+      misses != [] and previous != nil and previous.globals == inputs.globals and
+          is_binary(previous.restarted) ->
+        "the last run that wrote the cache started it over, without the results before it: " <>
+          previous.restarted
+
+      true ->
+        nil
+    end
   end
 
   defp finding(finding) do
@@ -828,7 +840,7 @@ defmodule Juggernaut.Engine.Reuse do
          entries = Cache.entries(items, record_ctx),
          true <- entries != %{} || {:ok, not_written("no new result to record")},
          {:boot, boot} <- boot(ctx, compile),
-         {cache, inputs} = started(reuse, cache, boot),
+         {cache, inputs} = started(reuse, cache, boot, path),
          # Only the shards of the files that gained an entry are written again.
          # juggernaut:ignore[call_removal] a shard named twice is written twice, the same
          files = entries |> Map.values() |> Enum.map(& &1["file"]) |> Enum.uniq(),
@@ -872,13 +884,22 @@ defmodule Juggernaut.Engine.Reuse do
   # The cache and its inputs under the code that ran as the workers started this time.
   # When that is not what the cache was looked up under, nothing looked up rests on it:
   # the run's results go under new globals, alone.
-  defp started(reuse, cache, boot) do
+  # When results were cached under the globals looked up, the inputs say why they are left
+  # behind, for the next run that misses (`globals_miss/3`).
+  defp started(reuse, cache, boot, path) do
     globals = globals(reuse.globals_of, boot)
     inputs = reuse.inputs && %{reuse.inputs | globals: globals, boot: boot}
 
-    if globals == cache.globals,
-      do: {cache, inputs},
-      else: {%Cache{globals: globals}, inputs}
+    cond do
+      globals == cache.globals ->
+        {cache, inputs}
+
+      inputs != nil and File.dir?(Shard.dir(path, cache.globals)) ->
+        {%Cache{globals: globals}, Inputs.restarted(inputs, reuse.inputs)}
+
+      true ->
+        {%Cache{globals: globals}, inputs}
+    end
   end
 
   # The compile-time inputs entries rest on (HOL-183), read once there is a result to

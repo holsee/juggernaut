@@ -15,6 +15,8 @@ defmodule Juggernaut.Cache.Inputs do
   footprint (`boot`, `Juggernaut.Engine.Reuse`): the next run checks it before any lookup;
   and a short hash of the code each test file runs as it loads, outside its tests
   (`loads`, `Juggernaut.Cache.Footprint.loads/1`), for the files that have such code.
+  When a write started the cache over under other globals than the run looked up
+  (`restarted`), it keeps why.
   """
 
   alias Juggernaut.Store
@@ -32,7 +34,8 @@ defmodule Juggernaut.Cache.Inputs do
           env: %{String.t() => String.t()},
           protocols: %{String.t() => String.t()},
           boot: Juggernaut.Cache.Footprint.recorded(),
-          loads: %{String.t() => String.t()}
+          loads: %{String.t() => String.t()},
+          restarted: String.t() | nil
         }
 
   @doc """
@@ -60,7 +63,8 @@ defmodule Juggernaut.Cache.Inputs do
       env: short(env),
       protocols: short(protocols),
       boot: boot,
-      loads: %{}
+      loads: %{},
+      restarted: nil
     }
   end
 
@@ -70,6 +74,13 @@ defmodule Juggernaut.Cache.Inputs do
   """
   @spec with_loads(t(), [{String.t(), String.t()}]) :: t()
   def with_loads(inputs, loads), do: %{inputs | loads: short(loads)}
+
+  @doc """
+  `inputs`, under which a write started the cache over, without the results looked up
+  under `looked_up`, with the reason (`changed/3`) for the next run to give.
+  """
+  @spec restarted(t(), t()) :: t()
+  def restarted(inputs, looked_up), do: %{inputs | restarted: changed(looked_up, inputs)}
 
   # 16 hex digits are enough to tell a changed file apart, and keep the file small.
   defp short(pairs), do: Map.new(pairs, fn {file, sha} -> {file, String.slice(sha, 0, 16)} end)
@@ -92,7 +103,8 @@ defmodule Juggernaut.Cache.Inputs do
         "env" => inputs.env,
         "protocols" => inputs.protocols,
         "boot" => inputs.boot,
-        "loads" => inputs.loads
+        "loads" => inputs.loads,
+        "restarted" => inputs.restarted
       })
 
     # juggernaut:ignore[string] the guard's label, named only for a write that leaves its root, which file/1 never does
@@ -113,7 +125,8 @@ defmodule Juggernaut.Cache.Inputs do
           env: files(map["env"]),
           protocols: files(map["protocols"]),
           boot: files(map["boot"]),
-          loads: files(map["loads"])
+          loads: files(map["loads"]),
+          restarted: if(is_binary(map["restarted"]), do: map["restarted"])
         }
 
       _missing_or_other ->

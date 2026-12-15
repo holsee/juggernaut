@@ -280,6 +280,9 @@ two have a setting that keeps 0.5.2's behaviour. The
   `summary.reused.miss.globals` names the files (`the code that ran as the workers started
   changed: lib/my_app/application.ex`, `what the test files run as they load changed:
   test/my_app/setup_test.exs`).
+  A run whose workers ran other code as they started writes its results alone, without the
+  earlier ones, and the next run that misses says so in `miss.globals` (`the last run that
+  wrote the cache started it over, ...`).
 - The server's warm pool (`mix juggernaut.server`, `--watch`) boots a worker again when
   code that ran as it started changed, instead of loading the new code into it. A
   GenServer's state, or a term put at start, stayed as the old code made it, so the run
