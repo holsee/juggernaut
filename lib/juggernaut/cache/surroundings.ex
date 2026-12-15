@@ -227,7 +227,13 @@ defmodule Juggernaut.Cache.Surroundings do
   defp defined({:., _meta, [_target, name]}) when name in @modules or name in @macros, do: [name]
 
   defp defined({{:., _meta, [target, :put_attribute]}, _m, [_module, name | _value]}),
-    do: if(elixir_module?(target), do: put(AST.literal_value(name)), else: [])
+    do: if(elixir_module?(target), do: put(name), else: [])
+
+  # `__MODULE__ |> Module.put_attribute(name, value)`: the name is the first argument.
+  defp defined(
+         {:|>, _meta, [_module, {{:., _m, [target, :put_attribute]}, _m2, [name | _value]}]}
+       ),
+       do: if(elixir_module?(target), do: put(name), else: [])
 
   defp defined({:., _meta, [target, :create]}),
     do: if(elixir_module?(target), do: [:create], else: [])
@@ -238,17 +244,22 @@ defmodule Juggernaut.Cache.Surroundings do
   defp defined({name, _meta, [_ | _]}) when name in @modules or name in @macros, do: [name]
   defp defined({:@, _meta, [{name, _m, [_value]}]}) when name in @hooks, do: [name]
 
+  # A value that is not a constant (`@compile Opts.fast()`) may hold `:inline`.
   defp defined({:@, _meta, [{:compile, _m, [value]}]}),
-    do: if(found(value, &inline/1) == [], do: [], else: [:inline])
+    do: if(found(value, &inline/1) == [] and constant?(value), do: [], else: [:inline])
 
   defp defined(node), do: if(module_renamed?(node), do: [:create], else: [])
 
   # `Module.put_attribute/3` of a hook, of `:compile` (which may inline), or of a name not
   # written as a literal, which may be either (and so `:on_load`).
-  defp put({:ok, name}) when name in @hooks, do: [name]
-  defp put({:ok, :compile}), do: [:inline]
-  defp put({:ok, _name}), do: []
-  defp put(_not_literal), do: [:on_load]
+  # A module name (`Boundary`) is no attribute the compiler reads.
+  defp put({:__aliases__, _meta, _parts}), do: []
+  defp put(name), do: name |> AST.literal_value() |> put_literal()
+
+  defp put_literal({:ok, name}) when name in @hooks, do: [name]
+  defp put_literal({:ok, :compile}), do: [:inline]
+  defp put_literal({:ok, _name}), do: []
+  defp put_literal(_not_literal), do: [:on_load]
 
   defp inline(:inline), do: [:inline]
   defp inline({:__block__, _meta, [:inline]}), do: [:inline]

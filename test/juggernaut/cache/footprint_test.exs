@@ -244,11 +244,17 @@ defmodule Juggernaut.Cache.FootprintTest do
     for code <- [
           "@on_load :load",
           "Module.put_attribute(__MODULE__, :on_load, :load)",
-          "Module.put_attribute(__MODULE__, name, :load)"
+          "Module.put_attribute(__MODULE__, name, :load)",
+          "__MODULE__ |> Module.put_attribute(:on_load, :load)"
         ],
         do: assert({code, Footprint.on_load?("defmodule A do\n  #{code}\nend\n")} == {code, true})
 
-    for code <- ["@limit :on_load", "Module.put_attribute(__MODULE__, :limit, :on_load)", ""],
+    for code <- [
+          "@limit :on_load",
+          "Module.put_attribute(__MODULE__, :limit, :on_load)",
+          "Module.put_attribute(__MODULE__, Boundary, [])",
+          ""
+        ],
         do: refute({code, Footprint.on_load?("defmodule A do\n  #{code}\nend\n")} == {code, true})
 
     refute Footprint.on_load?("defmodule A do def f(, do: 1 end on_load")

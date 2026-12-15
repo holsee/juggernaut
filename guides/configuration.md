@@ -284,7 +284,7 @@ while it compiles or loads: it defines more than one module (nested ones, `defim
 `import` and `require`; or its module has a compile hook (`@on_load`, `@before_compile`,
 `@after_compile`, `@after_verify`, `@on_definition`, also set by `Module.put_attribute/3`, or
 by it with a name that is not written out), inlines functions (`@compile` with `:inline`, or
-with a value worked out as it compiles, such as `@compile @opts`), or reads its own functions (`Module.get_definition/2`,
+with a value worked out as it compiles, such as `@compile @opts` or `@compile Opts.fast()`), or reads its own functions (`Module.get_definition/2`,
 `Module.definitions_in/1`, `Module.defines?/2`). Comments and layout never count.
 
 Every result also rests on the code that ran as the workers started: what a

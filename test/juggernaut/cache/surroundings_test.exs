@@ -144,7 +144,12 @@ defmodule Juggernaut.Cache.SurroundingsTest do
             "Module.put_attribute(__MODULE__, name, :f)",
             "@inlined {:inline, g: 1}\n  @compile @inlined",
             "@compile unquote(opts)",
-            "for c <- [{:inline, g: 1}], do: @compile(c)"
+            "for c <- [{:inline, g: 1}], do: @compile(c)",
+            # HOL-610, round 4: a value a call works out, and a piped put_attribute.
+            "@compile Opts.fast()",
+            "import Opts\n  @compile fast()",
+            "__MODULE__ |> Module.put_attribute(:on_load, :f)",
+            "__MODULE__ |> Module.put_attribute(:compile, {:inline, g: 1})"
           ],
           do: assert({code, whole?(shop(code))} == {code, true})
 
@@ -152,6 +157,9 @@ defmodule Juggernaut.Cache.SurroundingsTest do
             "@compile {:no_warn_undefined, B}",
             "@compile :debug_info",
             "@compile {:no_warn_undefined, __MODULE__.Helper}",
+            "@compile {:no_warn_undefined, Opts}",
+            "@compile {:no_warn_undefined, [{Opts, :fast, 0}]}",
+            "Module.put_attribute(__MODULE__, Boundary, [])",
             "@compile [:debug_info, {:no_warn_undefined, [B, C]}]",
             "Module.put_attribute(__MODULE__, :limit, 5)"
           ],
