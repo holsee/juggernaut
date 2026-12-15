@@ -99,6 +99,25 @@ defmodule Juggernaut.Cache.Footprint do
     end
   end
 
+  @doc """
+  A digest of the code that `source` (a test file's text) runs as it loads, outside its
+  tests (`Juggernaut.Cache.Surroundings.loads/1`), or nil when it runs none. A source that
+  does not parse gives the digest of its content.
+  """
+  @spec loads(String.t()) :: String.t() | nil
+  def loads(source) do
+    case Sourceror.parse_string(source) do
+      {:ok, ast} ->
+        case Surroundings.loads(ast) do
+          [] -> nil
+          code -> code |> strip() |> digest()
+        end
+
+      {:error, _reason} ->
+        sha(source)
+    end
+  end
+
   defp add_module(info, acc) do
     name = Atom.to_string(info.module)
     context = info.context |> strip() |> digest()

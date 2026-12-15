@@ -356,6 +356,56 @@ more"}))) ==
       assert {[_, _], [], _reuse} = looked_up.()
     end
 
+    # HOL-610, round 3: a test file's module body runs as the file loads, before any job.
+    # A new one, or new code in one, may change what every job sees, yet when the cache
+    # answers every job no worker starts to count it.
+    test "every result rests on the code the test files run as they load", ctx do
+      store = Store.root(ctx.root)
+      {:ok, _layout} = Layout.ensure(store)
+      lookup = reuse_ctx(ctx, store)
+      results = results()
+
+      record_ctx =
+        Map.merge(lookup, %{
+          config: ctx.config,
+          git: git({:ok, ""}),
+          footprints: %{
+            results.killed.mutant_id => killed_footprint(),
+            results.survived.mutant_id => survived_footprint()
+          }
+        })
+
+      looked_up = fn ->
+        {:ok, reuse} = Reuse.start(request(ctx, :gate, git({:ok, ""})), ["test"])
+        Reuse.lookup(reuse, jobs(), lookup)
+      end
+
+      {[], jobs, reuse} = looked_up.()
+
+      all = %{
+        results.killed.mutant_id => results.killed,
+        results.survived.mutant_id => results.survived
+      }
+
+      assert {:ok, %{written: true, entries: 2}} = Reuse.record(reuse, run(all), jobs, record_ctx)
+      assert {[_, _], [], _reuse} = looked_up.()
+
+      file = "test/other_test.exs"
+      before = File.read!(Path.join(ctx.root, file))
+
+      write!(
+        ctx.root,
+        file,
+        String.replace(before, "use ExUnit.Case", "use ExUnit.Case\n  Setup.wide!()")
+      )
+
+      assert {[], [_, _], reuse} = looked_up.()
+      assert reuse.miss.globals == "what the test files run as they load changed: " <> file
+
+      write!(ctx.root, file, before)
+      assert {[_, _], [], _reuse} = looked_up.()
+    end
+
     # HOL-183: the compile-time inputs come from a subprocess in the sandbox, so they are
     # read only when there is a result to record, and a run that cannot read them writes
     # nothing rather than entries that would miss a change to them.

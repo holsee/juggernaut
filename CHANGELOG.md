@@ -257,7 +257,8 @@ two have a setting that keeps 0.5.2's behaviour. The
   `@compile @opts`) or code outside its module, every edit to its code drops the results of
   the tests that ran code of it. Adding, removing or moving a function does too; adding or
   removing a clause next to the others of its function does not. In a module with a `use`
-  (a schema, a LiveView, a GenServer), so does an edit to a doc, a spec or a type. A comment or the layout never does.
+  (a schema, a LiveView, a GenServer), so does an edit to a doc, a spec or a type. A
+  comment or the layout never does.
 - A cached result no longer outlives a function added to or removed from a file it ran code
   of (code can find one by name, as a LiveView finds `handle_params/3`), a function moved
   past an attribute or a decorator, or an edit to an inlined function (`@compile {:inline,
@@ -269,11 +270,16 @@ two have a setting that keeps 0.5.2's behaviour. The
   helper or a test file runs as it loads, a value compiled into such code (`@limit
   Limits.initial()`, an `init/1` a `use` injects), and a function `@on_load` runs.
   A module of the project that the test helper compiles again (`Mimic.copy/1`) counts as
-  run, every function of it.
-  Such code runs in no job, yet every job sees what it did; 0.5.2 has this fault too. The
-  cost: an edit to code that runs at start measures every mutant again, and
-  `summary.reused.miss.globals` names its files (`the code that ran as the workers started
-  changed: lib/my_app/application.ex`).
+  run, every function of it. What a test file runs as it loads, outside its tests (a call
+  in its module body, an attribute set by a call), counts even when the cache answers
+  every job and no worker starts. Such code runs in no job, yet every job sees what it
+  did; 0.5.2 has this fault too. The cost: any edit to a file whose code ran at start,
+  but one inside a function of it that did not run, measures every mutant again; the
+  modules a test file uses as it loads (a struct it builds as `%Cart{}`, a module it
+  imports) are among them, so a new field of such a struct does too.
+  `summary.reused.miss.globals` names the files (`the code that ran as the workers started
+  changed: lib/my_app/application.ex`, `what the test files run as they load changed:
+  test/my_app/setup_test.exs`).
 - The server's warm pool (`mix juggernaut.server`, `--watch`) boots a worker again when
   code that ran as it started changed, instead of loading the new code into it. A
   GenServer's state, or a term put at start, stayed as the old code made it, so the run

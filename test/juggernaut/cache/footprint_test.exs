@@ -226,6 +226,58 @@ defmodule Juggernaut.Cache.FootprintTest do
     refute Footprint.on_load?("defmodule A do def f(, do: 1 end on_load")
   end
 
+  # HOL-610, round 3: what a test file runs as it loads, outside its tests.
+  test "loads/1 digests what a test file runs as it loads, and nothing for tests alone" do
+    test_file = fn code ->
+      """
+      defmodule ShopTest do
+        use ExUnit.Case, async: true
+        import Shop
+        alias Shop.Cart
+        require Logger
+        doctest Shop
+        @moduletag :slow
+        @tag timeout: 1_000
+        #{code}
+
+        setup do
+          {:ok, cart: Cart.new()}
+        end
+
+        setup_all :start
+
+        describe "total/1" do
+          @describetag :total
+          test "sums", %{cart: cart}, do: assert(total(cart) == 0)
+        end
+
+        test "pending"
+
+        defp start(_context), do: :ok
+      end
+      """
+    end
+
+    assert Footprint.loads(test_file.("")) == nil
+    assert Footprint.loads(String.replace(test_file.(""), "== 0", "== 1")) == nil
+
+    for code <- [
+          "Setup.wide!()",
+          "@data Shop.load()",
+          "describe \"x\" do\n    Setup.wide!()\n  end",
+          "Mox.defmock(Shop.Mock, for: Shop.Behaviour)"
+        ] do
+      digest = Footprint.loads(test_file.(code))
+      assert {code, is_binary(digest)} == {code, true}
+      refute {code, digest} == {code, Footprint.loads(test_file.(code <> "\n  Setup.more!()"))}
+      # Its tests are not part of it.
+      assert digest == Footprint.loads(String.replace(test_file.(code), "== 0", "== 1"))
+    end
+
+    assert is_binary(Footprint.loads("Code.require_file(\"helper.exs\", __DIR__)\n"))
+    assert Footprint.loads("defmodule Broken do def f(, do: 1 end") != nil
+  end
+
   describe "record/2 and stands?/2" do
     # One module: with the nested one, an edit to any function would bring the file down.
     @cart String.replace(

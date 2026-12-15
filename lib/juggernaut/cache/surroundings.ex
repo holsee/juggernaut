@@ -53,6 +53,9 @@ defmodule Juggernaut.Cache.Surroundings do
   @directives [:alias, :import, :require]
   # Read as variables, but a value known where they are written.
   @special [:__MODULE__, :__DIR__, :__ENV__, :__CALLER__, :__STACKTRACE__]
+  # What a test file's module body holds that runs no code as it loads (`loads/1`).
+  @unloaded [:use, :import, :alias, :require, :doctest, :test, :property, :setup, :setup_all] ++
+              [:def, :defp, :defmacro, :defmacrop, :defdelegate]
 
   @doc """
   The code around the functions of `ast`, whose modules are `infos`
@@ -76,6 +79,47 @@ defmodule Juggernaut.Cache.Surroundings do
   """
   @spec on_load?(Macro.t()) :: boolean()
   def on_load?(ast), do: :on_load in found(ast, &defined/1)
+
+  @doc """
+  The code a test file (`ast`) runs as it loads, outside its tests: what its modules'
+  bodies (and its `describe` blocks') hold but `use`, `import`, `alias`, `require`,
+  `doctest`, the tests (`test`, `property`), `setup`, `setup_all`, the functions it defines
+  and attributes set to a constant (`@tag timeout: 1_000`); and any code outside its
+  modules. It runs before any job, so it may change what every job sees.
+  """
+  @spec loads(Macro.t()) :: [Macro.t()]
+  def loads(ast), do: ast |> exprs() |> Enum.flat_map(&loaded/1)
+
+  defp loaded({form, _meta, [_name, [{key, body}]]} = node)
+       when form in [:defmodule, :describe] do
+    if AST.literal_value(key) == {:ok, :do},
+      do: body |> exprs() |> Enum.flat_map(&loaded/1),
+      else: [node]
+  end
+
+  defp loaded({form, _meta, args}) when form in @unloaded and is_list(args), do: []
+
+  defp loaded({:@, _meta, [{_name, _m, [value]}]} = node),
+    do: if(constant?(value), do: [], else: [node])
+
+  defp loaded(node), do: [node]
+
+  # A literal, or lists, tuples and module names of literals: no call and no variable.
+  defp constant?(node) do
+    {_node, constant?} =
+      Macro.prewalk(node, true, fn
+        {form, _meta, _args} = node, acc when form in [:__block__, :{}, :__aliases__] ->
+          {node, acc}
+
+        {_form, meta, _args} = node, _acc when is_list(meta) ->
+          {node, false}
+
+        node, acc ->
+          {node, acc}
+      end)
+
+    constant?
+  end
 
   # The file in source order, each run of consecutive clauses of one function stood in
   # for by `[kind, name, arities]` (a list, which `Macro.prewalk/2` leaves alone), and the

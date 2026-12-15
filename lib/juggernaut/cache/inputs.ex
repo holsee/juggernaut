@@ -12,7 +12,9 @@ defmodule Juggernaut.Cache.Inputs do
   value), and the protocols the sandbox was compiled with, each with a short hash of its
   implementations (`Juggernaut.Cache.protocols/1`), so `changed/3` can name what dropped
   the cache. It also keeps the code that ran as the workers started, as a recorded
-  footprint (`boot`, `Juggernaut.Engine.Reuse`): the next run checks it before any lookup.
+  footprint (`boot`, `Juggernaut.Engine.Reuse`): the next run checks it before any lookup;
+  and a short hash of the code each test file runs as it loads, outside its tests
+  (`loads`, `Juggernaut.Cache.Footprint.loads/1`), for the files that have such code.
   """
 
   alias Juggernaut.Store
@@ -29,7 +31,8 @@ defmodule Juggernaut.Cache.Inputs do
           data: %{String.t() => String.t()},
           env: %{String.t() => String.t()},
           protocols: %{String.t() => String.t()},
-          boot: Juggernaut.Cache.Footprint.recorded()
+          boot: Juggernaut.Cache.Footprint.recorded(),
+          loads: %{String.t() => String.t()}
         }
 
   @doc """
@@ -56,9 +59,17 @@ defmodule Juggernaut.Cache.Inputs do
       data: short(data),
       env: short(env),
       protocols: short(protocols),
-      boot: boot
+      boot: boot,
+      loads: %{}
     }
   end
+
+  @doc """
+  `inputs` with the code that test files run as they load (`{test file, sha}` pairs, for
+  the files that have such code).
+  """
+  @spec with_loads(t(), [{String.t(), String.t()}]) :: t()
+  def with_loads(inputs, loads), do: %{inputs | loads: short(loads)}
 
   # 16 hex digits are enough to tell a changed file apart, and keep the file small.
   defp short(pairs), do: Map.new(pairs, fn {file, sha} -> {file, String.slice(sha, 0, 16)} end)
@@ -80,7 +91,8 @@ defmodule Juggernaut.Cache.Inputs do
         "data" => inputs.data,
         "env" => inputs.env,
         "protocols" => inputs.protocols,
-        "boot" => inputs.boot
+        "boot" => inputs.boot,
+        "loads" => inputs.loads
       })
 
     # juggernaut:ignore[string] the guard's label, named only for a write that leaves its root, which file/1 never does
@@ -100,7 +112,8 @@ defmodule Juggernaut.Cache.Inputs do
           data: files(map["data"]),
           env: files(map["env"]),
           protocols: files(map["protocols"]),
-          boot: files(map["boot"])
+          boot: files(map["boot"]),
+          loads: files(map["loads"])
         }
 
       _missing_or_other ->
@@ -143,6 +156,11 @@ defmodule Juggernaut.Cache.Inputs do
           "the code that ran as the workers started changed",
           previous.boot,
           current.boot
+        ),
+        files_changed(
+          "what the test files run as they load changed",
+          previous.loads,
+          current.loads
         )
       ]
       |> Enum.filter(&is_binary/1)

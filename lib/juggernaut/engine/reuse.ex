@@ -621,7 +621,8 @@ defmodule Juggernaut.Engine.Reuse do
     priv = Cache.priv(ctx.root)
     # Compiled by now: what each protocol dispatch reaches (review C-3).
     protocols = Cache.protocols(Sandbox.dir(ctx.root))
-    data = with_protocols(reuse.data, protocols)
+    loads = loads(ctx.root, Map.keys(ctx.current.tests))
+    data = reuse.data |> with_protocols(protocols) |> with_loads(loads)
     path = Layout.cache_file(ctx.store)
     boot = standing_boot(Inputs.read(path), ctx.root)
     globals_of = {ctx.fingerprint, ctx.current.globals, priv, data}
@@ -638,6 +639,7 @@ defmodule Juggernaut.Engine.Reuse do
         protocols,
         boot
       )
+      |> Inputs.with_loads(loads)
 
     files = Enum.map(jobs, & &1.mutant.file)
     cache = Cache.load(path, globals, files)
@@ -702,6 +704,26 @@ defmodule Juggernaut.Engine.Reuse do
   defp with_protocols(data, []), do: data
   # juggernaut:ignore[string, tuple] the label only: the digest still changes with the protocols
   defp with_protocols(data, protocols), do: Cache.digest([{"data", data} | protocols])
+
+  # The code each test file runs as it loads, outside its tests (`Footprint.loads/1`), for
+  # the files that run any: it runs before any job, and when the cache answers every job no
+  # worker starts to count it, so a change to it drops the whole cache.
+  defp loads(root, test_files) do
+    for file <- Enum.sort(test_files),
+        {:ok, source} <- [File.read(Path.join(root, file))],
+        digest = Footprint.loads(source),
+        digest != nil,
+        do: {file, digest}
+  end
+
+  defp with_loads(data, []), do: data
+
+  # juggernaut:ignore[string, tuple] the label only: the digest still changes with the code
+  defp with_loads(data, loads),
+    do:
+      Cache.digest([
+        {"data", data} | Enum.map(loads, fn {file, sha} -> {"loads:" <> file, sha} end)
+      ])
 
   # Why nothing was cached under these globals, or nil when something was.
   defp globals_miss(path, inputs) do

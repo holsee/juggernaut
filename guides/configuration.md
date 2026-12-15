@@ -287,12 +287,20 @@ by it with a name that is not written out), inlines functions (`@compile` with `
 with a value worked out as it compiles, such as `@compile @opts`), or reads its own functions (`Module.get_definition/2`,
 `Module.definitions_in/1`, `Module.defines?/2`). Comments and layout never count.
 
-Every result also rests on the code that ran as the workers started: the application's
+Every result also rests on the code that ran as the workers started: what a
+`worker_setup` step runs (the test alias's `run priv/seeds.exs`), the application's
 `start/2`, a GenServer's `init/1`, a closure made then, the test helper, and what the test
-files run as they load. Juggernaut keeps a record of it beside the cache
-(`_build/juggernaut/cache/results/inputs.json`), and an edit to any function of it drops
-every cached result, named in `summary.reused.miss.globals` (`the code that ran as the
-workers started changed: lib/my_app/application.ex`).
+files run as they load, with the files compiled into that code and the functions
+`@on_load` runs. Juggernaut keeps a record of it beside the cache
+(`_build/juggernaut/cache/results/inputs.json`). Any edit to a file of it drops every
+cached result, unless the edit is inside a function of the file that did not run (or adds
+or removes a clause of one). The modules a test file uses as it loads are part of it: a
+struct it builds as `%Cart{}`, a module it imports. So a new field of an Ecto schema that
+a test builds that way drops every result. The miss is named in
+`summary.reused.miss.globals` (`the code that ran as the workers started changed:
+lib/my_app/application.ex`). What a test file runs as it loads outside its tests (a call
+in its module body, `@data Setup.load()`) counts also when the cache answers every job and
+no worker starts (`what the test files run as they load changed: test/setup_test.exs`).
 
 When a data file, a named document, a `cache_env` value, `mix.lock`, or a file under
 `config/`, under `priv/` or under the test paths (but a test file) changes, the sandbox
@@ -318,11 +326,15 @@ code would not give, and pass where a run without the cache fails:
   `use` whose `__before_compile__` calls `Module.get_definition/2`: the names of the
   functions count, their bodies do not.
 - **A compile hook or an inline that a `use` or an imported macro sets** (a `__using__`
-  that puts `@on_load` or `@compile {:inline, ...}`): it is not in the file's source, so
-  the file does not count whole. An edit to an inlined function keeps the results of the
-  tests that ran its callers.
+  that puts `@on_load`, `@on_definition` or `@compile {:inline, ...}`): it is not in the
+  file's source, so the file does not count whole. An edit to an inlined function keeps
+  the results of the tests that ran its callers, and an edit to a function body that such
+  an `@on_definition` hook reads keeps the results that rest on what the hook made.
+- **Code that newly runs at start because it is found at run time**: a `start/2` that
+  calls `boot/0` on every module of the app that exports it, when a module with one is
+  added. The record holds only what ran when it was made, and the new module is not in it.
 - **Code that reads its own line** (`__ENV__.line`, a stacktrace, a macro that keeps
-  `__CALLER__.line`): a comment or a blank line above it moves the line, and the results
+  `__CALLER__.line` or the line of its argument): a comment or a blank line above it moves the line, and the results
   stand.
 - **A sigil's delimiter and a heredoc's indentation** (`~s(a)` against `~s|a|`), which only
   a sigil macro of your own or `Macro.to_string/1` can tell apart.
