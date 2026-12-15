@@ -3,15 +3,17 @@ defmodule Juggernaut.Examples.RestoredIndexTest do
   The example `library` (`test/fixtures/examples/library`) with a test that does not map
   to a source by name, `test/flows/fee_flow_test.exs`, as CI runs it (HOL-320): the
   coverage index is built on `main`, and only `_build/juggernaut/coverage` is restored
-  into an empty `_build`, with no `LAYOUT`. A commit that weakens the flow test and edits
-  an unrelated source then plans the functions the flow test ran, through the restored
-  index: the store is adopted, not moved aside.
-  Before HOL-320 the store was moved aside, the flow test followed nothing, and the run
-  passed on the unrelated source alone, saying nothing.
+  into an empty `_build`, with no `LAYOUT`. The flow test is the only one that pins
+  `fee(100)`, and `text.ex` is fully tested. A commit weakens the flow test and edits
+  `text.ex` with its test: the restored index follows the flow test to `fee/1`, whose
+  mutants it no longer kills, so the run fails (exit 1). The store is adopted, not moved
+  aside.
 
-  A store whose index does not read is moved aside with a warning naming the index, and
-  `--require-index` then refuses the flow test, which existed at the base: a lost index
-  never passes silently.
+  0.6.0 moved that store aside and started an empty one. The changed scope then followed
+  the flow test by name to nothing, with only a `test_followed_by_name` warning, planned
+  `text.ex` alone and passed (exit 0). The run on a lost index below shows the same pass,
+  now with a warning that names the index moved aside, and `--require-index` refuses the
+  flow test, which existed at the base: a lost index never passes silently.
   """
   use Juggernaut.IntegrationCase, async: false
 
@@ -38,11 +40,45 @@ defmodule Juggernaut.Examples.RestoredIndexTest do
   end
   """
 
+  # The flow test alone pins fee(100); text.ex is fully tested.
+  @calc_test """
+  defmodule Library.CalcTest do
+    use ExUnit.Case, async: true
+
+    alias Library.Calc
+
+    test "fee from just over 100" do
+      assert Calc.fee(101) == 5
+    end
+
+    test "sign" do
+      assert Calc.sign(3) == :positive
+      assert Calc.sign(1) == :positive
+      assert Calc.sign(0) == :zero
+      assert Calc.sign(-1) == :negative
+    end
+  end
+  """
+
+  @text_test """
+  defmodule Library.TextTest do
+    use ExUnit.Case, async: true
+
+    test "shout" do
+      assert Library.Text.shout("hi") == "HI!"
+    end
+  end
+  """
+
   setup_all do
     root =
       Example.copy!("library",
         as: "library_restored",
-        files: [{"test/flows/fee_flow_test.exs", @flow}]
+        files: [
+          {"test/flows/fee_flow_test.exs", @flow},
+          {"test/library/calc_test.exs", @calc_test},
+          {"test/library/text_test.exs", @text_test}
+        ]
       )
 
     ctx = Example.ctx(root)
@@ -68,6 +104,13 @@ defmodule Juggernaut.Examples.RestoredIndexTest do
 
     text = File.read!(Path.join(root, "lib/library/text.ex"))
     Example.write!(root, "lib/library/text.ex", String.replace(text, ~s(<> "!"), ~s(<> "!!")))
+
+    Example.write!(
+      root,
+      "test/library/text_test.exs",
+      String.replace(@text_test, ~s("HI!"), ~s("HI!!"))
+    )
+
     Example.commit!(root, "weaken the flow test, edit an unrelated source")
 
     restored = Example.run(ctx, ["--changed" | @flags])
@@ -108,6 +151,7 @@ defmodule Juggernaut.Examples.RestoredIndexTest do
 
   test "a store restored with coverage/ alone is adopted, and its index used", c do
     assert c.built.document["summary"]["scope"]["kind"] == "full"
+    assert c.built.code == 0
     assert c.restored_old == []
     assert warnings(c.restored, "index_moved_aside") == []
 
@@ -115,6 +159,12 @@ defmodule Juggernaut.Examples.RestoredIndexTest do
     refute Map.has_key?(scope, "index_moved_aside")
     assert scope["followed_by_name"] == []
     assert warnings(c.restored, "test_followed_by_name") == []
+  end
+
+  # What HOL-320 is about: the weakened flow test fails the run here, where 0.6.0 passed it.
+  test "the weakened flow test fails the run", c do
+    assert c.restored.code == 1
+    assert c.restored.document["summary"]["verdict"] == "fail"
   end
 
   test "the changed flow test's functions are planned through the restored index", c do
@@ -145,17 +195,21 @@ defmodule Juggernaut.Examples.RestoredIndexTest do
     assert %{"kind" => "error", "error" => %{"type" => "usage", "message" => message}} =
              c.refused.document
 
-    assert message =~
-             "does not know the changed test files test/flows/fee_flow_test.exs, which existed " <>
-               "at the base"
+    assert message =~ "does not know the changed test files"
+    assert message =~ "test/flows/fee_flow_test.exs"
+    assert message =~ "which existed at the base"
   end
 
-  test "without it, the run names the lost index and followed the flow test by name", c do
+  # As on 0.6.0, the lost index lets the weakened test pass; now the run names the index.
+  test "without it, the run names the lost index, follows the flow test by name and passes",
+       c do
     scope = c.lost.document["summary"]["scope"]
     assert scope["index_moved_aside"] == c.lost.index
 
-    assert scope["followed_by_name"] == [
-             %{"test" => "test/flows/fee_flow_test.exs", "sources" => []}
+    assert %{"test" => "test/flows/fee_flow_test.exs", "sources" => []} in scope[
+             "followed_by_name"
            ]
+
+    assert {c.lost.code, c.lost.document["summary"]["verdict"]} == {0, "pass"}
   end
 end
