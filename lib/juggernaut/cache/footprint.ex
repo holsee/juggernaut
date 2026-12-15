@@ -10,10 +10,12 @@ defmodule Juggernaut.Cache.Footprint do
   comment, a blank line or a layout change keeps the hash; an edit in the function, or in
   what its module gives it (an attribute it reads, an alias it calls through), changes it.
 
-  A function the source does not write (`__struct__/0`, a default-argument arity, a
-  schemata copy) resolves to its module's context hash, and a module the file does not
-  define (or a file that does not parse) to the hash of the whole file: never a hash that
-  could stay the same while the code behind it changed.
+  An arity that a default argument makes resolves to the hash of the clauses that declare
+  the default, and an anonymous function or a comprehension (`-run/1-fun-0-`) to the hash
+  of the function whose clauses hold it. Any other function the source does not write
+  (`__struct__/0`, a schemata copy) resolves to its module's context hash, and a module the
+  file does not define (or a file that does not parse) to the hash of the whole file: never
+  a hash that could stay the same while the code behind it changed.
 
   A footprint, as recorded in a cache entry, is `%{file => %{"sha" => content sha,
   "functions" => %{key => hash}}}`, keys as `key/3` makes them. It stands while every
@@ -87,12 +89,22 @@ defmodule Juggernaut.Cache.Footprint do
     name = Atom.to_string(info.module)
     context = info.context |> strip() |> digest()
 
-    functions =
-      info.clauses
-      |> Enum.group_by(&{&1.name, &1.arity}, & &1.node)
-      |> Map.new(fn {{fun, arity}, nodes} ->
-        {key(name, fun, arity), digest({context, strip(nodes)})}
+    groups = Enum.group_by(info.clauses, &{&1.name, &1.arity})
+
+    written =
+      Map.new(groups, fn {{fun, arity}, clauses} ->
+        {key(name, fun, arity), digest({context, strip(Enum.map(clauses, & &1.node))})}
       end)
+
+    # An arity a default argument makes runs the clauses that declare it.
+    defaults =
+      for {{fun, arity}, clauses} <- groups,
+          {^fun, fewer} <- Enum.flat_map(clauses, &ModuleScan.arities/1),
+          not Map.has_key?(groups, {fun, fewer}),
+          into: %{},
+          do: {key(name, fun, fewer), Map.fetch!(written, key(name, fun, arity))}
+
+    functions = Map.merge(defaults, written)
 
     %{
       acc
@@ -116,8 +128,17 @@ defmodule Juggernaut.Cache.Footprint do
   def resolve(hashes, key) do
     module = key |> String.split("|", parts: 2) |> hd()
 
-    Map.get(hashes.functions, key) || Map.get(hashes.modules, module) ||
-      "file:" <> hashes.sha
+    Map.get(hashes.functions, key) || Map.get(hashes.functions, holder(key)) ||
+      Map.get(hashes.modules, module) || "file:" <> hashes.sha
+  end
+
+  # The function whose clauses hold an anonymous function or a comprehension: the compiler
+  # names them after it (`-run/1-fun-0-`, `-run/1-lc$^0/1-0-`).
+  defp holder(key) do
+    case Regex.run(~r{\A([^|]*)\|-(.+?)/(\d+)-}, key) do
+      [_key, module, fun, arity] -> "#{module}|#{fun}/#{arity}"
+      nil -> key
+    end
   end
 
   @doc """

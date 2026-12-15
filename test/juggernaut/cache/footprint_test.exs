@@ -116,6 +116,53 @@ defmodule Juggernaut.Cache.FootprintTest do
     assert fun(hashes, "Elixir.Elsewhere|f/0") == "file:" <> hashes.sha
   end
 
+  # HOL-610, round 2: their code is in the clauses that hold it.
+  test "an anonymous function or a comprehension resolves to the function that holds it" do
+    source = """
+    defmodule A do
+      def run(l), do: Enum.map(l, fn n -> n > 5 end)
+      def a <~> b, do: Enum.map(a, &(&1 + b))
+      def other, do: 1
+    end
+    """
+
+    edited = String.replace(source, "n > 5", "n > 10")
+
+    for {key, of} <- [
+          {"Elixir.A|-run/1-fun-0-/1", "Elixir.A|run/1"},
+          {"Elixir.A|-run/1-lc$^0/1-0-/2", "Elixir.A|run/1"},
+          {"Elixir.A|-<~>/2-fun-0-/1", "Elixir.A|<~>/2"}
+        ] do
+      assert {key, fun(hashes(source), key)} == {key, fun(hashes(source), of)}
+    end
+
+    refute fun(hashes(source), "Elixir.A|-run/1-fun-0-/1") ==
+             fun(hashes(edited), "Elixir.A|-run/1-fun-0-/1")
+
+    # One the module does not write falls back as any other key does.
+    assert fun(hashes(source), "Elixir.A|-gone/0-fun-0-/1") == hashes(source).modules["Elixir.A"]
+  end
+
+  test "an arity a default argument makes resolves to the clauses that declare it" do
+    source = """
+    defmodule A do
+      def big?(n, max \\\\ limit(:low)), do: n > max
+      def limit(:low), do: 5
+      def two(a \\\\ 1, b \\\\ 2), do: a + b
+      def two(a), do: a
+    end
+    """
+
+    hashes = hashes(source)
+    assert fun(hashes, "Elixir.A|big?/1") == fun(hashes, "Elixir.A|big?/2")
+    assert fun(hashes, "Elixir.A|two/0") == fun(hashes, "Elixir.A|two/2")
+    # An arity the module also writes keeps its own clauses.
+    refute fun(hashes, "Elixir.A|two/1") == fun(hashes, "Elixir.A|two/2")
+
+    edited = hashes(String.replace(source, "limit(:low)", "limit(:high)"))
+    refute fun(hashes, "Elixir.A|big?/1") == fun(edited, "Elixir.A|big?/1")
+  end
+
   test "a source that does not parse resolves everything to its content" do
     hashes = hashes("defmodule Broken do def f(, do: 1 end")
     assert hashes.functions == %{}

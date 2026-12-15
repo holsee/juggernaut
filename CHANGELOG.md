@@ -260,7 +260,8 @@ two have a setting that keeps 0.5.2's behaviour. The
 - A cached result no longer outlives a function added to or removed from a file it ran code
   of (code can find one by name, as a LiveView finds `handle_params/3`), a function moved
   past an attribute or a decorator, or an edit to an inlined function (`@compile {:inline,
-  ...}`) or to a function `@on_load` runs. 0.5.2 has these faults too.
+  ...}`), to a function `@on_load` runs, to an anonymous function made outside the job, or
+  to a default argument. 0.5.2 has these faults too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

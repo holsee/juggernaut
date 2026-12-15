@@ -978,9 +978,11 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   :my_mod`, `defimpl P, for: [A, B]`) is therefore context (0.6.0, HOL-610): before, it was
   in no hash at all, and the computed function's own key resolved to a context without it.
   Rationale: a function reads `@attr` and calls through aliases, so an edit there must
-  change its hash; comments and layout do not. A function the source does not write
-  (`__struct__/0`, a default-argument arity, a schemata copy) resolves to its module's
-  context hash, a module the file does not define to `"file:" <> content sha`.
+  change its hash; comments and layout do not. An arity a default argument makes resolves
+  to the hash of the clauses that declare the default, an anonymous function or a
+  comprehension (`-run/1-fun-0-`) to the hash of the function that holds it (HOL-610). Any
+  other function the source does not write (`__struct__/0`, a schemata copy) resolves to
+  its module's context hash, a module the file does not define to `"file:" <> content sha`.
 - Surroundings (0.6.0, HOL-610; `Juggernaut.Cache.Surroundings`): code of a file is also
   compiled into that file's own functions, which no function hash shows and the xref graph
   does not either, as it has no edge from a file to itself. Each file with a function in
