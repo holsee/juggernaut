@@ -22,6 +22,7 @@ defmodule Juggernaut.Peer.BootSetupTest do
   alias Juggernaut.FootprintTarget
   alias Juggernaut.Peer.Boot
   alias Juggernaut.Peer.Footprint
+  alias Juggernaut.Peer.Reload
 
   setup do
     Footprint.disarm()
@@ -52,5 +53,61 @@ defmodule Juggernaut.Peer.BootSetupTest do
   test "a boot-lane worker counts nothing as it starts" do
     assert {:ok, _acc} = Boot.setup(acc(1))
     assert Footprint.take_boot() == :incomplete
+  end
+
+  # HOL-610, round 5: the :tests stage records `doctest Mod` as a doctest reference of the
+  # file (the wiring after the test files load).
+  @tag :tmp
+  test "the tests stage records a doctested module as a doctest reference", %{tmp_dir: dir} do
+    n = System.unique_integer([:positive])
+    module = :"Elixir.JgBootDoc#{n}"
+    app = :"jg_boot_doc_#{n}"
+    File.mkdir_p!(Path.join(dir, "lib"))
+    File.mkdir_p!(Path.join(dir, "test"))
+
+    File.write!(
+      Path.join(dir, "lib/d.ex"),
+      "defmodule #{inspect(module)} do\n  @doc ~S'''\n  Doubles.\n\n      iex> " <>
+        "#{inspect(module)}.double(3)\n      6\n  '''\n  def double(n), do: n * 2\nend\n"
+    )
+
+    File.write!(Path.join(dir, "test/d_test.exs"), """
+    defmodule #{inspect(module)}Test do
+      use ExUnit.Case, register: false
+      doctest #{inspect(module)}
+    end
+    """)
+
+    ebin = Path.join(dir, "ebin")
+
+    # With docs, which a doctest is built from, whatever the suite compiles with.
+    docs = Code.get_compiler_option(:docs)
+    Code.put_compiler_option(:docs, true)
+
+    {:ok, [^module], _warnings} =
+      try do
+        Kernel.ParallelCompiler.compile_to_path([Path.join(dir, "lib/d.ex")], ebin,
+          return_diagnostics: true
+        )
+      after
+        Code.put_compiler_option(:docs, docs)
+      end
+
+    true = :code.add_patha(String.to_charlist(ebin))
+
+    :ok =
+      :application.load(
+        {:application, app,
+         [description: ~c"doc", vsn: ~c"0", modules: [module], applications: []]}
+      )
+
+    acc = %{opts: %{switch: 1}, project: [app: app, test_paths: ["test"]]}
+
+    assert {:ok, %{compile: compile}} = File.cd!(dir, fn -> Boot.tests(acc) end)
+    assert compile.graph == %{"test/d_test.exs" => %{"lib/d.ex" => "doctest"}}
+  after
+    :code.del_path(String.to_charlist(Path.join(dir, "ebin")))
+    # Nothing remembered of this test's modules.
+    :ok = Reload.remember(Path.join(System.tmp_dir!(), "nothing"))
   end
 end

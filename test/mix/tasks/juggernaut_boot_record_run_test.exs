@@ -328,8 +328,9 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
       # The edited example, `double(0)`, kills fewer of its mutants than `double(3)` does.
       {:doctest_example_changed, [], doctested(@doc_d, "doctest D"),
        &edited(&1, "lib/d.ex", "D.double(3)\n      6", "D.double(0)\n      0")},
-      {:doctest_example_removed, [], doctested(@doc_d, "doctest D"),
-       &edited(&1, "lib/d.ex", "\n      iex> D.double(3)\n      6\n", "")},
+      # Removed, with a weaker example kept, so D is still tested.
+      {:doctest_example_removed, [], doctested(@doc_d2, "doctest D"),
+       &edited(&1, "lib/d.ex", "      iex> D.double(3)\n      6\n\n", "")},
       {:doctest_moduledoc, [],
        doctested(
          String.replace(@doc_d, "  @doc \"\"\"\n  Doubles.", "  @moduledoc \"\"\"\n  Doubles."),
