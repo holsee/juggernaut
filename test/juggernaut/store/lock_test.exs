@@ -106,6 +106,22 @@ defmodule Juggernaut.Store.LockTest do
     end
   end
 
+  # HOL-608 review: where no process can be asked (no /proc and no kill, as on Windows),
+  # os_pid_alive?/1 says it may be alive, where 0.6.0 raised. A dead holder's lock is then
+  # never taken over by itself, so the refusal must say how to take it.
+  test "a holder whose pid cannot be asked is refused, naming --force-unlock", %{tmp_dir: dir} do
+    {:ok, _} = Lock.acquire(dir, "run-1", opts([]))
+    cannot_ask = fn _os_pid -> true end
+
+    assert {:error, %Error{} = error} =
+             Lock.acquire(dir, "run-2", opts(os_pid: "200", alive?: cannot_ask))
+
+    assert error.message =~ "run again with --force-unlock (or delete #{Layout.lock_file(dir)})"
+
+    assert {:ok, _} =
+             Lock.acquire(dir, "run-2", opts(os_pid: "200", alive?: cannot_ask, force: true))
+  end
+
   test "a lock held by a live process on this host is exit 3 naming the holder", %{tmp_dir: dir} do
     {:ok, _} = Lock.acquire(dir, "run-1", opts([]))
 
