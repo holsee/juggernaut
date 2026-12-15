@@ -69,13 +69,18 @@ defmodule Juggernaut.Ignore.AddedTest do
                ~s[f(1)\nlog("juggernaut:ignore", 1) # juggernaut:ignore another\n]
              ) == []
 
-      # Characters of more than one byte or code point before it: the parser counts
-      # graphemes (an "e" with a combining accent, a flag).
+      # Characters of more than one byte or code point before it: in a string the parser
+      # counts graphemes (an "e" with a combining accent, a flag).
       for code <- [~s[f("é #ü")], ~s[f("é #ü")], ~s[f("🇬🇧 #ü")]] do
         was = code <> " # juggernaut:ignore why\n"
         assert added(was, code <> " # mutare:ignore\n") == [], code
         assert added(was, String.replace(code, "ü", "ö") <> " # mutare:ignore\n") == [1], code
       end
+
+      # After an identifier it counts code points, so the column misses the "#": the line
+      # is kept whole, and an edit of its code is still seen.
+      assert added("नमस्ते = 1 # juggernaut:ignore why\n", "नमस्ते = 2 # juggernaut:ignore why\n") ==
+               [1]
     end
 
     test "one written since is new" do
