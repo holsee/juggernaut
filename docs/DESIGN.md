@@ -2185,17 +2185,18 @@ Baseline and probe:
   lost finding it. The second drift recycled the worker; the shard's modules now run on
   it one at a time, in the shard's order. One rule (0.6.1 review, round 4): a module
   "left it" only when its tests gave the results they gave in the shard's run (none
-  failing that passed there; a test failing in both is said, "<file>, its tests failing
-  alone as in the shard", as a leak may be on its failure path, V6 of round 5) and it
-  added a name (registered names, named tables, modules) that run added, the one fact a
-  run alone shows; the search stops there, and the message adds "Run on a fresh worker
-  one test module at a time, test/x_test.exs (XTest) left it: <its drift>" (the file
-  from the inventory the engine passes). Every other such module whose drift is of the
-  shard's kind is a candidate, and the search goes on past it: of a kind the shard added
-  a name of when it added names (a process leak comes with most), else of a kind of
-  state it shares (processes, ETS tables, the tree). Candidates are worded as such, also
-  one alone ("a candidate, run alone with its tests passing, left state of the same
-  kind: <file>: <drift>"; several "N candidates, each ...: <file>: <drift> -- <file>:
+  failing that passed there; a test failing in both is said, "<file>, a test of it
+  failing alone as in the shard", also past the first 5, as a leak may be on its failure
+  path, V6 of round 5, or on another test of it, V4 of round 6) and it added a name
+  (registered names, named tables, modules) that run added, the one fact a run alone
+  shows; the search stops there, and the message adds "Run on a fresh worker one test
+  module at a time, test/x_test.exs (XTest) left it: <its drift>" (the file from the
+  inventory the engine passes). Every other such module whose drift is of the shard's
+  kind is a candidate, and the search goes on past it: of a kind the shard added a name
+  of when it added names (a process leak comes with most), else of a kind of state it
+  shares (processes, ETS tables, the tree). Candidates are worded as such, also one
+  alone ("a candidate, run alone with its tests passing, left state of the same kind:
+  <file>: <drift>"; several "N candidates, each ...: <file>: <drift> -- <file>:
   <drift>", the first 5 with their drift, then "and N more: <files>"). With neither, "no
   module, run alone with no test failing that passed in the shard, left the same state"
   (with a module failing in both named, the phrase "run alone with its tests passing"

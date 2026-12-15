@@ -438,7 +438,7 @@ defmodule Juggernaut.Pool.BaselineTest do
         "a candidate, run alone with no test failing that passed in the shard, left state " <>
           "of the same kind: #{file}: " <> Enum.join(drift, "; ")
 
-    @failing ", its tests failing alone as in the shard"
+    @failing ", a test of it failing alone as in the shard"
 
     # Modules M1Test, M2Test... in a shard that drifts twice with `shard_drift`, then each
     # alone with its drift (`{:fail, drift}`: its test fails alone; `{:both, drift}`: it
@@ -562,6 +562,24 @@ defmodule Juggernaut.Pool.BaselineTest do
                )
 
       assert runs == 32
+    end
+
+    test "a candidate past the first 5 whose test fails alone as in the shard is marked too" do
+      drifts =
+        for(n <- 1..5, do: [names(":ag_#{n}"), @grew]) ++ [{:both, [names(":ag_6"), @grew]}]
+
+      file = &"test/M#{&1}Test.exs (M#{&1}Test)"
+      {named, runs} = alone([names(":ag_x"), @grew], drifts)
+
+      assert named ==
+               "6 candidates, each run alone with no test failing that passed in the shard, " <>
+                 "left state of the same kind: " <>
+                 Enum.map_join(1..5, " -- ", fn n ->
+                   "#{file.(n)}: " <> Enum.join(Enum.at(drifts, n - 1), "; ")
+                 end) <> " -- and 1 more: " <> file.(6) <> @failing
+
+      # Each module once, and the shard's failed test once more.
+      assert runs == 9
     end
 
     test "every module that left a name of the shard's kind is a candidate, not the first (R9)" do

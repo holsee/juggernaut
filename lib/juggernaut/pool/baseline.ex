@@ -234,7 +234,8 @@ defmodule Juggernaut.Pool.Baseline do
       Enum.map_join(shown, " -- ", &left(&1, inventory)) <>
       if(more == [],
         do: "",
-        else: " -- and #{length(more)} more: " <> Enum.map_join(more, ", ", &file(&1, inventory))
+        else:
+          " -- and #{length(more)} more: " <> Enum.map_join(more, ", ", &marked(&1, inventory))
       )
   end
 
@@ -252,11 +253,15 @@ defmodule Juggernaut.Pool.Baseline do
       else: "run alone with its tests passing"
   end
 
-  defp failing(true), do: ", its tests failing alone as in the shard"
+  # A test of it: the leak may be on one that passed alone (V4 of the 0.6.1 review).
+  defp failing(true), do: ", a test of it failing alone as in the shard"
   defp failing(false), do: ""
 
-  defp left({_module, _id, drift, failing} = found, inventory),
-    do: "#{file(found, inventory)}#{failing(failing)}: " <> Enum.join(drift, "; ")
+  defp left({_module, _id, drift, _failing} = found, inventory),
+    do: "#{marked(found, inventory)}: " <> Enum.join(drift, "; ")
+
+  defp marked({_module, _id, _drift, failing} = found, inventory),
+    do: file(found, inventory) <> failing(failing)
 
   defp file({module, id, _drift, _failing}, inventory) do
     case inventory do

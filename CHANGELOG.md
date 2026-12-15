@@ -117,11 +117,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   same kind, such as "processes grew") is listed as a candidate: "a candidate, run alone
   with its tests passing, left state of the same kind: ...", or "3 candidates, each ...:
   <file>: <drift> -- <file>: <drift> -- ...", the first 5 with what they left and then
-  "and N more: <files>". A named module whose tests failed alone as they did in the
-  shard says so ("<file>, its tests failing alone as in the shard"), and the message then
-  says "run alone with no test failing that passed in the shard". With neither, the
-  message says that no module, run alone with no test failing that passed in the shard,
-  left the same state. It used to name only the shard's modules. Still exit 3.
+  "and N more: <files>". A named module with a test failing alone as it did in the shard
+  says so, also among the N more ("<file>, a test of it failing alone as in the shard"),
+  and the message then says "run alone with no test failing that passed in the shard".
+  With neither, the message says that no module, run alone with no test failing that
+  passed in the shard, left the same state. It used to name only the shard's modules.
+  Still exit 3.
 - A boot-lane control whose worker is killed by a signal (SIGKILL from the OOM killer, a
   SIGTERM) now fails naming the signal: "the control's worker died by SIGKILL: …", a
   harness error of category `control` that a retry can help, exit 3. It gave a harness

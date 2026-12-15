@@ -158,7 +158,7 @@ fixed, so do not re-run it; act on it below and report it. By `category`:
 - `baseline`, `the baseline drifts on a fresh worker`: a test leaves state behind. "...
   test/x_test.exs (XTest) left it: ..." names the file whose module, run alone with its
   tests giving the results they gave in the shard, added a name the shard's drift added
-  ("<file>, its tests failing alone as in the shard": the leak may be on the failing
+  ("<file>, a test of it failing alone as in the shard": the leak may be on the failing
   path, before its cleanup). It left that name alone, not surely in the shard: compare
   its `started as` with the shard's first, and run again after the fix to see the drift
   gone. Otherwise the message lists candidates ("a candidate, run alone ...", or "N
