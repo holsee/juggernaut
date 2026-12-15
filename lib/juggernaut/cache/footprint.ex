@@ -121,22 +121,43 @@ defmodule Juggernaut.Cache.Footprint do
 
   @doc """
   The strings the code `source` (a test file's text) runs as it loads holds
-  (`loads/1`), sorted: the paths of what it may read (HOL-610, round 7d, rule E). None when
-  it runs none, or does not parse.
+  (`loads/1`), sorted: the paths of what it may read (HOL-610, round 7d, rule E). A path
+  is seen when one plain string names it whole: a string literal, or a `~s`, `~S` or `~c`
+  sigil without interpolation; and, when it runs any, the plain strings of the file's
+  `@external_resource` attributes (round 7e). None when it runs none, or does not parse.
   """
   @spec load_names(String.t(), (atom() -> boolean())) :: [String.t()]
   def load_names(source, known \\ &LoadProof.loaded?/1) do
-    case Sourceror.parse_string(source) do
-      {:ok, ast} -> ast |> Surroundings.loads(known) |> strings()
-      {:error, _reason} -> []
+    with {:ok, ast} <- Sourceror.parse_string(source),
+         [_ | _] = code <- Surroundings.loads(ast, known) do
+      strings([code | resources(ast)])
+    else
+      _none -> []
     end
+  end
+
+  defp resources(ast) do
+    {_ast, values} =
+      Macro.prewalk(ast, [], fn
+        {:@, _meta, [{:external_resource, _m, [value]}]} = node, acc -> {node, [value | acc]}
+        node, acc -> {node, acc}
+      end)
+
+    values
   end
 
   defp strings(code) do
     {_code, strings} =
       Macro.prewalk(code, [], fn
-        {:__block__, _meta, [string]} = node, acc when is_binary(string) -> {node, [string | acc]}
-        node, acc -> {node, acc}
+        {:__block__, _meta, [string]} = node, acc when is_binary(string) ->
+          {node, [string | acc]}
+
+        {sigil, _meta, [{:<<>>, _m, [string]}, _modifiers]} = node, acc
+        when sigil in [:sigil_s, :sigil_S, :sigil_c] and is_binary(string) ->
+          {node, [string | acc]}
+
+        node, acc ->
+          {node, acc}
       end)
 
     strings |> Enum.uniq() |> Enum.sort()

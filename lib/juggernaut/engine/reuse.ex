@@ -720,43 +720,46 @@ defmodule Juggernaut.Engine.Reuse do
   # the files that run any: it runs before any job, and when the cache answers every job no
   # worker starts to count it, so a change to it drops the whole cache. So does a change to
   # a file its load code names (`Footprint.load_names/1`), from the root or from the test
-  # file's directory: what it reads there also runs before any job (round 7d, rule E).
+  # file's directory: what it reads there also runs before any job (round 7d, rule E). Each
+  # such file is an entry of its own, so a miss names it (round 7e).
   # A module its load code calls is known outside it when the sandbox built it (the
   # project's code, test support and dependencies) or the VM can load it (round 7d).
   defp loads(root, test_files) do
     known = Cache.known(Sandbox.dir(root))
 
-    for file <- Enum.sort(test_files),
-        {:ok, source} <- [File.read(Path.join(root, file))],
-        digest <- [Footprint.loads(source, known)],
-        digest != nil,
-        do: {file, with_named(root, file, Footprint.load_names(source, known), digest)}
+    loads =
+      for file <- Enum.sort(test_files),
+          {:ok, source} <- [File.read(Path.join(root, file))],
+          digest <- [Footprint.loads(source, known)],
+          digest != nil,
+          entry <- [
+            {file, digest} | named_hashes(root, file, Footprint.load_names(source, known))
+          ],
+          do: entry
+
+    loads |> Enum.uniq() |> Enum.sort()
   end
 
-  defp with_named(root, file, names, digest) do
-    case named_hashes(root, file, names) do
-      [] -> digest
-      # juggernaut:ignore[string, tuple] the label only: the digest still changes with the files
-      hashes -> Cache.digest([{"loads", digest} | hashes])
-    end
-  end
-
-  # The content of each named file, or the names in a named directory, by its path.
+  # The content of each named file, or the names in a named directory inside the project
+  # but its root, by its path: a directory outside, or the root, holds files no test reads
+  # whose names change as work goes on (round 7e).
   defp named_hashes(root, file, names) do
     for name <- names,
         not String.contains?(name, [<<0>>, "\n"]),
         path <- Enum.uniq([name, Path.join(Path.dirname(file), name)]),
-        hash <- named_hash(Path.join(root, path)),
+        hash <- named_hash(root, path),
         do: {path, hash}
   end
 
-  defp named_hash(path) do
-    cond do
-      File.regular?(path) ->
-        [Footprint.sha(File.read!(path))]
+  defp named_hash(root, path) do
+    full = Path.expand(path, root)
 
-      File.dir?(path) ->
-        [path |> File.ls!() |> Enum.sort() |> Enum.join(<<0>>) |> Footprint.sha()]
+    cond do
+      File.regular?(full) ->
+        [Footprint.sha(File.read!(full))]
+
+      File.dir?(full) and String.starts_with?(full, Path.expand(root) <> "/") ->
+        [full |> File.ls!() |> Enum.sort() |> Enum.join(<<0>>) |> Footprint.sha()]
 
       true ->
         []

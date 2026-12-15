@@ -196,6 +196,10 @@ defmodule Juggernaut.Cache.CompileInputsTest do
     assert CompileInputs.listed(["docs/d.md", "docs/e.md", "INTRO.md"]) ==
              ["docs/d.md", "docs/e.md", "INTRO.md", "docs/*", "./*"]
 
+    # Round 7e: no directory outside the project.
+    assert CompileInputs.listed(["../shared/x.json", "../y.json", "/abs/z.json", "..a/b.md"]) ==
+             ["../shared/x.json", "../y.json", "/abs/z.json", "..a/b.md", "..a/*"]
+
     inputs =
       CompileInputs.new(%{}, %{"test/d_test.exs" => CompileInputs.listed(["docs/d.md"])})
 

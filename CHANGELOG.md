@@ -351,10 +351,12 @@ two have a setting that keeps 0.5.2's behaviour. The
   input of that file's results, so an edited example measures them again instead of
   reusing kills the old example gave. The names of the files, of any extension, in the
   directory of each file a test file reads as it compiles (each document it doctests, each
-  `@external_resource`) count too, so a file added to or removed from that directory, as a
+  `@external_resource`) count too, untracked, git-ignored and hidden files and
+  subdirectories included, so a file added to or removed from that directory, as a
   wildcard over one or several extensions picks it up, measures them again instead of
-  keeping survivors its examples would kill; any other file added there, a crash dump
-  included, does so too. Such a new document kills the core mutants at once, but no other
+  keeping survivors its examples would kill (the miss is reported as `code`); any other
+  file added there, a crash dump included, does so too. A directory outside the project is
+  not listed. Such a new document kills the core mutants at once, but no other
   mutant until the test file is probed again. A document a wildcard matches in a directory
   where the test file doctests none yet is still not seen, and a newly failing example is
   reported only after the test file is probed again (delete `_build/juggernaut/coverage`;
@@ -392,9 +394,16 @@ two have a setting that keeps 0.5.2's behaviour. The
   (`test "x #{Application.put_env(...)}"`) kept every result. 0.5.2 has this fault too.
 - A file that a test file's load code names as a string or reads
   (`File.read!("docs/limit.txt")`, a root `LIMIT.md`), from the root or the test file's
-  directory, is now an input of every result, as the code reading it runs before any job.
-  Before, a change to it kept the results of the jobs that did not run that test file, so
-  a stale kill stood even on a cold run. 0.5.2 has this fault too.
+  directory, is now an input of every result, as the code reading it runs before any job,
+  and so are the `@external_resource` files of a test file that runs load code. A miss
+  names the changed file. A path is seen only when one plain string names it whole: a
+  string literal (`"docs/limit.txt"`, `Path.join(__DIR__, "data/x.json")`), a `~s`, `~S`
+  or `~c` sigil without interpolation, or one kept in a constant attribute the load code
+  reads; a path built from parts (`Path.join("docs", "limit.txt")`) or by interpolation
+  is not. A directory named that way rests on the names in it, but not the project root
+  or a directory outside it, where files come and go that no test reads. Before, a change
+  to such a file kept the results of the jobs that did not run that test file, so a stale
+  kill stood even on a cold run. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

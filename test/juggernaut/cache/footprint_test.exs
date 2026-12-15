@@ -1094,6 +1094,13 @@ defmodule Juggernaut.Cache.FootprintTest do
       "Setup.put(File.read!(\"docs/b.txt\"), File.read!(\"LIMIT.md\"), File.read!(\"docs/b.txt\"))"
 
     assert load_names(file.(reads)) == ["LIMIT.md", "docs/b.txt"]
+
+    # Round 7e: a plain sigil, and the external resources of a file that runs load code.
+    sigils = ~S|Setup.put(File.read!(~s(docs/s.txt)), File.read!(~c"docs/c.txt"), ~s"x#{1}")|
+    assert load_names(file.(sigils)) == ["docs/c.txt", "docs/s.txt"]
+    resource = "@external_resource \"docs/r.txt\"\n  "
+    assert load_names(file.(resource <> reads)) == ["LIMIT.md", "docs/b.txt", "docs/r.txt"]
+    assert load_names(file.(resource <> "@tag :slow")) == []
     assert load_names(file.("@tag :slow")) == []
     assert load_names("defmodule ZTest do\n  test \"t\", do: :ok\nend\n") == []
     assert load_names("defmodule (") == []
