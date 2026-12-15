@@ -1589,20 +1589,19 @@ trimmed text, each ignore comment at the end of a line cut off first, at the col
 the parser found its `#` (0.6.1 review: a reworded one was named as new; round 2: found by
 its prefix's text, the prefix in a string before it could hide an edit of the code). The
 parser counts that column in code points after an identifier or unquoted atom and in
-graphemes in a string; where it misses the `#` (a non-ASCII identifier whose graphemes
-are several code points), the line is kept whole: a reworded comment there is named
-again, an edit is never hidden. A comment is new when a code line it covers had no pair,
-or its pair was not covered for an operator it names. A `-file` comment is compared by
-its filter alone. What it
-compared with is `new_ignores_since`, nil when there was nothing. The comparison decides a
-report, never the run: one that fails (git cannot show a file, anything raises) leaves it nil
-with a `new_ignores_not_compared` warning, and a compared version that is not valid UTF-8
-(a Latin-1 file the change re-encodes; 0.6.1 review: it was exit 3) has no comments, so each
-comment of the file is named. Not seen: a comment that a
-change to `ignore_prefixes` turned on, one in a planned file git ignores (git lists no such
-file as changed or untracked), new `exclude`, `skip_calls` and `raw_calls` entries,
-and under `--since` a comment that came to cover code only because lines were deleted, as
-such a file is not planned.
+graphemes in a string; where it misses the `#` (a non-ASCII identifier whose graphemes are
+several code points), the line is kept whole: a reworded comment there is named again, an
+edit is never hidden. A comment is new when a code line it covers had no pair, or its pair
+was not covered for an operator it names. A `-file` comment is compared by its filter
+alone. What it compared with is `new_ignores_since`, nil when there was nothing. The
+comparison decides a report, never the run: one that fails (git cannot show a file,
+anything raises) leaves it nil with a `new_ignores_not_compared` warning, and a compared
+version that is not valid UTF-8 (a Latin-1 file the change re-encodes; 0.6.1 review: it
+was exit 3) has no comments, so each comment of the file is named. Not seen: a comment
+that a change to `ignore_prefixes` turned on, one in a planned file git ignores (git lists
+no such file as changed or untracked), new `exclude`, `skip_calls` and `raw_calls`
+entries, and under `--since` a comment that came to cover code only because lines were
+deleted, as such a file is not planned.
 
 E2 decision: a `juggernaut:ignore` directive (line, `-start` or `-file`) without a reason
 after its filter is an error (exit 2), so every new ignore says why; `mutare:ignore` keeps
