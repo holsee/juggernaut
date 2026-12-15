@@ -132,6 +132,7 @@ Warning"
     alone = %{run().summary | new_ignores: [], new_ignores_since: nil}
     output = text(Human.summary(run(summary: alone), @opts))
     assert output =~ "Ignores   not compared, so new ignore comments are not known ("
+    assert output =~ "the comparison failed (a warning says why)"
   end
 
   test "the summary counts unproven mutants per file, core files first" do

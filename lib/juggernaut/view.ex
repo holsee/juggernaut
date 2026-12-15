@@ -438,7 +438,8 @@ defmodule Juggernaut.View do
     do:
       {:not_compared,
        "not compared, so new ignore comments are not known (there is no base, no earlier " <>
-         "comparable run at a commit git can read, or the run is from before 0.6.1)"}
+         "comparable run at a commit git can read, the comparison failed (a warning says " <>
+         "why), or the run is from before 0.6.1)"}
 
   def new_ignores(%Run{summary: %{new_ignores: [], new_ignores_since: since}}),
     do: {:none, "none new" <> ignores_since(since)}
