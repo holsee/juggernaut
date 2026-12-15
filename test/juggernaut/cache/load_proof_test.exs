@@ -163,6 +163,70 @@ defmodule Juggernaut.Cache.LoadProofTest do
     assert LoadProof.unprovable(ast, &known?/1) == [{:unknown, [:Nope, :Lim]}, {:unknown, [:L]}]
   end
 
+  # What each form reports, an expression target (`{:dynamic, :ast}`) whatever its AST.
+  @reasons [
+    {"defmodule __MODULE__.Inner do\n  end", [:defmodule]},
+    {"defmodule mod do\n  end", [:defmodule]},
+    {"alias __MODULE__, as: M", [:alias_by_code]},
+    {~s|alias "Ext"|, [:alias_by_code]},
+    {"alias Ext.{Lim, mod}", [:alias_by_code]},
+    {"alias __MODULE__.Sib", [:alias_by_code]},
+    {"for c <- [%{n: 1}] do\n    test \"f \#{c.n()}\", do: :ok\n  end", [dynamic: :n]},
+    {"@cfg Ext\n  @moduletag timeout: @cfg.t()", [dynamic: :t]},
+    {"_ = __MODULE__.lim", [{:dynamic, :lim}, :__MODULE__]},
+    {"mod = Ext\n  mod.x(1)", [dynamic: :x]},
+    {"mod = Ext.Lim\n  use mod", [dynamic: :ast]},
+    {"use Ext.{Lim, 1}", [dynamic: :ast]},
+    {"f = &Ext.x/0\n  f.()", [:anonymous]},
+    {"apply = 1\n  _ = apply", []},
+    {"Enum.each([1], &lim/1)", [:lim]},
+    {"setup x: lim(1)", [:lim]},
+    {"Ext.run(__MODULE__)", [:__MODULE__]},
+    {"Ext.run(__MODULE__.Sib)", [:named_by_code, :__MODULE__]},
+    {"__MODULE__.Sib.x()", [:named_by_code, :__MODULE__]},
+    {"Ext.run(Elixir)", []},
+    {":timer.list_to_atom(~c\"a\")", []},
+    {":nope_xq.x()", [unknown: :nope_xq]},
+    {~s|:"Elixir.NoSuchXq.Zz".x()|, [unknown: :"Elixir.NoSuchXq.Zz"]},
+    {"require :timer", []},
+    {"require :nope_xq", [unknown: :nope_xq]},
+    {~s|require :"Elixir.ZTest.Sib"|, [[:ZTest, :Sib]]},
+    {~s|use :"Elixir.NoSuchXq.Zz"|, [unknown: :"Elixir.NoSuchXq.Zz"]},
+    {"use Nope.{Lim}", [unknown: [:Nope, :Lim]]},
+    {"alias Nope.{Lim}\n  Lim.x()", [unknown: [:Nope, :Lim]]},
+    {"Elixir.Nope.Lim.x()", [unknown: [:Nope, :Lim]]},
+    {"alias Ext.Lim\n  require Ext.Max.Lim, warn: false", []},
+    {"alias Ext.Lim, warn: W\n  Lim.x()", []},
+    {"use Ext.Lim, as: A, as: B", []},
+    {"alias Ext.Lim, as: L\n  alias Ext.Max, as: L", [rebound: :L]},
+    {"alias Ext.Lim, as: L\n  alias Ext.Max, as: L, as: M\n  lim(1)",
+     [{:rebound, :L}, {:twice_as, :alias}, :lim]},
+    {"for n <- [1] do\n    test \"u\", do: assert(unquote(lim(n)) == unquote(String.to_atom(\"a\")))\n  end",
+     [:lim, :to_atom]},
+    {"def one, do: quote(do: unquote(lim(1)))", []},
+    {"defmodule Inner do\n    defmodule Deep do\n    end\n  end\n  ZTest.Inner.Deep.x()",
+     [[:ZTest, :Inner, :Deep]]},
+    {"defmodule Inner do\n  end\n  defmodule Other do\n  end\n  ZTest.Other.x()",
+     [[:ZTest, :Other]]},
+    {~s|defmodule :"Elixir.ZTest.Inner" do\n  end\n  ZTest.Inner.x()|,
+     [:defmodule, [:ZTest, :Inner]]},
+    {"alias Ext.Deep, as: D\n  defmodule D.Inner do\n  end\n  D.Inner.x()",
+     [[:Ext, :Deep, :Inner]]}
+  ]
+
+  test "unprovable/2 names the reason of each form" do
+    for {code, reasons} <- @reasons do
+      {:ok, ast} = Sourceror.parse_string(file(code))
+
+      found =
+        for reason <- LoadProof.unprovable(ast, &known?/1) do
+          with {:dynamic, target} when is_tuple(target) <- reason, do: {:dynamic, :ast}
+        end
+
+      assert {code, found} == {code, reasons}
+    end
+  end
+
   # Deny by default: a module the VM cannot load is unknown, unless the caller knows it.
   test "loaded?/1 is whether the VM can load a module" do
     assert LoadProof.loaded?(String)
