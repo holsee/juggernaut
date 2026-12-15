@@ -161,7 +161,9 @@ defmodule Juggernaut.Cache.SurroundingsTest do
             "@compile {:no_warn_undefined, [{Opts, :fast, 0}]}",
             "Module.put_attribute(__MODULE__, Boundary, [])",
             "@compile [:debug_info, {:no_warn_undefined, [B, C]}]",
-            "Module.put_attribute(__MODULE__, :limit, 5)"
+            "Module.put_attribute(__MODULE__, :limit, 5)",
+            # HOL-610, round 5: piped, the value is no name.
+            "__MODULE__ |> Module.put_attribute(:limit, value)"
           ],
           do: refute({code, whole?(shop(code))} == {code, true})
 

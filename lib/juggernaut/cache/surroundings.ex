@@ -57,8 +57,12 @@ defmodule Juggernaut.Cache.Surroundings do
   # The forms of a constant (`constant?/1`).
   @sigils [:sigil_r, :sigil_s, :sigil_S, :sigil_c, :sigil_C, :sigil_w, :sigil_W] ++
             [:sigil_D, :sigil_T, :sigil_N, :sigil_U]
-  @constant [:__block__, :{}, :__aliases__, :%{}, :%, :.., :..//, :<<>>, :@, :-, :+, :<-]
-  @unloaded [:use, :import, :alias, :require, :doctest, :test, :property, :setup, :setup_all] ++
+  @constant [:__block__, :{}, :__aliases__, :%{}, :%, :.., :..//, :<<>>, :@, :-, :+, :<-] ++
+              [:<>, :++, :--, :*, :/, :div, :rem]
+  # `:timer` conversions to milliseconds (`@tag timeout: :timer.minutes(2)`).
+  @timer [:hms, :hours, :minutes, :seconds]
+  @unloaded [:use, :import, :alias, :require, :doctest, :doctest_file, :test, :property] ++
+              [:setup, :setup_all] ++
               [:def, :defp, :defmacro, :defmacrop, :defdelegate]
 
   @doc """
@@ -87,12 +91,13 @@ defmodule Juggernaut.Cache.Surroundings do
   @doc """
   The code a test file (`ast`) runs as it loads, outside its tests: what its modules'
   bodies (and its `describe` blocks') hold but `use`, `import`, `alias`, `require`,
-  `doctest`, the tests (`test`, `property`), `setup`, `setup_all`, the functions it defines
-  and attributes set to a constant (`@tag timeout: 1_000`) that no such code reads; and
-  any code outside its modules. A comprehension (`for`, `Enum.each/2`) that only generates
-  tests counts by its generators and filters. When there is such code, every module the
-  file defines but its test cases counts whole too, as that code may call it. It runs before any job, so it may change
-  what every job sees.
+  `doctest`, `doctest_file`, the tests (`test`, `property`), `setup`, `setup_all`, the
+  functions it defines and attributes set to a constant (`@tag timeout: 1_000`) that no
+  such code reads; and any code outside its modules. A comprehension (`for`,
+  `Enum.each/2`, piped or not) that only generates tests counts by its generators and
+  filters (the patterns and guards of the function `Enum.each/2` calls). When there is
+  such code, every module the file defines but its test cases counts whole too, as that
+  code may call it. It runs before any job, so it may change what every job sees.
   """
   @spec loads(Macro.t()) :: [Macro.t()]
   def loads(ast) do
@@ -179,29 +184,52 @@ defmodule Juggernaut.Cache.Surroundings do
   end
 
   defp loaded(
-         {{:., _meta, [{:__aliases__, _m, [:Enum]}, :each]}, _m2,
-          [enum, {:fn, _m3, [{:->, _m4, [_args, body]}]}]}
+         {{:., _meta, [{:__aliases__, _m, [:Enum]}, :each]}, _m2, [enum, {:fn, _m3, clauses}]}
        ),
-       do: generated([enum], body)
+       do: each(enum, clauses)
+
+  defp loaded(
+         {:|>, _meta,
+          [enum, {{:., _m, [{:__aliases__, _m2, [:Enum]}, :each]}, _m3, [{:fn, _m4, clauses}]}]}
+       ),
+       do: each(enum, clauses)
 
   defp loaded(node), do: [{:code, node}]
+
+  # `Enum.each/2` over a function that may generate tests: its patterns and guards are
+  # heads, as a comprehension's generators and filters are.
+  defp each(enum, clauses) do
+    heads = [enum | Enum.map(clauses, fn {:->, _meta, [args, _body]} -> args end)]
+
+    generated(
+      heads,
+      {:__block__, [], Enum.map(clauses, fn {:->, _meta, [_args, body]} -> body end)}
+    )
+  end
 
   # A comprehension that may generate tests: its generators and filters run, its body only
   # where it is code of the kinds kept here.
   defp generated(heads, body) do
     inner = body |> exprs() |> Enum.flat_map(&loaded/1)
 
+    # A constant it keeps rests on the generators too, should load code read it.
     if constant?(heads) and Enum.all?(inner, &(elem(&1, 0) == :constant)),
-      do: inner,
+      do: for({:constant, name, node} <- inner, do: {:constant, name, {:for, [], [heads, node]}}),
       else: [{:code, {:for, [], [heads, Enum.map(inner, &elem(&1, tuple_size(&1) - 1))]}}]
   end
 
   # Literals, and the lists, tuples, maps, structs, ranges, attributes, variables and
-  # sigils of the standard library made of them: no call. A variable reads what other code
-  # kept here bound.
+  # sigils of the standard library made of them, with Kernel's operators on them and
+  # `:timer` units (`60 * 1000`, `:timer.minutes(2)`): no other call. A variable reads
+  # what other code kept here bound.
   defp constant?(node) do
     {_node, constant?} =
       Macro.prewalk(node, true, fn
+        {{:., _meta, [module, unit]}, _m, args}, acc when unit in @timer ->
+          if AST.literal_value(module) == {:ok, :timer},
+            do: {{:__block__, [], args}, acc},
+            else: {:call, false}
+
         {form, _meta, _args} = node, acc when form in @constant ->
           {node, acc}
 
@@ -298,7 +326,7 @@ defmodule Juggernaut.Cache.Surroundings do
   # What `node` defines: a module or a macro, in any form that could.
   defp defined({:., _meta, [_target, name]}) when name in @modules or name in @macros, do: [name]
 
-  defp defined({{:., _meta, [target, :put_attribute]}, _m, [_module, name | _value]}),
+  defp defined({{:., _meta, [target, :put_attribute]}, _m, [_module, name, _value]}),
     do: if(elixir_module?(target), do: put(name), else: [])
 
   # `__MODULE__ |> Module.put_attribute(name, value)`: the name is the first argument.

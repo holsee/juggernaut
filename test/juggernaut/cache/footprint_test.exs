@@ -557,4 +557,46 @@ defmodule Juggernaut.Cache.FootprintTest do
                {code, Footprint.loads(String.replace(file.(code), "@limit 5", "@limit 10"))}
     end
   end
+
+  # HOL-610, round 5: the load digest's cost and its last forms.
+  test "loads/1 takes operators on constants and timer units as constants, and doctest_file" do
+    file = fn code ->
+      "defmodule ShopTest do\n  use ExUnit.Case\n  #{code}\n\n  test \"t\", do: assert(1 == 1)\nend\n"
+    end
+
+    for code <- [
+          "@tag timeout: :timer.minutes(2)",
+          "@moduletag timeout: 60 * 1000",
+          "@tag timeout: div(120_000, 2) + rem(7, 2)",
+          "@name \"a\" <> \"b\"",
+          "@list [1] ++ [2] -- [1]",
+          "@half 1 / 2",
+          "doctest_file \"README.md\""
+        ],
+        do: assert({code, Footprint.loads(file.(code))} == {code, nil})
+
+    assert is_binary(Footprint.loads(file.("@tag timeout: Setup.minutes(2)")))
+
+    # A piped `Enum.each/2`, and a function of several clauses: its patterns and guards are
+    # heads, and the tests it generates are not load code.
+    piped = "Setup.cases() |> Enum.each(fn n ->\n    test \"n \#{n}\", do: assert(n > 0)\n  end)"
+
+    assert Footprint.loads(file.(piped)) !=
+             Footprint.loads(file.(String.replace(piped, "cases", "other")))
+
+    assert Footprint.loads(file.(piped)) ==
+             Footprint.loads(file.(String.replace(piped, "n > 0", "n > -1")))
+
+    clauses =
+      "Enum.each([1, 2], fn\n    1 -> test \"one\", do: assert(true)\n    n when n > 1 -> test \"n \#{n}\", do: assert(n > 0)\n  end)"
+
+    refute Footprint.loads(file.(clauses)) ==
+             Footprint.loads(file.(String.replace(clauses, "n > 1 ->", "n > 2 ->")))
+
+    # A constant a comprehension keeps, read by load code, rests on its generators too.
+    kept = "for n <- [1, 2] do\n    @limit 5\n  end\n  Setup.put(@limit)"
+
+    refute Footprint.loads(file.(kept)) ==
+             Footprint.loads(file.(String.replace(kept, "[1, 2]", "[1, 3]")))
+  end
 end
