@@ -25,11 +25,17 @@ defmodule Juggernaut.Engine.Reuse do
       beside the cache (`Juggernaut.Cache.Inputs`).
 
   The globals hold the code that ran as the workers started too
-  (`Juggernaut.Peer.Footprint.take_boot/0`): a GenServer's `init/1`, or a closure made
-  then, runs in no job, yet every job sees what it did. A run records it beside the cache,
-  hashed as a footprint is, and the next run's globals take it only while it stands, so an
-  edit to it drops every cached result. A run whose workers ran other code as they started
-  writes its results under new globals, without those of the runs before.
+  (`Juggernaut.Peer.Footprint.take_boot/0`, from the setup steps until the test files are
+  loaded): a GenServer's `init/1`, or a closure made then, runs in no job, yet every job
+  sees what it did. A run records it beside the cache, hashed as a footprint is (the
+  functions that ran, the code around them in their files, the files compiled into them,
+  and every file with a function `@on_load` runs), and the next run's globals take it only
+  while it stands: any edit to one of those files, but inside a function of it that did
+  not run, drops every cached result. They hold what each test file runs as it loads,
+  outside its tests, too (`Juggernaut.Cache.Footprint.loads/1`), as no worker starts when
+  the cache answers every job. A run whose workers ran other code as they started writes
+  its results under new globals, without those of the runs before, and says why for the
+  next run (`Juggernaut.Cache.Inputs.restarted/2`).
   """
 
   alias Juggernaut.Cache
@@ -676,8 +682,9 @@ defmodule Juggernaut.Engine.Reuse do
 
   # The globals of `globals_of` (the config fingerprint, the index's globals, priv/ and the
   # data digest) and the code that ran as the workers started (`boot`, a recorded
-  # footprint): of that, only its function hashes, which an edit elsewhere in a file keeps.
-  # With none recorded they are the globals of the other parts alone.
+  # footprint, of which `standing_boot/2` kept only the files that stand): their keys and
+  # hashes, so a file of it that no longer stands (any edit but inside a function that did
+  # not run) changes them. With none recorded they are the globals of the other parts alone.
   defp globals({fingerprint, index, priv, data}, boot) when boot == %{},
     do: Cache.globals_of(fingerprint, index, priv, data)
 

@@ -1018,15 +1018,28 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   through another module of its own file, line numbers, a sigil's delimiter, and `m.a`
   against `m.a()` (keeping `no_parens` would change the hash of nearly every function once,
   and every triage claim would lapse, for a case that changes only which error is raised).
-- Boot record (0.6.0, HOL-610): a worker counts the functions run from before the app
-  starts until its test files are loaded (`Peer.Footprint.arm_boot/1`, `take_boot/0`), as
-  a GenServer's `init/1` or a closure made then runs in no job. The union over the pool's
-  workers is recorded as a footprint in `inputs.json`, and the next run's globals take its
-  function hashes only while it stands (`Engine.Reuse`): an edit to that code drops the
-  whole cache, and the miss names its files. A run whose workers ran other code as they
-  started writes its results under new globals, without the earlier ones, so no result of
-  an older start comes back. A start that could not be counted (a module loaded again
-  while it ran) writes nothing.
+- Boot record (0.6.0, HOL-610): a worker counts the functions run from the start of its
+  setup steps until its test files are loaded (`Peer.Footprint.arm_boot/1`, `take_boot/0`),
+  as a GenServer's `init/1` or a closure made then runs in no job; arming restarts the
+  counters, so its own `module_info/1` calls are not counted. A module loaded again in that
+  time (Mimic.copy/1 in a test helper) counts as run, every function of it. The union over
+  the pool's workers is recorded as a footprint in `inputs.json`, with the compile-time
+  inputs of its files (whole or by exports, as an entry's) and every file with a function
+  `@on_load` runs (it ran as its module loaded, before counting), and the next run's
+  globals take it only while it stands (`Engine.Reuse`). It rests on `#around` too (an
+  `init/1` may call `function_exported?/3`), so any edit to one of its files, but inside a
+  function that did not run or a clause added to one, drops the whole cache, and the miss
+  names the file. The modules the test files use as they load (a struct built as `%S{}`,
+  an import) are in it. A run whose workers ran other code as they started writes its
+  results under new globals, without the earlier ones, so no result of an older start comes
+  back; `inputs.json` keeps why (`restarted`), for the next run that misses. A start that
+  could not be counted writes nothing. The globals also hold a digest of what each test
+  file runs as it loads, outside its tests (`Cache.Footprint.loads/1`): when the cache
+  answers every job, no worker starts, so the boot record alone would miss a new test file
+  whose body changes global state. On the server's warm pool, a changed module whose file
+  ran as a worker started recycles that worker instead of being hot loaded (§10.9).
+  Not seen: code found at run time at start (a `start/2` that calls `boot/0` on every
+  module that exports it) when a module with one is added.
 - The entry stores the whole encoded `Result` (`"result"`) instead of flat keys, so a reused
   result is the recorded one (kill kind, killer, tests, duration), plus `"status"`,
   `"footprint"`, `"tests"` (file → hash), `"run_id"`, `"commit"` (full SHA). The footprint
