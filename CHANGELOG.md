@@ -183,14 +183,15 @@ two have a setting that keeps 0.5.2's behaviour. The
   in or written in the brackets (`where(base(shop), [o], o.paid)`), where a whole entry
   kept it as written. An existing `.juggernaut.exs` is kept as it is.
 - A run on a pool of `mix juggernaut.server` reused from an earlier request reads the
-  cache and no longer writes it, nor the coverage index: a gate run's `cache_written`
-  says `a warm run does not write the cache` (a `--watch` run is in the inner lane, which
-  only reads). A warm worker can still measure on state from its start that no reload
+  cache and no longer writes it, nor the coverage index: every such run, in any lane, on a
+  dirty tree and with `--no-cache` too, says `a warm run does not write the cache` in
+  `cache_written`. A warm worker can still measure on state from its start that no reload
   sees (known cases include a module moved to another file with its code unchanged, an
   edit to a persisted attribute, project code that `config/runtime.exs` calls, and a
-  document a `doctest_file` wildcard newly matches), and a
-  cached result from it would then be reused by every later run, cold ones included. A
-  warm verdict is for the edit loop; take a gate decision from a cold run, as in CI. The
+  document a `doctest_file` wildcard newly matches), and a cached result from it would
+  then be reused by every later run, cold ones included. A warm verdict is for the edit
+  loop: before any verdict run (the gate, the release lane before a tag, `--no-cache`),
+  stop the server with `mix juggernaut.server --stop`, or take the verdict from CI. The
   run that boots the pool writes as a cold run does.
 
 ### Deprecated

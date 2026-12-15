@@ -1528,6 +1528,21 @@ end
       refute File.exists?(warm_record)
     end
 
+    # HOL-610, round 7d: every run on a reused pool says so, in any lane and with the cache
+    # off, so the sign holds as the docs give it.
+    test "a run on a reused pool says it wrote nothing as warm, in any lane", %{tmp_dir: dir} do
+      config = project(dir)
+      warm = %{pool: fn _ -> {:ok, :warm, :reused} end}
+
+      for extra <- [%{lane: :inner}, %{lane: :release}, %{cache: false}] do
+        FakeHarness.script()
+        {:ok, run} = Engine.run(request(dir, config, Map.merge(warm, extra)))
+
+        assert {extra, run.summary.cache_written.reason} ==
+                 {extra, "a warm run does not write the cache"}
+      end
+    end
+
     test "a run on a pool booted fresh for it writes as a cold run does", %{tmp_dir: dir} do
       config = project(dir)
       FakeHarness.script()
