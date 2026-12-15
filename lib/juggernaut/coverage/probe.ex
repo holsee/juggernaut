@@ -86,8 +86,11 @@ defmodule Juggernaut.Coverage.Probe do
     |> outcome()
   end
 
+  @doc false
   # The first file in order that failed, else every file's result.
-  defp outcome(worker_results) do
+  @spec outcome([{:ok, map()} | {:error, pos_integer(), Error.t()}]) ::
+          {:ok, map()} | {:error, Error.t()}
+  def outcome(worker_results) do
     case for({:error, n, error} <- worker_results, do: {n, error}) do
       [] -> {:ok, worker_results |> Enum.map(&elem(&1, 1)) |> Enum.reduce(%{}, &Map.merge/2)}
       failed -> {:error, failed |> Enum.min_by(&elem(&1, 0)) |> elem(1)}
