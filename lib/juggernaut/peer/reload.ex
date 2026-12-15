@@ -16,6 +16,11 @@ defmodule Juggernaut.Peer.Reload do
   is not known, the worker is recycled instead: hot loading would keep that state, and the
   run would measure the old code's start under the new code (HOL-610).
 
+  A worker built more than code at start when a test file was compiled against a changed
+  module (a macro, a struct's defaults, a call as the file compiles, the docs a doctest
+  was built from): the worker is recycled then too (`remember/2`), as hot loading would
+  keep the old test. So a warm worker measures what a fresh one would.
+
   Modules not loaded yet are left to the code server, which loads them from the sandbox
   on first use. This module runs inside workers and is never mutated.
   """
@@ -23,6 +28,7 @@ defmodule Juggernaut.Peer.Reload do
   alias Juggernaut.Peer.Footprint
 
   @copied {__MODULE__, :copied}
+  @compiled_in {__MODULE__, :compiled_in}
 
   @doc """
   Loads again every module loaded from under `root` (the sandbox) whose beam on disk
@@ -35,27 +41,80 @@ defmodule Juggernaut.Peer.Reload do
   def run(root, boot) do
     root = Path.expand(root)
 
-    case {copied(root), stale(root)} do
-      {[module | _], _stale} ->
+    stale = stale(root)
+
+    case {copied(root), compiled_in(stale)} do
+      {[module | _], _compiled_in} ->
         {:recycle, "a module loaded from memory changed: #{inspect(module)}"}
 
-      {[], []} ->
+      {[], [module | _]} ->
+        {:recycle, "a module a test file compiled in changed: #{inspect(module)}"}
+
+      {[], []} when stale == [] ->
         {:ok, []}
 
-      {[], modules} ->
-        started(modules, boot, root)
+      {[], []} ->
+        started(stale, boot, root)
     end
   end
 
   @doc """
-  Remembers, as the worker starts, the beam under `root` of each module loaded from memory
-  (`Mimic.copy/1` in a test helper, `:code.load_binary/3`): such a module has no path, and
-  its code never matches its beam, so `run/2` recycles the worker once that beam changes,
-  and never hot loads it. `:ok`.
+  Remembers, as the worker starts, what `run/2` must never hot load, and returns `:ok`:
+
+    * the beam under `root` of each module loaded from memory (`Mimic.copy/1` in a test
+      helper, `:code.load_binary/3`): such a module has no path, and its code never
+      matches its beam, so the worker recycles once that beam changes;
+    * each module of a file the loaded test files depend on (`graph`, from
+      `Juggernaut.Peer.CompileTrace.collected/2`): the test file was compiled against it
+      at start, so the worker recycles once it changes. For a `"compile"` dependency (a
+      macro, a call as the file compiles, a doctest) any change to its beam counts, its
+      docs included, as a doctest is built from them; for an `"export"` one (a struct) a
+      change to its code.
   """
-  @spec remember(Path.t()) :: :ok
-  def remember(root) do
-    :persistent_term.put(@copied, Map.new(in_memory(Path.expand(root))))
+  @spec remember(Path.t(), %{String.t() => %{String.t() => String.t()}}) :: :ok
+  def remember(root, graph \\ %{}) do
+    root = Path.expand(root)
+    :persistent_term.put(@copied, Map.new(in_memory(root)))
+    :persistent_term.put(@compiled_in, compiled_in(graph, root))
+  end
+
+  # Each loaded module of a file a test file depends on (`graph`, a
+  # `Juggernaut.Peer.CompileTrace` graph): for a `"compile"` dependency (a macro, a
+  # doctest, a call as the file compiles) the md5 of its whole beam, docs included; for an
+  # `"export"` one (a struct, a module named) `:export`, as only its code counts.
+  defp compiled_in(graph, root) do
+    kinds =
+      for {_file, edges} <- graph, {source, kind} <- edges, reduce: %{} do
+        acc -> Map.update(acc, source, kind, &if(&1 == "compile", do: &1, else: kind))
+      end
+
+    for {module, path} <- :code.all_loaded(),
+        is_list(path),
+        under?(List.to_string(path), root),
+        kind = Map.get(kinds, Footprint.source(module, root)),
+        kind != nil,
+        into: %{} do
+      if kind == "compile", do: {module, whole(module)}, else: {module, :export}
+    end
+  end
+
+  # The modules a test file compiled in whose beam changed since `remember/2`: any change
+  # to a `"compile"` one, a code change (`stale`) to an `"export"` one.
+  defp compiled_in(stale) do
+    remembered = :persistent_term.get(@compiled_in, %{})
+
+    for {module, md5} <- remembered,
+        if(md5 == :export, do: module in stale, else: whole(module) != md5),
+        do: module
+  end
+
+  defp whole(module) do
+    with path when is_list(path) <- :code.which(module),
+         {:ok, binary} <- File.read(path) do
+      :erlang.md5(binary)
+    else
+      _gone -> nil
+    end
   end
 
   # The modules loaded from memory whose beam under `root` changed since `remember/1`.

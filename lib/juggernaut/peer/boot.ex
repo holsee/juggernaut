@@ -439,15 +439,17 @@ defmodule Juggernaut.Peer.Boot do
       started = boot_footprint(acc.opts.switch)
       :ok = CompileTrace.doctests(modules)
       root = File.cwd!()
-      # A module the test helper loaded from memory (`Mimic.copy/1`), as it stands now.
-      :ok = Reload.remember(root)
       app = Keyword.fetch!(acc.project, :app)
       sources = CompileTrace.sources(List.wrap(Application.spec(app, :modules)), root)
+      compile = CompileTrace.collected(root, sources)
+      # What a warm worker must not hot load (`Reload.run/2`): a module the test helper
+      # loaded from memory (`Mimic.copy/1`), and one a test file compiled in, as they stand.
+      :ok = Reload.remember(root, compile.graph)
 
       {:ok,
        acc
        |> Map.put(:modules, modules)
-       |> Map.put(:compile, CompileTrace.collected(root, sources))
+       |> Map.put(:compile, compile)
        |> Map.put(:pending_files, pending)
        |> Map.put(:boot_sites, boot_sites(acc.opts.switch))
        |> Map.put(:boot_footprint, started)}

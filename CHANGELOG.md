@@ -308,6 +308,12 @@ two have a setting that keeps 0.5.2's behaviour. The
   (`Mimic.copy/1`) was never loaded again when its code changed, so the run measured the
   old code and the cache kept its results. A worker now boots again once such a module's
   beam changes. 0.5.2 has this fault too.
+- In the server's warm pool, a doc-only edit to a doctested module kept the doctests the
+  workers built at start from the old examples, so a stale kill was measured and cached.
+  A worker now boots again, instead of loading the new code, when a module that a test
+  file was compiled against changes: any change to a doctested module, a macro, or a
+  module called as the file compiles, docs included, and a code change to a module whose
+  struct a test builds. 0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it

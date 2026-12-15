@@ -8,11 +8,13 @@ defmodule Juggernaut.Peer.ReloadTest do
   @moduletag :tmp
 
   # Compiles (without loading) a module whose `v/0` returns `value` into `dir/<module>.beam`.
-  defp compile!(dir, module, value) do
+  # `note` goes in an attribute, which is not code, as a doc is not.
+  defp compile!(dir, module, value, note \\ "") do
     erl = Path.join(dir, "#{module}.erl")
 
     File.write!(erl, """
     -module(#{module}).
+    -note("#{note}").
     -export([v/0, wait/1]).
     v() -> #{value}.
     wait(Pid) -> Pid ! in_old_code, receive go -> v() end.
@@ -35,6 +37,8 @@ defmodule Juggernaut.Peer.ReloadTest do
     File.mkdir_p!(ebin)
 
     on_exit(fn ->
+      # Nothing remembered of this test's modules.
+      :ok = Reload.remember(Path.join(System.tmp_dir!(), "nothing"))
       :code.purge(module)
       :code.delete(module)
       :code.purge(module)
@@ -145,5 +149,38 @@ defmodule Juggernaut.Peer.ReloadTest do
     assert {:recycle, reason} = Reload.run(root, [])
     assert reason == "a module loaded from memory changed: #{inspect(module)}"
     assert module.v() == 99
+  end
+
+  # HOL-610, round 5: a test file was compiled against a module at start (a macro, a
+  # doctest built from its docs); hot loading the module would keep the old test.
+  test "a module a test file compiled in recycles the worker on any change to its beam",
+       context do
+    %{root: root, ebin: ebin, module: module} = context
+    load!(compile!(ebin, module, 1), module)
+    source = Path.join("ebin", "#{module}.erl")
+    assert Reload.remember(root, %{"test/a_test.exs" => %{source => "compile"}}) == :ok
+    assert Reload.run(root, []) == {:ok, []}
+
+    # Not its code: as a doc edit changes only the Docs chunk.
+    compile!(ebin, module, 1, "edited")
+    assert Reload.stale(root) == []
+    assert {:recycle, reason} = Reload.run(root, [])
+    assert reason == "a module a test file compiled in changed: #{inspect(module)}"
+  end
+
+  test "a module a test file uses through its exports recycles the worker on a code change",
+       context do
+    %{root: root, ebin: ebin, module: module} = context
+    load!(compile!(ebin, module, 1), module)
+    source = Path.join("ebin", "#{module}.erl")
+    assert Reload.remember(root, %{"test/a_test.exs" => %{source => "export"}}) == :ok
+
+    compile!(ebin, module, 1, "edited")
+    assert Reload.run(root, []) == {:ok, []}
+
+    compile!(ebin, module, 2)
+    assert {:recycle, reason} = Reload.run(root, [])
+    assert reason == "a module a test file compiled in changed: #{inspect(module)}"
+    assert module.v() == 1
   end
 end

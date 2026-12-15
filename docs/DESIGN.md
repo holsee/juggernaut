@@ -2566,8 +2566,14 @@ After a recompile, for each changed beam: `:code.soft_purge/1`, then load; if so
 returns false, recycle the worker (deps:code-loading). A changed beam whose source file
 ran as the worker started (its boot footprint, §7.3), or any changed beam when that is
 not known, recycles the worker too: what the start did (a GenServer's state, a
-persistent term) stays as the old code made it (HOL-610). A changed test file recycles
-the workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
+persistent term) stays as the old code made it (HOL-610). A warm worker must measure
+what a fresh one would, so it hot loads a changed module only when nothing it built at
+start depends on more than that module's code; otherwise it recycles: a module loaded from
+memory (`Mimic.copy/1`) whose beam changed, and a module a loaded test file depends on as
+the compile trace records it (§7.3): through its exports (a struct) on a code change, at
+compile time (a macro, a call as the file compiles, `doctest Mod`) on any change to its
+beam, docs included, as a doctest is built from them (`Peer.Reload.remember/2`). A
+changed test file recycles the workers. Load the metamutants of one compile unit with `:code.atomic_load/1`.
 
 ## 11. Views
 
@@ -2674,9 +2680,13 @@ S1 status (built in slice I1; [M] measured in `juggernaut-dev`, one run each):
   the pools booted (`pools`); its size is the server's
   `--workers` or the config's, never a run's `--workers`. Before a warm run's jobs each
   worker loads the beams whose MD5 changed (`:code.soft_purge/1` then
-  `:code.atomic_load/1`; old code still running, or a changed module whose file ran as the worker started,
-  recycles the worker) and disarms call
-  counting, which arms again on the next measured job. Worker recycles of earlier runs
+  `:code.atomic_load/1`; old code still running, a changed module whose file ran as the
+  worker started, a changed module loaded from memory, or one a loaded test file was
+  compiled against, docs included, recycles the worker, §10.9) and disarms call counting,
+  which arms again on the next measured job. The pool key also holds the sandbox build key
+  (`_build/juggernaut.key`: files under `priv/`, git-ignored ones included, test data,
+  in-repo path dependencies and `cache_env` values), so a change to what the start may
+  read outside the code starts a new pool. Worker recycles of earlier runs
   are not reported by a later one.
 - The client sends the values of its `JUGGERNAUT_*` variables and only the names of the
   others; `refuse_env` runs on those names before a job is queued (exit 2, the name

@@ -113,6 +113,27 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
   end
   '''
 
+  # The same module with a second, weaker example.
+  @doc_d2 String.replace(@doc_d, "      6\n", "      6\n\n      iex> D.double(0)\n      0\n")
+
+  @plain_a "defmodule A do\n  def big?(n), do: n > 5\nend\n"
+
+  # A test of A whose low point comes from `low`, with `head` in the module body: a low
+  # point of 0 kills fewer of A's mutants than 5 does.
+  defp low_test(head, low) do
+    """
+    defmodule ATest do
+      use ExUnit.Case
+      #{head}
+
+      test "big?" do
+        assert A.big?(11)
+        refute A.big?(#{low})
+      end
+    end
+    """
+  end
+
   defp doctested(d, doctest) do
     %{
       "lib/a.ex" => "defmodule A do\n  def big?(n), do: n > 5\nend\n",
@@ -616,6 +637,38 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
          "lib/a.ex" => @term_a
        },
        %{"shared/lib/limits.ex" => "defmodule Shared.Limits do\n  def initial, do: 10\nend\n"}},
+      # HOL-610, round 5: what a test file compiled in at start. Each edit makes a test
+      # weaker, so a worker that kept the old test file would kill more than the truth.
+      # A doctest example edited: only the module's docs change, not its code.
+      {:doctest_example, [], doctested(@doc_d, "doctest D"),
+       %{"lib/d.ex" => String.replace(@doc_d, "D.double(3)\n      6", "D.double(0)\n      0")}},
+      # A doctest example removed, with a weaker one kept.
+      {:doctest_removed, [], doctested(@doc_d2, "doctest D"),
+       %{"lib/d.ex" => String.replace(@doc_d2, "      iex> D.double(3)\n      6\n\n", "")}},
+      # A macro a test file calls.
+      {:macro, [],
+       %{
+         "lib/m.ex" => "defmodule M do\n  defmacro low, do: 5\nend\n",
+         "lib/a.ex" => @plain_a,
+         "test/a_test.exs" => low_test("require M", "M.low()"),
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/m.ex"]]\n)
+       }, %{"lib/m.ex" => "defmodule M do\n  defmacro low, do: 0\nend\n"}},
+      # A default of a struct a test file builds.
+      {:struct_default, [],
+       %{
+         "lib/s.ex" => "defmodule S do\n  defstruct low: 5\nend\n",
+         "lib/a.ex" => @plain_a,
+         "test/a_test.exs" => low_test("", "%S{}.low"),
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/s.ex"]]\n)
+       }, %{"lib/s.ex" => "defmodule S do\n  defstruct low: 0\nend\n"}},
+      # A function a test file calls as it compiles (`@low L.low()`).
+      {:compile_call, [],
+       %{
+         "lib/l.ex" => "defmodule L do\n  def low, do: 5\nend\n",
+         "lib/a.ex" => @plain_a,
+         "test/a_test.exs" => low_test("@low L.low()", "@low"),
+         ".juggernaut.exs" => ~s([core: ["lib/**"], exclude: ["lib/l.ex"]]\n)
+       }, %{"lib/l.ex" => "defmodule L do\n  def low, do: 0\nend\n"}},
       # A setup step of the test alias runs a script under priv/.
       {:seed_script, [aliases: ~s(["run priv/seed.exs", "test"])],
        %{
@@ -849,7 +902,19 @@ defmodule Mix.Tasks.JuggernautBootRecordRunTest do
              "the code that ran as the workers started changed: lib/cart.ex"
   end
 
-  for name <- [:code, :cwd, :priv, :test_data, :path_dep, :seed_script] do
+  for name <- [
+        :code,
+        :cwd,
+        :priv,
+        :test_data,
+        :path_dep,
+        :seed_script,
+        :doctest_example,
+        :doctest_removed,
+        :macro,
+        :struct_default,
+        :compile_call
+      ] do
     test "a warm pool whose start changed (#{name}) starts again, and records the truth",
          %{warm: warm} do
       warm = warm[unquote(name)]
