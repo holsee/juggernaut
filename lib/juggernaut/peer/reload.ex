@@ -28,10 +28,14 @@ defmodule Juggernaut.Peer.Reload do
   """
 
   alias Juggernaut.Peer.Footprint
+  alias Juggernaut.Store
+  alias Juggernaut.Store.Layout
 
   @copied {__MODULE__, :copied}
   @compiled_in {__MODULE__, :compiled_in}
   @read_in {__MODULE__, :read_in}
+  @booted {__MODULE__, :booted}
+  @loaded_at {__MODULE__, :loaded_at}
   # The kinds of dependency on which any change to the beam counts.
   @whole ["compile", "doctest"]
 
@@ -59,7 +63,7 @@ defmodule Juggernaut.Peer.Reload do
         {:recycle, "a module loaded from memory changed: #{inspect(module)}"}
 
       module = List.first(compiled_in(stale)) ->
-        {:recycle, "a module a test file compiled in changed: #{inspect(module)}"}
+        {:recycle, "a module a test file compiled in #{changed(module, root, inspect(module))}"}
 
       stale == [] ->
         {:ok, []}
@@ -97,6 +101,8 @@ defmodule Juggernaut.Peer.Reload do
     :persistent_term.put(@compiled_in, compiled_in(graph, root))
     files = externals |> Map.values() |> List.flatten() |> Enum.uniq()
     :persistent_term.put(@read_in, Map.new(files, &{&1, digest(&1, root)}))
+    :persistent_term.put(@booted, :os.system_time(:second))
+    :persistent_term.put(@loaded_at, %{})
   end
 
   # The first file a test file read as it compiled that changed since `remember/3`.
@@ -194,13 +200,40 @@ defmodule Juggernaut.Peer.Reload do
         reload(modules)
 
       module ->
-        {:recycle,
-         "the code that ran as the worker started changed: #{Footprint.source(module, root)}"}
+        source = Footprint.source(module, root)
+        {:recycle, "the code that ran as the worker started #{changed(module, root, source)}"}
     end
   end
 
   defp started(_modules, _unknown, _root),
     do: {:recycle, "code changed, and what ran as the worker started is not known"}
+
+  # How `module` (named `name`) changed: renumbered when its source in the checkout was
+  # not modified since the worker loaded it, as an edit that adds or removes a mutant
+  # renumbers the later files' metamutants; else changed.
+  defp changed(module, root, name) do
+    if renumbered?(module, root),
+      do:
+        "was renumbered: #{name} (its source is unchanged; an edit elsewhere renumbered its mutants)",
+      else: "changed: #{name}"
+  end
+
+  # The checkout the sandbox `root` mirrors, where `Juggernaut.Store` puts the sandbox.
+  defp renumbered?(module, root) do
+    project = Path.expand("../../..", root)
+
+    loaded =
+      Map.get(:persistent_term.get(@loaded_at, %{}), module, :persistent_term.get(@booted, nil))
+
+    with true <- Layout.sandbox_dir(Store.root(project)) == root,
+         true <- is_integer(loaded),
+         source when is_binary(source) <- Footprint.source(module, root),
+         {:ok, %File.Stat{mtime: mtime}} <- File.stat(Path.join(project, source), time: :posix) do
+      mtime < loaded
+    else
+      _unknown -> false
+    end
+  end
 
   @doc "The loaded modules whose beam file under `root` differs from the loaded code."
   @spec stale(Path.t()) :: [module()]
@@ -238,6 +271,9 @@ defmodule Juggernaut.Peer.Reload do
     case :code.atomic_load(Enum.map(modules, &beam/1)) do
       :ok ->
         Footprint.disarm()
+        now = :os.system_time(:second)
+        loaded_at = :persistent_term.get(@loaded_at, %{})
+        :persistent_term.put(@loaded_at, Enum.reduce(modules, loaded_at, &Map.put(&2, &1, now)))
         {:ok, modules}
 
       {:error, errors} ->

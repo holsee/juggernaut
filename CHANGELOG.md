@@ -312,6 +312,10 @@ two have a setting that keeps 0.5.2's behaviour. The
   `init/1` loads, a script the test alias runs, a built asset git ignores), test data the
   test helper reads, a path dependency in the repository, or a `cache_env` value; such a
   file counts for the cache too. 0.5.2 has this fault too.
+  An edit that adds or removes a mutant renumbers the mutants of the files after it in the
+  run, so those files compile again: a worker boots again when one of them ran as it
+  started or a test file was compiled against it, and the recycle reason then says
+  `renumbered` (its source is unchanged).
 - In the server's warm pool, a module of the project that the test helper loads from memory
   (`Mimic.copy/1`) was never loaded again when its code changed, so the run measured the
   old code and the cache kept its results. A worker now boots again once such a module's

@@ -285,4 +285,42 @@ defmodule Juggernaut.Peer.ReloadTest do
     assert Reload.run(root, []) ==
              {:recycle, "a file a test file was compiled from changed: docs/d.md"}
   end
+
+  # HOL-610, round 6: an edit that adds or removes a mutant renumbers the later files of the
+  # run, so a module whose source did not change in the checkout is compiled again.
+  test "a recycle for a module whose source is unchanged in the checkout says renumbered",
+       %{root: project, module: module} do
+    sandbox = Path.join(project, "_build/juggernaut/sandbox")
+    ebin = Path.join(sandbox, "ebin")
+    File.mkdir_p!(ebin)
+    source = Path.join("ebin", "#{module}.erl")
+    checkout = Path.join(project, source)
+    File.mkdir_p!(Path.dirname(checkout))
+    File.write!(checkout, "the project's own source\n")
+    File.touch!(checkout, System.os_time(:second) - 60)
+
+    load!(compile!(ebin, module, 1), module)
+    assert Reload.remember(sandbox, %{"test/a_test.exs" => %{source => "compile"}}) == :ok
+    ran = [{source, module, :v, 0}]
+
+    # The sandbox's metamutant has other mutant numbers; the checkout's file is as it was.
+    compile!(ebin, module, 2)
+    assert {:recycle, reason} = Reload.run(sandbox, ran)
+
+    assert reason ==
+             "a module a test file compiled in was renumbered: #{inspect(module)} " <>
+               "(its source is unchanged; an edit elsewhere renumbered its mutants)"
+
+    assert Reload.remember(sandbox) == :ok
+    assert {:recycle, reason} = Reload.run(sandbox, ran)
+
+    assert reason ==
+             "the code that ran as the worker started was renumbered: #{source} " <>
+               "(its source is unchanged; an edit elsewhere renumbered its mutants)"
+
+    # Edited in the checkout since the worker started: changed.
+    File.touch!(checkout, System.os_time(:second) + 60)
+    assert {:recycle, reason} = Reload.run(sandbox, ran)
+    assert reason == "the code that ran as the worker started changed: #{source}"
+  end
 end
