@@ -70,6 +70,19 @@ defmodule Juggernaut.Store.UnfinishedTest do
       assert marks(dir) == [Layout.started_file(dir, @last)]
     end
 
+    # HOL-608 review: within one second the id's suffix is random; the stamp decides, as in
+    # latest/2.
+    test "a recorded run takes the mark of one killed in the same second", %{tmp_dir: dir} do
+      killed(dir, "20261124T090000Z-ffff")
+
+      Unfinished.track(dir, "20261124T090000Z-0001", fn ->
+        recorded(dir, "20261124T090000Z-0001")
+      end)
+
+      assert marks(dir) == []
+      assert Unfinished.latest(dir) == nil
+    end
+
     test "a refused run leaves no mark, and keeps that of a run killed before it", %{tmp_dir: dir} do
       killed(dir, @next)
 

@@ -57,7 +57,9 @@ defmodule Juggernaut.Store.Unfinished do
   defp settle(root, run_id, result) do
     cond do
       recorded?(root, run_id) ->
-        for id <- marked(root), id <= run_id, do: unmark(root, id)
+        # By stamp, as `latest/2` reads them: a mark of the same second is of a run that
+        # ended before this one took the lock, whatever its random suffix.
+        for id <- marked(root), stamp(id) <= stamp(run_id), do: unmark(root, id)
 
       match?({:error, %Error{type: type}} when type != :infrastructure, result) ->
         unmark(root, run_id)
