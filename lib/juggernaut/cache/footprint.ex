@@ -166,8 +166,11 @@ defmodule Juggernaut.Cache.Footprint do
   end
 
   # The function whose clauses hold an anonymous function or a comprehension: the compiler
-  # names them after it (`-run/1-fun-0-`, `-run/1-lc$^0/1-0-`).
+  # names them after it (`-run/1-fun-0-`, `-run/1-lc$^0/1-0-`). A function that
+  # `defoverridable` renamed (`make (overridable 1)/0`) is its written one.
   defp holder(key) do
+    key = String.replace(key, ~r{ \(overridable \d+\)/}, "/")
+
     case Regex.run(~r{\A([^|]*)\|-(.+?)/(\d+)-}, key) do
       [_key, module, fun, arity] -> "#{module}|#{fun}/#{arity}"
       nil -> key

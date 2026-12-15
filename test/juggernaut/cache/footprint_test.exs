@@ -143,6 +143,23 @@ defmodule Juggernaut.Cache.FootprintTest do
     assert fun(hashes(source), "Elixir.A|-gone/0-fun-0-/1") == hashes(source).modules["Elixir.A"]
   end
 
+  # HOL-610, round 3: `defoverridable` renames the clauses it was given, and the compiler
+  # names their closures after the new name.
+  test "a function renamed by defoverridable, or a closure of it, resolves to its clauses" do
+    source = """
+    defmodule A do
+      def make, do: fn n -> n > 5 end
+      defoverridable make: 0
+      def make, do: super()
+    end
+    """
+
+    for key <- ["Elixir.A|-make (overridable 1)/0-fun-0-/1", "Elixir.A|make (overridable 1)/0"] do
+      assert {key, fun(hashes(source), key)} == {key, fun(hashes(source), "Elixir.A|make/0")}
+      refute {key, fun(hashes(source), key)} == {key, hashes(source).modules["Elixir.A"]}
+    end
+  end
+
   test "an arity a default argument makes resolves to the clauses that declare it" do
     source = """
     defmodule A do
