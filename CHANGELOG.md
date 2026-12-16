@@ -18,16 +18,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `new_ignores_since` in the `juggernaut` object of `--format json` (see Fixed). The 0.6.0
   contract allows new keys, and readers ignore keys they do not know; a copy of the 0.6.0
   schema pinned and used as a strict validator rejects them, and must be refreshed. It
-  rejects `unfinished_run` and `index_moved_aside` too (see Fixed), new keys in objects the
-  schema closes, though they appear only when a run was left unfinished or a coverage index
-  was moved aside.
+  rejects `unfinished_run` and `index_moved_aside` too (see Fixed), new keys in objects
+  the schema closes, though they appear only when a run was left unfinished or a coverage
+  index was moved aside.
 
 ### Changed
 
 - In an umbrella root, a run stopped by a `paths` entry that does not exist (the default
-  `lib`) says that umbrella projects are not supported, and which settings let plain apps run
-  from there: `paths` in `.juggernaut.exs` and `test_paths` in the root `mix.exs`. It stops
-  with exit 2 as before, and a run that worked in an umbrella root still does.
+  `lib`) says that umbrella projects are not supported, and which settings let plain apps
+  run from there: `paths` in `.juggernaut.exs` and `test_paths` in the root `mix.exs`. It
+  stops with exit 2 as before, and a run that worked in an umbrella root still does.
 - A `paths` entry that does not exist is named as the default when `.juggernaut.exs` does
   not set `paths` (`the default :paths entry "lib" does not exist`). The message named
   `.juggernaut.exs` also when there was none.
@@ -55,30 +55,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   program it started (`make`, `cargo`) goes on and is yours to stop.
 - A mutant after an emoji or a combined character in a string on the same line (`"❤️"`,
   `"👨‍👩‍👧"`) is cut out of the right place. It started too early, its diff was wrong, and
-  it mostly did not compile and was left out of the score. Such mutants are scored now, so a
-  score can change, and one that survives can fail a gate that passed. After a name whose
-  letters take several codepoints (Hindi, Thai), where mutants were mostly right, they still
-  are, and more of them compile. Two kinds of mutant on such lines are left out, with a
-  warning (code `unclear_column`) that names the line: one after both a name and an emoji of
-  this kind whose place the text does not settle, and one whose text stands twice so close
-  together that it may be the other. Text in parentheses or in brackets settles nothing: the
-  `(a + 1)` of `f(a + 1)` is not the `a + 1` there, nor `(not a)` the `not a` of
-  `f(not a)`, nor the `1` of `[1]` the list.
+  it mostly did not compile and was left out of the score. Such mutants are scored now, so
+  a score can change, and one that survives can fail a gate that passed. After a name
+  whose letters take several codepoints (Hindi, Thai), where mutants were mostly right,
+  they still are, and more of them compile. Two kinds of mutant on such lines are left
+  out, with a warning (code `unclear_column`) that names the line: one after both a name
+  and an emoji of this kind whose place the text does not settle, and one whose text
+  stands twice so close together that it may be the other. Text in parentheses or in
+  brackets settles nothing: the `(a + 1)` of `f(a + 1)` is not the `a + 1` there, nor
+  `(not a)` the `not a` of `f(not a)`, nor the `1` of `[1]` the list.
 - `mix juggernaut.triage --list` shows a claim whose mutant no longer exists as
-  `unmatched`, also when the config leaves the mutant out. It showed `applies`. To tell, it
-  now reads `.juggernaut.exs`, so a config error ends it with exit 2.
+  `unmatched`, also when the config leaves the mutant out. It showed `applies`. To tell,
+  it now reads `.juggernaut.exs`, so a config error ends it with exit 2.
 - Planning a run is faster, most of all in long files with many strings: to find where a
   string ends, all the lines after it were read.
 - The agent output guide, the README and the skill say that a survivor's `nearest_miss` is
   always `null` today. They told the reader to use it.
 - After a run that was killed or crashed, the tasks that read the latest run (`survivors`,
   `explain`, `report`, `check`, `triage`, `profile`, `compare` and `advise`) used the run
-  before it without a word, so its pass could be read as the killed run's. Each now says so
-  on stderr and names both runs. The report page says it too, and so do the `markdown` and
-  `github` output of `survivors`; the agent documents of `survivors`, `explain` and `check`
-  and the `juggernaut` object of `check --format json` hold it as `unfinished_run`, a key
-  that is there only then. Exit codes are as before. Runs of 0.6.0 and older leave nothing
-  to tell it by.
+  before it without a word, so its pass could be read as the killed run's. Each now says
+  so on stderr and names both runs. The report page says it too, and so do the `markdown`
+  and `github` output of `survivors`; the agent documents of `survivors`, `explain` and
+  `check` and the `juggernaut` object of `check --format json` hold it as
+  `unfinished_run`, a key that is there only then. Exit codes are as before. Runs of 0.6.0
+  and older leave nothing to tell it by.
 - A store restored with only `_build/juggernaut/coverage`, as CI restores the coverage
   index into an empty `_build`, has no `LAYOUT` file, so it was moved aside and the run
   started an empty store. The `changed` scope then followed no changed test through the
@@ -86,33 +86,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   that the index did not know the changed test, and a weakened test whose name maps to no
   source could pass. Such a store is now kept: when it holds only directories a run writes
   or rebuilds alone, each a real directory the run can write, `coverage/` holds only
-  regular files (no links), and its index reads, its `LAYOUT` is written. Any
-  other store is still moved aside, and when it held a coverage index the run now warns of
-  it (`index_moved_aside`, with the index's new path) on stderr, in the stream and in a
+  regular files (no links), and its index reads, its `LAYOUT` is written. Any other store
+  is still moved aside, and when it held a coverage index the run now warns of it
+  (`index_moved_aside`, with the index's new path) on stderr, in the stream and in a
   `Warning` line of the human, markdown and GitHub summaries; the agent document's `scope`
   and the `--format json` report's `juggernaut` object hold it as `index_moved_aside`, a
-  key that is there only then. `mix juggernaut.server`, and a `--watch` that starts its own
-  server, warn of it as they start, `mix juggernaut.server --status` names it, and the
+  key that is there only then. `mix juggernaut.server`, and a `--watch` that starts its
+  own server, warn of it as they start, `mix juggernaut.server --status` names it, and the
   server's runs say it too until one has.
 - Where neither `/proc` nor `kill` can say whether a process is alive (a Windows host), a
   checkout lock left by another run on the same host is now refused with a message that
-  names `--force-unlock`, instead of ending in an internal error. The exit code is 3 either
-  way.
+  names `--force-unlock`, instead of ending in an internal error. The exit code is 3
+  either way.
 - `new_ignores` names the ignore comments that are new. It was always empty, so an ignore
-  comment could raise a score and no report said so. A `--changed` or `--since` run compares
-  with its base, any other run with the latest `--full` run (a `--files` run also with the
-  last run of the same command). A comment is named when it covers code, or operators, that
-  no comment covered then: one written since, one moved or widened, and one whose code was
-  edited. The comments are compared, not the mutants, so a new `-file` comment is named by a
-  `--since` run too. `new_ignores_since` (see Added) says which commit they were compared
-  with, and is `null` when they were not compared, so an empty list is not read as "none
-  new". Not compared even then: a comment that a change to `ignore_prefixes` turned on, one
-  in a planned file git ignores, and under `--since` one widened only by a deletion. The
-  human and markdown summaries and the HTML report show them, and `--format github` puts
-  a `::notice` at each new comment. No exit code changes: a comparison that fails (git
-  cannot show a file) leaves `new_ignores_since` null with a `new_ignores_not_compared`
-  warning, and a compared version that is not valid UTF-8 counts as having no comments,
-  so each comment of that file is named.
+  comment could raise a score and no report said so. A `--changed` or `--since` run
+  compares with its base, any other run with the latest `--full` run (a `--files` run also
+  with the last run of the same command). A comment is named when it covers code, or
+  operators, that no comment covered then: one written since, one moved or widened, and
+  one whose code was edited. The comments are compared, not the mutants, so a new `-file`
+  comment is named by a `--since` run too. `new_ignores_since` (see Added) says which
+  commit they were compared with, and is `null` when they were not compared, so an empty
+  list is not read as "none new". Not compared even then: a comment that a change to
+  `ignore_prefixes` turned on, one in a planned file git ignores, and under `--since` one
+  widened only by a deletion. The human and markdown summaries and the HTML report show
+  them, and `--format github` puts a `::notice` at each new comment. No exit code changes:
+  a comparison that fails (git cannot show a file) leaves `new_ignores_since` null with a
+  `new_ignores_not_compared` warning, and a compared version that is not valid UTF-8
+  counts as having no comments, so each comment of that file is named.
 - "the baseline drifts on a fresh worker" now names the test files that may leave the
   state behind: the shard's test modules run again one at a time on a fresh worker. A
   module is said to have left it ("test/x_test.exs (XTest) left it: registered names
