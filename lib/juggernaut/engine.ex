@@ -20,15 +20,19 @@ defmodule Juggernaut.Engine do
        the compile budget gave up on before proving either way are `unproven`;
     3. `:pool_boot` - the warm pool (`Juggernaut.Pool`), sized by the config and
        `--workers` within the connection budget, booted and its partitions proven; a
-       run the cache answers whole, at code, tests and config a pool last saw, boots
-       none (`Juggernaut.Coverage.Warm`): its `probe` is the lookup alone, from the
-       index, and it has no `pool_boot` or `mutants` phase;
+       run outside the gate lane that the cache answers whole, at code, tests and config
+       a pool last saw, boots none (`Juggernaut.Coverage.Warm`): its `probe` is the
+       lookup alone, from the index, and it has no `pool_boot` or `mutants` phase. A gate
+       run that reuses any result boots one (HOL-610), for its baseline and its cached
+       kills' jobs;
     4. `:probe` - coverage (`Juggernaut.Coverage`, probing only what the index says is
        stale; the index is written back), the result cache (the jobs whose cached
        result stands are reused, `Juggernaut.Cache`), then the baseline (`Juggernaut.Pool.Baseline`)
        over every test a job will run (the whole suite when there are boot-lane
        mutants), which proves each worker and records the durations the schedule and
-       the timeouts are calibrated from;
+       the timeouts are calibrated from. In a gate run the baseline is planned from
+       every mutant of the build, reused survivors included, as a `--no-cache` run plans
+       it (HOL-610); the inner lane plans it from the jobs alone;
     5. `:mutants` - the jobs (`Juggernaut.Runner.Schedule`, `Juggernaut.Runner`), with
        control, and the reconfirmation of core survivors on a fresh worker, in the gate
        and release lanes; a boot-set mutant that tests run again after boot is tried
@@ -831,7 +835,8 @@ defmodule Juggernaut.Engine do
     end)
   end
 
-  # Coverage, the cache lookup, then the baseline over every test the jobs will run. A warm
+  # Coverage, the cache lookup, then the baseline over every test the jobs will run (in a
+  # gate run, every test a `--no-cache` run's jobs would run, `baseline_mutants/4`). A warm
   # run reads the coverage index and the warm record and writes neither (`cache_phase/2`).
   defp probe(build, workers, infos, state, temperature) do
     info = infos |> Enum.min_by(&elem(&1, 0)) |> elem(1)

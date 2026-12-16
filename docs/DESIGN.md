@@ -1595,7 +1595,10 @@ Only in the inner lane, never on core files:
    decision: the probe comes first, so the baseline runs exactly the tests the jobs
    need (the whole suite only when there are boot-lane mutants, whose suite run needs
    every duration), and no duration a timeout is calibrated from is missing. Both are
-   the `probe` phase.
+   the `probe` phase. In a gate run (0.6.0, HOL-610) the baseline is planned from every
+   mutant of the build, reused survivors included, as a `--no-cache` run plans it, and
+   any reused result boots a pool for it (§10.10); the inner lane plans it from its
+   jobs alone and boots no pool when the cache answers it whole.
 8. **Schedule and run** (§10.6-§10.8): order, pack, dispatch jobs; control; reconfirm;
    then, with the pool stopped, the boot lane. `Juggernaut.Engine` drives steps 2-10.
 9. **Cache** (gate lane, clean tree): the result cache is written as the `cache` phase,
@@ -2085,7 +2088,10 @@ Baseline and probe:
 
 - Tests needed (E6) = the union of the tests of every scheduled job, after the probe;
   every runnable test when any mutant is in the boot set. Nothing when no job needs a
-  test (all mutants ignored, uncovered or not compiling).
+  test (all mutants ignored, uncovered or not compiling). In a gate run (0.6.0,
+  HOL-610) the jobs counted are those a `--no-cache` run would schedule: every mutant of
+  the build, the reused survivors' included, not the misses and held kills alone
+  (§10.10). The inner lane counts its own jobs only.
 - Sharded across workers (`Pool.Baseline`), longest first by recorded duration (I14),
   each test to the least loaded shard. Every worker runs at least one shard (partition
   check, I19): with fewer tests than workers, tests are repeated. `max_failures:
