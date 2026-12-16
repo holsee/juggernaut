@@ -314,9 +314,20 @@ defmodule Juggernaut.View.Agent do
       {"results", reused.results},
       {"recorded_ms", reused.recorded_ms},
       {"basis", @reuse_basis},
-      {"miss", miss(Map.get(reused, :miss))}
+      {"miss", miss(Map.get(reused, :miss))},
+      {"verify", verify(Map.get(reused, :verify))}
     ])
   end
+
+  # What the gate run did with the cached kills, nil when it verified none.
+  defp verify(nil), do: nil
+
+  defp verify(counts),
+    do:
+      JSON.object(
+        for key <- [:verified, :remeasured, :failed, :errors],
+            do: {Atom.to_string(key), counts[key]}
+      )
 
   defp miss(nil), do: nil
 

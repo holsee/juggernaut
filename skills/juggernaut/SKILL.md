@@ -57,7 +57,9 @@ lane when those runs had none, and a plan with boot-set mutants takes longer.
 `counts.files` counts every file planned, one with no mutant included, where a run's
 `summary.scope.files` counts only the files with mutants. Every run first
 pays 20 s to 2 min (compile, pool boot, coverage probe), except one the cache answers
-whole: it boots no pool and takes seconds. Each mutant then costs about 50 ms of job
+whole: it boots no pool and takes seconds (a gate run that reuses any result boots one,
+runs the baseline a `--no-cache` run would, and measures each cached kill again by its
+normal job). Each mutant then costs about 50 ms of job
 time when the tests that reach it are known (`selection: tests`), 0.4 to 15 s when a
 test file or the whole suite must run (`file`, `suite`), and up to 25 s on a fresh boot
 (`boot`), shared across up to 8 workers.
@@ -103,8 +105,10 @@ every selected test.
   struct default, a macro, `@attr B.f()`, a `use`, an `@external_resource` file) drops
   the results that rest on it. No key covers a file read while compiling without
   `@external_resource`, or an environment variable that `cache_env` does not name: after
-  such a change, run `--lane release`, and delete `_build/juggernaut/cache` to drop the
-  old results (`--no-cache` does not refresh them).
+  such a change, stop the server (`mix juggernaut.server --stop`), delete
+  `_build/juggernaut/sandbox` and `_build/juggernaut/coverage`, then run the release lane
+  (configuration.md, "What the cache does not see"); delete `_build/juggernaut/cache` to
+  drop the old results (`--no-cache` does not refresh them).
 - A run that reused less than you expected says why: `summary.reused.miss.globals` is
   what dropped the whole cache (such as `data files changed: ...`), `miss.mutants` counts
   the misses by reason (`new`, `code`, `tests`, `coverage`, `weakened`, `boot`), and

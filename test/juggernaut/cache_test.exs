@@ -458,6 +458,25 @@ defmodule Juggernaut.CacheTest do
     end
   end
 
+  # HOL-610, round 7d: a module test load code calls is known outside the file when the
+  # sandbox built it or the VM can load it; any other is unknown, so not provable.
+  describe "known/1" do
+    @tag :tmp
+    test "knows a module the sandbox built or the VM loads, and no other", %{tmp_dir: dir} do
+      refute Cache.known(dir).(Zq.Built)
+      ebin = Path.join(dir, "_build/test/lib/app/ebin")
+      File.mkdir_p!(ebin)
+      File.write!(Path.join(ebin, "Elixir.Zq.Built.beam"), "a beam")
+      File.write!(Path.join(dir, "_build/test/lib/app/Elixir.Zq.Loose.beam"), "not in ebin")
+      known = Cache.known(dir)
+      assert known.(Zq.Built)
+      assert known.(String)
+      assert known.(:timer)
+      refute known.(Zq.Loose)
+      refute known.(Zq.Other)
+    end
+  end
+
   # Review C-3: an implementation added in a new file is linked at consolidation, so it is
   # in no footprint or compile graph; the protocols are keyed whole.
   describe "protocols/1" do

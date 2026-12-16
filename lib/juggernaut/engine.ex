@@ -68,6 +68,7 @@ defmodule Juggernaut.Engine do
   alias Juggernaut.Engine.Reconfirm
   alias Juggernaut.Engine.Request
   alias Juggernaut.Engine.Reuse
+  alias Juggernaut.Engine.Verify
   alias Juggernaut.Error
   alias Juggernaut.MutantId
   alias Juggernaut.Phase
@@ -176,6 +177,7 @@ defmodule Juggernaut.Engine do
         t0: t0,
         warm_safe: warm_safe,
         cache_written: nil,
+        verify: nil,
         warm_fingerprint: nil,
         takeover: nil
       }
@@ -275,6 +277,7 @@ defmodule Juggernaut.Engine do
         on_event: fn _event -> :ok end,
         record?: true,
         reconfirm?: true,
+        verify?: true,
         cache: true,
         inventory_filter: &{:ok, &1},
         lock?: true,
@@ -519,14 +522,33 @@ defmodule Juggernaut.Engine do
         integration_timeout: TestLanes.timeout(request.config, :integration)
       )
 
-    {reused, misses, reuse} =
-      Reuse.lookup(state.reuse, schedule.jobs, reuse_ctx(state, current, warm.tests))
+    # A run told one lookup: this one only when it answers the run (else the pooled run
+    # looks up again, in `baseline/6`).
+    ctx = Map.put(reuse_ctx(state, current, warm.tests), :tell?, false)
+    {reused, misses, reuse} = Reuse.lookup(state.reuse, schedule.jobs, ctx)
 
-    # The boot set was checked in `unpooled/2`, so no job goes to the boot lane here.
-    if misses == [],
-      do: {:ok, Map.merge(schedule, %{reused: reused, reuse: reuse})},
-      else: :pool
+    # The boot set was checked in `unpooled/2`, so no job goes to the boot lane here. A gate
+    # run needs workers for any reused result: a kill to measure again, or the baseline
+    # its survivors' tests run in (HOL-610).
+    if misses == [] and not pooled?(reused, reuse, request) do
+      Reuse.told(reuse, state.run.id)
+      {:ok, Map.merge(schedule, %{reused: reused, reuse: reuse})}
+    else
+      :pool
+    end
   end
+
+  defp pooled?(reused, reuse, request),
+    do: reused != [] and Verify.wanted?(request, reuse.mode)
+
+  # The mutants of the cached kills a run measures again: none yet in a run that verifies
+  # them, nil in one that does not.
+  defp verify_held(state) do
+    if Verify.wanted?(state.request, state.reuse.mode), do: MapSet.new()
+  end
+
+  defp verify_counts(%{verify: nil}), do: nil
+  defp verify_counts(state), do: Verify.counts(state.verify, state.run.results)
 
   defp reuse_ctx(state, current, inventory) do
     request = state.request
@@ -560,6 +582,7 @@ defmodule Juggernaut.Engine do
     reason = plan.reuse.unwritable || "every result came from the cache"
     written = %{written: false, entries: 0, reason: reason}
     state = %{state | phases: [phase | state.phases], reuse: plan.reuse, cache_written: written}
+    state = %{state | verify: verify_held(state)}
     state = put_results(state, plan.reused, true)
     state = put_results(state, no_coverage_results(plan), true)
     Process.put(@progress, state)
@@ -578,6 +601,8 @@ defmodule Juggernaut.Engine do
   end
 
   defp put_results(state, results, notify?) do
+    results = Enum.map(results, &Verify.mark(&1, state.verify))
+
     if notify? do
       by_id = Map.new(state.mutants, &{&1.id, &1})
       Enum.each(results, &notify_result(state, &1, Map.fetch!(by_id, &1.mutant_id)))
@@ -588,6 +613,7 @@ defmodule Juggernaut.Engine do
   end
 
   defp notify_result(state, result, mutant) do
+    result = Verify.mark(result, state.verify)
     state.request.on_event.({:mutant, mutant, result})
 
     Telemetry.mutant_stop(state.run.id, %{
@@ -759,7 +785,7 @@ defmodule Juggernaut.Engine do
          seen = seen_recycles(harness, workers),
          {:ok, plan, state} <- probe(build, workers, infos, state, temperature) do
       state = %{state | run: %{state.run | workers: length(workers)}}
-      {state, main} = phase_with_state(state, :mutants, &run_jobs(plan, workers, &1))
+      {state, {plan, main}} = phase_with_state(state, :mutants, &run_jobs(plan, workers, &1))
       recycles = new_recycles(harness, workers, seen)
       Enum.each(recycles, &notify_recycle(state, &1))
       live = if temperature == :cold, do: 0, else: length(workers)
@@ -823,7 +849,7 @@ defmodule Juggernaut.Engine do
       end)
 
     with {:ok, plan} <- result do
-      state = put_results(%{state | reuse: plan.reuse}, plan.reused, true)
+      state = put_results(%{state | reuse: plan.reuse, verify: plan.verify}, plan.reused, true)
       {:ok, plan, put_results(state, no_coverage_results(plan), true)}
     end
   end
@@ -957,11 +983,21 @@ defmodule Juggernaut.Engine do
         reuse_ctx(state, current, info.tests)
       )
 
-    reused_event(reused, reuse, request.on_event)
+    split = split_reused(reused, reuse, request)
+    # The held kills are told with their fresh results, as each result is.
+    reused_event(split.kept, reuse, request.on_event)
 
-    reused_ids = MapSet.new(reused, & &1.mutant_id)
-    mutants = Enum.reject(build.mutants, &MapSet.member?(reused_ids, &1.id))
-    needed = needed_tests(Schedule.plan(mutants, opts), runnable)
+    kept = MapSet.new(split.kept, & &1.mutant_id)
+    mutants = Enum.reject(build.mutants, &MapSet.member?(kept, &1.id))
+    # A held kill's mutant is a miss whose job strikes its cached killer first, as a run
+    # whose history named that killer would (`killers/1`).
+    opts = Keyword.update!(opts, :killers, &Map.merge(&1, Verify.killers(split.held, mutants)))
+
+    needed =
+      needed_tests(
+        Schedule.plan(baseline_mutants(build, mutants, reuse, request), opts),
+        runnable
+      )
 
     for warning <- shared_tmp_warnings(needed, info.tests, length(workers)),
         do: request.on_event.({:warning, warning})
@@ -980,11 +1016,30 @@ defmodule Juggernaut.Engine do
          durations: measured.durations,
          coverage: coverage,
          schedule_opts: opts,
-         reused: reused,
+         reused: split.kept,
+         verify:
+           if(Verify.wanted?(request, reuse.mode), do: MapSet.new(split.held, & &1.mutant_id)),
          reuse: reuse,
          current: current
        })}
     end
+  end
+
+  # HOL-610: in the gate lane (the release lane reads no cache), the cached kills are held
+  # (`Juggernaut.Engine.Verify`): each is measured again by its normal job; elsewhere every
+  # reused result is kept.
+  defp split_reused(reused, reuse, request) do
+    if Verify.wanted?(request, reuse.mode),
+      do: Verify.split(reused),
+      else: %{kept: reused, held: []}
+  end
+
+  # HOL-610: a gate run's baseline is a --no-cache run's, the plan of every mutant, its
+  # reused survivors' tests included: a failing test the cache cannot see (an environment,
+  # a file on disk) stops it as it stops a run with no cache. Elsewhere the baseline runs
+  # only the tests the jobs need.
+  defp baseline_mutants(build, mutants, reuse, request) do
+    if Verify.wanted?(request, reuse.mode), do: build.mutants, else: mutants
   end
 
   # A run that reads no cache tells no reuse.
@@ -1073,8 +1128,10 @@ defmodule Juggernaut.Engine do
   @spec test_paths(Config.t()) :: [String.t()]
   defdelegate test_paths(config), to: Config
 
-  # The main jobs, then the reconfirmation of core survivors (gate and release lanes). A
-  # core survivor is notified once, with its final result, after the reconfirmation.
+  # The main jobs (with the mutants of the cached kills a gate run measures again,
+  # HOL-610), then the reconfirmation of core survivors. A core survivor is notified once,
+  # with its final result, after the reconfirmation. Gives the plan the jobs ran from with
+  # the main dispatch.
   defp run_jobs(plan, workers, state) do
     request = state.request
     hold? = Reconfirm.wanted?(request, nil)
@@ -1094,7 +1151,7 @@ defmodule Juggernaut.Engine do
         do: put_results(state, reconfirm(plan, workers, main.results, state), false),
         else: state
 
-    {put_results(state, Enum.map(held, &state.run.results[&1]), true), main}
+    {put_results(state, Enum.map(held, &state.run.results[&1]), true), {plan, main}}
   end
 
   defp held?(results, job), do: Reconfirm.candidate?(results[job.mutant.id], job.mutant)
@@ -1501,8 +1558,9 @@ defmodule Juggernaut.Engine do
        summary
        | triage_claims: state.reuse.claims,
          weakening: state.reuse.weakening,
-         # juggernaut:ignore[map_keyword] Verdict's reused has no :miss, so put and put_new are one
-         reused: Map.put(summary.reused, :miss, state.reuse.miss),
+         # juggernaut:ignore[map_keyword] Verdict's reused has no :miss or :verify, so put and put_new are one
+         reused:
+           Map.merge(summary.reused, %{miss: state.reuse.miss, verify: verify_counts(state)}),
          cache_written: state.cache_written
      }, unscored}
   end

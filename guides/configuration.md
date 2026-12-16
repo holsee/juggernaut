@@ -249,12 +249,48 @@ integration test kills is reported apart (it still counts as killed). `tags: [],
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `cache` | `true` | The per-mutant result cache: a mutant whose function, tests and inputs are unchanged reuses its earlier result. Some changes are in no key: see [What the cache does not see](#what-the-cache-does-not-see). |
+| `cache` | `true` | The per-mutant result cache: a mutant whose function, tests and inputs are unchanged reuses its earlier result. Some changes are in no key: see [What the cache does not see](#what-the-cache-does-not-see). In the gate lane no cached kill is reused: its mutant is measured again by its normal job, its recorded killing test first, after a baseline that runs the reused survivors' tests too. |
 | `cache_inputs` | `:tracked` | The files besides the code and the tests that cached results rest on: a change to one drops every cached result, and a modified one keeps a gate run from writing the cache. `:tracked` is every git-tracked file except the compiled Elixir sources under `paths` (the `.ex` files, whose functions are hashed one by one), the files under the test paths, the triage file and the documentation: the Markdown files at the root (`*.md`, such as `CHANGELOG.md`, `README.md` and `AGENTS.md`), `docs/**` and `.github/**`. Any other file under `paths` counts: a data file a function reads, an `.exs` file read with `Code.eval_file`, or an EEx or HEEx template compiled in with `@external_resource`, which no function hash covers. The cost: a commit that changes such a file (in a Phoenix project, any template under `lib/`) drops the whole cache, as a change under `priv/` does. A document a file under `paths` or the test paths names as a string (`File.read!("STANDARDS.md")`, `Path.join(root, "docs/rules.md")`) is an input of the cached results whose jobs ran tests of a test file (`*_test.exs`) that names it: a commit that changes `STANDARDS.md` drops the results of the tests that read it, not the whole cache. A document any other file names is an input of every result: the code (which may read it where no result sees it, as an application's `start/2` does at boot), a test helper, a file under test support or a data file under `paths`. A mention in a comment or a doc (`see README.md`) does not count, nor a path built from parts (`Path.join(["docs", "rules.md"])`): name such a file in a glob list. `:all_tracked` keeps all the documentation in (the default before 0.5.0). To check from a test that a file your tests read is an input, assert on `Juggernaut.cache_inputs/1`: `assert "STANDARDS.md" in Juggernaut.cache_inputs(%{root: root, config: config}).files`, with `config` from `Juggernaut.Config.load/2`; called from the project's own tests, it lists the project's path dependencies too (`unkeyed` names those outside the repository). A list of globs narrows it further, for a project whose tests read only known data files. A glob is read from the project root and may name files outside it but inside its git repository (`"../shared/data/**"`); one that leaves the repository, or uses `..` after a wildcard (`"{../x,lib}/*"`), stops a run that reads or writes the cache with exit 2 (category `config`), since git cannot tell whether those files are committed. A run that does not use the cache (`--no-cache`, the release lane, `cache: false`), or a run without git, which never writes it, only warns of such a glob (code `cache_inputs_outside_repository`) and goes on. Markdown elsewhere (`personas/*.md`) stays an input under `:tracked`. Whatever this key says, every file git tracks in a path dependency inside the repository counts too, except its documentation (root `*.md`, `docs/`, `.github/`) and its `test/` (the dependency is found through a symlink) (`{:shared, path: "../shared"}` in a monorepo): its code is in no function hash, so a change to it drops the whole cache, and an uncommitted one keeps a gate run from writing it. A path dependency outside the repository is in no input: a run that uses the cache warns of each one and names it in `summary.reused.miss.unkeyed`; after changing one, run with `--lane release` and delete `_build/juggernaut/cache` (`--no-cache` neither reads nor refreshes the cache, so the next run that uses it would reuse the old results). Juggernaut itself, as a path dependency on a checkout (`{:juggernaut, path: ...}`), is not one of them: its code is in the config fingerprint, so a change to it drops the cache anyway. |
 | `cache_env` | `[]` | Environment variables whose values the cached results rest on, by name (`["FEATURE_LIMIT"]`): a change to one's value, or setting or unsetting it, drops every cached result, and the run names it in `summary.reused.miss.globals` (`environment variables changed: FEATURE_LIMIT`). List the variables your tests or config read that change what code does, such as feature flags. A change to one also makes the sandbox compile the project again, in any lane, so code that reads it while compiling (`@limit System.get_env("FEATURE_LIMIT")`) is never tested as it was compiled before. Values are never printed or stored: the cache keeps a 16-hex SHA-256 of each beside its results (`_build/juggernaut/cache/results/inputs.json`), which reveals a value that can be guessed, so leave secrets out. In a run attached to `mix juggernaut.server`, the values are the server's, which its workers run with. |
 | `refuse_env` | `:secrets` | Environment variable name patterns that make a run refuse to start (exit 2). Only the names are printed, never the values. `:secrets` matches, case-insensitively, names containing `API_KEY`, `API-KEY`, `TOKEN`, `SECRET`, `PASSWORD`, `PASSWD`, `CREDENTIAL`, `PRIVATE_KEY`, `ANTHROPIC`, `OPENAI`, `XAI_` or `AWS_`. A list of regex strings replaces it; `[]` refuses nothing. Only set, non-empty variables count. |
 
 ### What the cache does not see
+
+In the gate lane, a gate never counts a cached kill: every cached kill's mutant is
+measured again by its normal job, in this run's build and in the normal queue, with its
+recorded killing test run first. Its result is a fresh result of this run, like any
+other; killed again, it is marked `verified` (`summary.reused.verify`: `verified`,
+`remeasured`, `failed`, `errors`), and written to the cache again. The gate's baseline is
+a `--no-cache` run's: it runs the tests of the survivors the gate reuses too, so a test
+that fails under a change the cache does not see stops the gate with exit 3, as it stops
+a run with no cache. So every kill a gate counts was measured in this build by the job a
+`--no-cache` run would run, after the same baseline, provided that run has the same
+killer history (the killing tests of the last scored run, which each job runs first; a
+`--no-cache` verdict that depends on that order can differ from one history to another).
+The release lane reads no cache.
+
+Survivors are reused as they are, and their jobs do not run (`no_coverage` results are
+never cached). A reused survivor can only lower the score, on one condition: the tests
+share no state outside the VM between jobs (files, a shared tmp dir; Juggernaut warns of
+the shared tmp dirs it can see, `@tag :tmp_dir` with more than one worker). In a suite
+whose tests do share such state, the jobs around a reused survivor's can resolve
+otherwise than in a `--no-cache` run, which runs that job: a mutant can be "killed" on a
+file another job left behind. No residue check sees such state, with or without the
+cache, and the `--no-cache` verdict of such a suite also depends on the order of the
+jobs. This predates 0.6.0. Check such a suite with a `--no-cache` gate.
+
+Two differences between a cached and a `--no-cache` gate never turn a failure into a
+pass: a kill that rests on a timeout is run again, with twice the limits, only in a run
+that writes the cache (`--no-cache` writes none), and only such a run traces the calls
+each job makes (the footprint its cached result rests on), which slows its jobs a little.
+
+So what the cache does not see (this section) decides what is reused, and so how fast a
+run is. It can make a run slower, or keep a survivor a fresh run would kill, but a gate
+counts no kill the cache gave, with one exception: a stale sandbox build (the first item
+of the list below), which `--no-cache` measures too. The inner lane (`--watch`, the edit
+loop) takes cached kills as they are, best-effort, as it always has. A run on a reused
+warm server pool verifies too, but its workers may still hold old test code a reload does
+not reach, so it can verify a kill on that code: stop the server before a verdict run.
 
 A cached result is keyed by the hash of the mutated function and of each function its
 tests ran, with the config fingerprint and the `cache_inputs`. Since 0.6.0 it also rests
@@ -318,8 +354,11 @@ the file defines when such code runs outside it) counts also when the cache answ
 job and no worker starts (`what the test files run as they load changed:
 test/setup_test.exs`). So do the files that load code names as a string or reads
 (`File.read!("docs/limit.txt")`, a root `LIMIT.md`, `Path.join(__DIR__, "data/x.json")`),
-from the root or from the test file's directory: a change to one drops every result, as
-the code reading it runs before any job. A path built at run time is not seen. A test file
+from the root or from the test file's directory, and the `@external_resource` files of a
+test file that runs load code: a change to one drops every result, as the code reading it
+runs before any job, and the miss names it. A named directory rests on the names in it,
+but not the project root or a directory outside it. A path built at run time is not seen
+(below). A test file
 counts whole, so that any edit to it, the body of a test included, drops every result,
 when any module of it has a compile hook (`@on_load`, `@before_compile`, `@after_compile`,
 `@after_verify`, `@on_definition`, also set by `Module.put_attribute/3`), defines a macro,
@@ -330,13 +369,21 @@ as: M`, `m = Module`); or when its modules `use`, `import` or `require` one anot
 however written. Beyond these, its load code is trusted only when it provably stays
 outside the file: every call in it, the names of its tests and `describe` blocks and its
 `unquote` fragments included, must go to `Kernel`, `ExUnit` or a module the file does not
-define (after `alias`, `as:`, a multi-alias or an `Elixir.` prefix), and every module a
-`use`, `import` or `require` names must be one the file does not define. Anything else
-counts the file whole: a call to a module or a function of the file, a call on a value
-(`mod.limit()`, `f.()`, `apply/3`), a module or an atom made at run time
+define (after `alias`, `as:`, a multi-alias, an `Elixir.` prefix or an atom), and every
+module a `use`, `import` or `require` names must be one the file does not define. That
+module must also be known: one the compiled project has (its code, its test support, a
+dependency) or one of Elixir and OTP. Anything else counts the file whole: a call to a
+module or a function of the file, a module no alias resolves or no build has, a call on a
+value (`mod.limit()`, `f.()`, `apply/3`), a module or an atom made at run time
 (`String.to_atom/1`, `Module.concat/2`), code run from a string (`Code.eval_string/1`), or
-a module the file names by an atom or by code. A module named as data (`{MyTest, :key}`)
-or a capture (`&__MODULE__.f/2`) runs nothing and does not count. Only
+a module the file names by an atom or by code. So does any mention of a module or a
+function of the file, whatever runs it: as data (`{MyTest, :key}`, `Task.async(MyTest.A,
+:f, [])`), captured (`&__MODULE__.f/2`, `&f/1`), or through an alias bound to two modules
+or to `__MODULE__`. A field of a variable or an attribute (`c.n`, `@cfg.t`) is data. The
+digest holds the text of all load code: the names of tests and `describe` blocks, what a
+`setup` is given, the options of `use`, `import`, `alias`, `require` and `defdelegate`,
+and `unquote` fragments out of a `quote`, but a literal or a variable there (`test
+"double #{n}"`), which is no code. Only
 `test`, `property`, `describe`, `setup`, `setup_all`, `doctest` and `doctest_file` count
 as tests: a library's test macro (Wallaby's `feature`, Mock's `test_with_mock`) counts as
 load code, so an edit to the body of such a test measures every mutant again.
@@ -349,7 +396,12 @@ environment variable, or a config value read with `Application.compile_env/3`, a
 result decided on code compiled from the old value would be wrong whether cached or not.
 
 Some changes are still in no key, so after one a cached run can reuse results the new
-code would not give, and pass where a run without the cache fails:
+code would not give. In the gate lane that costs a survivor at worst (the kills are
+verified, above), except for the first item: there the sandbox build itself is stale,
+and a run without the cache measures the same stale build, so verification cannot help.
+Declare such a file with `@external_resource`, or delete `_build/juggernaut/sandbox`
+before a verdict run. In the inner lane, and on a warm server, a cached run can pass
+where a run without the cache fails:
 
 - **A file read while compiling without `@external_resource`**, unless it is one of the
   `cache_inputs` or a document named as a string. Mix does not know of it either (it does
@@ -360,8 +412,10 @@ code would not give, and pass where a run without the cache fails:
   test file, and a warm server worker boots again. A document a test file doctests with
   `doctest_file` is an input of that test file's results, so an edit to it is seen too. So
   are the names of the files, of any extension, in the directory of each file a test file
-  reads while it compiles (each document it doctests and each `@external_resource`): a
-  file added there or removed changes its inputs, a crash dump included. A document added
+  reads while it compiles (each document it doctests and each `@external_resource`),
+  untracked, git-ignored and hidden files and subdirectories included, in a directory
+  inside the project: a file added there or removed changes its inputs, a crash dump
+  included, and the miss is reported as `code`. A document added
   there that a wildcard picks up is seen for the core mutants only: it kills no other
   mutant until the test file is probed again (see the last item of this list for where it
   is not seen at all). A newly failing example is reported only after the test file is
@@ -396,12 +450,15 @@ code would not give, and pass where a run without the cache fails:
   or a value that is not a map, they raise different errors.
 - **The options of a case template that it applies as the test file loads** (`use
   MyApp.Case, limit: 5`, whose `__using__` puts the limit in the application environment):
-  the options of a `use` count in no digest, as otherwise every new test file with `async:
-  true` would drop every cached result. Set such a value in the test helper or a `setup`
+  literal options of a `use` count in no digest, as otherwise every new test file with
+  `async: true` would drop every cached result. Options with a call in them count. Set such a value in the test helper or a `setup`
   instead.
-- **A function that a test file's load code calls in a module of another test file**: load
-  code may call any module the file does not define. Move such a function under
-  `test/support`, which is compiled code.
+- **A path that load code builds**: a file is seen only when one plain string names it
+  whole: a string literal (`"docs/limit.txt"`, `Path.join(__DIR__, "data/x.json")`), a
+  `~s`, `~S` or `~c` sigil without interpolation, a string in a constant attribute the load
+  code reads, or a literal `@external_resource`. A path built from parts
+  (`Path.join("docs", "limit.txt")`, `"docs/" <> name`) or by interpolation is not seen.
+  Name the file whole, or declare it with `@external_resource`.
 - **Load code that reaches `Module` through a function outside the file** (a helper under
   `test/support` that calls `Module.get_attribute(module, :limit)` on the module it is
   given): the constants it reads that way are not seen. Call `Module` by name in the test

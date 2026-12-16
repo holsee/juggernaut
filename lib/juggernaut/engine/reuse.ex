@@ -57,6 +57,11 @@ defmodule Juggernaut.Engine.Reuse do
   alias Juggernaut.Triage
 
   @type t :: %{
+          optional(:lookup) => %{
+            hits: non_neg_integer(),
+            misses: non_neg_integer(),
+            recorded_ms: non_neg_integer()
+          },
           mode: Cache.mode(),
           writable?: boolean(),
           commit: String.t() | nil,
@@ -622,7 +627,10 @@ defmodule Juggernaut.Engine.Reuse do
   The jobs of `jobs` the cache answers: `{reused results, the jobs still to run, the
   state}`. `ctx` holds the run's `:root`, `:run_id`, `:store`, `:fingerprint`,
   `:test_paths`, `:git`, the index's `:current` hashes (`globals`, `tests`) and the boot
-  `:inventory`. With the cache off, every job runs.
+  `:inventory`. With the cache off, every job runs. The lookup's counts are told
+  (`Juggernaut.Telemetry.cache_lookup/2`) unless `ctx` has `tell?: false`; they are kept
+  in the state's `:lookup` either way, for a caller to tell once it knows the lookup is
+  the run's (`told/2`).
   """
   @spec lookup(t(), [map()], map()) :: {[Juggernaut.Result.t()], [map()], t()}
   def lookup(%{mode: :off} = reuse, jobs, _ctx), do: {[], jobs, reuse}
@@ -665,7 +673,8 @@ defmodule Juggernaut.Engine.Reuse do
         invalid_commits: invalid
       })
 
-    Telemetry.cache_lookup(ctx.run_id, Map.take(outcome.stats, [:hits, :misses, :recorded_ms]))
+    stats = Map.take(outcome.stats, [:hits, :misses, :recorded_ms])
+    if Map.get(ctx, :tell?, true), do: Telemetry.cache_lookup(ctx.run_id, stats)
 
     reuse = %{
       reuse
@@ -681,8 +690,16 @@ defmodule Juggernaut.Engine.Reuse do
         }
     }
 
-    {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, reuse}
+    {Enum.map(outcome.reused, &elem(&1, 1)), outcome.misses, Map.put(reuse, :lookup, stats)}
   end
+
+  @doc """
+  Tells the counts of the lookup that gave `reuse` (`lookup/3` with `tell?: false`), as
+  the run's; nothing when the cache was off.
+  """
+  @spec told(t(), String.t()) :: :ok
+  def told(%{lookup: stats}, run_id), do: Telemetry.cache_lookup(run_id, stats)
+  def told(_reuse, _run_id), do: :ok
 
   # The globals of `globals_of` (the config fingerprint, the index's globals, priv/ and the
   # data digest) and the code that ran as the workers started (`boot`, a recorded
@@ -720,44 +737,69 @@ defmodule Juggernaut.Engine.Reuse do
   # the files that run any: it runs before any job, and when the cache answers every job no
   # worker starts to count it, so a change to it drops the whole cache. So does a change to
   # a file its load code names (`Footprint.load_names/1`), from the root or from the test
-  # file's directory: what it reads there also runs before any job (round 7d, rule E).
+  # file's directory: what it reads there also runs before any job (round 7d, rule E). Each
+  # such file is an entry of its own, so a miss names it (round 7e).
+  # A module its load code calls is known outside it when the sandbox built it (the
+  # project's code, test support and dependencies) or the VM can load it (round 7d).
+  # A test switches the rules off (`:cache_load_rules?` false, HOL-610's closure): the cache
+  # then reuses past what they see, and only the verification of cached kills keeps a gate
+  # true (`Juggernaut.Engine.Verify`).
   defp loads(root, test_files) do
-    for file <- Enum.sort(test_files),
-        {:ok, source} <- [File.read(Path.join(root, file))],
-        digest <- [Footprint.loads(source)],
-        digest != nil,
-        do: {file, with_named(root, file, source, digest)}
+    if Application.get_env(:juggernaut, :cache_load_rules?, true),
+      do: load_digests(root, test_files),
+      else: []
   end
 
-  defp with_named(root, file, source, digest) do
-    case named_hashes(root, file, Footprint.load_names(source)) do
-      [] -> digest
-      # juggernaut:ignore[string, tuple] the label only: the digest still changes with the files
-      hashes -> Cache.digest([{"loads", digest} | hashes])
-    end
+  defp load_digests(root, test_files) do
+    known = Cache.known(Sandbox.dir(root))
+
+    loads =
+      for file <- Enum.sort(test_files),
+          {:ok, source} <- [File.read(Path.join(root, file))],
+          digest <- [Footprint.loads(source, known)],
+          digest != nil,
+          entry <- [
+            {file, digest} | named_hashes(root, file, Footprint.load_names(source, known))
+          ],
+          do: entry
+
+    loads |> Enum.uniq() |> Enum.sort()
   end
 
-  # The content of each named file, or the names in a named directory, by its path.
+  # The content of each named file, or the names in a named directory inside the project
+  # but its root, by its path: a directory outside, or the root, holds files no test reads
+  # whose names change as work goes on (round 7e).
   defp named_hashes(root, file, names) do
     for name <- names,
         not String.contains?(name, [<<0>>, "\n"]),
         path <- Enum.uniq([name, Path.join(Path.dirname(file), name)]),
-        hash <- named_hash(Path.join(root, path)),
+        hash <- named_hash(root, path),
         do: {path, hash}
   end
 
-  defp named_hash(path) do
-    cond do
-      File.regular?(path) ->
-        [Footprint.sha(File.read!(path))]
+  # A path the user cannot read (a root-owned directory of mode 700) is an entry of its own
+  # rather than a crash: a change in whether it can be read is then a miss that names it.
+  defp named_hash(root, path) do
+    full = Path.expand(path, root)
 
-      File.dir?(path) ->
-        [path |> File.ls!() |> Enum.sort() |> Enum.join(<<0>>) |> Footprint.sha()]
+    cond do
+      File.regular?(full) ->
+        [readable(File.read(full))]
+
+      File.dir?(full) and String.starts_with?(full, Path.expand(root) <> "/") ->
+        [readable(listing(full))]
 
       true ->
         []
     end
   end
+
+  defp listing(dir),
+    do: with({:ok, names} <- File.ls(dir), do: {:ok, names |> Enum.sort() |> Enum.join(<<0>>)})
+
+  defp readable({:ok, content}), do: Footprint.sha(content)
+  # juggernaut:ignore[string] the label only: the entry still changes with readability
+  defp readable({:error, reason}), do: Footprint.sha("unreadable: #{inspect(reason)}")
 
   defp with_loads(data, []), do: data
 

@@ -209,7 +209,11 @@ defmodule Juggernaut.View.Explain do
     "equivalent claim#{if claim["core"], do: " on core", else: ""}, #{ack}"
   end
 
+  defp reused(%Result{reused_from: nil, verified: true}),
+    do: row("verified", "a cached kill, measured again by its job in this build: killed again")
+
   defp reused(%Result{reused_from: nil}), do: []
+
   defp reused(%Result{reused_from: run_id}), do: row("reused", "result cached from run #{run_id}")
 
   defp control(nil), do: []

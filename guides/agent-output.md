@@ -78,7 +78,7 @@ it with 0.
     "seed": 412093,
     "counts": {"mutants": 412, "killed": 380, "survived": 9, "no_coverage": 1,
                "timeout": 2, "ignored": 18, "equivalent": 1, "compile_error": 1,
-               "unproven": 0, "harness_error": 0, "pending": 0, "reused": 120,
+               "unproven": 0, "harness_error": 0, "pending": 0, "reused": 6,
                "integration_only": 3},
     "kill_kinds": {"assertion": 301, "exception": 70, "timeout": 2, "crash": 1, "boot": 8},
     "signal_deaths": {},
@@ -93,9 +93,10 @@ it with 0.
     "weakening": [],
     "durations_ms": {"wall": 41230, "phases": {"plan": 210, "sync": 95, "compile": 3120,
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
-    "reused": {"results": 120, "recorded_ms": 51200,
+    "reused": {"results": 6, "recorded_ms": 4300,
                "basis": "recorded durations of the reused results",
-               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}, "unkeyed": []}},
+               "miss": {"globals": null, "mutants": {"new": 40, "code": 12}, "unkeyed": []},
+               "verify": {"verified": 30, "remeasured": 31, "failed": 1, "errors": 0}},
     "cache_written": {"written": false, "entries": 0,
                       "reason": "the tree was not clean when the run started: uncommitted changes in lib/my_app/client.ex"},
     "recycles": 0
@@ -235,6 +236,19 @@ it with 0.
   `path_dep_outside_repository`). Empty in a run whose dependencies are all inside.
   Juggernaut itself, as a path dependency on a checkout, is never named: its code is in
   the config fingerprint, so a change to it drops the cache anyway.
+- `reused.verify` says what the gate run did with the kills the cache gave (`null` when
+  it verified none: the inner lane, `--no-cache`, the release lane, which reads no
+  cache). It is in this document, in `run.json` and in the `--stream` run's summary, not
+  in the `--format json` report. No cached kill is reused in a gate run, so a gate's
+  `reused` counts only results that are not kills, its survivors: each kill's mutant was measured again
+  by its normal job, in the normal queue, with its recorded killing test first, and its
+  result is a fresh result of this run. `remeasured` counts them all; of those,
+  `verified` were killed again (`verified: true` on the result and on the mutant in the
+  event stream), `failed` were not (survived, unproven, or any status but a kill, a
+  harness error or `pending`), and `errors` ended in a harness error, which the run
+  reports (exit 3). One left `pending` (the budget spent, `--max-mutants`, fail-fast) is
+  in `remeasured` only. The cached kills are not in the stream's `reuse` event nor in
+  the live `cache: N results reused` line, which count the results kept as they are.
 - `cache_written` says what the run left for the next one: `written`, the number of
   `entries`, and the `reason` it wrote none. Results are written only by a gate run that
   started and ended on a clean, committed tree, so the reason names what stopped it: the
@@ -699,7 +713,7 @@ The status values have one meaning each, the same in every document:
         "durations_ms": {"$ref": "#/definitions/durations"},
         "reused": {
           "type": "object",
-          "required": ["results", "recorded_ms", "basis", "miss"],
+          "required": ["results", "recorded_ms", "basis", "miss", "verify"],
           "additionalProperties": false,
           "properties": {
             "results": {"$ref": "#/definitions/count"},
@@ -724,6 +738,17 @@ The status values have one meaning each, the same in every document:
                   }
                 },
                 "unkeyed": {"type": "array", "items": {"type": "string"}}
+              }
+            },
+            "verify": {
+              "type": ["object", "null"],
+              "required": ["verified", "remeasured", "failed", "errors"],
+              "additionalProperties": false,
+              "properties": {
+                "verified": {"$ref": "#/definitions/count"},
+                "remeasured": {"$ref": "#/definitions/count"},
+                "failed": {"$ref": "#/definitions/count"},
+                "errors": {"$ref": "#/definitions/count"}
               }
             }
           }
@@ -1272,7 +1297,7 @@ The status values have one meaning each, the same in every document:
     },
     "event.mutant": {
       "type": "object",
-      "required": ["v", "event", "run_id", "t_ms", "id", "file", "line", "operator", "status", "kill_kind", "test_lane", "selection", "tests", "duration_ms", "worker", "reused"],
+      "required": ["v", "event", "run_id", "t_ms", "id", "file", "line", "operator", "status", "kill_kind", "test_lane", "selection", "tests", "duration_ms", "worker", "reused", "verified"],
       "additionalProperties": false,
       "properties": {
         "v": {"const": 1}, "event": {"const": "mutant"}, "run_id": {"type": "string"}, "t_ms": {"$ref": "#/definitions/count"},
@@ -1287,7 +1312,8 @@ The status values have one meaning each, the same in every document:
         "tests": {"$ref": "#/definitions/count"},
         "duration_ms": {"$ref": "#/definitions/count"},
         "worker": {"$ref": "#/definitions/worker"},
-        "reused": {"type": "boolean"}
+        "reused": {"type": "boolean"},
+        "verified": {"type": "boolean"}
       }
     },
     "event.survivor": {
@@ -1430,7 +1456,8 @@ The status values have one meaning each, the same in every document:
           }
         },
         "signals": {"type": "array", "items": {"type": "string"}},
-        "origin": {"$ref": "#/definitions/unproven_origin"}
+        "origin": {"$ref": "#/definitions/unproven_origin"},
+        "verified": {"const": true}
       }
     },
     "stored_test": {

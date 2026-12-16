@@ -25,10 +25,10 @@ defmodule Juggernaut.Cache.CompileInputs do
     * a `runtime` dependency does not count: the footprint hashes what runs.
 
   The external resources of the file and of each of those files count too. For a test
-  file, so do the names of the files with its extension in the directory of each of them
-  (`listed/1`): a
-  document added there may be one it doctests (`for f <- Path.wildcard("docs/*.md"), do:
-  doctest_file(f)`), which is in no input of the run before.
+  file, so do the names of all the files in the directory of each of them inside the
+  project (`listed/1`): a document added there may be one it doctests
+  (`for f <- Path.wildcard("docs/*.md"), do: doctest_file(f)`), which is in no input of the
+  run before.
 
   The graph of the project's own files is Mix's (`mix xref graph --format json`, since
   Elixir 1.19); the test files, which Mix does not compile, have theirs traced as they
@@ -162,13 +162,19 @@ defmodule Juggernaut.Cache.CompileInputs do
   the sorted names of the files in it, of any extension, not their content. A document
   added to or removed from that directory then changes the test file's inputs, as a
   `doctest_file` over a wildcard picks it up, whatever extensions the wildcard matches
-  (HOL-610, round 7d); so does any other file added there, such as a crash dump.
+  (HOL-610, round 7d); so does any other file added there, such as a crash dump. A
+  directory outside the project is not listed (round 7e).
   """
   @spec listed([file()]) :: [file()]
   def listed(externals) do
-    listings = for file <- externals, do: Path.dirname(file) <> "/*"
+    listings =
+      for file <- externals, dir = Path.dirname(file), inside?(dir), do: dir <> "/*"
+
     Enum.uniq(externals ++ listings)
   end
+
+  defp inside?(dir),
+    do: Path.type(dir) == :relative and dir != ".." and not String.starts_with?(dir, "../")
 
   @doc """
   A path a compile in the `sandbox` named, as the project at `root` names it: a relative

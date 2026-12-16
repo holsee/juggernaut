@@ -185,7 +185,8 @@ defmodule Juggernaut.View.Stream do
       {"tests", length(result.tests)},
       {"duration_ms", result.duration_ms},
       {"worker", result.worker},
-      {"reused", result.reused_from != nil}
+      {"reused", result.reused_from != nil},
+      {"verified", result.verified}
     ]
   end
 

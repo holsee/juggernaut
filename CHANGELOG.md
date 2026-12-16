@@ -184,9 +184,10 @@ two have a setting that keeps 0.5.2's behaviour. The
   guide's example now does. The code that builds a query is mutated whether it is piped
   in or written in the brackets (`where(base(shop), [o], o.paid)`), where a whole entry
   kept it as written. An existing `.juggernaut.exs` is kept as it is.
-- A run on a pool of `mix juggernaut.server` reused from an earlier request reads the
-  cache and no longer writes it, nor the coverage index: every such run, in any lane, on a
-  dirty tree and with `--no-cache` too, says `a warm run does not write the cache` in
+- A run on a pool of `mix juggernaut.server` reused from an earlier request no longer
+  writes the cache, nor the coverage index (in the gate or inner lane it reads it; the
+  release lane and `--no-cache` read nothing): every such run, in any lane, on a dirty
+  tree and with `--no-cache` too, says `a warm run does not write the cache` in
   `cache_written`. A warm worker can still measure on state from its start that no reload
   sees (known cases include a module moved to another file with its code unchanged, an
   edit to a persisted attribute, project code that `config/runtime.exs` calls, and a
@@ -194,7 +195,33 @@ two have a setting that keeps 0.5.2's behaviour. The
   then be reused by every later run, cold ones included. A warm verdict is for the edit
   loop: before any verdict run (the gate, the release lane before a tag, `--no-cache`),
   stop the server with `mix juggernaut.server --stop`, or take the verdict from CI. The
-  run that boots the pool writes as a cold run does.
+  run that boots the pool writes as a cold run does. `mix help juggernaut`, the skill and
+  the `AGENTS.md` section `mix juggernaut.install --agents` writes say so too; after a
+  change to a file read while compiling, the skill no longer points to the release lane
+  alone, which measures on the old sandbox build, but says to stop the server and delete
+  `_build/juggernaut/sandbox` and `_build/juggernaut/coverage` first.
+- A gate run no longer counts a kill the cache gives: each cached kill's mutant is
+  measured again by its normal job, in this run's build and in the normal queue, with
+  its recorded killing test run first, as a run whose history named that test would.
+  Its result is a fresh result like any other, and is written to the cache again. And a
+  gate's baseline is now a `--no-cache` run's: it runs the tests of the survivors it
+  reuses too, so a test that fails under a change the cache does not see (an environment
+  variable, a file on disk) stops the gate with exit 3, as it stops a run with no cache.
+  So every kill a gate counts was measured in this build by the job a `--no-cache` run
+  with the same killer history would run, after the same baseline. Survivors are still
+  reused as they are, and their jobs do not run; `no_coverage` results are never cached.
+  A reused survivor can only lower the score, provided the tests share no state outside
+  the VM between jobs (files, a shared tmp dir): in a suite that does, the jobs around a
+  reused survivor's can resolve otherwise than in a `--no-cache` run, which runs that
+  job, so check such a suite with a `--no-cache` gate. This predates 0.6.0. The release
+  lane reads no cache. A gate the cache answered whole used to boot no pool; one that
+  reuses any result now boots one, to run the baseline and the cached kills' jobs. The
+  run's summary says what was done (`reused.verify` in `--format agent`, `run.json` and
+  the json stream: `remeasured`, every cached kill, and of those `verified`, killed
+  again, `failed` and `errors`), and each kill again is marked `verified` in the json
+  stream. The live `cache: N results reused` line and the stream's `reuse` event now
+  count only the results reused. The inner lane (`--watch`, the edit loop) still reuses
+  cached kills.
 
 ### Deprecated
 
@@ -247,12 +274,13 @@ two have a setting that keeps 0.5.2's behaviour. The
   and tests that build the struct, and a cached run passed at 100% where a fresh run
   failed at 71.4%. Juggernaut now reads Mix's own graph of the project's files (`mix
   xref graph`) and traces what the test files compile in as they load. An unchanged or
-  docs-only commit still reuses every result. An edit to one function reuses fewer
-  results than in 0.5.2: a result whose test compiles against code that reaches the
+  docs-only commit still finds every result in the cache. An edit to one function finds
+  fewer than in 0.5.2: a result whose test compiles against code that reaches the
   edited file through a macro, a `use` or a call made while compiling now rests on that
-  whole file. On Juggernaut itself, a one-function edit to `error.ex` reuses 61% to 79%
-  of the results, where 0.5.2 reused 99%. A file reached only through a struct or an
-  import counts by its exports (its attributes, its struct and its function names), as
+  whole file. On Juggernaut itself, a one-function edit to `error.ex` found 61% to 79%
+  of the results in the cache, where 0.5.2 found 99%. Of those, a gate run now reuses
+  only the survivors and measures each kill again (see Changed). A file reached only
+  through a struct or an import counts by its exports (its attributes, its struct and its function names), as
   Mix recompiles for them, so an edit inside one of its function bodies keeps the
   results of the code and tests that build its struct. Reading the graph costs about a
   second, only in runs that write the cache; a run that cannot read it writes nothing
@@ -356,10 +384,12 @@ two have a setting that keeps 0.5.2's behaviour. The
   input of that file's results, so an edited example measures them again instead of
   reusing kills the old example gave. The names of the files, of any extension, in the
   directory of each file a test file reads as it compiles (each document it doctests, each
-  `@external_resource`) count too, so a file added to or removed from that directory, as a
+  `@external_resource`) count too, untracked, git-ignored and hidden files and
+  subdirectories included, so a file added to or removed from that directory, as a
   wildcard over one or several extensions picks it up, measures them again instead of
-  keeping survivors its examples would kill; any other file added there, a crash dump
-  included, does so too. Such a new document kills the core mutants at once, but no other
+  keeping survivors its examples would kill (the miss is reported as `code`); any other
+  file added there, a crash dump included, does so too. A directory outside the project is
+  not listed. Such a new document kills the core mutants at once, but no other
   mutant until the test file is probed again. A document a wildcard matches in a directory
   where the test file doctests none yet is still not seen, and a newly failing example is
   reported only after the test file is probed again (delete `_build/juggernaut/coverage`;
@@ -374,20 +404,42 @@ two have a setting that keeps 0.5.2's behaviour. The
   name (`__after_compile__/2`, also by `defdelegate`); when it names `Module` other than
   in a direct call (`alias Module, as: M`, `m = Module`); when its modules `use`, `import`
   or `require` one another; and when the code it runs as it loads does not provably stay
-  outside the file. That code, the names of its tests and `describe` blocks and its
-  `unquote` fragments included, is trusted only when every call in it goes to a module the
-  file does not define; a call to a module or a function of the file, a call on a value
-  (`mod.f()`, `f.()`, `apply/3`), a module or an atom made at run time
-  (`String.to_atom/1`, `Module.concat/2`) or `Code.eval_string/1` counts the file whole.
-  Before, such code (a sibling called in a test name, a case template named by an atom, a
-  hook set through a computed `Module`, a `defdelegate` hook callback) kept the results,
-  so a stale kill stood even on a cold run. Such files are rare: one of Juggernaut's 191
-  test files and one of its 35 fixture test files is one. 0.5.2 has this fault too.
+  outside the file. That code, the names of its tests and `describe` blocks, what a setup
+  is given, the options of a `defdelegate` and its `unquote` fragments included, is
+  trusted only when every call in it goes to a module the file does not define and the
+  compiled project, Elixir or OTP has, and it names no module or function of the file in
+  any form; a call to a module or a function of the file, a module or a function of it
+  named as data or captured (`{MyTest, :f}`, `Task.async(MyTest.A, :f, [])`,
+  `&__MODULE__.f/1`, `&f/1`), an alias bound to two modules or to `__MODULE__`, an `alias`
+  or a `require` given `as:` twice, a module no alias resolves or no build has, a call on
+  a value (`mod.f()`, `f.()`, `apply/3`), a module or an atom made at run time
+  (`String.to_atom/1`, `Module.concat/2`) or `Code.eval_string/1` counts the file whole. A
+  field of a variable or an attribute (`c.n`, `@cfg.t`) is data. Before, such code (a
+  sibling called in a test name, a case template named by an atom, a hook set through a
+  computed `Module`, a `defdelegate` hook callback, a test module's function handed to
+  `Enum.each/2`) kept the results, so a stale kill stood even on a cold run. Such files
+  are rare: three of Juggernaut's 194 test files and one of its 35 fixture test files are
+  such. 0.5.2 has this fault too.
+- The code a test file runs as it loads now counts with its whole text, the parts of
+  forms that run nothing else included: the names of tests and `describe` blocks, what a
+  `setup` is given, the options of `use`, `import`, `alias`, `require` and `defdelegate`,
+  and `unquote` fragments out of a `quote`. A literal or a variable there (`test "double
+  #{n}"`) is no code. Before, an edit to a call in a test name or in an `unquote`
+  (`test "x #{Application.put_env(...)}"`) kept every result. 0.5.2 has this fault too.
 - A file that a test file's load code names as a string or reads
   (`File.read!("docs/limit.txt")`, a root `LIMIT.md`), from the root or the test file's
-  directory, is now an input of every result, as the code reading it runs before any job.
-  Before, a change to it kept the results of the jobs that did not run that test file, so
-  a stale kill stood even on a cold run. 0.5.2 has this fault too.
+  directory, is now an input of every result, as the code reading it runs before any job,
+  and so are the `@external_resource` files of a test file that runs load code. A miss
+  names the changed file. A path is seen only when one plain string names it whole: a
+  string literal (`"docs/limit.txt"`, `Path.join(__DIR__, "data/x.json")`), a `~s`, `~S`
+  or `~c` sigil without interpolation, or one kept in a constant attribute the load code
+  reads; a path built from parts (`Path.join("docs", "limit.txt")`) or by interpolation
+  is not. A directory named that way rests on the names in it, but not the project root
+  or a directory outside it, where files come and go that no test reads. A named file or
+  directory that cannot be read (a root-owned directory of mode 700) is no error: whether
+  it can be read is then its input. Before, a change to such a file kept the results of
+  the jobs that did not run that test file, so a stale kill stood even on a cold run.
+  0.5.2 has this fault too.
 - A test or a function that reads a root Markdown file, or one under `docs/` or
   `.github/`, at run time no longer needs `cache_inputs: :tracked` widened to
   `:all_tracked`. Such a document, when a file under `paths` or the test paths names it
@@ -397,7 +449,8 @@ two have a setting that keeps 0.5.2's behaviour. The
   helper or a file under test support, it is an input of every result, since the code may
   read it where no result sees it (an application's `start/2` at boot). Before, a commit
   that changed only `STANDARDS.md` reused the results of the test that reads it. A mention
-  in a comment or a doc does not count, so docs-only commits still reuse everything.
+  in a comment or a doc does not count, so docs-only commits still find everything in
+  the cache.
 - A protocol implementation added, removed or moved (a `defimpl` in a new file) drops the
   cached results and is named in `summary.reused.miss.globals` (`protocol implementations
   changed: Lim`). Before, the new implementation, linked when protocols are consolidated,

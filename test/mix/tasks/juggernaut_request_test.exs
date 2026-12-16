@@ -42,7 +42,8 @@ defmodule Mix.Tasks.JuggernautRequestTest do
           plan_opts: [git: :g],
           deps_path: "/deps",
           path_deps: ["/shared"],
-          worker_opts: [extra: 1]
+          worker_opts: [extra: 1],
+          verify?: false
         })
 
       config = struct(Juggernaut.Config, root: dir)
@@ -65,6 +66,7 @@ defmodule Mix.Tasks.JuggernautRequestTest do
                deps_path: "/deps",
                path_deps: ["/shared"],
                worker_opts: [extra: 1],
+               verify?: false,
                force_unlock: true,
                size_ok: true,
                fail_on_empty: true

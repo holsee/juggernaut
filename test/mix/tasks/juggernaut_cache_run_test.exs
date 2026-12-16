@@ -69,6 +69,8 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     first_cache = cache(cache_file)
     first_run = latest(store)
     second = run(ctx, ~w(--full))
+    # The gate wrote its cached kills again, measured afresh (HOL-610).
+    second_cache = cache(cache_file)
     lookups = drain_lookups()
 
     inner = run(ctx, ["--lane", "inner", "--files", @text])
@@ -114,6 +116,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
       first_cache: first_cache,
       first_run: first_run,
       second: second,
+      second_cache: second_cache,
       lookups: lookups,
       inner: inner,
       after_inner: after_inner,
@@ -258,12 +261,28 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     recorded =
       entries(context) |> Map.values() |> Enum.map(& &1["result"]["duration_ms"]) |> Enum.sum()
 
-    assert second["counts"]["reused"] == map_size(entries(context))
-    assert second["reused"]["results"] == map_size(entries(context))
-    assert second["reused"]["recorded_ms"] == recorded
+    # A gate run measures each cached kill again by its normal job (HOL-610): the run
+    # reuses, and its progress line counts, the other results; the kills are fresh.
+    {killed, kept} =
+      entries(context) |> Map.values() |> Enum.split_with(&(&1["result"]["status"] == "killed"))
+
+    kills = length(killed)
+    assert kills > 0
+    kept_ms = kept |> Enum.map(& &1["result"]["duration_ms"]) |> Enum.sum()
+    assert second["counts"]["reused"] == length(kept)
+    assert second["reused"]["results"] == length(kept)
+    assert second["reused"]["recorded_ms"] == kept_ms
     assert second["reused"]["basis"] == "recorded durations of the reused results"
     # The progress says so once the cache is looked up, not 0 at the plan (0.2.2).
-    assert context.second.progress =~ "cache: #{map_size(entries(context))} results reused ("
+    assert context.second.progress =~ "cache: #{length(kept)} results reused ("
+
+    assert second["reused"]["verify"] == %{
+             "verified" => kills,
+             "remeasured" => kills,
+             "failed" => 0,
+             "errors" => 0
+           }
+
     refute context.second.progress =~ ~r/plan: [^\n]* reused/
 
     assert Map.take(second["counts"], ~w(killed survived no_coverage)) ==
@@ -279,7 +298,9 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
 
   test "a run the cache answers whole boots no pool (HOL-132)", context do
     first = context.first.summary["durations_ms"]["phases"]
-    second = context.second.summary["durations_ms"]["phases"]
+    # In the inner lane: a gate run boots one to verify the cached kills (HOL-610).
+    second = context.inner.summary["durations_ms"]["phases"]
+    assert Map.has_key?(context.second.summary["durations_ms"]["phases"], "pool_boot")
 
     assert Map.has_key?(first, "pool_boot")
     refute Map.has_key?(second, "pool_boot")
@@ -300,11 +321,9 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     second = context.second.summary
     assert second["reused"]["miss"] == %{"globals" => nil, "mutants" => %{}, "unkeyed" => []}
 
-    assert second["cache_written"] == %{
-             "written" => false,
-             "entries" => 0,
-             "reason" => "every result came from the cache"
-           }
+    # The kills it measured again are written again, as fresh results.
+    kills = entries(context) |> Map.values() |> Enum.count(&(&1["result"]["status"] == "killed"))
+    assert second["cache_written"] == %{"written" => true, "entries" => kills, "reason" => nil}
 
     assert context.inner.summary["cache_written"]["reason"] ==
              "the inner lane only reads the cache"
@@ -369,7 +388,7 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
   test "the inner lane reads the cache but never writes it", context do
     assert context.inner.summary["counts"]["reused"] > 0
 
-    assert context.after_inner == context.first_cache
+    assert context.after_inner == context.second_cache
   end
 
   test "--no-cache and the release lane neither read nor reuse", context do
@@ -381,16 +400,17 @@ defmodule Mix.Tasks.JuggernautCacheRunTest do
     sign = "Elixir.PlainLib.Core|sign/1"
     core_keys = for m <- context.first_run.mutants, m.file == @core, into: MapSet.new(), do: m.key
 
+    # A gate reuses no kill (HOL-610): the other results not resting on the edit.
     expected =
       Enum.count(entries(context), fn {key, entry} ->
-        MapSet.member?(core_keys, key) and
+        MapSet.member?(core_keys, key) and entry["result"]["status"] != "killed" and
           not Map.has_key?(entry["footprint"][@core]["functions"], sign)
       end)
 
     assert expected > 0
     assert context.edited.summary["counts"]["reused"] == expected
     # The tree was dirty: nothing was written.
-    assert context.after_edit == context.first_cache
+    assert context.after_edit == context.second_cache
   end
 
   test "weakened tests stop reuse and are surfaced in the summary", context do

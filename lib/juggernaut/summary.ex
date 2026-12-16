@@ -10,7 +10,9 @@ defmodule Juggernaut.Summary do
   JSON (§5.2).
   `reused.recorded_ms` is the sum of the recorded durations of the reused results: the
   only basis on which time saved is ever reported. `reused.miss` says why the cache did not
-  answer (`t:Juggernaut.Engine.Reuse.miss/0`; nil when the run did not read it), and
+  answer (`t:Juggernaut.Engine.Reuse.miss/0`; nil when the run did not read it),
+  `reused.verify` what a gate run did with the cached kills (`t:Juggernaut.Engine.Verify.counts/0`;
+  nil when the run verified none: the inner lane, a run that reads no cache), and
   `cache_written` what the run wrote to it, or why nothing
   (`t:Juggernaut.Engine.Reuse.written/0`; nil for a run recorded before 0.5.0). `timeouts` is the `timeouts` setting
   the run was scored with (`nil` for a run recorded before it was kept). `error` is the
@@ -82,7 +84,8 @@ defmodule Juggernaut.Summary do
           reused: %{
             required(:results) => non_neg_integer(),
             required(:recorded_ms) => non_neg_integer(),
-            optional(:miss) => Juggernaut.Engine.Reuse.miss() | nil
+            optional(:miss) => Juggernaut.Engine.Reuse.miss() | nil,
+            optional(:verify) => Juggernaut.Engine.Verify.counts() | nil
           },
           cache_written: Juggernaut.Engine.Reuse.written() | nil,
           wall_ms: non_neg_integer(),

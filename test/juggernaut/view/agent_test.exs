@@ -67,7 +67,7 @@ defmodule Juggernaut.View.AgentTest do
              "recycles"
            ]
 
-    assert keys(doc["summary"]["reused"]) == ~w(results recorded_ms basis miss)
+    assert keys(doc["summary"]["reused"]) == ~w(results recorded_ms basis miss verify)
 
     assert doc["summary"]["reused"]["miss"]["globals"] == nil
     assert keys(doc["summary"]["reused"]["miss"]["mutants"]) == ~w(new code)

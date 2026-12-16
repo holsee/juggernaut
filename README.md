@@ -46,9 +46,13 @@ tells you whether a test would notice if it were wrong.
   `--since` mutates only the clauses that changed.
 - **The same verdicts.** Paired mutant by mutant against Mutare on 2,002 mutants: no
   blocking differences.
-- **Reuses what has not changed.** A second run of the same commit reused all 1,732
-  results and halved the wall time; since 0.5.0 a run the cache answers whole boots no
-  pool at all, and the warm server keeps the pool booted between runs.
+- **Reuses what has not changed.** The edit loop (`--watch`, the inner lane) reuses every
+  cached result, and a run the cache answers whole there boots no pool at all; the warm
+  server keeps the pool booted between runs. A gate reuses the survivors, whose jobs
+  run every test that reaches them, but counts no cached kill: it measures each one
+  again, its recorded killer first so it usually ends at that test, after the same
+  baseline a `--no-cache` run runs. A gate whose results are mostly kills costs close to
+  a `--no-cache` one.
 - **Built for coding agents.** `--format agent` is one compact JSON document with each
   survivor's diff, source, the tests that ran and the command that re-checks it.
   `mix juggernaut.install --agents` writes the agent's instructions and skill.
@@ -425,8 +429,9 @@ mutants of the files after it in the run, so a worker whose start ran one of tho
 or whose test files were compiled against one, boots again too; the recycle says
 `renumbered`.
 
-A warm run reads the cache and never writes it: every run on a pool reused from an earlier
-request, in any lane, reports `cache_written` false with the reason `a warm run does not
+A warm run never writes the cache (in the gate or inner lane it reads it; the release lane
+and `--no-cache` read nothing): every run on a pool reused from an earlier request, in any
+lane, reports `cache_written` false with the reason `a warm run does not
 write the cache`, and only the run that booted the pool writes as a cold run does. A
 `--watch` run with no lane given is in the inner lane. A warm verdict is for the edit
 loop: before any verdict run (the gate, the release lane before a tag, `--no-cache`),

@@ -82,6 +82,17 @@ defmodule Juggernaut.View.ExplainTest do
       assert human(%{run | results: %{}}, "5c2d7e1") =~ "PENDING"
     end
 
+    test "HOL-610: a cached kill measured again and killed again says so" do
+      run = Fixtures.run()
+
+      [{id, result} | _] =
+        for {id, %{reused_from: r} = res} <- run.results, r != nil, do: {id, res}
+
+      fresh = %{result | reused_from: nil, verified: true, status: :killed}
+      verified = %{run | results: Map.put(run.results, id, fresh)}
+      assert human(verified, id) =~ "verified   a cached kill, measured again by its job"
+    end
+
     test "colours only with ansi" do
       assert human(Fixtures.run(), "4be1c09", Keyword.put(@opts, :ansi, true)) =~ "\e["
     end

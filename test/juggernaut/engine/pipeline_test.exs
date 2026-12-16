@@ -352,7 +352,7 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert first.summary.cache_written.written
 
       FakeHarness.script()
-      {:ok, same} = Engine.run(request(dir, config))
+      {:ok, same} = Engine.run(request(dir, config, %{verify?: false}))
       assert same.summary.counts.reused == length(first.mutants)
 
       File.write!(Path.join(dir, "lib/limit.ex"), "defmodule Limit do\n  defstruct max: 5\nend\n")
@@ -378,7 +378,7 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert first.summary.cache_written.written
 
       FakeHarness.script()
-      {:ok, same} = Engine.run(request(dir, config))
+      {:ok, same} = Engine.run(request(dir, config, %{verify?: false}))
       assert same.summary.counts.reused == length(first.mutants)
 
       File.write!(Path.join(dir, "data/cases.txt"), "2\n")
@@ -419,6 +419,7 @@ defmodule Juggernaut.Engine.PipelineTest do
     end
   end
 
+  # The inner lane: a gate verifies each cached kill, so it boots a pool to run them.
   describe "a run the cache answers whole" do
     setup %{tmp_dir: dir} do
       config = project(dir)
@@ -426,7 +427,7 @@ defmodule Juggernaut.Engine.PipelineTest do
       {:ok, first} = Engine.run(request(dir, config))
       _ = events()
       FakeHarness.script()
-      {:ok, second} = Engine.run(request(dir, config))
+      {:ok, second} = Engine.run(request(dir, config, %{lane: :inner}))
       %{first: first, second: second, events: events()}
     end
 
@@ -434,6 +435,7 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert FakeHarness.call_names() == [:build]
       assert phase_names(second) == [:prepare, :plan, :mutate, :compile, :probe, :report]
       assert second.summary.verdict == :pass
+      assert second.summary.reused.verify == nil
       assert second.summary.counts.reused == length(first.mutants)
       assert Enum.all?(Map.values(second.results), &(&1.reused_from == first.id))
       assert Enum.all?(Map.values(second.results), &(&1.status == :killed))
@@ -442,7 +444,7 @@ defmodule Juggernaut.Engine.PipelineTest do
       assert second.summary.cache_written == %{
                written: false,
                entries: 0,
-               reason: "every result came from the cache"
+               reason: "the inner lane only reads the cache"
              }
 
       assert second.summary.reused.miss == %{globals: nil, mutants: %{}, unkeyed: []}
@@ -465,6 +467,290 @@ defmodule Juggernaut.Engine.PipelineTest do
       mutant_events = for {:mutant, _mutant, result} <- events, do: result.reused_from
       assert mutant_events == List.duplicate(first.id, length(first.mutants))
       assert [_ | _] = for(%Phase{name: :probe} = p <- second.phases, do: p)
+    end
+  end
+
+  # HOL-610's closure: a gate verdict never rests on a kill only the cache saw. Each cached
+  # kill's mutant is measured again by its normal job, its cached killer struck first.
+  describe "a gate run the cache answers" do
+    setup %{tmp_dir: dir} do
+      config = project(dir)
+      FakeHarness.script()
+      {:ok, first} = Engine.run(request(dir, config))
+      _ = events()
+      %{config: config, first: first}
+    end
+
+    defp again(dir, config, verdict, extra \\ %{}) do
+      FakeHarness.script(verdict: verdict)
+      {:ok, run} = Engine.run(request(dir, config, extra))
+      run
+    end
+
+    defp main_jobs do
+      for [jobs, _workers, _opts] <- calls(:run_jobs), job <- jobs, do: job
+    end
+
+    test "measures each cached kill again by its normal job; killed again, it is verified", %{
+      tmp_dir: dir,
+      config: config,
+      first: first
+    } do
+      run = again(dir, config, fn _job -> :killed end)
+      mutants = length(first.mutants)
+
+      assert :start_pool in FakeHarness.call_names()
+      # One dispatch, the main one: no job of its own verifies anything.
+      assert [[jobs, _workers, opts]] = calls(:run_jobs)
+      assert length(jobs) == mutants
+      refute Enum.any?(jobs, &(&1.selection == :verify))
+      assert opts[:control?] == true
+
+      assert run.summary.verdict == :pass
+      assert run.summary.counts.reused == 0
+      # Fresh results of this build: none reused, each kill marked.
+      assert Enum.all?(Map.values(run.results), &(&1.reused_from == nil and &1.verified))
+
+      assert run.summary.reused.verify == %{
+               verified: mutants,
+               remeasured: mutants,
+               failed: 0,
+               errors: 0
+             }
+
+      # Written as any fresh result is, without the mark: a later run measured nothing.
+      assert run.summary.cache_written.entries == mutants
+      verified = for {:mutant, _mutant, result} <- events(), do: result.verified
+      assert verified == List.duplicate(true, mutants)
+    end
+
+    # Review round 3 (G1, f2): with no job of its own, a verification cannot differ from
+    # the fresh job: the held kill's job is the job of a run whose history names the same
+    # killer.
+    test "a held kill's job equals a fresh run's job, with the same killer first", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      cached = again(dir, config, fn _job -> :killed end)
+      cached_jobs = Enum.sort_by(main_jobs(), & &1.mutant.id)
+      assert cached.summary.reused.verify.remeasured == length(cached_jobs)
+      assert cached_jobs != []
+      # With no cache, the history is the cached run's: its killers are the cached ones.
+      _fresh = again(dir, config, fn _job -> :killed end, %{cache: false})
+      fresh_jobs = Enum.sort_by(main_jobs(), & &1.mutant.id)
+
+      assert cached_jobs == fresh_jobs
+    end
+
+    test "a cached kill its test no longer kills is its fresh result", %{
+      tmp_dir: dir,
+      config: config,
+      first: first
+    } do
+      [stale | _] = first.mutants
+
+      run =
+        again(dir, config, fn
+          %{mutant: %{id: id}} when id == stale.id -> :survived
+          _job -> :killed
+        end)
+
+      assert %Result{status: :survived, reused_from: nil, verified: false} = run.results[stale.id]
+      assert run.summary.verdict == :fail
+      mutants = length(first.mutants)
+
+      assert run.summary.reused.verify == %{
+               verified: mutants - 1,
+               remeasured: mutants,
+               failed: 1,
+               errors: 0
+             }
+    end
+
+    test "a harness error is reported, never the kill it could not repeat", %{
+      tmp_dir: dir,
+      config: config,
+      first: first
+    } do
+      [broken | _] = first.mutants
+
+      run =
+        again(dir, config, fn
+          %{mutant: %{id: id}} when id == broken.id -> :harness_error
+          _job -> :killed
+        end)
+
+      assert %Result{status: :harness_error, verified: false} = run.results[broken.id]
+      assert run.summary.exit_code == 3
+      assert run.summary.reused.verify.errors == 1
+      assert run.summary.reused.verify.failed == 0
+      assert {:ok, _path} = Juggernaut.Report.write(%{env: %{}, root: dir}, [])
+    end
+
+    test "a kill again carries this build's evidence", %{tmp_dir: dir, config: config} do
+      run = again(dir, config, fn _job -> {:killed, :exception} end)
+      assert Enum.all?(Map.values(run.results), &(&1.verified and &1.kill_kind == :exception))
+      assert run.summary.kill_kinds.exception == length(run.mutants)
+    end
+
+    test "a cached kill left pending (the budget spent) counts as remeasured only", %{
+      tmp_dir: dir,
+      config: config,
+      first: first
+    } do
+      run = again(dir, config, fn _job -> :pending end, %{budget_ms: 0})
+      assert run.summary.verdict == :incomplete
+      mutants = length(first.mutants)
+
+      assert run.summary.reused.verify == %{
+               verified: 0,
+               remeasured: mutants,
+               failed: 0,
+               errors: 0
+             }
+    end
+
+    test "tells one cache lookup, though it looked up before booting the pool too", %{
+      tmp_dir: dir,
+      config: config,
+      first: first
+    } do
+      attach_telemetry([[:juggernaut, :cache, :lookup]])
+      run = again(dir, config, fn _job -> :killed end)
+      mutants = length(first.mutants)
+
+      assert [{%{hits: ^mutants, misses: 0}, _meta}] =
+               telemetry([:juggernaut, :cache, :lookup], run.id)
+    end
+
+    test "with verify? off, the gate takes the cached kills as they are (tests only)", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      run = again(dir, config, fn _job -> :survived end, %{verify?: false})
+      assert FakeHarness.call_names() == [:build]
+      assert run.summary.verdict == :pass
+      assert run.summary.reused.verify == nil
+    end
+
+    test "a release run reads no cache and verifies nothing", %{tmp_dir: dir, config: config} do
+      run = again(dir, config, fn _job -> :killed end, %{lane: :release})
+      assert run.summary.reused.verify == nil
+      refute Enum.any?(Map.values(run.results), & &1.verified)
+    end
+  end
+
+  test "HOL-610: a cached timeout kill is measured again too", %{tmp_dir: dir} do
+    config = project(dir)
+    FakeHarness.script()
+    {:ok, first} = Engine.run(request(dir, config))
+    # Make every cached kill a timeout kill.
+    cache = Layout.cache_file(Store.root(dir))
+
+    for path <- Path.wildcard(Path.join(cache, "**/*.json")) do
+      File.write!(path, String.replace(File.read!(path), ~s("assertion"), ~s("timeout")))
+    end
+
+    FakeHarness.script()
+    {:ok, run} = Engine.run(request(dir, config))
+    mutants = length(first.mutants)
+    assert length(for([jobs, _w, _o] <- calls(:run_jobs), job <- jobs, do: job)) == mutants
+
+    assert run.summary.reused.verify == %{
+             verified: mutants,
+             remeasured: mutants,
+             failed: 0,
+             errors: 0
+           }
+
+    assert Enum.all?(Map.values(run.results), &(&1.reused_from == nil))
+  end
+
+  # HOL-610, the baseline (verify-baseline): a gate run's baseline is a --no-cache run's,
+  # the tests of its reused survivors included, so a change the cache cannot see that fails
+  # one of them stops the gate as it stops a run with no cache.
+  describe "a gate run's baseline" do
+    @surv_test {SurvTest, :"test s"}
+
+    setup %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, "test/surv_test.exs"), "defmodule SurvTest do\nend\n")
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-q", "-m", "surv"])
+      %{config: config}
+    end
+
+    # Two test files: DemoTest kills the mutants of the first clause, SurvTest alone covers
+    # the others, which survive.
+    defp surv_script(overrides \\ %{}) do
+      tests = %{
+        FakeHarness.test_id() => %{file: "test/demo_test.exs", excluded?: false, tags: []},
+        @surv_test => %{file: "test/surv_test.exs", excluded?: false, tags: []}
+      }
+
+      FakeHarness.script(
+        Map.merge(
+          %{
+            tests: tests,
+            hits: fn
+              %{clause: 0} -> [{:test, FakeHarness.test_id()}]
+              _mutant -> [{:test, @surv_test}]
+            end,
+            verdict: fn
+              %{tests: [@surv_test | _]} -> :survived
+              _job -> :killed
+            end
+          },
+          Map.new(overrides)
+        )
+      )
+    end
+
+    defp baseline_tests do
+      [[_workers, tests, _opts]] = calls(:baseline)
+      Enum.sort(tests)
+    end
+
+    test "is a --no-cache run's, a reused survivor's own tests included", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      surv_script()
+      {:ok, first} = Engine.run(request(dir, config))
+      statuses = first.results |> Map.values() |> Enum.map(& &1.status)
+      assert :survived in statuses and :killed in statuses
+
+      surv_script()
+      {:ok, cached} = Engine.run(request(dir, config))
+      assert cached.summary.counts.reused > 0
+      assert Enum.all?(main_jobs(), &(&1.tests != [@surv_test]))
+      cached_baseline = baseline_tests()
+
+      surv_script()
+      {:ok, _fresh} = Engine.run(request(dir, config, %{cache: false}))
+
+      assert cached_baseline == baseline_tests()
+      assert @surv_test in cached_baseline
+    end
+
+    test "runs when every result is a cached survivor, and its failure stops the gate", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      surv_script(verdict: fn _job -> :survived end)
+      {:ok, first} = Engine.run(request(dir, config))
+      mutants = length(first.mutants)
+
+      surv_script(verdict: fn _job -> :survived end)
+      {:ok, cached} = Engine.run(request(dir, config))
+      assert :start_pool in FakeHarness.call_names()
+      assert main_jobs() == []
+      assert cached.summary.counts.reused == mutants
+      assert @surv_test in baseline_tests()
+
+      failure = Error.infrastructure("baseline failed", %{category: "baseline"})
+      surv_script(baseline: fn _w, _t, _o -> {:error, failure} end)
+      assert {:error, %Error{message: "baseline failed"}} = Engine.run(request(dir, config))
     end
   end
 
@@ -1248,7 +1534,9 @@ end
     test "a full run probes for a whole index even when the cache has every result",
          %{tmp_dir: dir} do
       config = project(dir)
-      request = request(dir, config)
+      # A gate verifies its cached kills on a pool (HOL-610); with that off, a run the
+      # cache answers boots none.
+      request = request(dir, config, %{verify?: false})
       full = %{request | scope: %{kind: :full, ref: nil, files: []}}
 
       pooled? = fn request ->
@@ -1522,7 +1810,12 @@ end
       File.rm!(index)
       File.rm!(warm_record)
       FakeHarness.script()
-      {:ok, read} = Engine.run(request(dir, config, %{pool: fn _ -> {:ok, :warm, :reused} end}))
+
+      {:ok, read} =
+        Engine.run(
+          request(dir, config, %{pool: fn _ -> {:ok, :warm, :reused} end, verify?: false})
+        )
+
       assert read.summary.counts.reused == length(cold.mutants)
       refute File.exists?(index)
       refute File.exists?(warm_record)
@@ -2010,7 +2303,7 @@ end
       File.rm!(Layout.coverage_warm_file(Store.root(dir)))
       _ = events()
       FakeHarness.script()
-      {:ok, second} = Engine.run(request(dir, config))
+      {:ok, second} = Engine.run(request(dir, config, %{verify?: false}))
 
       assert :start_pool in FakeHarness.call_names()
       reused = for {id, %Result{reused_from: from}} <- second.results, from == first.id, do: id
@@ -2126,7 +2419,7 @@ end
       git!(dir, ["add", "."])
       git!(dir, ["commit", "-qm", "other"])
       FakeHarness.script()
-      {:ok, second} = Engine.run(request(dir, config))
+      {:ok, second} = Engine.run(request(dir, config, %{verify?: false}))
       assert :start_pool in FakeHarness.call_names()
       assert second.summary.counts.reused == length(second.mutants)
     end
@@ -2528,7 +2821,7 @@ end
       _ = events()
       FakeHarness.script(hits: hits)
       attach_telemetry([[:juggernaut, :mutant, :stop]])
-      {:ok, second} = Engine.run(request(dir, config))
+      {:ok, second} = Engine.run(request(dir, config, %{lane: :inner}))
 
       assert FakeHarness.call_names() == [:build]
       stops = telemetry([:juggernaut, :mutant, :stop], second.id)

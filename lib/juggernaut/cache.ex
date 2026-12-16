@@ -43,6 +43,7 @@ defmodule Juggernaut.Cache do
   alias Juggernaut.Cache.CompileInputs
   alias Juggernaut.Cache.Docs
   alias Juggernaut.Cache.Footprint
+  alias Juggernaut.Cache.LoadProof
   alias Juggernaut.Cache.Shard
   alias Juggernaut.Error
   alias Juggernaut.FileGuard
@@ -138,6 +139,23 @@ defmodule Juggernaut.Cache do
       {protocol, Footprint.sha(Enum.join(Enum.sort(types), ","))}
     end)
     |> Enum.sort()
+  end
+
+  @doc """
+  Whether a module is known outside a test file (`Juggernaut.Cache.LoadProof`): the
+  project in `sandbox` built it (its code, its test support, a dependency: a beam of
+  `_build/test`), or the VM can load it (Elixir, OTP). Before the sandbox is compiled, only
+  the second.
+  """
+  @spec known(Path.t()) :: (atom() -> boolean())
+  def known(sandbox) do
+    built =
+      sandbox
+      |> Path.join("_build/test/lib/*/ebin/*.beam")
+      |> Path.wildcard()
+      |> MapSet.new(&Path.basename(&1, ".beam"))
+
+    &(MapSet.member?(built, Atom.to_string(&1)) or LoadProof.loaded?(&1))
   end
 
   @doc "`globals/4` from the `priv/` hashes (`priv/1`) already read."
@@ -497,7 +515,8 @@ defmodule Juggernaut.Cache do
         %{
           "file" => mutant.file,
           "status" => Atom.to_string(result.status),
-          "result" => Codec.encode(result),
+          # A verified mark is this run's: a later run reusing the result measured nothing.
+          "result" => Codec.encode(%{result | verified: false}),
           "footprint" => footprint,
           "tests" => Map.new(files, &{&1, Map.fetch!(ctx.tests, &1)}),
           "run_id" => ctx.run_id,

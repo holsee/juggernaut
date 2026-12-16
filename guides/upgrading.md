@@ -83,6 +83,19 @@
   - `--output PATH` is emptied before the run, unless git tracks the file, so a script that
     reads it after a run that was killed finds an empty file and no longer the last result.
     Take that for a failure, never for a pass.
+  - A gate run that reads the cache no longer counts a cached kill: it measures each one
+    again by its normal job, its recorded killing test first, and its baseline runs every
+    test a `--no-cache` run's would, the tests of the survivors it reuses included. So a
+    change the cache cannot see (an environment variable, a file on disk) can now fail a
+    cached gate, or stop it with exit 3, as it fails a run with no cache. It also costs
+    more: only survivors are reused, so a cached gate whose results are mostly kills costs
+    close to a `--no-cache` one. On the `stale_cache` fixture with a 3 s killing test: cold
+    49.7 s, cached gate 40.3 s, `--no-cache` 46.3 s. A gate the cache answers whole now
+    boots a pool. The edit loop (`--watch`, the inner lane) still reuses every cached
+    result. A gate still assumes the tests share no state outside the VM between jobs (a
+    file, a shared tmp dir): reused survivors' jobs do not run, so in a suite that shares
+    such state the jobs around them can resolve otherwise than in a `--no-cache` run.
+    Check such a suite with a `--no-cache` gate.
 
   **Do once, after the upgrade:**
 
