@@ -2702,7 +2702,10 @@ end
       end
     )
 
-    {:ok, second} = Engine.run(request(dir, config))
+    # The inner lane: a gate over cached kills boots a pool (HOL-610), so only here does
+    # the cache answer the run whole, with no pool.
+    {:ok, second} = Engine.run(request(dir, config, %{lane: :inner}))
+    refute :start_pool in FakeHarness.call_names()
     {before, [probe, next | _]} = Enum.split_while(second.phases, &(&1.name != :probe))
     assert before != []
     assert probe.started_ms >= 200
