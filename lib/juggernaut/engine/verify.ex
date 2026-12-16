@@ -5,20 +5,28 @@ defmodule Juggernaut.Engine.Verify do
 
   A result the cache gives is reused because nothing it rests on seems to have changed.
   What the cache cannot see (code a test file runs as it loads, written in a way no rule
-  reads) can make a reused kill stale. A stale survivor can only fail a gate (and
-  `no_coverage` results are never cached); a stale kill can pass one that should fail. So
-  no gate verdict rests on a kill only the cache saw: in a gate run, every cached kill is
-  measured again by the mutant's normal job, in the normal queue, with its recorded
-  killing test (`killed_by`) as the job's killer, so that test runs first.
+  reads, an environment variable, a file on disk) can make a reused result stale. So a
+  gate never counts a cached kill: in a gate run, every cached kill is measured again by
+  the mutant's normal job, in the normal queue, with its recorded killing test
+  (`killed_by`) as the job's killer, so that test runs first. Every kill it counts was
+  measured in this build by the job a `--no-cache` run with the same killer history (the
+  previous killers, `Juggernaut.Engine.killers/1`) would run, after the same baseline:
+  the baseline of a gate run is a `--no-cache` run's, the tests of its reused survivors
+  included, so a test that now fails stops it as it stops a run with no cache.
 
   Its result is then a fresh result of this build by construction: the same tests, lanes,
   limits, order, retime, control and recycling as any fresh job (review rounds 1 to 3
   each found a way a separate verification job differed from it). A kill again is marked
   `verified`; anything else is the fresh result as it is.
 
-  Survivors and every other status the cache gives are reused as before. Nothing is
-  verified in the inner lane, when the run reads no cache, or when the request turns it
-  off (`verify?: false`, tests only).
+  Survivors and every other status the cache gives (`no_coverage` results are never
+  cached) are reused, and their jobs do not run. A reused survivor can only lower the
+  score, with one condition: a gate assumes that tests share no state outside the VM
+  between jobs (files, a shared tmp dir; the run warns of the shared tmp dirs it can
+  see). In a suite that does share such state, the jobs around a reused survivor's can
+  resolve otherwise than in a `--no-cache` run, which runs that job; a `--no-cache` gate
+  is the way to check such a suite. Nothing is verified in the inner lane, when the run
+  reads no cache, or when the request turns it off (`verify?: false`, tests only).
   """
 
   alias Juggernaut.Mutant

@@ -940,7 +940,9 @@ Keyed by canonical mutant key. Entry:
 - `footprint`: the `{module, fun/arity}` set executed by the killing (or, for a survivor,
   every covering) run with the mutant active, each with its function AST hash (SHA-256 of
   the Sourceror AST of all clauses, metadata stripped). Recorded in the peer by the probe
-  recorder during that job.
+  recorder during that job, only in a run that writes the cache (call-count tracing,
+  which slows a job a little; a `--no-cache` run traces nothing, a difference that never
+  turns a failure into a pass, §10.10).
 - A `killed` entry stands while every footprint hash and the killing test file hash match.
 - A `survived` entry stands while every footprint hash (as for a kill: every function its
   covering run executed with the mutant on), every covering test file's hash match and
@@ -1236,8 +1238,9 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   drop function-level reuse; reading Mix's manifest directly is private API whose
   record layout changes between versions. A run that cannot read the graph writes
   nothing (`cache_written.reason`: `the compile-time inputs could not be read: ...`),
-  never entries that would miss a change. An unchanged or docs-only commit still reuses
-  every result (the F3 repro and a follow-up, run on the branch). An edit to one function
+  never entries that would miss a change. An unchanged or docs-only commit still finds
+  every result in the cache (the F3 repro and a follow-up, run on the branch; a gate
+  then reuses its survivors and measures its kills again, §10.10). An edit to one function
   costs more than in 0.5.2: see the measurement below.
   Review (hit rate): resting whole on every file an `export` dependency reaches made a
   one-function edit to `error.ex` reuse 60% where 0.5.2 reused 82%, since every test that
@@ -1346,8 +1349,11 @@ E7 decisions (as built; `Juggernaut.Cache`, `.Cache.Footprint`, `.Cache.Weakenin
   excluded is never probed, so never indexed), takes its selections from the index and
   looks the cache up before any pool; when every job's result stands and nothing goes to
   the boot lane, it has no `pool_boot`, `mutants` or `boot_lane` phase, and its `probe`
-  phase is that lookup. Otherwise it boots its pool as before, and the lookup is made
-  again there (a failed attempt costs the lookup's time once more, in no phase).
+  phase is that lookup. That holds only where a reused result is trusted as it is: the
+  inner lane. A gate run that reuses any result boots its pool (0.6.0, §10.10), to run
+  the baseline of every mutant's tests and its cached kills' jobs. Otherwise it boots its
+  pool as before, and the lookup is made again there (a failed attempt costs the lookup's
+  time once more, in no phase).
   A survived entry stands while every footprint function and every recorded test file hash
   the same and the job's tests now are all in recorded files (a survivor whose job was
   not measured, or measured incomplete, is not recorded). A killed entry stands while every
@@ -2644,8 +2650,8 @@ poison.
 
 ### 10.10 Verification of cached kills (HOL-610)
 
-A wrong PASS from the cache needs a stale *kill*: a stale survivor can only fail a run
-(`no_coverage` results are never cached). Eight review rounds made the cache's inputs more
+A wrong PASS from the cache needs a stale *kill*, or a check the cached run skipped and a
+run without the cache makes: its baseline (round 4). Eight review rounds made the cache's inputs more
 complete (the load code of test files, rounds 7b to 7e), and each found another way to
 write load code; what Elixir runs at compile time cannot be read completely. So the
 soundness of a gate is closed at the output instead (`Engine.Verify`): in the gate lane
@@ -2670,8 +2676,28 @@ soundness of a gate is closed at the output instead (`Engine.Verify`): in the ga
 - A result of a held mutant that is a kill again is marked `verified: true` (on the
   result, in the event stream and the run files, never in the cache, whose entries
   stand for no run). The `:reuse` event counts the kept results only.
-- A run the cache answers whole (HOL-132) boots no pool only when nothing is held: in the
-  gate lane, any cached kill boots one.
+- Invariant (round 4): a gate run's baseline is a `--no-cache` run's. Its needed tests
+  come from the plan of every mutant of the build, the reused results' included, not of
+  the misses and held kills only, so a test that covers only a reused survivor runs in
+  it too: one that now fails (an environment, a file on disk the cache cannot see) stops
+  the gate with exit 3, and one that now writes state on disk does so before the jobs,
+  as without the cache. The main jobs are still the misses and the held kills.
+- A run the cache answers whole (HOL-132) boots no pool only outside the gate lane: in
+  it, any reused result boots one, for that baseline (`Engine.answered/6`).
+- The guarantee, exactly: a gate counts no cached kill; every kill it counts was measured
+  in this build by the job a `--no-cache` run with the same killer history (`killers/1`,
+  j-F8) would run, after the same baseline. Reused survivors' jobs do not run; a
+  survivor can only lower the score, provided the tests share no state outside the VM
+  between jobs (h-sv): side effects of a mutant's job outside the VM (a file, a shared
+  tmp dir) that change another mutant's result are not reproduced, and no residue check
+  sees them. The round 4 review's `sv_spur` is such a suite: a held kill's fresh job
+  "killed" on a file another job left, where `--no-cache` ran a reused survivor's job in
+  between, which cleaned it. Out of scope for 0.6.0: such a suite's `--no-cache` verdict
+  is itself a product of job order (one more mutant, or another worker count, flips it
+  the same way), and it predates 0.6.0. A `--no-cache` gate is the way to check such a
+  suite. Two known asymmetries never give a wrong PASS: a timeout kill is run again
+  (HOL-188) only in a run that writes the cache (f1), and call counting (the footprint)
+  is on only in such a run (i2).
 - The cache is written as before, from the main jobs' results: a held mutant's fresh
   result replaces its entry.
 - `summary.reused.verify` counts `remeasured` (every held mutant), and of those
@@ -2681,7 +2707,9 @@ soundness of a gate is closed at the output instead (`Engine.Verify`): in the ga
   lane).
 - Cost: a cached gate measures its survivors' mutants never and its kills' as a cold run
   does, with their killer first: a unit-lane kill stops at that test; an
-  integration-lane kill runs its unit lane first, as any fresh job must.
+  integration-lane kill runs its unit lane first, as any fresh job must. Its baseline
+  is a `--no-cache` run's. On the `stale_cache` fixture with a 3 s killing test: cold
+  49.7 s, cached gate 40.3 s, `--no-cache` 46.3 s.
 
 The load-code rules stay: they decide what is reused, and so how fast a run is, no longer
 whether its verdict is sound. The inner lane trusts cached kills (best effort, as
@@ -2691,9 +2719,11 @@ a warm run is still no verdict (§10.9). The decisive e2e
 (`juggernaut_verify_cached_kills_run_test.exs`) takes the STALE cases of the round 2 to
 7d reviews with the load-code rules switched off, and those of the reviews of the
 verification (a timeout, `timeouts: :survived`, state a cut-off test left behind, an
-integration-lane killer, a leftover across mutants) with them on: with cached kills
-reused (`verify?: false`), each gate is STALE; without, each equals the `--no-cache`
-truth, whose history names the same killers.
+integration-lane killer, a leftover across mutants; round 4: a reused survivor's own
+tests failing, or masking another kill through a file, under an unseen change) with them
+on: with cached kills reused and the baseline cut to the jobs (`verify?: false`), each
+gate is STALE; without, each equals the `--no-cache` truth, whose history names the same
+killers.
 
 ## 11. Views
 

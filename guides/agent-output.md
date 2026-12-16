@@ -71,7 +71,7 @@ it with 0.
     "seed": 412093,
     "counts": {"mutants": 412, "killed": 380, "survived": 9, "no_coverage": 1,
                "timeout": 2, "ignored": 18, "equivalent": 1, "compile_error": 1,
-               "unproven": 0, "harness_error": 0, "pending": 0, "reused": 120,
+               "unproven": 0, "harness_error": 0, "pending": 0, "reused": 6,
                "integration_only": 3},
     "kill_kinds": {"assertion": 301, "exception": 70, "timeout": 2, "crash": 1, "boot": 8},
     "signal_deaths": {},
@@ -86,7 +86,7 @@ it with 0.
     "weakening": [],
     "durations_ms": {"wall": 41230, "phases": {"plan": 210, "sync": 95, "compile": 3120,
                      "pool_boot": 2600, "probe": 9800, "mutants": 24900, "report": 60}},
-    "reused": {"results": 120, "recorded_ms": 51200,
+    "reused": {"results": 6, "recorded_ms": 4300,
                "basis": "recorded durations of the reused results",
                "miss": {"globals": null, "mutants": {"new": 40, "code": 12}, "unkeyed": []},
                "verify": {"verified": 30, "remeasured": 31, "failed": 1, "errors": 0}},
@@ -231,7 +231,9 @@ it with 0.
   the config fingerprint, so a change to it drops the cache anyway.
 - `reused.verify` says what the gate run did with the kills the cache gave (`null` when
   it verified none: the inner lane, `--no-cache`, the release lane, which reads no
-  cache). No cached kill is reused in a gate run: each kill's mutant was measured again
+  cache). It is in this document, in `run.json` and in the `--stream` run's summary, not
+  in the `--format json` report. No cached kill is reused in a gate run, so a gate's
+  `reused` counts only results that are not kills, its survivors: each kill's mutant was measured again
   by its normal job, in the normal queue, with its recorded killing test first, and its
   result is a fresh result of this run. `remeasured` counts them all; of those,
   `verified` were killed again (`verified: true` on the result and on the mutant in the
