@@ -666,6 +666,94 @@ defmodule Juggernaut.Engine.PipelineTest do
     assert Enum.all?(Map.values(run.results), &(&1.reused_from == nil))
   end
 
+  # HOL-610, the baseline (verify-baseline): a gate run's baseline is a --no-cache run's,
+  # the tests of its reused survivors included, so a change the cache cannot see that fails
+  # one of them stops the gate as it stops a run with no cache.
+  describe "a gate run's baseline" do
+    @surv_test {SurvTest, :"test s"}
+
+    setup %{tmp_dir: dir} do
+      config = project(dir)
+      File.write!(Path.join(dir, "test/surv_test.exs"), "defmodule SurvTest do\nend\n")
+      git!(dir, ["add", "."])
+      git!(dir, ["commit", "-q", "-m", "surv"])
+      %{config: config}
+    end
+
+    # Two test files: DemoTest kills the mutants of the first clause, SurvTest alone covers
+    # the others, which survive.
+    defp surv_script(overrides \\ %{}) do
+      tests = %{
+        FakeHarness.test_id() => %{file: "test/demo_test.exs", excluded?: false, tags: []},
+        @surv_test => %{file: "test/surv_test.exs", excluded?: false, tags: []}
+      }
+
+      FakeHarness.script(
+        Map.merge(
+          %{
+            tests: tests,
+            hits: fn
+              %{clause: 0} -> [{:test, FakeHarness.test_id()}]
+              _mutant -> [{:test, @surv_test}]
+            end,
+            verdict: fn
+              %{tests: [@surv_test | _]} -> :survived
+              _job -> :killed
+            end
+          },
+          Map.new(overrides)
+        )
+      )
+    end
+
+    defp baseline_tests do
+      [[_workers, tests, _opts]] = calls(:baseline)
+      Enum.sort(tests)
+    end
+
+    test "is a --no-cache run's, a reused survivor's own tests included", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      surv_script()
+      {:ok, first} = Engine.run(request(dir, config))
+      statuses = first.results |> Map.values() |> Enum.map(& &1.status)
+      assert :survived in statuses and :killed in statuses
+
+      surv_script()
+      {:ok, cached} = Engine.run(request(dir, config))
+      assert cached.summary.counts.reused > 0
+      assert Enum.all?(main_jobs(), &(&1.tests != [@surv_test]))
+      cached_baseline = baseline_tests()
+
+      surv_script()
+      {:ok, _fresh} = Engine.run(request(dir, config, %{cache: false}))
+
+      assert cached_baseline == baseline_tests()
+      assert @surv_test in cached_baseline
+    end
+
+    test "runs when every result is a cached survivor, and its failure stops the gate", %{
+      tmp_dir: dir,
+      config: config
+    } do
+      surv_script(verdict: fn _job -> :survived end)
+      {:ok, first} = Engine.run(request(dir, config))
+      mutants = length(first.mutants)
+
+      surv_script(verdict: fn _job -> :survived end)
+      {:ok, cached} = Engine.run(request(dir, config))
+      assert :start_pool in FakeHarness.call_names()
+      assert main_jobs() == []
+      assert cached.summary.counts.reused == mutants
+      assert @surv_test in baseline_tests()
+
+      failure = Error.infrastructure("baseline failed", %{category: "baseline"})
+      surv_script(baseline: fn _w, _t, _o -> {:error, failure} end)
+      assert {:error, %Error{message: "baseline failed"}} = Engine.run(request(dir, config))
+    end
+  end
+
   test "a changed test file boots the pool again", %{tmp_dir: dir} do
     config = project(dir)
     FakeHarness.script()

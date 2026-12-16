@@ -527,9 +527,10 @@ defmodule Juggernaut.Engine do
     ctx = Map.put(reuse_ctx(state, current, warm.tests), :tell?, false)
     {reused, misses, reuse} = Reuse.lookup(state.reuse, schedule.jobs, ctx)
 
-    # The boot set was checked in `unpooled/2`, so no job goes to the boot lane here. A kill
-    # to verify needs workers (HOL-610).
-    if misses == [] and not verifies?(reused, reuse, request) do
+    # The boot set was checked in `unpooled/2`, so no job goes to the boot lane here. A gate
+    # run needs workers for any reused result: a kill to measure again, or the baseline
+    # its survivors' tests run in (HOL-610).
+    if misses == [] and not pooled?(reused, reuse, request) do
       Reuse.told(reuse, state.run.id)
       {:ok, Map.merge(schedule, %{reused: reused, reuse: reuse})}
     else
@@ -537,8 +538,8 @@ defmodule Juggernaut.Engine do
     end
   end
 
-  defp verifies?(reused, reuse, request),
-    do: Verify.wanted?(request, reuse.mode) and Enum.any?(reused, &Verify.candidate?/1)
+  defp pooled?(reused, reuse, request),
+    do: reused != [] and Verify.wanted?(request, reuse.mode)
 
   # The mutants of the cached kills a run measures again: none yet in a run that verifies
   # them, nil in one that does not.
@@ -991,7 +992,12 @@ defmodule Juggernaut.Engine do
     # A held kill's mutant is a miss whose job strikes its cached killer first, as a run
     # whose history named that killer would (`killers/1`).
     opts = Keyword.update!(opts, :killers, &Map.merge(&1, Verify.killers(split.held, mutants)))
-    needed = needed_tests(Schedule.plan(mutants, opts), runnable)
+
+    needed =
+      needed_tests(
+        Schedule.plan(baseline_mutants(build, mutants, reuse, request), opts),
+        runnable
+      )
 
     for warning <- shared_tmp_warnings(needed, info.tests, length(workers)),
         do: request.on_event.({:warning, warning})
@@ -1026,6 +1032,14 @@ defmodule Juggernaut.Engine do
     if Verify.wanted?(request, reuse.mode),
       do: Verify.split(reused),
       else: %{kept: reused, held: []}
+  end
+
+  # HOL-610: a gate run's baseline is a --no-cache run's, the plan of every mutant, its
+  # reused survivors' tests included: a failing test the cache cannot see (an environment,
+  # a file on disk) stops it as it stops a run with no cache. Elsewhere the baseline runs
+  # only the tests the jobs need.
+  defp baseline_mutants(build, mutants, reuse, request) do
+    if Verify.wanted?(request, reuse.mode), do: build.mutants, else: mutants
   end
 
   # A run that reads no cache tells no reuse.

@@ -198,20 +198,28 @@ two have a setting that keeps 0.5.2's behaviour. The
   change to a file read while compiling, the skill no longer points to the release lane
   alone, which measures on the old sandbox build, but says to stop the server and delete
   `_build/juggernaut/sandbox` and `_build/juggernaut/coverage` first.
-- A gate run no longer reuses the kills the cache gives: each cached kill's mutant is
+- A gate run no longer counts a kill the cache gives: each cached kill's mutant is
   measured again by its normal job, in this run's build and in the normal queue, with
   its recorded killing test run first, as a run whose history named that test would.
-  Its result is a fresh result like any other, and is written to the cache again.
-  Survivors are still reused as they are; `no_coverage` results are never cached. So a
-  change the cache does not see can make a gate slower or keep a survivor, but no longer
-  make it pass where a run without the cache fails (a stale sandbox build aside, which
-  `--no-cache` measures too). The release lane reads no cache. A gate the cache answered
-  whole used to boot no pool; one with cached kills now boots one. The run's summary says
-  what was done (`reused.verify` in `--format agent` and json: `remeasured`, every
-  cached kill, and of those `verified`, killed again, `failed` and `errors`), and each
-  kill again is marked `verified` in the json stream. The live `cache: N results reused`
-  line and the stream's `reuse` event now count only the results reused. The inner lane
-  (`--watch`, the edit loop) still reuses cached kills.
+  Its result is a fresh result like any other, and is written to the cache again. And a
+  gate's baseline is now a `--no-cache` run's: it runs the tests of the survivors it
+  reuses too, so a test that fails under a change the cache does not see (an environment
+  variable, a file on disk) stops the gate with exit 3, as it stops a run with no cache.
+  So every kill a gate counts was measured in this build by the job a `--no-cache` run
+  with the same killer history would run, after the same baseline. Survivors are still
+  reused as they are, and their jobs do not run; `no_coverage` results are never cached.
+  A reused survivor can only lower the score, provided the tests share no state outside
+  the VM between jobs (files, a shared tmp dir): in a suite that does, the jobs around a
+  reused survivor's can resolve otherwise than in a `--no-cache` run, which runs that
+  job, so check such a suite with a `--no-cache` gate. This predates 0.6.0. The release
+  lane reads no cache. A gate the cache answered whole used to boot no pool; one that
+  reuses any result now boots one, to run the baseline and the cached kills' jobs. The
+  run's summary says what was done (`reused.verify` in `--format agent`, `run.json` and
+  the json stream: `remeasured`, every cached kill, and of those `verified`, killed
+  again, `failed` and `errors`), and each kill again is marked `verified` in the json
+  stream. The live `cache: N results reused` line and the stream's `reuse` event now
+  count only the results reused. The inner lane (`--watch`, the edit loop) still reuses
+  cached kills.
 
 ### Deprecated
 
@@ -261,12 +269,13 @@ two have a setting that keeps 0.5.2's behaviour. The
   and tests that build the struct, and a cached run passed at 100% where a fresh run
   failed at 71.4%. Juggernaut now reads Mix's own graph of the project's files (`mix
   xref graph`) and traces what the test files compile in as they load. An unchanged or
-  docs-only commit still reuses every result. An edit to one function reuses fewer
-  results than in 0.5.2: a result whose test compiles against code that reaches the
+  docs-only commit still finds every result in the cache. An edit to one function finds
+  fewer than in 0.5.2: a result whose test compiles against code that reaches the
   edited file through a macro, a `use` or a call made while compiling now rests on that
-  whole file. On Juggernaut itself, a one-function edit to `error.ex` reuses 61% to 79%
-  of the results, where 0.5.2 reused 99%. A file reached only through a struct or an
-  import counts by its exports (its attributes, its struct and its function names), as
+  whole file. On Juggernaut itself, a one-function edit to `error.ex` found 61% to 79%
+  of the results in the cache, where 0.5.2 found 99%. Of those, a gate run now reuses
+  only the survivors and measures each kill again (see Changed). A file reached only
+  through a struct or an import counts by its exports (its attributes, its struct and its function names), as
   Mix recompiles for them, so an edit inside one of its function bodies keeps the
   results of the code and tests that build its struct. Reading the graph costs about a second, only in runs that
   write the cache; a run that cannot read it writes nothing and says why in
@@ -435,7 +444,8 @@ two have a setting that keeps 0.5.2's behaviour. The
   helper or a file under test support, it is an input of every result, since the code may
   read it where no result sees it (an application's `start/2` at boot). Before, a commit
   that changed only `STANDARDS.md` reused the results of the test that reads it. A mention
-  in a comment or a doc does not count, so docs-only commits still reuse everything.
+  in a comment or a doc does not count, so docs-only commits still find everything in
+  the cache.
 - A protocol implementation added, removed or moved (a `defimpl` in a new file) drops the
   cached results and is named in `summary.reused.miss.globals` (`protocol implementations
   changed: Lim`). Before, the new implementation, linked when protocols are consolidated,

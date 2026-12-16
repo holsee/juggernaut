@@ -236,12 +236,18 @@ defmodule Juggernaut.FakeHarness do
     }
   end
 
-  defp ref({module, name}),
+  # A test the script knows is in its own file; any other in `test/demo_test.exs`.
+  defp ref({module, name} = id) do
+    file = get_in(setting(:tests), [id, :file]) || "test/demo_test.exs"
+    ref(module, name, file)
+  end
+
+  defp ref(module, name, file),
     do: %TestRef{
-      id: "test/demo_test.exs:1",
+      id: file <> ":1",
       module: module,
       name: name,
-      file: "test/demo_test.exs",
+      file: file,
       line: 1,
       duration_ms: 1,
       outcome: :passed
