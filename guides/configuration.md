@@ -263,11 +263,12 @@ other; killed again, it is marked `verified` (`summary.reused.verify`: `verified
 `remeasured`, `failed`, `errors`), and written to the cache again. The gate's baseline is
 a `--no-cache` run's: it runs the tests of the survivors the gate reuses too, so a test
 that fails under a change the cache does not see stops the gate with exit 3, as it stops
-a run with no cache. So every kill a gate counts was measured in this build by the job a
-`--no-cache` run would run, after the same baseline, provided that run has the same
-killer history (the killing tests of the last scored run, which each job runs first; a
-`--no-cache` verdict that depends on that order can differ from one history to another).
-The release lane reads no cache.
+a run with no cache. A held kill's job strikes its cached killing test first, over the
+killing test the last scored run names, which any job strikes first. So every kill a
+gate counts was measured in this build, after the same baseline, by the job a
+`--no-cache` run would run whose history named the same killers (a `--no-cache` verdict
+that depends on that order can differ from one history to another), with one exception,
+below. The release lane reads no cache.
 
 Survivors are reused as they are, and their jobs do not run (`no_coverage` results are
 never cached). A reused survivor can only lower the score, on one condition: the tests
@@ -279,15 +280,22 @@ file another job left behind. No residue check sees such state, with or without 
 cache, and the `--no-cache` verdict of such a suite also depends on the order of the
 jobs. This predates 0.6.0. Check such a suite with a `--no-cache` gate.
 
-Two differences between a cached and a `--no-cache` gate never turn a failure into a
-pass: a kill that rests on a timeout is run again, with twice the limits, only in a run
-that writes the cache (`--no-cache` writes none), and only such a run traces the calls
-each job makes (the footprint its cached result rests on), which slows its jobs a little.
+The exception: a gate that may write the cache (every default gate, cold or cached;
+`--no-cache` writes none) traces the calls of each run with the mutant on, to record the
+footprint its cached result rests on. That slows call-heavy code, by about 7 ns a call
+and up to 13 times on a tight loop, while the job's deadline comes from the baseline's
+untraced durations. A kill by ExUnit's per-test timeout with a complete footprint is run
+again with twice the limits in such a run, but a run past the job's deadline has no
+footprint and is never run again. So a mutant that only slows code can be killed by its
+deadline in such a gate and survive a `--no-cache` run: the gate passes where the run
+without the cache fails. This predates 0.6.0, and a fix is planned. To check such a
+mutant, use `--no-cache`, the release lane, or `timeouts: :survived`.
 
 So what the cache does not see (this section) decides what is reused, and so how fast a
 run is. It can make a run slower, or keep a survivor a fresh run would kill, but a gate
 counts no kill the cache gave, with one exception: a stale sandbox build (the first item
-of the list below), which `--no-cache` measures too. The inner lane (`--watch`, the edit
+of the list below), which `--no-cache` measures too. The deadline exception above is not
+the cache's own: it holds for a cold gate too. The inner lane (`--watch`, the edit
 loop) takes cached kills as they are, best-effort, as it always has. A run on a reused
 warm server pool verifies too, but its workers may still hold old test code a reload does
 not reach, so it can verify a kill on that code: stop the server before a verdict run.

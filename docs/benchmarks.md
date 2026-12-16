@@ -139,6 +139,9 @@ Measured on branch `feat/scope-and-speed` (HOL-129, HOL-130, HOL-132) in the
 `juggernaut-dev` image, one heavy job at a time on the host, from git archives of each
 project's `main` with Juggernaut as a path dependency; walls are from each run's record.
 
+Since 0.6.0 these gate figures no longer hold for a gate: a 0.6.0 gate that reuses any
+result boots a pool, runs the `--no-cache` baseline and measures each cached kill again.
+
 ### A commit that only touches the changelog (HOL-130)
 
 Two gate runs per setting, with a commit between them that only adds a `CHANGELOG.md`

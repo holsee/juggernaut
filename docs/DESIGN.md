@@ -947,9 +947,12 @@ Keyed by canonical mutant key. Entry:
 - `footprint`: the `{module, fun/arity}` set executed by the killing (or, for a survivor,
   every covering) run with the mutant active, each with its function AST hash (SHA-256 of
   the Sourceror AST of all clauses, metadata stripped). Recorded in the peer by the probe
-  recorder during that job, only in a run that writes the cache (call-count tracing,
-  which slows a job a little; a `--no-cache` run traces nothing, a difference that never
-  turns a failure into a pass, §10.10).
+  recorder during that job, only in a run that may write the cache (call-count tracing,
+  about 7 ns a call, up to 13 times on a tight loop; a `--no-cache` run traces nothing).
+  The job deadline comes from untraced baseline durations, and a run past it has no
+  footprint, so it is never confirmed again (HOL-188 confirms only a per-test timeout
+  kill with a complete footprint): a mutant that only slows code can be killed by its
+  deadline in such a run and survive a `--no-cache` one, a wrong PASS (l1, §10.10).
 - A `killed` entry stands while every footprint hash and the killing test file hash match.
 - A `survived` entry stands while every footprint hash (as for a kill: every function its
   covering run executed with the mutant on), every covering test file's hash match and
@@ -2692,8 +2695,10 @@ soundness of a gate is closed at the output instead (`Engine.Verify`): in the ga
 - A run the cache answers whole (HOL-132) boots no pool only outside the gate lane: in
   it, any reused result boots one, for that baseline (`Engine.answered/6`).
 - The guarantee, exactly: a gate counts no cached kill; every kill it counts was measured
-  in this build by the job a `--no-cache` run with the same killer history (`killers/1`,
-  j-F8) would run, after the same baseline. Reused survivors' jobs do not run; a
+  in this build, after the same baseline, by the job a `--no-cache` run would run whose
+  history named the same killers (a held kill's cached `killed_by` struck first, over
+  the last scored run's killers, `killers/1`; j-F8), with the exception l1 below.
+  Reused survivors' jobs do not run; a
   survivor can only lower the score, provided the tests share no state outside the VM
   between jobs (h-sv): side effects of a mutant's job outside the VM (a file, a shared
   tmp dir) that change another mutant's result are not reproduced, and no residue check
@@ -2702,16 +2707,24 @@ soundness of a gate is closed at the output instead (`Engine.Verify`): in the ga
   between, which cleaned it. Out of scope for 0.6.0: such a suite's `--no-cache` verdict
   is itself a product of job order (one more mutant, or another worker count, flips it
   the same way), and it predates 0.6.0. A `--no-cache` gate is the way to check such a
-  suite. Two known asymmetries never give a wrong PASS: a timeout kill is run again
-  (HOL-188) only in a run that writes the cache (f1), and call counting (the footprint)
-  is on only in such a run (i2).
+  suite.
+- Exception (l1, review round 4; predates 0.6.0, a fix is planned): a run that may
+  write the cache (every default gate, cold or cached) traces each mutant-on run with
+  call counting, which slows call-heavy code, while the job deadline comes from
+  untraced baseline durations. A run past its deadline has no footprint, so the HOL-188
+  confirmation is skipped (`Juggernaut.Runner`; only a per-test timeout kill with a
+  complete footprint is run again, f1). A mutant that only slows code can then be killed
+  by its deadline in the gate and survive a `--no-cache` run: gate PASS, `--no-cache`
+  FAIL. It is not the cache's: a cold gate does the same. The docs name `--no-cache`,
+  the release lane and `timeouts: :survived` as the ways to check.
 - The cache is written as before, from the main jobs' results: a held mutant's fresh
   result replaces its entry.
 - `summary.reused.verify` counts `remeasured` (every held mutant), and of those
   `verified` (killed again), `failed` (any status but a kill, a harness error or
   `pending`) and `errors` (a harness error); one left `pending` is in `remeasured` only.
-  It is `nil` in a run that verifies nothing (the inner lane, `--no-cache`, the release
-  lane).
+  It is `nil` only when no verification is wanted (the inner lane, `--no-cache`,
+  `cache: false`, `verify?: false`, the release lane); a gate that held no kill reports
+  zeros.
 - Cost: a cached gate measures its survivors' mutants never and its kills' as a cold run
   does, with their killer first: a unit-lane kill stops at that test; an
   integration-lane kill runs its unit lane first, as any fresh job must. Its baseline

@@ -208,7 +208,13 @@ two have a setting that keeps 0.5.2's behaviour. The
   reuses too, so a test that fails under a change the cache does not see (an environment
   variable, a file on disk) stops the gate with exit 3, as it stops a run with no cache.
   So every kill a gate counts was measured in this build by the job a `--no-cache` run
-  with the same killer history would run, after the same baseline. Survivors are still
+  whose history named the same killers would run, after the same baseline, with one
+  exception that predates 0.6.0 and has a fix planned: a gate that may write the cache
+  traces each mutant-on run's calls, which slows call-heavy code against a deadline
+  taken from untraced baseline durations, and a run past its deadline is never run
+  again, so a mutant that only slows code can be killed by its deadline there and
+  survive a `--no-cache` run. To check, use `--no-cache`, the release lane, or
+  `timeouts: :survived`. Survivors are still
   reused as they are, and their jobs do not run; `no_coverage` results are never cached.
   A reused survivor can only lower the score, provided the tests share no state outside
   the VM between jobs (files, a shared tmp dir): in a suite that does, the jobs around a
@@ -280,8 +286,8 @@ two have a setting that keeps 0.5.2's behaviour. The
   whole file. On Juggernaut itself, a one-function edit to `error.ex` found 61% to 79%
   of the results in the cache, where 0.5.2 found 99%. Of those, a gate run now reuses
   only the survivors and measures each kill again (see Changed). A file reached only
-  through a struct or an import counts by its exports (its attributes, its struct and its
-  function names), as Mix recompiles for them, so an edit inside one of its function
+  through a struct or an import counts by its exports (its attributes, its struct and
+  its function names), as Mix recompiles for them, so an edit inside one of its function
   bodies keeps the results of the code and tests that build its struct. Reading the graph
   costs about a second, only in runs that write the cache; a run that cannot read it
   writes nothing and says why in `summary.cache_written`.

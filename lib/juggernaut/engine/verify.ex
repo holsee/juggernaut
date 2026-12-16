@@ -8,11 +8,19 @@ defmodule Juggernaut.Engine.Verify do
   reads, an environment variable, a file on disk) can make a reused result stale. So a
   gate never counts a cached kill: in a gate run, every cached kill is measured again by
   the mutant's normal job, in the normal queue, with its recorded killing test
-  (`killed_by`) as the job's killer, so that test runs first. Every kill it counts was
-  measured in this build by the job a `--no-cache` run with the same killer history (the
-  previous killers, `Juggernaut.Engine.killers/1`) would run, after the same baseline:
-  the baseline of a gate run is a `--no-cache` run's, the tests of its reused survivors
-  included, so a test that now fails stops it as it stops a run with no cache.
+  (`killed_by`) as the job's killer, so that test runs first: the cached killer is struck
+  first, over the killer the last scored run names (`Juggernaut.Engine.killers/1`). Every
+  kill it counts was measured in this build by the job a `--no-cache` run would run whose
+  history named the same killers, after the same baseline: the baseline of a gate run is
+  a `--no-cache` run's, the tests of its reused survivors included, so a test that now
+  fails stops it as it stops a run with no cache.
+
+  One exception predates 0.6.0, and a fix is planned: a gate that may write the cache
+  traces the calls of each mutant-on run (the footprint a cached result rests on), which
+  slows call-heavy code, while the job's deadline comes from untraced baseline durations,
+  and a run past its deadline is not run again. So a mutant that only slows code can be
+  killed by its deadline in such a gate and survive a `--no-cache` run. To check, use
+  `--no-cache`, the release lane, or `timeouts: :survived`.
 
   Its result is then a fresh result of this build by construction: the same tests, lanes,
   limits, order, retime, control and recycling as any fresh job (review rounds 1 to 3

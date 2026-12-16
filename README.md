@@ -46,13 +46,13 @@ tells you whether a test would notice if it were wrong.
   `--since` mutates only the clauses that changed.
 - **The same verdicts.** Paired mutant by mutant against Mutare on 2,002 mutants: no
   blocking differences.
-- **Reuses what has not changed.** The edit loop (`--watch`, the inner lane) reuses every
-  cached result, and a run the cache answers whole there boots no pool at all; the warm
-  server keeps the pool booted between runs. A gate reuses the survivors, whose jobs
-  run every test that reaches them, but counts no cached kill: it measures each one
-  again, its recorded killer first so it usually ends at that test, after the same
-  baseline a `--no-cache` run runs. A gate whose results are mostly kills costs close to
-  a `--no-cache` one.
+- **Reuses what has not changed.** The edit loop (`--watch` without `--lane`, the inner
+  lane) reuses every cached result, and a run the cache answers whole there boots no pool
+  at all; the warm server keeps the pool booted between runs. A gate reuses the
+  survivors, whose jobs do not run (a survivor's job runs every test that reaches it),
+  but counts no cached kill: it measures each one again, its recorded killer first so it
+  usually ends at that test, after the same baseline a `--no-cache` run runs. A gate
+  whose results are mostly kills costs close to a `--no-cache` one.
 - **Built for coding agents.** `--format agent` is one compact JSON document with each
   survivor's diff, source, the tests that ran and the command that re-checks it.
   `mix juggernaut.install --agents` writes the agent's instructions and skill.
