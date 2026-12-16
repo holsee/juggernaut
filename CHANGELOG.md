@@ -280,11 +280,11 @@ two have a setting that keeps 0.5.2's behaviour. The
   whole file. On Juggernaut itself, a one-function edit to `error.ex` found 61% to 79%
   of the results in the cache, where 0.5.2 found 99%. Of those, a gate run now reuses
   only the survivors and measures each kill again (see Changed). A file reached only
-  through a struct or an import counts by its exports (its attributes, its struct and its function names), as
-  Mix recompiles for them, so an edit inside one of its function bodies keeps the
-  results of the code and tests that build its struct. Reading the graph costs about a
-  second, only in runs that write the cache; a run that cannot read it writes nothing
-  and says why in `summary.cache_written`.
+  through a struct or an import counts by its exports (its attributes, its struct and its
+  function names), as Mix recompiles for them, so an edit inside one of its function
+  bodies keeps the results of the code and tests that build its struct. Reading the graph
+  costs about a second, only in runs that write the cache; a run that cannot read it
+  writes nothing and says why in `summary.cache_written`.
 - A cached result no longer outlives an edit to a function whose name is computed
   (`def unquote(name)(x)`), or to the struct of a nested module with no plain name
   (`defmodule __MODULE__.State`). The hashes it rests on left such code out, so a kill could
