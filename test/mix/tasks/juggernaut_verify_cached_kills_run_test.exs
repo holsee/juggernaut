@@ -13,6 +13,9 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
   an unseen environment change makes a killing test sleep, so a timeout, `timeouts:
   :survived`, state a cut-off test leaves behind (for its own mutant or another's), an
   integration-lane killer behind a unit test that hangs or is killed by a signal, decide.
+  The last cases (round 4) are a reused survivor's own tests under such a change: one
+  writes a file that masks another mutant's killer, one fails, one fails for want of a
+  service. A --no-cache gate runs them in its baseline, so the cached gate must too.
 
   Per case: a cold gate writes the cache; the edit is committed; a gate with the
   verification of cached kills undone (`verify?: false`: the cache's kills reused as they
@@ -401,6 +404,108 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
 
   # `{case, review, files at the start, the edit, options}`: `rules: true` keeps the
   # load-code rules on; `env:` is set after the first run, as the unseen change.
+  # Review round 4 (verify-baseline): a reused survivor's own tests, which cover no other
+  # mutant, under a change the cache does not see. A --no-cache gate runs them in its
+  # baseline; a cached gate must too.
+  @marker "/tmp/jg_verify_marker"
+
+  @lib_bf """
+  defmodule B do
+    def f(x), do: x + 1
+  end
+  """
+
+  # The only killer of A's `>=` mutant, unless the marker is there.
+  @t_k_marker ~S"""
+  defmodule KTest do
+    use ExUnit.Case
+
+    test "k" do
+      if File.exists?("/tmp/jg_verify_marker"), do: assert(true), else: refute(A.big?(5))
+    end
+  end
+  """
+
+  # B's test: B's mutants survive it; under the unseen change it writes the marker.
+  @t_s_marker ~S"""
+  defmodule BTest do
+    use ExUnit.Case
+
+    test "s" do
+      assert is_integer(B.f(1))
+      if System.get_env("JG_MODE") == "sleep", do: File.write!("/tmp/jg_verify_marker", "x")
+    end
+  end
+  """
+
+  # B's test, failing with no mutant under the unseen change.
+  @t_s_broken ~S"""
+  defmodule BTest do
+    use ExUnit.Case
+
+    test "s" do
+      assert is_integer(B.f(1))
+      if System.get_env("JG_MODE") == "sleep", do: flunk("broken under JG_MODE")
+    end
+  end
+  """
+
+  @lib_d """
+  defmodule D do
+    def over?(n), do: n > 10
+  end
+  """
+
+  @lib_c """
+  defmodule C do
+    def g(x), do: x + 2
+  end
+  """
+
+  @t_d """
+  defmodule DTest do
+    use ExUnit.Case
+
+    test "over?" do
+      assert D.over?(11)
+      refute D.over?(9)
+      assert D.over?(50)
+    end
+  end
+  """
+
+  @t_l_plain """
+  defmodule LTest do
+    use ExUnit.Case
+
+    test "edge" do
+      refute D.over?(10)
+    end
+  end
+  """
+
+  # C's test fails, with no mutant, where the environment lacks a service (JG_R=1).
+  @t_c_fail ~S"""
+  defmodule CTest do
+    use ExUnit.Case
+
+    test "g" do
+      assert is_integer(C.g(3))
+      if System.get_env("JG_R") == "1", do: raise("needs a service JG_R=1 points to")
+    end
+  end
+  """
+
+  defp disk(b_test),
+    do: %{
+      ".juggernaut.exs" => ~s([core: ["lib/a.ex"], thresholds: [changed: 0]]\n),
+      "lib/a.ex" => @lib_a5,
+      "lib/b.ex" => @lib_bf,
+      "test/a_test.exs" => @t_main,
+      "test/k_test.exs" => @t_k_marker,
+      "test/b_test.exs" => b_test
+    }
+
   defp cases do
     zs =
       for {name, review, template} <- z_cases() do
@@ -451,7 +556,21 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
            "test/x_test.exs" => @t_x,
            "test/y_test.exs" => @t_slow,
            "test/z_test.exs" => v(@t_mode, "assert")
-         }, %{"test/z_test.exs" => v(@t_mode, "sleep")}, []}
+         }, %{"test/z_test.exs" => v(@t_mode, "sleep")}, []},
+        {:disk_mask, "fp10 i disk_mask", disk(@t_s_marker), %{},
+         rules: true, env: {"JG_MODE", "sleep"}},
+        {:broken_test, "fp10 i broken_test", disk(@t_s_broken), %{},
+         rules: true, env: {"JG_MODE", "sleep"}},
+        {:envfail, "fp10 ir envfail",
+         %{
+           ".juggernaut.exs" => ~s([core: ["lib/d.ex"], thresholds: [changed: 0]]\n),
+           "lib/a.ex" => @lib_a5,
+           "lib/d.ex" => @lib_d,
+           "lib/c.ex" => @lib_c,
+           "test/d_test.exs" => @t_d,
+           "test/l_test.exs" => @t_l_plain,
+           "test/c_test.exs" => @t_c_fail
+         }, %{}, rules: true, env: {"JG_R", "1"}}
       ]
   end
 
@@ -484,6 +603,7 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
 
     on_exit(fn ->
       Application.delete_env(:juggernaut, :cache_load_rules?)
+      File.rm_rf!(@marker)
       Mix.shell(Mix.Shell.IO)
       PoolHelpers.import_cover(cover)
     end)
@@ -540,13 +660,15 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
     end
   end
 
+  defp row(%{code: code, summary: nil}), do: "ERROR #{code}"
+
   defp row(%{code: code, summary: s}),
     do:
       "#{s["verdict"]} #{code} k#{s["counts"]["killed"]} s#{s["counts"]["survived"]} " <>
         "t#{s["counts"]["timeout"]}"
 
   defp verify_row(%{summary: s}) do
-    case s["reused"]["verify"] do
+    case get_in(s || %{}, ["reused", "verify"]) do
       nil -> "-"
       v -> Enum.map_join(~w(verified remeasured failed errors), "/", &v[&1])
     end
@@ -595,9 +717,11 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
     run(ctx, ["--no-cache"])
   end
 
-  # Each run starts with no lock a cut-off run of `left_top` left behind.
+  # Each run starts with no lock a cut-off run of `left_top` left behind, and no marker a
+  # run of `disk_mask` wrote.
   defp run(ctx, argv \\ []) do
     for lock <- Path.wildcard("/tmp/jg_verify_x_lock*"), do: File.rm_rf!(lock)
+    File.rm_rf!(@marker)
     workers = to_string(Map.get(ctx, :workers, 2))
     argv = ["--full" | argv] ++ ["--workers", workers | ~w(--format agent --seed 7)]
     code = CLI.run(Mix.Tasks.Juggernaut, argv, ctx)
@@ -614,9 +738,11 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
     end
   end
 
+  # A run that ended with an error (exit 3) prints no summary.
+  defp counts(%{summary: nil}), do: nil
   defp counts(run), do: Map.drop(run.summary["counts"], ["reused"])
 
-  defp outcome(run), do: {run.code, run.summary["verdict"], counts(run)}
+  defp outcome(run), do: {run.code, run.summary && run.summary["verdict"], counts(run)}
 
   test "every case was STALE with the verification undone, the old wrong answer", %{runs: runs} do
     for {name, _review, _files, _edit, _opts} <- cases() do
@@ -632,11 +758,15 @@ defmodule Mix.Tasks.JuggernautVerifyCachedKillsRunTest do
     for {name, _review, _files, _edit, _opts} <- cases() do
       r = runs[name]
       assert outcome(r.verified) == outcome(r.truth), "#{name}: the verified gate is STALE"
-      verify = r.verified.summary["reused"]["verify"]
+
       # Every cached kill was measured again (`verified` counts a kill again of any kind:
-      # under `timeouts: :survived` a timeout kill again still scores as a survivor).
-      assert verify["remeasured"] == r.first.summary["counts"]["killed"]
-      assert verify["verified"] <= verify["remeasured"]
+      # under `timeouts: :survived` a timeout kill again still scores as a survivor), unless
+      # the baseline stopped the run first, as it stopped the truth.
+      if r.verified.summary do
+        verify = r.verified.summary["reused"]["verify"]
+        assert verify["remeasured"] == r.first.summary["counts"]["killed"]
+        assert verify["verified"] <= verify["remeasured"]
+      end
     end
   end
 
